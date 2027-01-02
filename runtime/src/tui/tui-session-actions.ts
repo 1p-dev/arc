@@ -3,7 +3,7 @@ import type { SessionsPatchResult } from "../gateway/protocol/index.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import type { ChatLog } from "./components/chat-log.js";
 import type { GatewayAgentsList, GatewayChatClient } from "./gateway-chat.js";
-import { asString, extractTextFromMessage, isCommandMessage } from "./tui-formatters.js";
+import { asString, extractTextFromMessage, isCommandMessage, isInternalSystemMessage } from "./tui-formatters.js";
 import type { SessionInfo, TuiOptions, TuiStateAccess } from "./tui-types.js";
 
 type SessionActionBtwPresenter = {
@@ -288,6 +288,9 @@ export function createSessionActions(context: SessionActionContext) {
           continue;
         }
         if (message.role === "user") {
+          if (isInternalSystemMessage(message)) {
+            continue;
+          }
           const text = extractTextFromMessage(message);
           if (text) {
             chatLog.addUser(text);

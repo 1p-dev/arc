@@ -1067,6 +1067,7 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
   it("matches pre-content transient network/stream-drop errors while excluding slow drops, HTTP statuses, ECONNREFUSED, and stall guards", () => {
     for (const message of [
       "Connection error.",
+      "terminated",
       "LLM request failed: network connection error.",
       "connect ECONNRESET",
       "socket hang up",
@@ -1078,12 +1079,15 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
     }
 
     expect(isPreContentTransientNetworkError({ message: "Connection error.", elapsedMs: 61_000 })).toBe(false);
+    expect(isPreContentTransientNetworkError({ message: "terminated", elapsedMs: 61_000 })).toBe(false);
     expect(isPreContentTransientNetworkError({ message: "connect ECONNRESET", elapsedMs: 61_000 })).toBe(false);
 
     for (const message of [
       formatProviderFirstContentStallMessage(180_000),
       formatProviderStreamStallMessage(PROVIDER_STREAM_STALL_TIMEOUT_MS),
       "connect ECONNREFUSED",
+      "403 terminated",
+      "The process was terminated.",
       "429 Too Many Requests",
       "401 Unauthorized",
       "402 Payment Required",

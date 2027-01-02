@@ -10,11 +10,12 @@ import {
   setCachedMachineQuotaEntry,
 } from "../../gateway/harness-pool/machine-quota-store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
-import { createProject, setSessionProjectId } from "../../projects/store.js";
+import { createProject, getProject, setSessionProjectId, updateProject } from "../../projects/store.js";
 import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { recheckAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { resolveActivePoolForContext } from "../routing/active-pool.js";
 import { setRouteEventSink } from "../routing/events.js";
 import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
 import {
@@ -557,6 +558,134 @@ describe("project account pool end-to-end (assign_pool -> approve -> project_get
         defaultPoolId: "g1",
         allowedPools: ["g1"],
       },
+    });
+  });
+
+  it("clears a project's default pool and its allowed pools when both are null", async () => {
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:g1"],
+      strategy: { kind: "inherit" },
+    });
+    const project = createProject({ name: "Example Org", allowedPools: ["g1"], defaultPoolId: "g1" });
+    const askAccess = vi.fn(async (_params: { change: unknown }) => ({
+      ok: true as const,
+      message: "Waiting for operator confirmation.",
+      requestId: "req-clear",
+      question: "Main asks to clear project Example Org's account pools...",
+      alreadyAsked: false,
+    }));
+
+    const res = await runRoutingPoolAction(
+      "assign_pool",
+      { scope: "project", projectId: project.id, poolId: null, allowedPools: null },
+      { sessionKey: "agent:main:aa:setup-chat", askAccess },
+    );
+    expect(res).toMatchObject({ status: "pending", scope: "project", defaultPoolId: null, allowedPools: null });
+    const change = askAccess.mock.calls[0]?.[0].change;
+    expect(change).toMatchObject({ targetKind: "project", defaultPoolId: null, allowedPools: null });
+
+    await applyPoolAssignRequest(change as Parameters<typeof applyPoolAssignRequest>[0]);
+    expect(getProject(project.id)?.defaultPoolId).toBeUndefined();
+    expect(getProject(project.id)?.allowedPools).toBeUndefined();
+  });
+
+  it.each([
+    ["allowed pools cleared, default pool kept", { defaultPoolId: "g1" }, { allowedPools: null }, "g1"],
+    ["allowed pools changed, default pool kept", { defaultPoolId: "g1" }, { allowedPools: ["g2"] }, "g1"],
+    ["default pool cleared, allowed pools kept", { defaultPoolId: "g1", allowedPools: ["g2"] }, { poolId: null }, "g2"],
+    ["default pool changed", { defaultPoolId: "g1" }, { poolId: "g2" }, "g2"],
+    ["both cleared", { defaultPoolId: "g1", allowedPools: ["g1"] }, { poolId: null, allowedPools: null }, "default"],
+  ])("names on the card the pool that pays once approved: %s", async (_label, stored, params, payer) => {
+    for (const [id, name] of [
+      ["g1", "G1"],
+      ["g2", "G2"],
+    ] as const) {
+      writeAccountPool({ id, name, isDefault: false, accountOrder: [], strategy: { kind: "inherit" } });
+    }
+    const project = createProject({ name: "Example Org", ...stored });
+    const askAccess = vi.fn(async (_params: { change: unknown }) => ({
+      ok: true as const,
+      message: "Waiting for operator confirmation.",
+      requestId: "req-payer",
+      question: "Main asks to set project Example Org's account pools...",
+      alreadyAsked: false,
+    }));
+    await runRoutingPoolAction(
+      "assign_pool",
+      { scope: "project", projectId: project.id, ...params },
+      { sessionKey: "agent:main:aa:setup-chat", askAccess },
+    );
+    const change = askAccess.mock.calls[0]?.[0].change as Parameters<typeof applyPoolAssignRequest>[0];
+    expect(change.poolId).toBe(payer);
+
+    await applyPoolAssignRequest(change);
+    expect(resolveActivePoolForContext({ projectId: project.id }).poolId).toBe(payer);
+  });
+
+  describe("when the pool that would pay isn't the one a card can name", () => {
+    function setup(pools: { defaultPoolId?: string; allowedPools?: string[] }) {
+      for (const [id, name] of [
+        ["g1", "G1"],
+        ["g2", "G2"],
+      ] as const) {
+        writeAccountPool({ id, name, isDefault: false, accountOrder: [], strategy: { kind: "inherit" } });
+      }
+      const project = createProject({ name: "Example Org", ...pools });
+      const askAccess = vi.fn(async (_params: { change: unknown }) => ({
+        ok: true as const,
+        message: "Waiting for operator confirmation.",
+        requestId: "req-missing",
+        question: "Main asks to set project Example Org's account pools...",
+        alreadyAsked: false,
+      }));
+      const ask = (params: Record<string, unknown>) =>
+        runRoutingPoolAction(
+          "assign_pool",
+          { scope: "project", projectId: project.id, ...params },
+          { sessionKey: "agent:main:aa:setup-chat", askAccess },
+        );
+      return { projectId: project.id, askAccess, ask };
+    }
+
+    it.each([
+      ["the default pool that stays", { defaultPoolId: "gone", allowedPools: ["g1"] }, { allowedPools: ["g2"] }],
+      ["the first allowed pool that stays", { defaultPoolId: "g1", allowedPools: ["gone", "g2"] }, { poolId: null }],
+    ])("raises no card while %s isn't on this Arc, and names it", async (_label, pools, params) => {
+      const { projectId, askAccess, ask } = setup(pools);
+      const res = await ask(params);
+      expect(res).toMatchObject({ status: "error", error: "project_pool_missing", projectId, missingPoolId: "gone" });
+      expect(String(res.message)).toContain('Account pool "gone" isn\'t on this Arc');
+      expect(askAccess).not.toHaveBeenCalled();
+
+      expect(await ask({ ...params, poolId: "g2" })).toMatchObject({ status: "pending", poolId: "g2" });
+    });
+
+    it("says the pools can't be read, not that one is missing, while their store can't be opened", async () => {
+      const { askAccess, ask } = setup({ defaultPoolId: "g1" });
+      setRoutingDbPathForTests(stateDir);
+      try {
+        expect(isRoutingStoreAvailable()).toBe(false);
+        const res = await ask({ allowedPools: null });
+        expect(res).toMatchObject({ status: "error", error: "unavailable" });
+        expect(String(res.message)).toContain("can't be read right now");
+        expect(askAccess).not.toHaveBeenCalled();
+      } finally {
+        setRoutingDbPathForTests(null);
+      }
+    });
+
+    it("changes nothing on approval when the project's default pool changed while the card waited", async () => {
+      const { projectId, askAccess, ask } = setup({ defaultPoolId: "g1" });
+      expect(await ask({ allowedPools: ["g1", "g2"] })).toMatchObject({ status: "pending", poolId: "g1" });
+      updateProject(projectId, { defaultPoolId: "g2" });
+      await expect(
+        applyPoolAssignRequest(askAccess.mock.calls[0]?.[0].change as Parameters<typeof applyPoolAssignRequest>[0]),
+      ).rejects.toMatchObject({ name: "PermissionRequestStaleError", what: "project-pool-invalid" });
+      expect(getProject(projectId)).toMatchObject({ defaultPoolId: "g2" });
+      expect(getProject(projectId)?.allowedPools).toBeUndefined();
     });
   });
 });

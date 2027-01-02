@@ -39,8 +39,8 @@
  * that boots a real gateway. Every caller below builds its cache on first use.
  */
 
-import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
-import { configSourceCacheKey } from "../../config/config-source-key.js";
+import { isSamePath, resolvePlayerOneConfigPath } from "../../canon/paths.js";
+import { configSourceCacheKey, getConfigSourcesGeneration, onConfigCommitted } from "../../config/config-source-key.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
@@ -51,6 +51,12 @@ export type AgentEntryCacheRead<TProjection> = {
   value: TProjection;
   /** True when the config could not be read and this is the last good answer. */
   stale: boolean;
+  /**
+   * True when the answer is stale and either no good read was ever captured or
+   * an in-process write bumped the config-source generation after this cached
+   * projection was captured.
+   */
+  generationStale: boolean;
 };
 
 export type AgentEntryCache<TProjection> = {
@@ -63,6 +69,7 @@ export type AgentEntryCache<TProjection> = {
 type CacheSlot<TProjection> = {
   key: string;
   value: TProjection;
+  generation: number;
 } | null;
 
 /**
@@ -103,12 +110,50 @@ export function createAgentEntryCache<TProjection>(params: {
    * a bundler symbol and not the cycle, and it took a whole test suite
    * collecting zero tests to say so.
    */
-  const slot = (): { cache: CacheSlot<TProjection> } =>
-    resolveGlobalSingleton<{ cache: CacheSlot<TProjection> }>(params.stateKey, () => ({ cache: null }));
+  const slot = (): { cache: CacheSlot<TProjection> } => {
+    const state = resolveGlobalSingleton<{ cache: CacheSlot<TProjection> }>(params.stateKey, () => ({ cache: null }));
+    onConfigCommitted(params.stateKey, (committedPath, committed, generation, options) => {
+      const configPath = resolvePlayerOneConfigPath();
+      if (!isSamePath(committedPath, configPath)) {
+        return;
+      }
+      if (!options.seedWhenCold && state.cache === null) {
+        return;
+      }
+      if (configSourceCacheKey(configPath) === null) {
+        return;
+      }
+      const config = committed as {
+        agents?: { list?: AgentEntryRecord[]; defaults?: AgentEntryRecord };
+        session?: Record<string, unknown>;
+      };
+      const entries = Array.isArray(config.agents?.list) ? config.agents.list : [];
+      const defaults = config.agents?.defaults;
+      const session = config.session && typeof config.session === "object" ? config.session : undefined;
+      try {
+        const value = params.project(entries, defaults, session);
+        // Keep key="" so the next readable disk check still re-reads disk fresh,
+        // while lastGood() serves this committed projection if disk turns unreadable.
+        state.cache = { key: "", value, generation };
+      } catch {
+        state.cache = null;
+      }
+    });
+    return state;
+  };
 
   const lastGood = (): AgentEntryCacheRead<TProjection> => {
     const state = slot();
-    return { value: state.cache ? state.cache.value : params.empty(), stale: true };
+    const generationStale = state.cache === null || state.cache.generation !== getConfigSourcesGeneration();
+    // Always preserve a previously valid projection rather than reverting to
+    // params.empty() (which reads as "nobody is jailed and nobody is remote" to
+    // callers reading value() directly). Callers that must fail closed on a
+    // stale generation inspect `stale && generationStale`.
+    return {
+      value: state.cache ? state.cache.value : params.empty(),
+      stale: true,
+      generationStale,
+    };
   };
 
   const read = (): AgentEntryCacheRead<TProjection> => {
@@ -118,8 +163,9 @@ export function createAgentEntryCache<TProjection>(params: {
     if (key === null) {
       return lastGood();
     }
-    if (state.cache && state.cache.key === key) {
-      return { value: state.cache.value, stale: false };
+    const generation = getConfigSourcesGeneration();
+    if (state.cache && state.cache.key !== "" && state.cache.key === key && state.cache.generation === generation) {
+      return { value: state.cache.value, stale: false, generationStale: false };
     }
     let entries: readonly AgentEntryRecord[];
     let defaults: AgentEntryRecord | undefined;
@@ -145,8 +191,8 @@ export function createAgentEntryCache<TProjection>(params: {
     } catch {
       return lastGood();
     }
-    state.cache = { key, value };
-    return { value, stale: false };
+    state.cache = { key, value, generation };
+    return { value, stale: false, generationStale: false };
   };
 
   return {

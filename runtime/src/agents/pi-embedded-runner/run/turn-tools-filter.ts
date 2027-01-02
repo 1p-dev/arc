@@ -29,14 +29,20 @@
  */
 
 import { resolveA2aHostedAdmission } from "../../../a2a/conversation/hosted-turn.js";
+import { getSessionEntry, resolveStorePath } from "../../../config/sessions.js";
 import { mergeBeforePromptBuildToolsFilter } from "../../../plugins/hooks.js";
 import type { PluginHookBeforePromptBuildResult } from "../../../plugins/types.js";
 import { resolveAgentIdFromSessionKey } from "../../../routing/session-key.js";
 import type { InputProvenanceKind } from "../../../sessions/input-provenance.js";
+import { turnIsInside } from "../../../sessions/message-origin.js";
 import { type AgentJailStatus, readAgentJailStatus } from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
+import { isSidekickVoiceTurn } from "../../prompt/sidekick-lines.js";
 import { senderIsRemotePeer } from "../../session-owner-authority.js";
+import { insideSessionPassesOn, storedOwnerMarkCounts } from "../../tools/policy/inside-session.js";
 import { LEAN_TOOL_KERNEL } from "../../tools/policy/lean-tool-kernel.js";
+import { readHeldRunTurnOrigin } from "../../turn-origin.js";
+import type { EmbeddedRunAttemptParams } from "./types.js";
 
 export type TurnToolsFilter = PluginHookBeforePromptBuildResult["tools"];
 
@@ -247,7 +253,11 @@ export function resolveTurnToolsFilter(params: {
     return mergeBeforePromptBuildToolsFilter({ allow: [...params.decidedAllow] }, pluginTools);
   }
   switch (
-    classifyEmptyToolDecision({ inputs, failClosed: params.failClosed, fromInside: params.fromInside === true })
+    classifyEmptyToolDecision({
+      inputs,
+      failClosed: params.failClosed,
+      fromInside: params.fromInside === true,
+    })
   ) {
     case "failed_closed":
       return mergeBeforePromptBuildToolsFilter({ allow: [...EMPTY_DECISION_FAILED_CLOSED_ALLOW] }, pluginTools);
@@ -296,4 +306,62 @@ export function applyTurnToolsFilter<T extends { name: string }>(
     }
   }
   return { tools: filtered, droppedFromAllow };
+}
+
+export function shouldDeclareOwnerOnlyDeferred(
+  params: Pick<
+    EmbeddedRunAttemptParams,
+    | "senderIsOwner"
+    | "telephonyTurn"
+    | "sessionKey"
+    | "messageProvider"
+    | "messageChannel"
+    | "inputProvenance"
+    | "runId"
+  > & {
+    agentId: string;
+    supportsDeferredToolUniverse: boolean;
+    disabled: boolean;
+    sandboxed: boolean;
+    configStore?: string;
+    passesOn?: (sessionKey: string) => boolean;
+  },
+): boolean {
+  try {
+    if (
+      params.senderIsOwner === true ||
+      !params.supportsDeferredToolUniverse ||
+      params.disabled ||
+      params.sandboxed ||
+      params.telephonyTurn === true ||
+      params.inputProvenance?.kind === "external_user" ||
+      Boolean(params.inputProvenance?.app) ||
+      !params.sessionKey
+    ) {
+      return false;
+    }
+    if (readAgentJailStatus(params.agentId, { sessionKey: params.sessionKey }) !== "not_jailed") {
+      return false;
+    }
+    if (
+      isSidekickVoiceTurn({
+        agentId: params.agentId,
+        sessionKey: params.sessionKey,
+        messageProvider: params.messageProvider ?? undefined,
+        channelId: params.messageChannel ?? params.messageProvider ?? undefined,
+      })
+    ) {
+      return false;
+    }
+    const held = readHeldRunTurnOrigin(params.runId);
+    if (!held || !turnIsInside(held) || held.sessionRefused === true) {
+      return false;
+    }
+    const entry = getSessionEntry(resolveStorePath(params.configStore, { agentId: params.agentId }), params.sessionKey);
+    return (
+      storedOwnerMarkCounts(params.sessionKey, entry) && (params.passesOn ?? insideSessionPassesOn)(params.sessionKey)
+    );
+  } catch {
+    return false;
+  }
 }

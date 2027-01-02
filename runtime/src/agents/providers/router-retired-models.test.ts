@@ -27,6 +27,7 @@ const CPA_CLAUDE_LIST = [
   "claude-sonnet-4-5",
   "claude-sonnet-4-6",
   "claude-sonnet-5-5",
+  "claude-sonnet-5-6",
   "claude-haiku-4-5-20251001",
   "claude-haiku-5-5",
   "claude-router-only-preview",
@@ -132,6 +133,10 @@ describe("isRetiredCatalogueModel", () => {
     expect(isRetiredCatalogueModel("cliproxy", "gpt-6.3-astra")).toBe(false);
     expect(isRetiredCatalogueModel("anthropic", "claude-opus-5-6")).toBe(false);
     expect(isRetiredCatalogueModel("google-antigravity", "claude-opus-5-6-high")).toBe(false);
+    expect(isRetiredCatalogueModel("anthropic", "claude-sonnet-5-6")).toBe(false);
+    expect(isRetiredCatalogueModel("google-antigravity", "claude-sonnet-5-6-high")).toBe(false);
+    expect(isRetiredCatalogueModel("anthropic", "claude-sonnet-5-5")).toBe(true);
+    expect(isRetiredCatalogueModel("google-antigravity", "claude-sonnet-5-5-high")).toBe(true);
     expect(isRetiredCatalogueModel("anthropic", "claude-router-only-preview")).toBe(false);
     expect(isRetiredCatalogueModel("cliproxy", "some-new-upstream-model")).toBe(false);
     expect(isRetiredCatalogueModel("", "claude-opus-4-7")).toBe(false);

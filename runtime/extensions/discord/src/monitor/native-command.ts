@@ -684,6 +684,12 @@ async function dispatchDiscordCommandInteraction(params: {
     const ensured = await ensureConfiguredBindingRouteReady({
       cfg,
       bindingResolution: configuredBinding,
+      inboundSender: {
+        channel: "discord",
+        accountId,
+        senderId: sender.id,
+        isGroup: !isDirectMessage,
+      },
     });
     if (!ensured.ok) {
       logVerbose(

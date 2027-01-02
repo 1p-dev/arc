@@ -58,6 +58,7 @@ export const handlePluginCommand: CommandHandler = async (
     channelId: command.channelId,
     isAuthorizedSender: command.isAuthorizedSender,
     gatewayClientScopes: params.ctx.GatewayClientScopes,
+    gatewayClientDeviceId: params.ctx.GatewayClientDeviceId,
     commandBody: command.commandBodyNormalized,
     config: cfg,
     from: command.from,

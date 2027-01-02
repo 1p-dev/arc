@@ -277,15 +277,47 @@ export function useRestoreFlow({
     SETTLED_POLL_MS,
   );
 
-  // The one restart: the connection drops while restoring and comes back.
+  // The one restart: the connection drops while restoring (or after a Go live
+  // that restarts Arc) and comes back.
   useEffect(() => {
-    const phase = stateRef.current.phase;
+    const current = stateRef.current;
     if (connection === "connected") {
-      if (stateRef.current.connectionLost) dispatch({ type: "server/back" });
+      if (current.connectionLost) {
+        const refreshAfterGoLive = current.goLive.restarting;
+        dispatch({ type: "server/back" });
+        if (refreshAfterGoLive) void refreshStatus();
+      }
       return;
     }
-    if (phase === "restoring" || phase === "restarting") dispatch({ type: "server/lost" });
-  }, [connection]);
+    if (current.phase === "restoring" || current.phase === "restarting" || current.goLive.restarting) {
+      dispatch({ type: "server/lost" });
+    }
+  }, [connection, state.goLive.restarting, refreshStatus]);
+
+  // Catch a quick Go live restart even if the socket drops and reconnects
+  // before React renders the intermediate status through `useGatewayStatus`.
+  useEffect(() => {
+    if (!state.goLive.restarting || typeof gateway.onStatus !== "function") return;
+    let sawDrop = stateRef.current.connectionLost;
+    const connIdBefore = gateway.serverInfo?.connId ?? null;
+    const bootMsBefore = gateway.snapshot?.bootedAtMs ?? null;
+    return gateway.onStatus((next) => {
+      if (next !== "connected") {
+        sawDrop = true;
+        if (!stateRef.current.connectionLost) dispatch({ type: "server/lost" });
+        return;
+      }
+      const reconnected =
+        sawDrop ||
+        stateRef.current.connectionLost ||
+        (connIdBefore !== null && gateway.serverInfo?.connId != null && gateway.serverInfo.connId !== connIdBefore) ||
+        (bootMsBefore !== null && gateway.snapshot?.bootedAtMs != null && gateway.snapshot.bootedAtMs !== bootMsBefore);
+      if (reconnected && stateRef.current.goLive.restarting) {
+        dispatch({ type: "server/back" });
+        void refreshStatus();
+      }
+    });
+  }, [gateway, refreshStatus, state.goLive.restarting]);
 
   // Every part is in: check it (the preview runs in the background on the runtime).
   // Not while the runtime holds no passphrase: the check would only stop on it.

@@ -4,7 +4,8 @@ import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { ensureAuthProfileStore, listProfilesForProvider, type AuthProfileStore } from "../agents/auth-profiles.js";
 import { virtualProfileServesModel } from "../agents/auth-profiles/order.js";
-import { profileIdsOfProvider } from "../agents/auth-profiles/routability.js";
+import { AccountKeptOutError, profileIdsOfProvider } from "../agents/auth-profiles/routability.js";
+import { isFailoverError } from "../agents/failover-error.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import {
   applyLocalNoAuthHeaderOverride,
@@ -60,6 +61,11 @@ function hasImmutableTransport(model: Model<Api>): boolean {
   return model.provider !== TEST_HARNESS_PROVIDER_ID && getBuiltInApiProvider(model.api) !== undefined;
 }
 
+/** Whether a credential was refused because the accounts that could give one are used only when a person picks them. */
+function isKeptForPick(error: unknown): boolean {
+  return error instanceof AccountKeptOutError || (isFailoverError(error) && error.code === "only_when_picked");
+}
+
 /**
  * The credential this instance would use for the model, if any is forwardable.
  * Which kinds may be carried at all is `carriesNonApiKeyCredential`'s answer
@@ -74,9 +80,7 @@ function hasImmutableTransport(model: Model<Api>): boolean {
  * the rule lets serve chat by itself is taken before one kept out, and a
  * provider whose every account is kept out still serves the model named.
  */
-async function resolveForwardableAuth(
-  params: ForwardableAuthParams & { modelYesAskedByPool?: boolean },
-): Promise<ResolvedProviderAuth | undefined> {
+async function resolveForwardableAuth(params: ForwardableAuthParams): Promise<ResolvedProviderAuth | undefined> {
   return (await resolveOwnAuth(params)) ?? (params.modelYesAskedByPool ? await resolveWaitingAuth(params) : undefined);
 }
 
@@ -130,6 +134,10 @@ type ForwardableAuthParams = {
   poolId?: string;
   /** The turn the request is for (`ProtocolProxyCaller.turnContext`), or the listing's `OUTSIDE_ANY_TURN`. */
   turnContext?: TurnContextInput;
+  /** Told when the only accounts that could serve are used only when picked. */
+  onKeptForPick?: () => void;
+  /** The key's pool asks for a model's yes (`ProtocolProxyCaller.modelYesAskedByPool`). */
+  modelYesAskedByPool?: boolean;
 };
 
 async function resolveOwnAuth(params: ForwardableAuthParams): Promise<ResolvedProviderAuth | undefined> {
@@ -150,10 +158,13 @@ async function resolveOwnAuth(params: ForwardableAuthParams): Promise<ResolvedPr
       agentDir: params.agentDir,
       allowProviderPlugins: false,
       routableFor: "chat",
+      // An account behind a switched-off router is still found here: the walk then refuses it, naming the router.
+      keepSwitchedOffRouters: true,
       ...(params.poolId ? { poolId: params.poolId } : {}),
       ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
       ...(anyKind ? {} : { apiKeyOnly: true }),
       ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+      ...(params.poolId || params.modelYesAskedByPool ? {} : { skipTurnedOff: true }), // A pool's walk leaves it out.
     });
     const apiKey = auth.apiKey?.trim();
     if (!apiKey || isNonSecretApiKeyMarker(apiKey)) {
@@ -164,6 +175,9 @@ async function resolveOwnAuth(params: ForwardableAuthParams): Promise<ResolvedPr
     const forwardable = auth.mode === "api-key" || (anyKind && (auth.mode === "oauth" || auth.mode === "token"));
     return forwardable ? { ...auth, apiKey } : undefined;
   } catch (error) {
+    if (isKeptForPick(error)) {
+      params.onKeptForPick?.();
+    }
     // A sign-in the endpoint may carry that cannot be turned into a credential
     // (a refresh the provider refused, a token revoked) leaves its rows out of
     // the listing and answers 404, which looks like a model that does not
@@ -229,6 +243,7 @@ async function resolveEligibleModel(params: {
   agentDir: string;
   preferredProfile?: string;
   caller: ProtocolProxyCaller;
+  onKeptForPick?: () => void;
 }): Promise<ProtocolProxyModel | undefined> {
   if (params.model.provider === TEST_HARNESS_PROVIDER_ID || isVoiceOnlyProvider(params.model.provider)) {
     return undefined;
@@ -274,6 +289,8 @@ export type ProtocolProxyModelFilter = {
   excludeProvider?: (provider: string) => boolean;
   /** Stop after the first eligible model is resolved (existence checks). */
   stopAtFirst?: boolean;
+  /** Told when a row is left out because the only accounts that could serve it are used only when picked. */
+  onKeptForPick?: () => void;
 };
 
 /**
@@ -370,6 +387,7 @@ export async function listProtocolProxyModels(
         ...(caller.poolId ? { poolId: caller.poolId } : {}),
         turnContext: caller.turnContext ?? OUTSIDE_ANY_TURN,
         ...poolAsksForYes(caller),
+        ...(filter?.onKeptForPick ? { onKeptForPick: filter.onKeptForPick } : {}),
       }).then(async (found) =>
         found?.apiKey && (await preparedForDispatch(model, found, agentDir)) ? found : undefined,
       );
@@ -413,6 +431,8 @@ export async function resolveProtocolProxyModel(params: {
   preferredProfile?: string;
   /** The calling key; with none named, it is not a harness's. */
   caller?: ProtocolProxyCaller;
+  /** Told when the only accounts that could serve the model are used only when picked. */
+  onKeptForPick?: () => void;
 }): Promise<ProtocolProxyModel | undefined> {
   const parsed = parseProtocolProxyModel(params.requested);
   // Player One Voice only transcribes voice: the proxy never forwards to it.
@@ -438,6 +458,7 @@ export async function resolveProtocolProxyModel(params: {
     cfg: params.cfg,
     agentDir,
     ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
+    ...(params.onKeptForPick ? { onKeptForPick: params.onKeptForPick } : {}),
     caller,
   });
   if (!resolved) {

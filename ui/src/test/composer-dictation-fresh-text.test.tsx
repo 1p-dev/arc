@@ -20,7 +20,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DictationServerEvent } from "@/gateway/voiceDictationApi";
-import { readComposerDraft, removeComposerDraft } from "@/lib/composer-drafts";
+import { readComposerDraft, removeComposerDraft, writeComposerDraft } from "@/lib/composer-drafts";
 
 const SESSION_KEY = "agent:main:aa:dictation-fresh-text";
 
@@ -193,6 +193,7 @@ vi.mock("@/contexts/SessionContext", async (importOriginal) => ({
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => gatewayMock.client,
   useGatewayStatus: () => ({ status: "connected", error: null }),
+  useFeatures: () => null,
 }));
 vi.mock("@/gateway/sessionIndexReadCache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/sessionIndexReadCache")>()),
@@ -569,5 +570,191 @@ describe("real Composer dictation fresh text & matching selection", () => {
       await act(async () => void (await waitReal(1_500)));
       expect(chatHooks.send).not.toHaveBeenCalled();
     }
+  });
+
+  it("(g1) Windows CRLF line endings in the box: moving the cursor after a piece keeps the moved cursor on the next piece instead of jumping to the stale pending selection", async () => {
+    voiceSettingsMock.autoSubmitEnabled = false;
+    await openComposer();
+
+    // Start a take and emit text containing Windows CRLF; incoming CRLF is normalized to LF
+    // so composer state and the DOM <textarea> agree.
+    await startDictationAndReachListening();
+    const id = gatewayMock.getCurrentId();
+    act(() => {
+      gatewayMock.emitDictation({ kind: "final", dictationId: id, text: "First line\r\nSecond line" });
+    });
+    await settled();
+
+    // Normalized to LF in both composer state and textarea value.
+    const el = box();
+    expect(el.value).toBe("First line\nSecond line");
+
+    // User moves the caret to offset 0 while the take is still open (dictationOpen === true),
+    // then the next piece arrives.
+    el.focus();
+    el.setSelectionRange(0, 0);
+
+    act(() => {
+      gatewayMock.emitDictation({ kind: "final", dictationId: id, text: "more" });
+    });
+    await settled();
+
+    // Piece appends at the dictation anchor and the user's moved cursor at 0 must NOT jump to the end.
+    expect(box().value).toBe("First line\nSecond line more");
+    expect(box().selectionStart).toBe(0);
+    expect(box().selectionEnd).toBe(0);
+  });
+
+  it("(g2) Windows CRLF before cursor: appends after Alpha\\r\\nBeta at end and inserts dictated CRLF text before existing text without shifting or false user-edit", async () => {
+    voiceSettingsMock.autoSubmitEnabled = false;
+    // Part A: pre-existing draft with Windows CRLF before the cursor at the end.
+    writeComposerDraft(SESSION_KEY, "Alpha\r\nBeta");
+    await openComposer();
+    await waitFor(() => expect(box().value).toBe("Alpha\nBeta"));
+
+    const elA = box();
+    elA.focus();
+    elA.setSelectionRange(elA.value.length, elA.value.length);
+    await startDictationAndReachListening();
+    const idA = gatewayMock.getCurrentId();
+    elA.focus();
+    elA.setSelectionRange(elA.value.length, elA.value.length);
+
+    act(() => {
+      gatewayMock.emitDictation({ kind: "final", dictationId: idA, text: "Lead" });
+    });
+    await settled();
+
+    // Must land after "Beta" (not one char early as "Alpha\nBet Lead a") with cursor at the end.
+    expect(box().value).toBe("Alpha\nBeta Lead");
+    expect(box().selectionStart).toBe("Alpha\nBeta Lead".length);
+    expect(box().selectionEnd).toBe("Alpha\nBeta Lead".length);
+
+    // Part B: dictated text containing CRLF inserted before existing text, followed by a second piece.
+    cleanup();
+    removeComposerDraft(SESSION_KEY);
+    localStorage.clear();
+    gatewayMock.reset();
+    await openComposer();
+
+    const elB = box();
+    await act(async () => {
+      fireEvent.change(elB, { target: { value: "tail" } });
+    });
+    await waitFor(() => expect(box().value).toBe("tail"));
+    elB.focus();
+    elB.setSelectionRange(0, 0);
+
+    await startDictationAndReachListening();
+    const idB = gatewayMock.getCurrentId();
+    elB.focus();
+    elB.setSelectionRange(0, 0);
+
+    act(() => {
+      gatewayMock.emitDictation({ kind: "final", dictationId: idB, text: "First\r\nSecond" });
+    });
+    await settled();
+    expect(box().value).toBe("First\nSecond tail");
+    expect(box().selectionStart).toBe("First\nSecond ".length);
+    expect(box().selectionEnd).toBe("First\nSecond ".length);
+
+    // Second piece must continue cleanly at the anchor without false user-edit detection or 1-char shift.
+    act(() => {
+      gatewayMock.emitDictation({ kind: "final", dictationId: idB, text: "next" });
+    });
+    await settled();
+    expect(box().value).toBe("First\nSecond next tail");
+    expect(box().selectionStart).toBe("First\nSecond next ".length);
+    expect(box().selectionEnd).toBe("First\nSecond next ".length);
+  });
+
+  it("(g3) cursor in middle of existing text stays behind late piece when final and closed arrive in the same task", async () => {
+    voiceSettingsMock.autoSubmitEnabled = false;
+    await openComposer();
+
+    const el = box();
+    await act(async () => {
+      fireEvent.change(el, { target: { value: "Hello  world" } });
+    });
+    await waitFor(() => expect(box().value).toBe("Hello  world"));
+    el.focus();
+    el.setSelectionRange(6, 6);
+
+    await startDictationAndReachListening();
+    const id = gatewayMock.getCurrentId();
+    el.focus();
+    el.setSelectionRange(6, 6);
+
+    const stopBtn = screen.getByRole("button", { name: "Stop dictating" });
+    await act(async () => {
+      fireEvent.click(stopBtn);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    act(() => {
+      gatewayMock.emitDictation({ kind: "final", dictationId: id, text: "bright" });
+      gatewayMock.emitDictation({ kind: "closed", dictationId: id, reason: "stopped" });
+    });
+    await settled();
+
+    expect(box().value).toBe("Hello bright world");
+    expect(box().selectionStart).toBe("Hello bright".length);
+    expect(box().selectionEnd).toBe("Hello bright".length);
+  });
+
+  it("(g4) Cancel after an edit during a take does not move a cursor the person sets while the microphone closes", async () => {
+    voiceSettingsMock.autoSubmitEnabled = false;
+    await openComposer();
+
+    await startDictationAndReachListening();
+    const id = gatewayMock.getCurrentId();
+    act(() => {
+      gatewayMock.emitDictation({ kind: "final", dictationId: id, text: "Hello" });
+    });
+    await settled();
+    expect(box().value).toBe("Hello");
+
+    // User edits the text during the take, leaving cursor at the end (11).
+    const el = box();
+    el.focus();
+    await act(async () => {
+      fireEvent.keyDown(el, { key: "d" });
+      fireEvent.change(el, { target: { value: "Hello world" } });
+    });
+    await waitFor(() => expect(box().value).toBe("Hello world"));
+    el.setSelectionRange(11, 11);
+
+    // Hold mic.stop() open so the person moves their cursor while the microphone is closing.
+    let resolveMicStop!: () => void;
+    micMock.stop.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveMicStop = resolve;
+        }),
+    );
+
+    const cancelBtn = screen.getByRole("button", { name: "Cancel dictation" });
+    await act(async () => {
+      fireEvent.click(cancelBtn);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Person moves the cursor to offset 3 while the microphone is closing.
+    el.focus();
+    el.setSelectionRange(3, 3);
+    expect(el.selectionStart).toBe(3);
+
+    // Microphone finishes closing and phase transitions to idle: cursor must stay at 3.
+    await act(async () => {
+      resolveMicStop();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect(box().value).toBe("Hello world");
+    expect(box().selectionStart).toBe(3);
+    expect(box().selectionEnd).toBe(3);
   });
 });

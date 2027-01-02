@@ -290,38 +290,41 @@ describe("a use that can't be saved", () => {
     });
   });
 
-  it("gives a Pay per use model no yes that wasn't saved, and says so when one can't be taken back", async () => {
+  it("gives a model of Ollama Cloud's no yes that wasn't saved, and says so when one can't be taken back", async () => {
     await withTempHome(async () => {
-      const router = "my-router:default";
+      const router = "ollama:default";
       const at = "2026-12-01T00:00:00.000Z";
       const by = "operator" as const;
       saveAuthProfileStore(
         {
           version: 1,
           accountYesSince: 1,
-          profiles: { [router]: { type: "api_key", provider: "my-router", key: "fixture-router" } }, // secret-scan-ok -- test fixture
+          profiles: { [router]: { type: "api_key", provider: "ollama", key: "ollama-local" } }, // secret-scan-ok -- test fixture
           accountPlace: { [router]: "routable" },
           ownerBilling: {
-            [router]: { default: { mode: "flat_rate", by, at }, models: { "paid-y": { mode: "pay_per_use", by, at } } },
+            [router]: {
+              default: { mode: "flat_rate", by, at },
+              models: { "paid-y:cloud": { mode: "pay_per_use", by, at } },
+            },
           },
         },
         resolvePlayerOneCodingAgentDir(),
       );
-      const place = () => readAccountPlace(read(), router, "chat", "paid-y");
+      const place = () => readAccountPlace(read(), router, "chat", "paid-y:cloud");
       const notAllowed =
         "Arc couldn't save the account's settings, so this model wasn't allowed. Try again in a moment.";
       const card = {
         kind: "model-allow",
         routingKind: "chat",
-        provider: "my-router",
-        rowKey: "my-router/paid-y",
+        provider: "ollama",
+        rowKey: "ollama/paid-y:cloud",
         label: "Paid Y",
         accounts: [{ profileId: router, label: "My Router", setAt: at }],
       };
       const fromPage = () =>
         page(routingKindListsHandlers, "routing.model.setSwitch", {
           kind: "chat",
-          modelKey: "my-router/paid-y",
+          modelKey: "ollama/paid-y:cloud",
           switch: "always",
           accounts: [{ id: router, setAt: at }],
         });

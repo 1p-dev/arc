@@ -53,6 +53,7 @@ vi.mock("./policy/outside-turn-gate.js", async (importOriginal) => ({
   isOutsideTurnForGate: stubs.isOutsideTurnForGate,
 }));
 
+import { UNTRUSTED_CHAT_NOTICE } from "../../sessions/public-chat.js";
 import { createSearchQueryTool } from "./search-index-tools.js";
 
 const WORKSPACE_HITS = [
@@ -212,5 +213,61 @@ describe("search_query workspace and project scoping", () => {
 
     expect(res.hits.map((h) => h.id)).toEqual(["wf-own", "wf-proj", "job-1"]);
     expect(res.estimatedTotalHits).toBe(3);
+  });
+
+  it("explains client-side and gate timeouts with advice instead of raw transport errors", async () => {
+    const tool = createSearchQueryTool("main", { senderIsOwner: true });
+
+    stubs.querySearchIndex.mockRejectedValueOnce(
+      new Error("search_indexer_timeout: POST /search did not respond within 10000ms"),
+    );
+    const transportTimeout = await tool.execute("call-t1", { q: "deploy status" });
+    expect(transportTimeout).toMatchObject({
+      status: "error",
+      error: "search_query_failed",
+      message: expect.stringMatching(/timed out.*fewer or rarer words/i),
+    });
+
+    const gateTimeout = new Error('timed out (5000ms after admission by gate "search-indexer-read")');
+    gateTimeout.name = "GateTimeoutError";
+    stubs.querySearchIndex.mockRejectedValueOnce(gateTimeout);
+    const gateRes = await tool.execute("call-t2", { q: "deploy status" });
+    expect(gateRes).toMatchObject({
+      status: "error",
+      error: "search_query_failed",
+      message: expect.stringMatching(/timed out.*fewer or rarer words/i),
+    });
+  });
+
+  it("keeps both the untrusted-chat notice and the partial-results notice when both apply", async () => {
+    stubs.querySearchIndex.mockResolvedValueOnce({
+      hits: [
+        {
+          id: "msg-pub-1",
+          type: "session_message",
+          session_key: "agent:support:aa:visitor-1",
+          message_role: "user",
+          public_chat: 1,
+          body: "visitor question about deploy",
+        },
+      ],
+      query: "visitor deploy",
+      processingTimeMs: 300,
+      partial: true,
+    });
+    const tool = createSearchQueryTool("main", { senderIsOwner: true });
+    const res = await tool.execute("call-partial-untrusted", { q: "visitor deploy", publicChats: true });
+
+    expect(stubs.querySearchIndex).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ acceptPartial: true }),
+    );
+    expect(res).toMatchObject({
+      status: "ok",
+      notice: expect.stringContaining(UNTRUSTED_CHAT_NOTICE),
+    });
+    expect(res).toMatchObject({
+      notice: expect.stringMatching(/Partial results: only results with all the words.*wider search ran out of time/i),
+    });
   });
 });

@@ -151,7 +151,7 @@ describe("broadcast fan-out under a burst", () => {
     for (const { socket } of clients) {
       expect(socket.send).toHaveBeenCalledTimes(events);
       // A broadcast never passes the write callback: only a sampled response does.
-      expect(socket.send.mock.calls.every((call) => call.length === 1)).toBe(true);
+      expect(socket.send.mock.calls.flat().some((arg) => typeof arg === "function")).toBe(false);
     }
     expect(perSendUs).toBeLessThan(20);
   });

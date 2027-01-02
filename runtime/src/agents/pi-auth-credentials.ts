@@ -92,7 +92,12 @@ export function piCredentialLeftOut(
  * now, never simply the first stored. An account off in Arc, paused in its router, turned off by the operator,
  * suspended or cooling down is left out, so a provider with no such account has no credential here at all.
  */
-export function resolvePiCredentialMapFromStore(store: AuthProfileStore, now: number = Date.now()): PiCredentialMap {
+export function resolvePiCredentialMapFromStore(
+  store: AuthProfileStore,
+  now: number = Date.now(),
+  /** Accounts behind a switched-off router too: to tell which providers are connected, never for a key to use. */
+  opts: { keepSwitchedOffRouters?: boolean } = {},
+): PiCredentialMap {
   const credentials: PiCredentialMap = {};
   const seen = new Set<string>();
   for (const credential of Object.values(store.profiles)) {
@@ -102,7 +107,12 @@ export function resolvePiCredentialMapFromStore(store: AuthProfileStore, now: nu
     }
     seen.add(provider);
     // A provider's only-when-picked accounts are never the fallback of the one placed for chat.
-    const order = resolveAuthProfileOrder({ store, provider: credential.provider, now });
+    const order = resolveAuthProfileOrder({
+      store,
+      provider: credential.provider,
+      now,
+      ...(opts.keepSwitchedOffRouters ? { keepSwitchedOffRouters: true } : {}),
+    });
     for (const profileId of partitionRoutableProfiles({
       store,
       provider: credential.provider,

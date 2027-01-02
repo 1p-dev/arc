@@ -11,6 +11,7 @@ import {
 } from "../providers/virtual-account-adapter.js";
 import { syncProfilePaidExtraFromUsageSnapshot } from "./paid-extra.js";
 import {
+  accountIsOnFor,
   billingPhraseOfStoredProfile,
   newAccountPlacements,
   readAccountPlace,
@@ -133,6 +134,32 @@ function makeVirtualCodexStore(metadata?: Record<string, string>): AuthProfileSt
     },
   };
 }
+
+describe("a GitHub Copilot account that has not said whether it can bill", () => {
+  const ID = "github-copilot:default";
+  const yes = { by: "operator" as const, at: 1, via: "page" as const, phrase: "in_your_plan" as const };
+
+  it("stays held when its first answer is that it can, for chat and for a use it gained", () => {
+    for (const said of [undefined, "on"] as const) {
+      const store = { ...copilotStore(said), accountYesSince: 1, accountKindPlaces: { [ID]: { places: {} } } };
+      for (const kind of ["chat", "image-description"] as const) {
+        expect(readAccountPlace(store, ID, kind)).toBe("not_routable");
+        expect(accountIsOnFor(store, ID, kind)).toBe(false);
+      }
+    }
+  });
+
+  it.each([
+    ["signed in while it said that it can't", { accountPlace: { [ID]: "routable" as const } }],
+    ["with the operator's yes", { accountYes: { [ID]: { chat: yes } } }],
+  ])("stays on when it was on (%s)", (_name, on) => {
+    for (const said of ["off", "on"] as const) {
+      expect(accountIsOnFor({ ...copilotStore(said), accountYesSince: 1, ...on }, ID, "chat")).toBe(true);
+    }
+    const off = { ...copilotStore("on"), accountYesSince: 1, ...on, accountPlace: { [ID]: "not_routable" as const } };
+    expect(accountIsOnFor(off, ID, "chat")).toBe(false);
+  });
+});
 
 describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost extra')", () => {
   it("accepts both string 'on'/'off' and boolean true/false in credentialDrawsPaidExtra", () => {
@@ -295,10 +322,10 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
     expect(virtualStore.profiles["openai-codex:via:cliproxy:a6"]?.metadata?.paidExtra).toBe("on");
   });
 
-  it("holds a paid-extra sign-in behind one clear Allow (even over flat_rate) and releases after Allow or when disabled", () => {
+  it("goes on using a sign-in that is on when it starts to report paid extra usage, and not one that is off", () => {
     const store = makeVirtualCodexStore({ paidExtra: "on" });
     store.accountYesSince = 1;
-    // Even if operator previously set flat_rate or had an earlier in_your_plan yes, paidExtra wins.
+    // Neither Flat rate nor a yes from before it could bill changes that.
     store.ownerBilling = {
       "openai-codex:via:cliproxy:a6": {
         default: { mode: "flat_rate", by: OWNER_BILLING_BY_OPERATOR, at: "2026-12-01T00:00:00Z" },
@@ -306,73 +333,25 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
     };
     store.accountYes = {
       "openai-codex:via:cliproxy:a6": {
-        chat: {
-          at: NOW - 10_000,
-          phrase: "in_your_plan",
-          by: "operator",
-          via: "page",
-        },
+        chat: { at: NOW - 10_000, phrase: "in_your_plan", by: "operator", via: "page" },
       },
     };
-
-    expect(billingPhraseOfStoredProfile(store, "openai-codex:via:cliproxy:a6")).toBe("plan_can_cost_extra");
-    expect(readAccountPlace(store, "openai-codex:via:cliproxy:a6", "chat")).toBe("not_routable");
-
-    const heldAuto = evaluateAvailability(
-      {
-        kind: "chat",
-        modelRef: { provider: "openai-codex", model: "gpt-5.4" },
-        profileId: "openai-codex:via:cliproxy:a6",
-        caller: "automatic",
-        now: NOW,
-      },
-      { store, providers: [] },
-    );
-    expect(heldAuto.automatic).toBe(false);
-    expect(heldAuto.canBill).toBe(true);
-    expect(heldAuto.billingPhrase).toBe("plan_can_cost_extra");
-    expect(heldAuto.reason).toBe("billing_hold");
-    expect(heldAuto.explanation).toContain("can cost extra");
-
-    const heldOperator = evaluateAvailability(
-      {
-        kind: "chat",
-        modelRef: { provider: "openai-codex", model: "gpt-5.4" },
-        profileId: "openai-codex:via:cliproxy:a6",
-        caller: "operator",
-        now: NOW,
-      },
-      { store, providers: [] },
-    );
-    expect(heldOperator.pickable).toBe(true);
-    expect(heldOperator.reason).toBe("billing_hold");
-
-    // Once the operator grants one clear Allow for plan_can_cost_extra, automatic routing resumes.
-    store.accountYes = {
-      ...store.accountYes,
-      "openai-codex:via:cliproxy:a6": {
-        chat: {
-          at: NOW,
-          phrase: "plan_can_cost_extra",
-          by: "operator",
-          via: "page",
+    const automatic = (asked: AuthProfileStore) =>
+      evaluateAvailability(
+        {
+          kind: "chat",
+          modelRef: { provider: "openai-codex", model: "gpt-5.4" },
+          profileId: "openai-codex:via:cliproxy:a6",
+          caller: "automatic",
+          now: NOW,
         },
-      },
-    };
-    const allowed = evaluateAvailability(
-      {
-        kind: "chat",
-        modelRef: { provider: "openai-codex", model: "gpt-5.4" },
-        profileId: "openai-codex:via:cliproxy:a6",
-        caller: "automatic",
-        now: NOW,
-      },
-      { store, providers: [] },
-    );
-    expect(allowed.automatic).toBe(true);
-    expect(allowed.canBill).toBe(true);
-    expect(allowed.billingPhrase).toBe("plan_can_cost_extra");
-    expect(allowed.reason).toBe("ready");
+        { store: asked, providers: [] },
+      );
+    const on = { automatic: true, canBill: true, billingPhrase: "plan_can_cost_extra", reason: "ready" };
+    expect(automatic(store)).toMatchObject(on);
+    expect(automatic({ ...store, accountYes: undefined })).toMatchObject(on);
+    const off = { ...store, accountPlace: { "openai-codex:via:cliproxy:a6": "not_routable" as const } };
+    expect(automatic(off).automatic).toBe(false);
 
     // When paid extra is later turned off, billing phrase cleanly reverts to in_your_plan (canBill: false).
     store.profiles["openai-codex:via:cliproxy:a6"].metadata = { paidExtra: "off" };
@@ -467,7 +446,7 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
     };
 
     expect(billingPhraseOfStoredProfile(store, "openai-codex:via:cliproxy:a6")).toBe("plan_can_cost_extra");
-    expect(readAccountPlace(store, "openai-codex:via:cliproxy:a6", "chat")).toBe("not_routable");
+    expect(readAccountPlace(store, "openai-codex:via:cliproxy:a6", "chat")).toBe("routable");
     const verdict = evaluateAvailability(
       {
         kind: "chat",
@@ -478,10 +457,10 @@ describe("D-1204: paid extra usage on subscription sign-ins ('Plan, can cost ext
       },
       { store, providers: [] },
     );
-    expect(verdict.automatic).toBe(false);
+    expect(verdict.automatic).toBe(true);
     expect(verdict.canBill).toBe(true);
     expect(verdict.billingPhrase).toBe("plan_can_cost_extra");
-    expect(verdict.reason).toBe("billing_hold");
+    expect(verdict.reason).toBe("ready");
   });
 
   it("keeps Claude extra_usage unreported when is_enabled is absent or non-boolean and blocks mismatched expectedIdentity writes", async () => {

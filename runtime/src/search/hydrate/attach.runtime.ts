@@ -47,6 +47,8 @@ export type AttachContext = {
    * (`ctx.senderIsOwner` at the registration site). Absent is not owner.
    */
   senderIsOwner?: boolean;
+  /** Active run id for turn-scoped policy reads. */
+  runId?: string;
   /** A load into a session other than the caller's (`pins`): refusals speak of that session's runs. */
   forAnotherSession?: boolean;
 };
@@ -80,7 +82,11 @@ export async function attachTools(ctx: AttachContext, names: readonly string[]):
       unknown.push(name);
     }
   }
-  const ceiling = await readAgentToolLoadCeiling(agentId);
+  const ceiling = await readAgentToolLoadCeiling(agentId, {
+    sessionKey,
+    senderIsOwner: ctx.senderIsOwner,
+    runId: ctx.runId,
+  });
   // A toolset naming both teammate tools attaches the one this session takes.
   const spareTeammate = spareTeammateToolOfToolsets(
     fromToolsets,

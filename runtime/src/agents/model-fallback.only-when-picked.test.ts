@@ -11,6 +11,7 @@ import { FailoverError } from "./failover-error.js";
 import { resolveApiKeyForProvider } from "./model-auth.js";
 import { presentTerminalModelFailure } from "./model-fallback-failure.js";
 import { runWithModelFallback } from "./model-fallback.js";
+import { recordAccountModelList, resetAccountModelListsForTests } from "./providers/router-account-lists.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
 import { runInTurnUseScope } from "./turn-use-scope.js";
 
@@ -96,6 +97,7 @@ async function walk(
 describe("a model pick never falls back to an account that is only when picked (T-1207)", () => {
   afterEach(() => {
     resetModelFallbackFixture();
+    resetAccountModelListsForTests();
   });
 
   it("Frank's case: the sign-in off in Arc, the key only when picked: refused, the provider never called", async () => {
@@ -388,6 +390,25 @@ describe("a model pick never falls back to an account that is only when picked (
     expect(run).not.toHaveBeenCalled();
     expect(failure?.presentation?.title).toMatch(/can't answer right now$/);
     expect(failure?.presentation?.message).toContain("its sign-in no longer works");
+    expect(failure?.presentation?.message).not.toContain("Every account");
+  });
+
+  it("a picked account that doesn't offer the model is named on the card, not every account of the provider", async () => {
+    await recordAccountModelList("xai", SIGN_IN, { models: [], fetchedAt: 1 });
+    const bothKept = franksStore({
+      arcUse: {},
+      accountPlace: { [SIGN_IN]: "not_routable", [KEY]: "not_routable" },
+    });
+    const run = vi.fn(async () => "served");
+    const failure = await walk(bothKept, "xai", MODEL, run, SIGN_IN).then(
+      () => undefined,
+      (error: unknown) =>
+        error as { attempts?: Array<{ code?: string }>; presentation?: { title: string; message: string } },
+    );
+    expect(run).not.toHaveBeenCalled();
+    expect(failure?.attempts?.[0]).toMatchObject({ code: "model_not_offered" });
+    expect(failure?.presentation?.title).toMatch(/can't answer right now$/);
+    expect(failure?.presentation?.message).toMatch(/^me@: [^.]*doesn't offer this model on this account\./);
     expect(failure?.presentation?.message).not.toContain("Every account");
   });
 

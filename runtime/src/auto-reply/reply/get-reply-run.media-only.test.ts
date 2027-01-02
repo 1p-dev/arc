@@ -843,4 +843,47 @@ describe("runPreparedReply media-only handling", () => {
     expect(ownerDmCall?.followupRun.run.primaryOperatorTurn).toBe(true);
     expect(participationMock.recordOperatorParticipation).toHaveBeenCalledTimes(1);
   });
+
+  it("restricts system-event draining to session-settings notices when SystemEventDrainFilter is set", async () => {
+    vi.mocked(drainSystemEventsEntry).mockClear();
+    vi.mocked(drainSystemEventsEntry).mockResolvedValue(undefined);
+
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:main",
+        agentId: "main",
+        ctx: {
+          Body: "Read SENTRY.md",
+          RawBody: "Read SENTRY.md",
+          Provider: "heartbeat",
+          SessionOwnerAuthority: true,
+          SystemEventDrainFilter: "session-settings-only",
+          InputProvenance: { kind: "internal_system", sourceChannel: "heartbeat" },
+        },
+        sessionCtx: {
+          Body: "Read SENTRY.md",
+          BodyStripped: "Read SENTRY.md",
+          Provider: "heartbeat",
+          InputProvenance: { kind: "internal_system", sourceChannel: "heartbeat" },
+        },
+      }),
+    );
+
+    const drainParams = vi.mocked(drainSystemEventsEntry).mock.calls.at(-1)?.[0];
+    expect(typeof drainParams?.where).toBe("function");
+    expect(drainParams?.where?.({ text: "Model switched", ts: 1, contextKey: "model:anthropic/claude-opus-4-6" })).toBe(
+      true,
+    );
+    expect(drainParams?.where?.({ text: "Cron: reminder", ts: 2, contextKey: "cron:job-1" })).toBe(false);
+    expect(drainParams?.where?.({ text: "Exec finished", ts: 3 })).toBe(false);
+
+    vi.mocked(drainSystemEventsEntry).mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:main",
+        agentId: "main",
+      }),
+    );
+    expect(vi.mocked(drainSystemEventsEntry).mock.calls.at(-1)?.[0]?.where).toBeUndefined();
+  });
 });

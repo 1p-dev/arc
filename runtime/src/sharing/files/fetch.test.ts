@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { TimeoutError } from "../../infra/timeout.js";
+import { setShareTransportForTests } from "../client.js";
 import { resolveShareOutboxRoot } from "../outbox.js";
 import { listShareSendRows } from "../sends.js";
 import { setShareDocumentStateInTransaction } from "../store-documents.js";
@@ -103,6 +105,20 @@ describe("fetch answers only the last sent bytes (finding 7)", () => {
     expect(world.wire[0]?.url).toContain("/fetch");
     expect(world.wire[0]?.body).toMatchObject({ v: 1, filename: "agreement.md" });
     expect(result).toEqual({ ok: true, delivered: false, reason: "no_sent_copy", lastSentSha256: "a".repeat(64) });
+  });
+
+  it("a timed-out fetch still reports unreachable", async () => {
+    world = await setupShareFilesWorld();
+    setShareTransportForTests(async () => {
+      throw new TimeoutError("fetch member.example", 30_000);
+    });
+    const result = await requestShareFetch({
+      authority: operator,
+      shareId: world.share().shareId,
+      filename: "agreement.md",
+      participantId: MEMBER_ID,
+    });
+    expect(result).toEqual({ ok: true, delivered: false, reason: "unreachable" });
   });
 });
 

@@ -9,6 +9,7 @@ import { APP_WINDOW_FEATURES, appAddress, appWindowHref, isAppProjectId } from "
 import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
+import { useAppNewerVersion } from "./useAppNewerVersion";
 
 /**
  * An app tab's body: one of Arc's own apps beside the chat, live, in the chat's project (the org view's part 1). The
@@ -45,6 +46,7 @@ export function AppTabBody({
     appProjectId === undefined || (chatProject.status === "ready" && chatProject.projectId === appProjectId);
   return (
     <AppTabBodyIn
+      key={`${appProjectId ?? ""}:${tab.source.appName ?? ""}`}
       tab={tab}
       panels={panels}
       sessionKey={sessionKey}
@@ -125,6 +127,7 @@ function AppTabBodyIn({
     [name, openInPanel, panels, tab.id, tab.source.query],
   );
 
+  const { newerVersion, onAppState, clearNewer } = useAppNewerVersion(name, appProjectId, sessionKey, tab.source.workspaceId, tab.reloadAt);
   return (
     <>
       <AppInProject project={project}>
@@ -136,6 +139,9 @@ function AppTabBodyIn({
             appProjectId={appProjectId ?? null}
             chat={appChat ?? null}
             initialQuery={initialQuery}
+            onState={onAppState}
+            newerVersion={newerVersion}
+            onDismissNewerVersion={clearNewer}
             onOpen={(ask, info) =>
               openApp(ask, {
                 onWorkspaceOpen,

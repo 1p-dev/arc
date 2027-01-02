@@ -48,6 +48,24 @@ export function vaultItemName(itemId: string, names: VaultNames): string {
 const FOLD_SOURCE = "fold-source:";
 const MEMORY_ACCOUNT = "memory-account:";
 const MANUAL_FOLD = "manual-fold:";
+const FLOW_PRINCIPAL = "flow:";
+
+/**
+ * Parse a Flowdown flow runtime principal (`flow:<workspaceId>:<flowName>`)
+ * into its workspace id and flow name, or null if not a flow principal.
+ */
+export function parseFlowPrincipalId(
+  principalId: string | undefined,
+): { workspaceId: string; flowName: string } | null {
+  if (!principalId || !principalId.startsWith(FLOW_PRINCIPAL)) return null;
+  const rest = principalId.slice(FLOW_PRINCIPAL.length);
+  const sep = rest.indexOf(":");
+  if (sep <= 0) return null;
+  const workspaceId = rest.slice(0, sep).trim();
+  const flowName = rest.slice(sep + 1).trim();
+  if (!workspaceId || !flowName) return null;
+  return { workspaceId, flowName };
+}
 
 export function foldSourcePrincipal(sourceId: string): string {
   return `${FOLD_SOURCE}${sourceId}`;
@@ -115,6 +133,15 @@ export function vaultParty(actor: VaultActorRef, directory: VaultPrincipalDirect
     case "harness":
       return { name: acpHarnessDisplayName(actor.principalId), scope: scopeLine("Harness agent", projectName), exactId, project };
     case "agent": {
+      const flow = parseFlowPrincipalId(actor.principalId);
+      if (flow) {
+        return {
+          name: flow.flowName,
+          scope: scopeLine("Flow", projectName),
+          exactId: actor.principalId ?? exactId,
+          project,
+        };
+      }
       const agent = directory.agents.find((candidate) => candidate.id === actor.principalId);
       return {
         name: agent?.name || (actor.principalId ? shortVaultId(actor.principalId) : "Unknown agent"),

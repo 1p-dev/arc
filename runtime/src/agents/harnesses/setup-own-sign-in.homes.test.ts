@@ -48,7 +48,7 @@ vi.mock("./sign-in.js", () => ({
       : undefined,
 }));
 
-const { runOwnSignInSetup } = await import("./setup-own-sign-in.js");
+const { DEFAULT_OWN_SIGN_IN_SETUP_DEPS, runOwnSignInSetup } = await import("./setup-own-sign-in.js");
 const { recordMachineSignIn, machineSignInAccountOf, applyMachineSignIn } =
   await import("./machine-sign-in-account.js");
 const { harnessAgentUseRefusal } = await import("../harness-permissions/index.js");
@@ -85,6 +85,7 @@ const storeDeps = {
     return world.store;
   }) as never,
   markCooldown: vi.fn() as never,
+  clearCooldown: vi.fn() as never,
 };
 
 function deps(probe: { signedIn: boolean; email: string | null } | undefined) {
@@ -93,16 +94,17 @@ function deps(probe: { signedIn: boolean; email: string | null } | undefined) {
     account: (target: { nodeId: string; home?: string }) =>
       machineSignInAccountOf(world.store, target, GOOGLE_ANTIGRAVITY_PROVIDER),
     tell: vi.fn(async () => undefined),
-    probeHome: vi.fn(async () => probe),
-    recordProbed: vi.fn(async ({ email, ...params }: { email?: string } & Record<string, unknown>) =>
-      recordMachineSignIn(
-        {
-          ...(params as { provider: string; nodeId: string; home: string; computerName: string }),
-          now: Date.parse(AT),
-          change: { kind: "probed", ...(email ? { email } : {}) },
-        },
-        storeDeps,
-      ),
+    probeHome: vi.fn(async () => (probe ? { readAt: Date.parse(AT), ...probe } : undefined)),
+    recordProbed: vi.fn(
+      async ({ email, readAt, ...params }: { email?: string; readAt: number } & Record<string, unknown>) =>
+        recordMachineSignIn(
+          {
+            ...(params as { provider: string; nodeId: string; home: string; computerName: string }),
+            now: Date.parse(AT),
+            change: { kind: "probed", begunAt: readAt, ...(email ? { email } : {}) },
+          },
+          storeDeps,
+        ),
     ),
   };
 }
@@ -132,7 +134,6 @@ const startRefusal = async () => await harnessAgentUseRefusal({ agentId: "agy2",
 describe("harness_setup's live deps", () => {
   it("probe a sign-in home: the tool gives the gateway's probe, which the setup file itself cannot import", async () => {
     const { HARNESS_SETUP_OWN_SIGN_IN_DEPS } = await import("../tools/harness-setup.js");
-    const { DEFAULT_OWN_SIGN_IN_SETUP_DEPS } = await import("./setup-own-sign-in.js");
     expect(typeof HARNESS_SETUP_OWN_SIGN_IN_DEPS.probeHome).toBe("function");
     expect(DEFAULT_OWN_SIGN_IN_SETUP_DEPS.probeHome).toBeUndefined();
   });
@@ -190,6 +191,45 @@ describe("harness_setup records a sign-in home's account", () => {
     // The computer's own account is not touched.
     expect(world.store.profiles[OWN_ID]).toMatchObject({ status: "signed-in" });
     expect(world.store.profiles[OWN_ID]).not.toHaveProperty("home");
+  });
+
+  it("takes no stored answer for a sign-in made after it was read, in this setup or the next", async () => {
+    const readAt = Date.parse(AT);
+    const marks = () => world.store.profiles[HOME_ID]?.metadata;
+    const live = (email: string, at: number) => ({
+      ...deps(undefined),
+      probeHome: async () => ({ signedIn: true, email, readAt: at }),
+      recordProbed: async (params: Parameters<typeof DEFAULT_OWN_SIGN_IN_SETUP_DEPS.recordProbed>[0]) => {
+        const { email: seen, readAt: begunAt, ...rest } = params;
+        const change = { kind: "probed" as const, begunAt, ...(seen ? { email: seen } : {}) };
+        return await recordMachineSignIn({ ...rest, now: begunAt + 40_000, change }, storeDeps);
+      },
+      tell: async ({ nodeId, home, told }: { nodeId: string; home?: string; told: object }) =>
+        await recordMachineSignIn(
+          {
+            provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+            nodeId,
+            ...(home ? { home } : {}),
+            now: readAt + 30_000,
+            change: { kind: "told", ...told },
+          },
+          storeDeps,
+        ),
+    });
+    const run = (d: ReturnType<typeof live>, told?: { status: "signed-in" }) =>
+      runOwnSignInSetup({ harness: HARNESSES.antigravity, row: row(HOME), ...(told ? { told } : {}), deps: d });
+
+    // The read shows one account; another is signed in by hand; setup is told, on the stored answer.
+    await run(live("one@example.test", readAt)); // pii-ok
+    await run(live("one@example.test", readAt), { status: "signed-in" }); // pii-ok
+    expect(marks()?.signInUnreadSince).toBe(String(readAt + 30_000));
+    await run(live("one@example.test", readAt)); // pii-ok
+    expect(marks()?.signInUnreadSince).toBe(String(readAt + 30_000));
+
+    // A read made since says who it is: another account, for the operator to confirm.
+    await run(live("two@example.test", readAt + 61_000)); // pii-ok
+    expect(marks()).not.toHaveProperty("signInUnreadSince");
+    expect(marks()?.identityDriftAt).toBeDefined();
   });
 
   it("starts the home's switch on when the computer's own sign-in is on", async () => {

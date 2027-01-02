@@ -1,7 +1,9 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import { inboxHoldableRowSql } from "../agents/session-input/inbox-held.js";
 import type { HarnessId } from "../canon/harnesses/index.js";
 import { agentScopeCondition } from "../chat-catalog/agent-scope.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { ARC_APP_SOURCE_CHANNEL, PLATFORM_CALLER_SOURCE_CHANNEL } from "../sessions/remote-author.js";
 import { CHAT_KINDS, type ChatKind } from "../sessions/session-kind.js";
 import { type SessionRoom, sessionRoomOf } from "../sessions/session-room.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
@@ -271,6 +273,19 @@ function folderCteValues(options: SidebarChatListOptions): SQLInputValue[] {
  */
 const CHAT_SORT_AT = "COALESCE(chat.lastTextAt, chat.updatedAt)";
 
+/** SQL predicate over `session_input_queue` matching a person's waiting message (composer, hosted owner, or Inbox). */
+export function personWaitingQueueRowSql(alias: string): string {
+  return `((${alias}.composer_item = 1 AND ${alias}.item_kind = 'message'
+    AND COALESCE(json_extract(${alias}.payload_json, '$.input.inputProvenance.sourceChannel'), '') <> '${PLATFORM_CALLER_SOURCE_CHANNEL}'
+    AND NOT (COALESCE(json_extract(${alias}.payload_json, '$.input.inputProvenance.sourceChannel'), '') = '${ARC_APP_SOURCE_CHANNEL}'
+      AND COALESCE(json_extract(${alias}.payload_json, '$.input.inputProvenance.origin'), '') <> 'operator'))
+    OR (${alias}.composer_item = 0 AND ${alias}.input_kind = 'user'
+      AND COALESCE(json_extract(${alias}.payload_json, '$.input.inputProvenance.kind'), '') = 'external_user'
+      AND COALESCE(json_extract(${alias}.payload_json, '$.input.inputProvenance.localAuthor.kind'), '') = 'owner'
+      AND json_extract(${alias}.payload_json, '$.delivery') IS NULL)
+    OR ${inboxHoldableRowSql(alias)})`;
+}
+
 export function commonQueryParts(
   options: SidebarChatListOptions,
   includeUnreadFilter: boolean,
@@ -289,7 +304,13 @@ export function commonQueryParts(
     "chat.isArchived = 0",
     ...(options.pinnedOnly
       ? ["chat.isPinned = 1"]
-      : [...(includePinned ? [] : ["chat.isPinned = 0"]), "chat.messageCount >= 1"]),
+      : [
+          ...(includePinned ? [] : ["chat.isPinned = 0"]),
+          `(chat.messageCount >= 1 OR EXISTS (
+            SELECT 1 FROM session_input_queue queued
+             WHERE queued.session_key = chat.sessionKey AND ${personWaitingQueueRowSql("queued")}
+          ))`,
+        ]),
   ];
   const values: SQLInputValue[] = [CHAT_TRASH_TYPE];
 

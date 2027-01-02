@@ -2,6 +2,7 @@ import { supportsOwnerBillingProvider } from "../../agents/auth-profiles/owner-b
 import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import { billingPhraseOfAccount, storedAccountIdsOf, storedAccountProvider } from "../../agents/model-billing.js";
+import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { type BillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 
@@ -63,7 +64,8 @@ function splitRef(ref: string | undefined): { provider: string; model: string } 
  * Leaning to "can bill" is the rule's own: the answer that can bill is the one never to be wrong the other way.
  *
  * The model: the one the chat shows for that provider (the fallback serving, the pin, the row's model), else the one
- * it last ran. A router or custom connection's row names it, since its billing can differ per model; without a model
+ * it last ran. A key that a vendor and its coding plan share bills by that model's provider, so the row is that
+ * provider's, whichever of the two the key is stored under. A router or custom connection's row names it, since its billing can differ per model; without a model
  * it gives no row. Empty when the row names no account; fail-open, as the rest of the activity read.
  */
 export function chatAccountBilling(
@@ -84,11 +86,13 @@ export function chatAccountBilling(
     ].filter((ref) => ref !== null);
     const next = entry.authProfileOverride?.trim();
     const ran = last?.authProfileId?.trim();
+    const sameKey = (a: string | undefined, b: string): boolean =>
+      a !== undefined && normalizeProviderIdForAuth(a) === normalizeProviderIdForAuth(b);
     const providers: string[] = [];
     for (const id of [next, ran]) {
-      const provider = id ? storedAccountProvider(id) : undefined;
-      if (provider && !providers.includes(provider)) {
-        providers.push(provider);
+      const stored = id ? storedAccountProvider(id) : undefined;
+      if (stored && !providers.some((provider) => sameKey(stored, provider))) {
+        providers.push(models.find((ref) => sameKey(ref.provider, stored))?.provider ?? stored);
       }
     }
     const rows: ChatAccountBilling[] = [];
@@ -99,12 +103,12 @@ export function chatAccountBilling(
         continue;
       }
       const accounts: string[] = [];
-      if (next && storedAccountProvider(next) === provider) {
+      if (next && sameKey(storedAccountProvider(next), provider)) {
         accounts.push(
           ...(usable(next) ? [next] : storedAccountIdsOf(provider).filter((id) => id !== next && usable(id))),
         );
       }
-      if (ran && storedAccountProvider(ran) === provider) {
+      if (ran && sameKey(storedAccountProvider(ran), provider)) {
         accounts.push(ran);
       }
       const phrases = accounts

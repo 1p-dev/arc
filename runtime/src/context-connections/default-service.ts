@@ -284,7 +284,12 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
       // registry id, with the ref, title and description every output gives it.
       return listMemorySpaces().map((space) => {
         const card = memorySpaceCard(space);
-        const shown = { name: card.title, description: card.description, ...(card.ref ? { ref: card.ref } : {}) };
+        const shown = {
+          name: card.title,
+          description: card.description,
+          ...(card.ref ? { ref: card.ref } : {}),
+          ...(card.repository ? { repository: card.repository } : {}),
+        };
         return space.kind === "instance"
           ? {
               id: space.id,

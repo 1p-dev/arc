@@ -7,7 +7,11 @@
  */
 
 import { appCannotApproveLimitReset, appResolverName } from "../../apps/permissions/index.js";
-import type { PermissionRequestKind, PermissionRequestStatus } from "../../canon/permission-requests.js";
+import {
+  PERMISSION_REQUEST_STATUSES,
+  type PermissionRequestKind,
+  type PermissionRequestStatus,
+} from "../../canon/permission-requests.js";
 import { EXEC_APPROVAL_APP_CANNOT_APPROVE_MESSAGE } from "../../infra/exec-approval-reply.js";
 import {
   getPermissionRequest,
@@ -19,7 +23,7 @@ import { isOperatorChatConnection } from "../operator-chat-connection.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
-const STATUSES = new Set<PermissionRequestStatus>(["pending", "approved", "denied", "expired"]);
+const STATUSES = new Set<PermissionRequestStatus>(PERMISSION_REQUEST_STATUSES);
 // Account routing-use, billing, model, pool, and memory-account cards require direct operator approval in Arc, never through an app.
 const OPERATOR_ONLY_APPROVAL_KINDS = new Set<PermissionRequestKind>([
   "account-place",

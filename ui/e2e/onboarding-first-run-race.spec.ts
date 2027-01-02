@@ -280,8 +280,8 @@ test.describe("fresh-install welcome waits for usable route (T-1212)", () => {
 
       await form.getByRole("button", { name: /Save provider/i }).click();
 
-      // Wait for the Used for last step ("CLIProxyAPI is added") and click "Use automatically".
-      await expect(dialog.getByText(/CLIProxyAPI is added/i)).toBeVisible({ timeout: 30_000 });
+      // Wait for the Used for last step ("CLIProxyAPI (<router address>) is added") and click "Use automatically".
+      await expect(dialog.getByText(/CLIProxyAPI( \(.+\))? is added/i)).toBeVisible({ timeout: 30_000 });
       const navBeforeConfirm = await page.evaluate(() => performance.getEntriesByType("navigation").length);
       await dialog.getByRole("button", { name: /Use automatically/i }).click();
 

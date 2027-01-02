@@ -8,6 +8,7 @@ import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 // with the names.
 
 vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [],
   useConnectedModels: () => ({ models: [] }),
 }));
 

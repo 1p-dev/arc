@@ -155,6 +155,7 @@ export type EngramPendingWork = {
   inboxFiles: number;
   pendingKeys: string[];
   hasZoneWork: boolean;
+  cleanupHasContent?: boolean;
   /** Optional per-file inbox sizes captured by the pending walk, for byte-bounded admission. */
   inboxEntries?: EngramPendingInboxEntry[];
   /** Total pending inbox count before batch admission trimmed the run's set. */
@@ -242,9 +243,9 @@ export type EngramSleepCompletionInput = {
   error?: string;
 };
 
-export type EngramSleepCompletionResult = {
+export type EngramSleepCompletionResult = EngramSleepCompletionRetryFields & {
   slug: string;
-  status: "completed" | "partial" | "faulted" | "rejected";
+  status: "completed" | "partial" | "faulted" | "rejected" | "retry";
   pendingBefore: number;
   pendingAfter: number | null;
   message: string;
@@ -651,4 +652,8 @@ export type EngramCoordinatorSnapshot = {
   lastScanAt: number | null;
   nextScanAt: number | null;
   memorySpaces: EngramPage<EngramMemorySpaceSnapshot>;
+};
+
+type EngramSleepCompletionRetryFields = {
+  remainingInboxPaths?: string[];
 };

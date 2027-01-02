@@ -16,6 +16,10 @@
   var REREAD_MS = 60000;
   /** After this long on a reading state, tell the person it can take a minute or two. */
   var SLOW_MS = 6000;
+  /** How long a timed-out read keeps asking (joining gateway singleFlight) before giving up. */
+  var WAIT_MAX_MS = 300000;
+  /** Cap on consecutive timeout retries so fast synthetic timeouts can never spin. */
+  var WAIT_MAX_TRIES = 10;
 
   /** In-flight `arc.records.list` promises keyed by gateway and canonical params so tabs share one read. */
   var inFlight = new WeakMap();
@@ -40,7 +44,7 @@
     return [params.repo || "", params.division || "", params.text || "", params.open === undefined ? "" : String(params.open)].join("\u0000");
   }
 
-  /** Shared reader loop: keeps answer in hand, shows slow line after SLOW_MS, never loops on failure. */
+  /** Shared reader loop: keeps answer in hand, shows slow line after SLOW_MS, retries timeouts up to WAIT_MAX_MS. */
   function createLoop(ctx, isShown, onRead, spec) {
     var root = null;
     var state = spec.initial();
@@ -49,6 +53,8 @@
     var busy = false;
     var again = false;
     var at = 0;
+    var waitStart = 0;
+    var tries = 0;
     var slowTimer = null;
     function clearSlow() {
       if (slowTimer) window.clearTimeout(slowTimer);
@@ -71,10 +77,13 @@
       dropHeld();
       again = false;
       at = 0;
+      waitStart = 0;
+      tries = 0;
       if (spec.onArc) spec.onArc();
       clearSlow();
     }
-    function read(force) {
+    function read(force, continuing) {
+      var retry = continuing === true;
       var gw = ctx.gw();
       var chat = ctx.chat();
       if (!gw || !chat || !root) return;
@@ -82,24 +91,30 @@
         if (force) again = true;
         return;
       }
-      if (!force && state.phase !== "none" && Date.now() - at < REREAD_MS) return;
+      var now = Date.now();
+      if (!force && state.phase !== "none" && now - at < REREAD_MS) return;
       busy = true;
-      at = Date.now();
+      at = now;
+      if (!retry) {
+        waitStart = now;
+        tries = 0;
+      }
+      tries += 1;
       var mine = root;
       var token = spec.prepare ? spec.prepare(chat) : null;
       syncScope();
-      if (state.phase === "none" || (force && state.phase !== "ok")) {
+      if (!retry && (state.phase === "none" || (force && state.phase !== "ok"))) {
         state = spec.reading(held, false);
         onRead();
       }
       clearSlow();
-      if (state.phase === "reading") {
+      if (state.phase === "reading" && !state.slow) {
         slowTimer = window.setTimeout(function () {
           slowTimer = null;
           if (!busy || mine !== root || state.phase !== "reading") return;
           state = spec.reading(held, true);
           onRead();
-        }, SLOW_MS);
+        }, Math.max(0, SLOW_MS - (Date.now() - waitStart)));
       }
       spec.run(gw, chat, token).then(function (next) {
         busy = false;
@@ -110,6 +125,11 @@
           if (isShown()) read(true);
           return;
         }
+        if (next.phase === "unavailable" && next.code === "timeout" && isShown() && tries < WAIT_MAX_TRIES && Date.now() - waitStart < WAIT_MAX_MS) {
+          again = false;
+          read(true, true);
+          return;
+        }
         if (next.phase === "ok") {
           held = next;
           heldToken = token;
@@ -118,6 +138,9 @@
           dropHeld();
           at = Date.now();
           state = next;
+        } else if (next.phase === "unavailable" && next.code === "timeout" && !isShown()) {
+          at = 0;
+          state = held || spec.initial();
         } else {
           at = Date.now();
           state = held && spec.keepOnFail ? spec.keepOnFail(held, next) : next;
@@ -209,5 +232,5 @@
     });
   }
 
-  window.ArcLiveRecordsRead = Object.freeze({ reader: reader, journalReader: journalReader, requestList: requestList, LIMIT: LIMIT, REREAD_MS: REREAD_MS, SLOW_MS: SLOW_MS, JOURNAL_DAYS: JOURNAL_DAYS });
+  window.ArcLiveRecordsRead = Object.freeze({ reader: reader, journalReader: journalReader, requestList: requestList, LIMIT: LIMIT, REREAD_MS: REREAD_MS, SLOW_MS: SLOW_MS, WAIT_MAX_MS: WAIT_MAX_MS, JOURNAL_DAYS: JOURNAL_DAYS });
 })();

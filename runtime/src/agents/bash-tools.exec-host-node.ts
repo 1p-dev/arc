@@ -23,14 +23,19 @@ import {
   buildExecApprovalTurnSourceContext,
   registerExecApprovalRequestForHostOrThrow,
 } from "./bash-tools.exec-approval-request.js";
-import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
+import { executeNodeShellCommand, shellSessionKeyFor } from "./bash-tools.exec-host-node-shell.js";
 import { nodeHostUnavailableRefusal } from "./bash-tools.exec-host-routing.js";
 import * as execHostShared from "./bash-tools.exec-host-shared.js";
 import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import { isSidekickShellNode, resolveExecNodeSelection } from "./bash-tools.exec-node-select.js";
+import { lastSeenNodeShell } from "./bash-tools.exec-node-shell-busy.js";
+import { normalizeNodeShellName } from "./bash-tools.exec-node-shell-contract.js";
 import { untilStopped } from "./bash-tools.exec-node-shell-stop.js";
 import { createApprovalSlug } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
+import { runRemoteDeleteGate } from "./exec-confirm/remote-delete.js";
+import { buildConfirmRequiredResult } from "./exec-confirm/result.js";
+import { maskableSecrets } from "./tool-result-mask/secrets.js";
 import { callGatewayTool } from "./tools/gateway.js";
 import { listNodes } from "./tools/nodes-utils.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
@@ -67,6 +72,8 @@ export type ExecuteNodeHostCommandParams = {
   scopeKey?: string;
   /** Set when the env parameter carries a Vault reference; only a Sidekick node may. */
   envVaultRefusal?: string | null;
+  /** Set when the env parameter carries a run_notice reference; only a Sidekick node may. */
+  envRunNoticeRefusal?: string | null;
   sessionKey?: string;
   turnSourceChannel?: string;
   turnSourceTo?: string;
@@ -89,6 +96,9 @@ export type ExecuteNodeHostCommandParams = {
    * card that expires unanswered (`ExecToolDefaults.attended`).
    */
   attended?: boolean;
+  /** The run a confirm token is bound to, and the agent's confirmation of a recursive forced delete. */
+  runId?: string;
+  confirm?: { token: string; reason: string };
   /** Host the policy resolves to, named in a refusal as the way to run anyway. */
   configuredHost: ExecHost;
   /** The tool call's own signal: a Stop ends the wait for the computer. */
@@ -138,7 +148,27 @@ export async function executeNodeHostCommand(
   }
   const nodeInfo = selection.node;
   const nodeId = nodeInfo.nodeId;
-  if (isSidekickShellNode(nodeInfo)) {
+  // A recursive forced delete asks the agent to confirm once, as on Arc's own machine. This is after the computer is
+  // found, so one that is offline answers as before, and the token holds this computer's id.
+  const sidekick = isSidekickShellNode(nodeInfo);
+  const seen = sidekick ? lastSeenNodeShell(nodeId, shellSessionKeyFor(params)) : undefined;
+  const deleteGate = runRemoteDeleteGate({
+    command: params.command,
+    computer: nodeId,
+    shell: sidekick ? (normalizeNodeShellName(params.requestedShell) ?? seen?.shell) : undefined,
+    platform: nodeInfo.platform,
+    workdir: params.requestedWorkdir ?? seen?.cwd,
+    sessionKey: params.sessionKey ?? "",
+    runId: params.runId ?? "",
+    ...(params.confirm ? { presented: params.confirm } : {}),
+  });
+  if (deleteGate.kind === "refused") {
+    throw new PlatformRefusalError(deleteGate.message);
+  }
+  if (deleteGate.kind === "required") {
+    return buildConfirmRequiredResult(deleteGate.payload);
+  }
+  if (sidekick) {
     // A Sidekick computer runs commands in a shell that lives across calls,
     // so it takes its own path end to end; `system.run` below is untouched.
     return await executeNodeShellCommand({
@@ -159,6 +189,7 @@ export async function executeNodeHostCommand(
       agentId: params.agentId,
       notifyOnExit: params.notifyOnExit,
       ...(params.origin ? { origin: params.origin } : {}),
+      storedValues: (await maskableSecrets()).map((secret) => secret.value),
       warnings: params.warnings,
       ...(params.signal ? { signal: params.signal } : {}),
     });
@@ -167,6 +198,9 @@ export async function executeNodeHostCommand(
     // Only a computer that substitutes values itself may take a reference in
     // `env`; a node host would pass the placeholder through verbatim.
     throw new PlatformRefusalError(params.envVaultRefusal);
+  }
+  if (params.envRunNoticeRefusal) {
+    throw new PlatformRefusalError(params.envRunNoticeRefusal);
   }
   const supportsSystemRun = Array.isArray(nodeInfo?.commands) ? nodeInfo?.commands?.includes("system.run") : false;
   if (!supportsSystemRun) {
@@ -179,6 +213,7 @@ export async function executeNodeHostCommand(
     {
       nodeId,
       command: "system.run.prepare",
+      timeoutMs: 15_000,
       params: {
         command: argv,
         rawCommand: params.command,
@@ -390,10 +425,12 @@ export async function executeNodeHostCommand(
       ...requestArgs,
       register: registerNodeApproval,
     });
+    await maskableSecrets();
     const followupTarget = execHostShared.buildExecApprovalFollowupTarget({
       approvalId,
       command: params.command,
       host: "node",
+      origin: params.origin,
       sessionKey: params.notifySessionKey,
       turnSourceChannel: params.turnSourceChannel,
       turnSourceTo: params.turnSourceTo,
@@ -479,7 +516,6 @@ export async function executeNodeHostCommand(
         const combined = [payload.stdout, payload.stderr, payload.error].filter(Boolean).join("\n");
         // Nothing keeps a system.run payload for paging, so a cut says the
         // rest is gone rather than naming a log that does not exist (#791).
-        const output = renderApprovedRunOutput({ text: combined });
         const exitCode = payload.exitCode ?? undefined;
         await execHostShared.sendExecApprovalFollowupResult(
           followupTarget,
@@ -487,17 +523,18 @@ export async function executeNodeHostCommand(
             ? {
                 status: "failed",
                 reason: payload.timedOut ? "timeout" : "non-zero-exit",
-                output: output || undefined,
+                output: combined || undefined,
                 exitCode,
                 timedOut: payload.timedOut,
                 grant,
               }
             : {
                 status: "completed",
-                output: output || undefined,
+                output: combined || undefined,
                 exitCode,
                 grant,
               },
+          (text) => renderApprovedRunOutput({ text }),
         );
       } catch {
         await execHostShared.sendExecApprovalFollowupResult(followupTarget, {
@@ -538,12 +575,14 @@ export async function executeNodeHostCommand(
   const errorText = typeof payloadObj.error === "string" ? payloadObj.error : "";
   const success = typeof payloadObj.success === "boolean" ? payloadObj.success : false;
   const exitCode = typeof payloadObj.exitCode === "number" ? payloadObj.exitCode : null;
+  const warningText = params.warnings.join("\n").trim();
   return {
     content: [
       {
         type: "text",
         text: stdout || stderr || errorText || "",
       },
+      ...(warningText ? [{ type: "text" as const, text: warningText }] : []),
     ],
     details: {
       status: success ? "completed" : "failed",

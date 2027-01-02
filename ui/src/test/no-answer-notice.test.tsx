@@ -6,17 +6,30 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-  request: vi.fn(),
-  methods: ["chat.answerFailed"] as string[],
-  pick: vi.fn(),
-}));
+const state = vi.hoisted(() => {
+  const request = vi.fn();
+  return {
+    request,
+    gateway: {
+      status: "disconnected",
+      request,
+      on: vi.fn(() => vi.fn()),
+      onStatus: vi.fn(() => vi.fn()),
+    },
+    methods: ["chat.answerFailed"] as string[],
+    pick: vi.fn(),
+  };
+});
 
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({ request: state.request }),
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: state.gateway.status }),
   useFeatures: () => ({ methods: state.methods, events: [] }),
 }));
-vi.mock("@/monitors/hooks", () => ({ useConnectedModels: () => ({ models: [] }) }));
+vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [],
+  useConnectedModels: () => ({ models: [] }),
+}));
 vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModelOptional: () => ({}),
   useChatModelSendRef: () => ({ current: vi.fn() }),
@@ -251,6 +264,11 @@ describe("the card of a turn no account could answer", () => {
     draw({ ...failure, title: "No model is selected" });
     expect(screen.getByText("No model is picked for this chat")).toBeInTheDocument();
     expect(screen.getByText("The message that failed stays unanswered.")).toBeInTheDocument();
+    cleanup();
+
+    draw({ ...failure, title: "Every chat account is off in Arc" });
+    expect(screen.getByText("Every chat account is switched off in Arc")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Accounts & Pools" })).toBeInTheDocument();
   });
 
   it("draws a failure without the new facts in the same shape, its old advice in Details", () => {

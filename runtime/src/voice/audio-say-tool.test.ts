@@ -20,6 +20,11 @@ import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { placeKindRows } from "../test-utils/kind-lists.js";
+import {
+  type OpenAIRealtimeTtsParams,
+  setOpenAIRealtimeTtsTransportForTest,
+  wrapPcm24kMonoWav,
+} from "../tts/openai-realtime-tts.js";
 import { installFixtureVoiceProviderAs } from "./voice-models.test-support.js";
 
 // The models come from the real catalogue by purpose: each voice provider's
@@ -82,15 +87,23 @@ async function run(
   return JSON.parse(result.content[0].text) as Record<string, unknown>;
 }
 
+let openaiRealtimeMock: ReturnType<typeof vi.fn<(params: OpenAIRealtimeTtsParams) => Promise<Buffer>>>;
+
 function stubFetch(body = Buffer.alloc(2048, 7), init: ResponseInit = { status: 200 }) {
   const fetchMock = vi.fn(async (_url: string, _opts?: RequestInit) => new Response(body, init));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
 
+afterEach(() => {
+  setOpenAIRealtimeTtsTransportForTest(undefined);
+});
+
 beforeEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  openaiRealtimeMock = vi.fn(async (_params: OpenAIRealtimeTtsParams) => Buffer.alloc(2048, 7));
+  setOpenAIRealtimeTtsTransportForTest({ synthesize: openaiRealtimeMock });
   manager.getAgentWorkspaceIdSync.mockReturnValue("ws-agent");
   ws.requireWorkspaceAccess.mockResolvedValue({
     workspace: { id: "ws-agent", localPath: "/workspaces/main" },
@@ -508,7 +521,9 @@ describe("the voice settings it sends and echoes", () => {
     const fetchMock = stubFetch();
     credentials.connectedVoiceProviders.mockReturnValue(["openai"]);
     const result = await run({ text: "hi", stability: 0.5 });
-    expect(sentBody(fetchMock)).not.toHaveProperty("voice_settings");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(openaiRealtimeMock).toHaveBeenCalledTimes(1);
+    expect(openaiRealtimeMock.mock.calls[0][0]).not.toHaveProperty("voice_settings");
     expect(result).not.toHaveProperty("voiceSettings");
   });
 });
@@ -660,19 +675,69 @@ describe("the provider requests", () => {
     });
   });
 
-  it("calls OpenAI with a bearer token and asks for mp3", async () => {
+  it("calls OpenAI over Realtime WebSocket on the same OpenAI key and asks for mp3", async () => {
     const fetchMock = stubFetch();
     credentials.connectedVoiceProviders.mockReturnValue(["openai"]);
     await run({ text: "hello there", voiceId: "nova" });
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://api.openai.com/v1/audio/speech");
-    const headers = init!.headers as Record<string, string>;
-    expect(headers.Authorization).toBe("Bearer provider-key");
-    expect(JSON.parse(textFromUnknown(init!.body))).toEqual({
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(openaiRealtimeMock).toHaveBeenCalledWith({
+      text: "hello there",
+      apiKey: "provider-key", // secret-scan-ok: inert fixture
       model: reply("openai"),
       voice: "nova",
-      input: "hello there",
-      response_format: "mp3",
+      responseFormat: "mp3",
+      timeoutMs: 30_000,
+    });
+  });
+
+  it("keeps custom OpenAI endpoints on HTTP /audio/speech", async () => {
+    const fetchMock = stubFetch();
+    credentials.connectedVoiceProviders.mockReturnValue(["openai"]);
+    credentials.resolveVoiceConnection.mockResolvedValue({
+      provider: "openai",
+      profileId: "openai:default",
+      apiKey: "custom-openai-key", // secret-scan-ok: inert fixture
+      baseUrl: "http://my-server:9000/v1",
+    });
+    await run({ text: "hello kokoro", voiceId: "nova" });
+    expect(openaiRealtimeMock).not.toHaveBeenCalled();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://my-server:9000/v1/audio/speech");
+    const headers = init!.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer custom-openai-key");
+  });
+
+  it("saves a .wav clip and stays on OpenAI without failing over when OpenAI returns WAV fallback", async () => {
+    const fetchMock = stubFetch();
+    credentials.connectedVoiceProviders.mockReturnValue(["openai", "elevenlabs"]);
+    const wavBytes = wrapPcm24kMonoWav(Buffer.alloc(96_000, 1));
+    openaiRealtimeMock.mockResolvedValueOnce(wavBytes);
+    files.writeWorkspaceFileFromBuffer.mockResolvedValueOnce({
+      path: "audio/greeting.wav",
+      size: wavBytes.byteLength,
+      modifiedAt: "2026-08-29T00:00:00.000Z",
+    });
+    const result = await run({ text: "hello without ffmpeg", filename: "greeting.mp3" });
+    expect(result).toMatchObject({
+      provider: "openai",
+      path: "audio/greeting.wav",
+      approxSeconds: 2,
+      workspaceUrl: "workspace://ws-agent/audio/greeting.wav",
+    });
+    expect(result.notice).toBeUndefined();
+    expect(files.writeWorkspaceFileFromBuffer.mock.calls[0][1]).toBe("audio/greeting.wav");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("formats OpenAI Realtime timeouts with the call timeout budget", async () => {
+    credentials.connectedVoiceProviders.mockReturnValue(["openai"]);
+    const abortErr = new Error("OpenAI Realtime TTS timed out");
+    abortErr.name = "AbortError";
+    openaiRealtimeMock.mockRejectedValueOnce(abortErr);
+    expect(await run({ text: "hi" })).toMatchObject({
+      error: "tts_failed",
+      message: "OpenAI TTS timed out after 30 s.",
+      provider: "openai",
     });
   });
 
@@ -931,15 +996,20 @@ describe("one list for the providers it speaks on (routable model lists plan, ph
     credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai"]);
   });
 
-  /** A fetch that answers by host: a provider's failure, or the clip. */
+  /** Stubs ElevenLabs HTTP and OpenAI Realtime: each fails when listed in `failing`. */
   function stubProviders(failing: Array<"openai" | "elevenlabs"> = []) {
-    const fetchMock = vi.fn(async (url: string) => {
-      const provider = url.includes("elevenlabs") ? "elevenlabs" : "openai";
-      return failing.includes(provider)
+    const fetchMock = vi.fn(async () =>
+      failing.includes("elevenlabs")
         ? new Response(JSON.stringify({ error: { message: "quota exceeded" } }), { status: 429 })
-        : new Response(Buffer.alloc(2048, 7), { status: 200 });
-    });
+        : new Response(Buffer.alloc(2048, 7), { status: 200 }),
+    );
     vi.stubGlobal("fetch", fetchMock);
+    openaiRealtimeMock.mockImplementation(async () => {
+      if (failing.includes("openai")) {
+        throw new Error("OpenAI Realtime TTS failed: quota exceeded");
+      }
+      return Buffer.alloc(2048, 7);
+    });
     return fetchMock;
   }
 
@@ -982,7 +1052,8 @@ describe("one list for the providers it speaks on (routable model lists plan, ph
     expect(String(result.notice)).toContain("Spoken on ElevenLabs, not on OpenAI (its request failed)");
     // The provider's own message is for the failure answer, never for a notice.
     expect(String(result.notice)).not.toContain("quota exceeded");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(openaiRealtimeMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("answers with the first provider's own failure when every row fails", async () => {
@@ -1016,7 +1087,8 @@ describe("one list for the providers it speaks on (routable model lists plan, ph
   it("keeps a voice or a model the call names on the first row: it belongs to one provider", async () => {
     const fetchMock = stubProviders(["openai"]);
     expect(await run({ text: "hi", voiceId: "nova" })).toMatchObject({ error: "tts_failed", provider: "openai" });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(openaiRealtimeMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("names the list when no provider it renders on is left in it", async () => {

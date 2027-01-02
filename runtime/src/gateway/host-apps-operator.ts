@@ -13,6 +13,7 @@
  * throws to the extension, and no message holds a key value.
  */
 
+import { createHash } from "node:crypto";
 import { getProvider } from "../agents/providers/store.js";
 import {
   ensureOperatorHostApp,
@@ -20,8 +21,11 @@ import {
   removeOperatorHostApp,
 } from "../agents/tools/host-site.js";
 import { executeConnectRouterAsOperator } from "../agents/tools/providers-connect-router.js";
+import { getVaultManagedOidcClientSecretRevision } from "../canon/platform-oidc-custody-state.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type {
+  HostAppInstanceTokenParams,
+  HostAppInstanceTokenResult,
   HostAppOperatorCommonCode,
   HostAppOperatorRefusal,
   HostAppRouterDisconnectResult,
@@ -30,6 +34,19 @@ import type {
 import { operatorExtensionCallerId } from "../plugins/operator-callers.js";
 import { deleteOperatorSecret, generateOperatorSecret, isOperatorSecretOwnedBy } from "../vault/operator-secrets.js";
 import { registerPlatformCallerCheckerFor } from "./platform-caller.js";
+import {
+  PLAYER_ONE_OIDC_CLIENT_ID_ENV,
+  PLAYER_ONE_OIDC_CLIENT_SECRET_ENV,
+  PLAYER_ONE_OIDC_ISSUER_ENV,
+} from "./player-one-auth-service.js";
+import {
+  createInstanceTokenGrantCache,
+  createOidcInstanceTokenFetcher,
+  isOidcClientCredentialsRefusal,
+  resolvePlayerOneInstanceOidcClientStatusWithVault,
+  type PlayerOneInstanceOidcClientResolution,
+  type PlayerOneInstanceTokenGrantCache,
+} from "./player-one-instance-token.js";
 import { isCliProxyProviderRecord, readRouterPanelMeta } from "./router-panel/config.js";
 import {
   disconnectGate,
@@ -51,7 +68,15 @@ export type HostAppsOperatorDeps = {
   ownsItem?: (pluginId: string, itemId: string) => Promise<boolean | "unavailable">;
   /** What removing the provider would leave empty (pools, account orders); the real check by default. */
   leavesEmpty?: (provider: string) => Promise<ReturnType<typeof removalLeavesEmptyRefusal>>;
+  /** Optional test seam for resolving the instance OIDC client when minting service tokens. */
+  resolveInstanceOidcClient?: () => Promise<PlayerOneInstanceOidcClientResolution>;
+  /** Optional test seam for OIDC token endpoint fetch. */
+  instanceTokenFetch?: typeof fetch;
+  now?: () => number;
 };
+
+const MAX_AUDIENCE_CHARS = 128;
+const AUDIENCE_INVALID_CHAR_RE = /[\p{Cc}\p{Cf}\s]/u;
 
 async function liveLeavesEmpty(provider: string): Promise<ReturnType<typeof removalLeavesEmptyRefusal>> {
   let going: string[];
@@ -175,6 +200,120 @@ export async function disconnectRouterAsOperatorFor(
 
 /** The bridge `installPlayerOneHttpRoutes` registers. */
 export function createHostAppsOperatorBridge(deps: HostAppsOperatorDeps = {}): HostAppsOperatorBridge {
+  const tokenCaches = new Map<
+    string,
+    {
+      clientKey: string;
+      issuer: string;
+      clientId: string;
+      envSecret: string | null;
+      revision: number;
+      getToken: PlayerOneInstanceTokenGrantCache;
+    }
+  >();
+
+  const mintInstanceServiceTokenFor = async (
+    params?: HostAppInstanceTokenParams,
+  ): Promise<HostAppInstanceTokenResult> => {
+    if (params !== undefined && (typeof params !== "object" || params === null || Array.isArray(params))) {
+      return { ok: false, code: "invalid_params", message: "params must be an object when provided." };
+    }
+    let audience: string | null = null;
+    if (params?.audience !== undefined && params?.audience !== null) {
+      if (
+        typeof params.audience !== "string" ||
+        params.audience.trim().length === 0 ||
+        params.audience.length > MAX_AUDIENCE_CHARS ||
+        AUDIENCE_INVALID_CHAR_RE.test(params.audience)
+      ) {
+        return { ok: false, code: "invalid_params", message: "audience must be a non-empty token string or null." };
+      }
+      audience = params.audience.trim();
+    }
+    if (params?.forceRefresh !== undefined && typeof params.forceRefresh !== "boolean") {
+      return { ok: false, code: "invalid_params", message: "forceRefresh must be a boolean when provided." };
+    }
+    const audienceKey = audience ?? "";
+    const envIssuer = process.env[PLAYER_ONE_OIDC_ISSUER_ENV]?.trim() || "";
+    const envClientId = process.env[PLAYER_ONE_OIDC_CLIENT_ID_ENV]?.trim() || "";
+    const envSecret = process.env[PLAYER_ONE_OIDC_CLIENT_SECRET_ENV]?.trim() || null; // secret-scan-ok: env lookup
+    const revision = getVaultManagedOidcClientSecretRevision();
+    const cachedEntry = tokenCaches.get(audienceKey);
+    if (
+      !deps.resolveInstanceOidcClient &&
+      params?.forceRefresh !== true &&
+      cachedEntry &&
+      cachedEntry.issuer === envIssuer &&
+      cachedEntry.clientId === envClientId &&
+      cachedEntry.envSecret === envSecret &&
+      cachedEntry.revision === revision
+    ) {
+      const valid = cachedEntry.getToken.peekValid();
+      if (valid) {
+        return { ok: true, accessToken: valid.accessToken, expiresAtMs: valid.expiresAtMs };
+      }
+    }
+    const resolved = await (
+      deps.resolveInstanceOidcClient ?? (() => resolvePlayerOneInstanceOidcClientStatusWithVault())
+    )();
+    if (resolved.status === "not-configured") {
+      tokenCaches.delete(audienceKey);
+      return { ok: false, code: "not_configured", message: "Instance OIDC credentials are not configured." };
+    }
+    if (resolved.status === "vault-unavailable") {
+      return {
+        ok: false,
+        code: "token_unavailable",
+        message: "Instance OIDC credentials are temporarily unavailable.",
+      };
+    }
+    const client = resolved.client;
+    const secretDigest = createHash("sha256").update(client.clientSecret, "utf8").digest("hex");
+    const clientKey = `${client.issuer}\0${client.clientId}\0${secretDigest}`;
+    let entry = tokenCaches.get(audienceKey);
+    if (!entry || entry.clientKey !== clientKey) {
+      entry = {
+        clientKey,
+        issuer: client.issuer,
+        clientId: client.clientId,
+        envSecret,
+        revision,
+        getToken: createInstanceTokenGrantCache({
+          requestGrant: createOidcInstanceTokenFetcher(client, {
+            audience,
+            label: audience ?? "platform",
+            fetchImpl: deps.instanceTokenFetch,
+          }),
+          now: deps.now,
+        }),
+      };
+      tokenCaches.set(audienceKey, entry);
+    } else {
+      entry.envSecret = envSecret;
+      entry.revision = revision;
+    }
+    try {
+      const token = await entry.getToken({ forceRefresh: params?.forceRefresh === true });
+      if (!token?.accessToken) {
+        return { ok: false, code: "token_unavailable", message: "Instance service token could not be minted." };
+      }
+      return { ok: true, accessToken: token.accessToken, expiresAtMs: token.expiresAtMs };
+    } catch (error) {
+      if (isOidcClientCredentialsRefusal(error)) {
+        return {
+          ok: false,
+          code: "credentials_refused",
+          message: "Instance OIDC credentials were refused by the auth server.",
+        };
+      }
+      return {
+        ok: false,
+        code: "token_unavailable",
+        message: "Instance service token could not be minted right now.",
+      };
+    }
+  };
+
   return {
     ensureHostApp: async (caller, spec) => {
       const pluginId = operatorExtensionCallerId(caller);
@@ -248,6 +387,17 @@ export function createHostAppsOperatorBridge(deps: HostAppsOperatorDeps = {}): H
         return operatorOnly();
       }
       return registerPlatformCallerCheckerFor(pluginId, checker);
+    },
+    mintInstanceServiceToken: async (caller, params) => {
+      const pluginId = operatorExtensionCallerId(caller);
+      if (!pluginId) {
+        return operatorOnly();
+      }
+      try {
+        return await mintInstanceServiceTokenFor(params);
+      } catch (error) {
+        return unavailable("mintInstanceServiceToken", error);
+      }
     },
   };
 }

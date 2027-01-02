@@ -370,4 +370,143 @@ describe("node-role bootstrap from a Player One login", () => {
       started.envSnapshot.restore();
     }
   });
+
+  test("records signInMethod, bounded clientVersion and derived surface across initial pair, device-token reconnect, disconnect and re-sign-in", async () => {
+    const service = await createAuthService();
+    setProcessPlayerOneAuthServiceForTest(service);
+    const started = await startServerWithClient("secret");
+    const extPath = identityPathFor("browser-ext-prov");
+    const extId = loadOrCreateDeviceIdentity(extPath);
+    const deskPath = identityPathFor("desktop-prov");
+    const deskId = loadOrCreateDeviceIdentity(deskPath);
+    const sockets: WebSocket[] = [];
+
+    try {
+      // 1. Browser extension initial connect with extension-address bootstrap token and dirty version string.
+      const initialToken = await service.issueBootstrapToken("node", extId.deviceId, {
+        userId: "seed-user",
+        signInMethod: "extension-address",
+      });
+      const ws1 = await openWs(started.port);
+      sockets.push(ws1);
+      const res1 = await connectReq(ws1, {
+        skipDefaultAuth: true,
+        bootstrapToken: initialToken ?? "", // secret-scan-ok: test bootstrap token
+        role: "node",
+        scopes: [],
+        caps: ["sidekick.surface:browser", "sidekick.mode:off"],
+        commands: ["browser.proxy"],
+        client: {
+          ...NODE_CLIENT,
+          displayName: "Brave on Windows",
+          deviceFamily: "browser",
+          version: `1.0.9\u202E\u0000\n ${"x".repeat(80)}`,
+        },
+        deviceIdentityPath: extPath,
+      });
+      expect(res1.ok).toBe(true);
+      const paired1 = await getPairedDevice(extId.deviceId);
+      expect(paired1?.signInMethod).toBe("extension-address");
+      expect(paired1?.surface).toBe("browser");
+      expect(paired1?.clientVersion).toHaveLength(64);
+      expect(paired1?.clientVersion?.startsWith("1.0.9 xxx")).toBe(true);
+      const deviceToken = paired1?.tokens?.node?.token ?? ""; // secret-scan-ok: test device token
+      expect(deviceToken).toBeTruthy();
+
+      ws1.close();
+      // 2. Upgraded extension reconnects with its existing deviceToken: version updates, signInMethod stays.
+      const ws2 = await openWs(started.port);
+      sockets.push(ws2);
+      const res2 = await connectReq(ws2, {
+        skipDefaultAuth: true,
+        deviceToken,
+        role: "node",
+        scopes: [],
+        caps: ["sidekick.surface:browser", "sidekick.mode:off"],
+        commands: ["browser.proxy"],
+        client: {
+          ...NODE_CLIENT,
+          displayName: "Brave on Windows",
+          deviceFamily: "browser",
+          version: "1.1.0",
+        },
+        deviceIdentityPath: extPath,
+      });
+      expect(res2.ok).toBe(true);
+      const paired2 = await getPairedDevice(extId.deviceId);
+      expect(paired2?.signInMethod).toBe("extension-address");
+      expect(paired2?.surface).toBe("browser");
+      expect(paired2?.clientVersion).toBe("1.1.0");
+
+      ws2.close();
+      // 3. Re-signing in with a fresh extension-page bootstrap token updates signInMethod on the same paired device.
+      const refreshToken = await service.issueBootstrapToken("node", extId.deviceId, {
+        userId: "seed-user",
+        signInMethod: "extension-page",
+      });
+      const ws3 = await openWs(started.port);
+      sockets.push(ws3);
+      const res3 = await connectReq(ws3, {
+        skipDefaultAuth: true,
+        bootstrapToken: refreshToken ?? "", // secret-scan-ok: test bootstrap token
+        role: "node",
+        scopes: [],
+        caps: ["sidekick.surface:browser", "sidekick.mode:off"],
+        commands: ["browser.proxy"],
+        client: {
+          ...NODE_CLIENT,
+          displayName: "Brave on Windows",
+          deviceFamily: "browser",
+          version: "1.1.0",
+        },
+        deviceIdentityPath: extPath,
+      });
+      expect(res3.ok).toBe(true);
+      const paired3 = await getPairedDevice(extId.deviceId);
+      expect(paired3?.signInMethod).toBe("extension-page");
+      expect(paired3?.surface).toBe("browser");
+      expect(paired3?.clientVersion).toBe("1.1.0");
+
+      // 4. Desktop node records surface "computer" and keeps version & surface after disconnect.
+      const deskToken = await service.issueBootstrapToken("node", deskId.deviceId, {
+        userId: "seed-user",
+        signInMethod: "loopback",
+      });
+      const wsDesk = await openWs(started.port);
+      sockets.push(wsDesk);
+      const resDesk = await connectReq(wsDesk, {
+        skipDefaultAuth: true,
+        bootstrapToken: deskToken ?? "",
+        role: "node",
+        scopes: [],
+        commands: ["shell.run"],
+        client: {
+          ...NODE_CLIENT,
+          displayName: "Studio PC",
+          deviceFamily: "desktop",
+          version: "1.4.3",
+        },
+        deviceIdentityPath: deskPath,
+      });
+      expect(resDesk.ok).toBe(true);
+      wsDesk.close();
+      const deadline = Date.now() + 5_000;
+      while ((await getPairedDevice(deskId.deviceId))?.lastDisconnectedAtMs === undefined) {
+        expect(Date.now()).toBeLessThan(deadline);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      const deskAfter = await getPairedDevice(deskId.deviceId);
+      expect(deskAfter?.signInMethod).toBe("loopback");
+      expect(deskAfter?.surface).toBe("computer");
+      expect(deskAfter?.clientVersion).toBe("1.4.3");
+    } finally {
+      setProcessPlayerOneAuthServiceForTest(undefined);
+      for (const socket of sockets) {
+        socket.close();
+      }
+      started.ws.close();
+      await started.server.close();
+      started.envSnapshot.restore();
+    }
+  });
 });

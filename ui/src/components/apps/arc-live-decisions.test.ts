@@ -670,7 +670,7 @@ describe("Decisions while the filed decisions are read", () => {
     expect(gw.request).toHaveBeenCalled();
   });
 
-  it("updates the slow line after 6 s, stops looping on a 30 s timeout during a 114 s gateway stall, and recovers on Try again", async () => {
+  it("keeps saying Still reading across 30 s timeouts until the gateway answers, and stops retrying when leaving the tab", async () => {
     let settledCalls = 0;
     let shouldSucceed = false;
     const gw = start(
@@ -697,48 +697,136 @@ describe("Decisions while the filed decisions are read", () => {
     await settle();
     expect(note().textContent).toBe("Still reading the decisions. This can take a minute or two.");
 
-    // A forced read arrives while still in flight (tab revisit) and arc.changed events keep arriving.
-    await openTab("tasks");
-    await openTab("decisions");
-    await asked(gw);
-    expect(settledCalls).toBe(1);
-
-    // At 30 s the request times out: must show the failure + Try again, and NOT immediately fire another read.
-    vi.advanceTimersByTime(23_600);
+    // At 30 s the first read times out: asks again and keeps saying "Still reading…", no Try again yet.
+    vi.advanceTimersByTime(24_000);
     await settle();
-    expect(settledCalls).toBe(1);
-    expect([note().hidden, note().textContent]).toEqual([false, "The decisions couldn't be read just now."]);
+    expect(settledCalls).toBe(2);
+    expect([note().hidden, note().textContent]).toEqual([false, "Still reading the decisions. This can take a minute or two."]);
     const retry = panel().querySelector(".rc-retry") as HTMLButtonElement;
     expect(retry).toBeTruthy();
-    expect([retry.hidden, retry.textContent]).toEqual([false, "Try again"]);
-    expect(emptyLine()).toBe("");
-    expect(settledRows()).toEqual([]);
+    expect(retry.hidden).toBe(true);
 
-    // Arc updates during the next 50 s must not hammer the gateway before the ordinary once-a-minute read.
-    vi.advanceTimersByTime(50_000);
-    await asked(gw);
-    expect(settledCalls).toBe(1);
-
-    // After the full 60 s wait, the ordinary once-a-minute read tries again once (and still does not loop on timeout).
-    vi.advanceTimersByTime(10_000);
-    await asked(gw);
-    expect(settledCalls).toBe(2);
-    vi.advanceTimersByTime(30_000);
-    await settle();
-    expect(settledCalls).toBe(2);
-    expect(retry.hidden).toBe(false);
-
-    // Clicking Try again retries right away and shows the decisions once the gateway answers.
+    // At 60 s the second read times out: asks a third time, which answers and shows the decisions.
     shouldSucceed = true;
-    retry.click();
+    vi.advanceTimersByTime(30_000);
     await settle();
     expect(settledCalls).toBe(3);
     expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
     expect(retry.hidden).toBe(true);
     expect(note().hidden).toBe(true);
+
+    // Leaving the Decisions tab stops retrying when an in-flight read times out, and returning keeps the held list and reads again.
+    shouldSucceed = false;
+    vi.advanceTimersByTime(60_000);
+    await asked(gw);
+    expect(settledCalls).toBe(4);
+    await openTab("tasks");
+    vi.advanceTimersByTime(30_000);
+    await settle();
+    expect(settledCalls).toBe(4);
+    await openTab("decisions");
+    expect(settledCalls).toBe(5);
+    expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
+    expect(note().hidden).toBe(true);
+    expect(retry.hidden).toBe(true);
   });
 
-  it("keeps decisions on screen when a 60 s re-read times out and while Try again reads, and removes them on refused", async () => {
+  it("does not show an error if a read times out while the tab is hidden, and reads again on return", async () => {
+    let settledCalls = 0;
+    let shouldSucceed = false;
+    start(
+      fakeGateway({
+        records: (params) => {
+          if (params.open === false) settledCalls += 1;
+          if (shouldSucceed) return asFeed(params, { ok: true, payload: { ok: true, items: DECISIONS, truncated: false } });
+          return new Promise((resolve) => {
+            window.setTimeout(() => {
+              resolve({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+            }, 30_000);
+          });
+        },
+        journal,
+      }),
+    );
+    await settle();
+    await openTab("decisions");
+    expect(settledCalls).toBe(1);
+
+    // Leave Decisions while the first read is still in flight; it times out at 30 s while hidden.
+    await openTab("tasks");
+    vi.advanceTimersByTime(30_000);
+    await settle();
+    expect(settledCalls).toBe(1);
+    expect(note().hidden).toBe(true);
+
+    // Return within a minute: starts reading again right away (no failure line) and shows rows once it answers.
+    await openTab("decisions");
+    expect(settledCalls).toBe(2);
+    expect([note().hidden, note().textContent]).toEqual([false, "Reading the filed decisions…"]);
+    const retry = panel().querySelector(".rc-retry") as HTMLButtonElement;
+    expect(retry.hidden).toBe(true);
+
+    shouldSucceed = true;
+    vi.advanceTimersByTime(30_000);
+    await settle();
+    expect(settledCalls).toBe(3);
+    expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
+  });
+
+  it("stops waiting after 5 minutes of timeouts with Try again, and shows a refusal at once", async () => {
+    let settledCalls = 0;
+    let mode: "timeout" | "refused" = "timeout";
+    start(
+      fakeGateway({
+        records: (params) => {
+          if (params.open === false) settledCalls += 1;
+          if (mode === "refused") return { ok: true, payload: { ok: false, code: "no_record_repo", message: "No record repo" } };
+          return new Promise((resolve) => {
+            window.setTimeout(() => {
+              resolve({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+            }, 30_000);
+          });
+        },
+        journal,
+      }),
+    );
+    await settle();
+    await openTab("decisions");
+    expect(settledCalls).toBe(1);
+
+    // Nine 30 s timeouts (270 s elapsed): keeps asking and keeps showing the slow reading line.
+    for (let i = 0; i < 9; i += 1) {
+      vi.advanceTimersByTime(30_000);
+      await settle();
+    }
+    expect(settledCalls).toBe(10);
+    const retry = panel().querySelector(".rc-retry") as HTMLButtonElement;
+    expect([note().hidden, note().textContent]).toEqual([false, "Still reading the decisions. This can take a minute or two."]);
+    expect(retry.hidden).toBe(true);
+
+    // Tenth timeout hits 5 minutes (300 s): gives up with Try again and sends no further read.
+    vi.advanceTimersByTime(30_000);
+    await settle();
+    expect(settledCalls).toBe(10);
+    expect([note().hidden, note().textContent]).toEqual([false, "The decisions couldn't be read just now."]);
+    expect([retry.hidden, retry.textContent]).toEqual([false, "Try again"]);
+    expect(emptyLine()).toBe("");
+    expect(settledRows()).toEqual([]);
+
+    vi.advanceTimersByTime(30_000);
+    await settle();
+    expect(settledCalls).toBe(10);
+
+    // A refusal on retry shows at once without looping.
+    mode = "refused";
+    retry.click();
+    await settle();
+    expect(settledCalls).toBe(11);
+    expect(note().textContent).toContain("no record repo");
+    expect(retry.hidden).toBe(true);
+  });
+
+  it("keeps decisions on screen when a 60 s re-read fails and while Try again reads, and removes them on refused", async () => {
     const pending: Array<{ params: Record<string, unknown>; resolve: (value: unknown) => void }> = [];
     const gw = start(
       fakeGateway({
@@ -758,12 +846,12 @@ describe("Decisions while the filed decisions are read", () => {
     await settle();
     expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
 
-    // 60 s re-read times out: rows stay on screen with the failure line and Try again above them.
+    // 60 s re-read fails: rows stay on screen with the failure line and Try again above them.
     vi.advanceTimersByTime(60_000);
     await asked(gw);
     expect(pending.length).toBeGreaterThan(0);
     while (pending.length) {
-      pending.shift()!.resolve({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+      pending.shift()!.resolve({ ok: false, error: { code: "connection_lost", message: "Connection closed" } });
     }
     await settle();
     expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
@@ -802,7 +890,7 @@ describe("Decisions while the filed decisions are read", () => {
       fakeGateway({
         records: (params) => {
           if (params.repo === company.repo && failCompany) {
-            return Promise.resolve({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+            return Promise.resolve({ ok: false, error: { code: "connection_lost", message: "Connection closed" } });
           }
           return Promise.resolve(asFeed(params, { ok: true, payload: { ok: true, items: [...arcItems, ...companyItems], truncated: false } }));
         },

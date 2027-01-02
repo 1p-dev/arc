@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { FailoverError } from "../agents/failover-error.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
 import { countWords, listLength, readAccountTestResponse } from "../agents/providers/account-test/http.js";
 import type { ProviderAccess } from "../agents/providers/provider-access.js";
+import { getVaultManagedOidcClientSecretRevision } from "../canon/platform-oidc-custody-state.js";
 import {
   PLAYER_ONE_VOICE_MODELS_AUDIENCE,
   PLAYER_ONE_VOICE_PROFILE_ID,
@@ -12,9 +14,14 @@ import {
 } from "../canon/player-one-voice.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import {
+  PLAYER_ONE_OIDC_CLIENT_ID_ENV,
+  PLAYER_ONE_OIDC_CLIENT_SECRET_ENV,
+  PLAYER_ONE_OIDC_ISSUER_ENV,
+} from "../gateway/player-one-auth-service.js";
+import {
   createInstanceTokenSource,
   createOidcInstanceTokenFetcher,
-  resolvePlayerOneInstanceOidcClient,
+  resolvePlayerOneInstanceOidcClientWithVault,
   type PlayerOneInstanceTokenSource,
 } from "../gateway/player-one-instance-token.js";
 import { formatErrorMessage } from "../infra/errors.js";
@@ -45,6 +52,10 @@ export type PlayerOneVoiceProxyOptions = {
 
 let cachedModelsToken: {
   key: string;
+  issuer: string;
+  clientId: string;
+  envSecret: string | null;
+  revision: number;
   fetchImpl?: typeof fetch;
   now?: () => number;
   source: PlayerOneInstanceTokenSource;
@@ -129,23 +140,43 @@ export function recordPlayerOneVoiceProxyRateLimit(
   return retryAfterMs;
 }
 
-function resolveModelsTokenSource(options: PlayerOneVoiceProxyOptions = {}): PlayerOneInstanceTokenSource | null {
+async function resolveModelsTokenSource(
+  options: PlayerOneVoiceProxyOptions = {},
+): Promise<PlayerOneInstanceTokenSource | null> {
   if (options.tokenSource) {
     return options.tokenSource;
   }
   const env = options.env ?? process.env;
-  const client = resolvePlayerOneInstanceOidcClient(env);
+  const now = options.now ?? Date.now;
+  const envIssuer = env[PLAYER_ONE_OIDC_ISSUER_ENV]?.trim() || "";
+  const envClientId = env[PLAYER_ONE_OIDC_CLIENT_ID_ENV]?.trim() || "";
+  const envSecret = env[PLAYER_ONE_OIDC_CLIENT_SECRET_ENV]?.trim() || null; // secret-scan-ok: env lookup
+  const revision = getVaultManagedOidcClientSecretRevision();
+  if (
+    cachedModelsToken &&
+    cachedModelsToken.issuer === envIssuer &&
+    cachedModelsToken.clientId === envClientId &&
+    cachedModelsToken.envSecret === envSecret &&
+    cachedModelsToken.revision === revision &&
+    cachedModelsToken.fetchImpl === options.fetchImpl &&
+    cachedModelsToken.now === now
+  ) {
+    return cachedModelsToken.source;
+  }
+  const client = await resolvePlayerOneInstanceOidcClientWithVault(env);
   if (!client) {
     return null;
   }
-  const now = options.now ?? Date.now;
-  const key = `${client.issuer}\0${client.clientId}\0${client.clientSecret}`; // secret-scan-ok: in-memory cache key only
+  const secretDigest = createHash("sha256").update(client.clientSecret, "utf8").digest("hex");
+  const key = `${client.issuer}\0${client.clientId}\0${secretDigest}`;
   if (
     cachedModelsToken &&
     cachedModelsToken.key === key &&
     cachedModelsToken.fetchImpl === options.fetchImpl &&
     cachedModelsToken.now === now
   ) {
+    cachedModelsToken.envSecret = envSecret;
+    cachedModelsToken.revision = revision;
     return cachedModelsToken.source;
   }
   const source = createInstanceTokenSource({
@@ -156,7 +187,16 @@ function resolveModelsTokenSource(options: PlayerOneVoiceProxyOptions = {}): Pla
     }),
     now,
   });
-  cachedModelsToken = { key, fetchImpl: options.fetchImpl, now, source };
+  cachedModelsToken = {
+    key,
+    issuer: client.issuer,
+    clientId: client.clientId,
+    envSecret,
+    revision,
+    fetchImpl: options.fetchImpl,
+    now,
+    source,
+  };
   return source;
 }
 
@@ -175,7 +215,7 @@ export async function resolvePlayerOneVoiceProxyBearer(
   if (!proxy.ok) {
     throw new Error(proxy.error);
   }
-  const source = resolveModelsTokenSource(options);
+  const source = await resolveModelsTokenSource(options);
   if (!source) {
     throw new Error(MISSING_OIDC_CREDENTIALS_ERROR);
   }

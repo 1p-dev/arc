@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayClient } from "./client";
+import { isSignedOut, saveConfig } from "./settings";
 import type { GatewayConfig, HelloPayload } from "./types";
 
 const identityMocks = vi.hoisted(() => ({
@@ -8,6 +9,7 @@ const identityMocks = vi.hoisted(() => ({
   clearAllDeviceTokens: vi.fn(),
   clearDeviceIdentity: vi.fn(),
   saveDeviceTokenStore: vi.fn(),
+  storedDeviceId: vi.fn(() => "dev-1"),
 }));
 
 vi.mock("./device-identity", () => ({
@@ -32,6 +34,7 @@ vi.mock("./device-identity", () => ({
     identityMocks.deviceToken = null;
   },
   clearDeviceIdentity: identityMocks.clearDeviceIdentity,
+  storedDeviceId: identityMocks.storedDeviceId,
 }));
 
 class FakeSocket {
@@ -208,6 +211,7 @@ describe("GatewayClient parallel device-token connect and bootstrap fallback", (
   it("wipes identity and credentials immediately on DEVICE_REVOKED without retrying", async () => {
     const client = new GatewayClient();
     clients.push(client);
+    saveConfig({ ...STALE_CONFIG, sidecarUrl: "https://gw.example.test" });
     client.connect(STALE_CONFIG, { awaitBootstrapConfig: async () => FRESH_CONFIG });
 
     const firstSocket = FakeSocket.all[0];
@@ -228,6 +232,24 @@ describe("GatewayClient parallel device-token connect and bootstrap fallback", (
     expect(identityMocks.clearDeviceIdentity).toHaveBeenCalledTimes(1);
     expect(FakeSocket.all).toHaveLength(1);
     expect(client.status).toBe("pairing-required");
+    // As after a person's own sign-out.
+    expect(isSignedOut()).toBe(true);
+  });
+
+  it("does not take a removed device for the sign-out of a person who has signed in since, as a new device", async () => {
+    const client = new GatewayClient();
+    clients.push(client);
+    client.connect(STALE_CONFIG);
+    const socket = FakeSocket.all[0];
+    await challenge(socket);
+    saveConfig({ ...FRESH_CONFIG, sidecarUrl: "https://gw.example.test" });
+    identityMocks.storedDeviceId.mockReturnValueOnce("dev-2");
+    sessionStorage.setItem("uc-draft:ui_market:1", "typed on the removed device");
+    socket.onclose?.({ code: 1008, reason: "device removed" });
+    expect(client.status).toBe("pairing-required");
+    expect(isSignedOut()).toBe(false);
+    // This page's own typing goes all the same.
+    expect(sessionStorage.getItem("uc-draft:ui_market:1")).toBeNull();
   });
 
   it("updates config in place without reconnecting when URL is unchanged, and reconnects when URL changes", async () => {

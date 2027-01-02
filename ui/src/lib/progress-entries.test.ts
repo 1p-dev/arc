@@ -387,29 +387,29 @@ describe("labels", () => {
     expect(contextSearchHint({ brief: "line one\n\nline two" })).toBe("line one line two");
   });
 
-  describe("masks keys in the thing a step names, before it is shortened", () => {
+  describe("leaves keys as they are in the thing a step names, only shortened to its row", () => {
     const key = ["ghp", "a1B2c3D4e5F6".repeat(3)].join("_");
     const long = "x ".repeat(30);
+    const row = (text: string) => `${text.slice(0, 79)}…`;
 
     it.each([
-      ["a command", "exec", { command: `deploy ${key} now` }, "Running command · deploy ****** now"],
-      ["a command longer than the row", "exec", { command: `deploy ${long}${key}` }, `Running command · deploy ${long}******`],
-      ["a flag's value in a device's command", "nodes", { action: "run", command: ["deploy", "--token", "sample-value-1"] }, "--token ******"],
-      ["a search", "web_search", { query: `${long}${key}` }, `Searching the web · ${long}******`],
-      ["a memory search", "context_search", { brief: `${long}${key}` }, `Searching memory · ${long}******`],
-      ["a page", "web_fetch", { url: `https://example.com/${key}` }, "Fetching page · example.com/******"],
-      ["a file", "read", { path: `/srv/sample/${key}` }, "Reading file · ******"],
+      ["a command", "exec", { command: `deploy ${key} now` }, `Running command · deploy ${key} now`],
+      ["a command longer than the row", "exec", { command: `deploy ${long}${key}` }, `Running command · ${row(`deploy ${long}${key}`)}`],
+      ["a flag's value in a device's command", "nodes", { action: "run", command: ["deploy", "--token", "sample-value-1"] }, "--token sample-value-1"],
+      ["a search", "web_search", { query: `${long}${key}` }, `Searching the web · ${row(`${long}${key}`)}`],
+      ["a memory search", "context_search", { brief: `${long}${key}` }, `Searching memory · ${row(`${long}${key}`)}`],
+      ["a page", "web_fetch", { url: `https://example.com/${key}` }, `Fetching page · example.com/${key}`],
+      ["a file", "read", { path: `/srv/sample/${key}` }, `Reading file · ${key}`],
     ])("%s", (_what, tool, args, shown) => {
-      const label = toolEntryLabel(tool, args);
-      expect(label).toContain(shown);
-      expect(label).not.toContain("ghp_");
-      expect(label).not.toContain("sample-value-1");
+      expect(toolEntryLabel(tool, args)).toContain(shown);
     });
 
+    // A thought is one plain line: its markdown marks go, `_` among them.
+    const plainKey = "a1B2c3D4e5F6".repeat(3);
     it.each([
-      ["a thought", `I'll use ${key} next`, "I'll use ****** next"],
-      ["a thought with the key in bold", `Use **${key}** here`, "Use ****** here"],
-      ["a thought longer than the line", `${"x ".repeat(60)}${key}`, `${"x ".repeat(60)}******`],
+      ["a thought", `I'll use ${plainKey} next`, `I'll use ${plainKey} next`],
+      ["a thought with the key in bold", `Use **${plainKey}** here`, `Use ${plainKey} here`],
+      ["a thought longer than the line", `${"x ".repeat(60)}${plainKey}`, `${"x ".repeat(60)}${plainKey.slice(0, 19)}…`],
     ])("%s", (_what, text, shown) => {
       expect(latestReasoningLine(text)).toBe(shown);
     });
@@ -417,7 +417,7 @@ describe("labels", () => {
     it("a thought with a key over several lines", () => {
       const kind = ["PRIVATE", "KEY"].join(" ");
       const block = [`-----BEGIN ${kind}-----`, "aB3dE5gH7".repeat(7), "cD4fG6hJ8".repeat(7), `-----END ${kind}-----`].join("\n");
-      expect(latestReasoningLine(`This is the one:\n${block}`)).toBe("******");
+      expect(latestReasoningLine(`This is the one:\n${block}`)).toBe(`-----END ${kind}-----`);
     });
 
     it("the agent's own notes, finished and arriving, with every other word kept", () => {
@@ -425,13 +425,13 @@ describe("labels", () => {
         [{ type: "text", text: `[*] Checking the shop's **opening hours**\n[*] Trying ${key} first\n[*] Now with ${key}` }],
         { isRunning: true },
       ).map((entry) => entry.label);
-      expect(labels.slice(0, 3)).toEqual(["Checking the shop's **opening hours**", "Trying ****** first", "Now with ******"]);
+      expect(labels.slice(0, 3)).toEqual(["Checking the shop's **opening hours**", `Trying ${key} first`, `Now with ${key}`]);
     });
 
     it("and leaves the call itself as it was", () => {
       const args = { command: `deploy ${key} now` };
       const [entry] = buildProgressEntries([{ type: "tool-call", toolCallId: "t1", toolName: "exec", args, result: "ok" }], { isRunning: false });
-      expect(entry.hint?.text).toBe("deploy ****** now");
+      expect(entry.hint?.text).toBe(`deploy ${key} now`);
       expect(entry.tool?.args).toEqual(args);
     });
   });

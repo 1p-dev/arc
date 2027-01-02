@@ -36,8 +36,6 @@ export const INSTANCE_BOUND_CONFIG_PATHS: readonly string[] = [
   "meta",
   // This instance's onboarding state.
   "wizard",
-  // The update channel, which the platform sets.
-  "update",
   // This machine's network discovery and hosts.
   "discovery",
   "canvasHost",

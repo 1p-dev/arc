@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearPlayerOneMigrationMarkersIntroducedAfter, type PlayerOneMigration } from "../migrations/index.js";
+import { STARTER_CHATS_PREFS_KEY } from "../ui-prefs/starter-chats.js";
 import {
   RESTORE_OUTCOME_PATH,
   RESTORE_PROGRESS_TABLE,
@@ -425,6 +426,118 @@ describe("applyPendingRestore", () => {
     expect(outcome?.failedSteps.map((step) => step.index)).toEqual([0]);
     expect(outcome?.failedSteps[0].error).toContain("passes through a link");
     expect(existsSync(join(outside, "logo.txt"))).toBe(false);
+  });
+
+  it("clears target starter-chat state on an older full restore that has no ui_preferences step at all", async () => {
+    const db = databases["1p.db"];
+    db.prepare("INSERT INTO ui_preferences VALUES (?, ?, ?)").run(
+      STARTER_CHATS_PREFS_KEY,
+      JSON.stringify({ v: 1, enabled: true, used: [], dismissed: false }),
+      "2026-12-26T00:00:00.000Z",
+    );
+    const noPrefsJournal = journal({
+      steps: journal().steps.filter((step) => !(step.kind === "insertRows" && step.table === "ui_preferences")),
+    });
+    stage(noPrefsJournal);
+    const outcome = await applyPendingRestore(options());
+    expect(outcome?.ok).toBe(true);
+    expect(
+      db.prepare("SELECT value_json FROM ui_preferences WHERE key = ?").get(STARTER_CHATS_PREFS_KEY),
+    ).toBeUndefined();
+    expect(db.prepare("SELECT value_json FROM ui_preferences WHERE key = 'sidebar'").get()).toEqual({
+      value_json: '{"open":true}',
+    });
+  });
+
+  it("replays a current backup's starter-chat state and keeps it across a mid-restore crash after ui_preferences", async () => {
+    const db = databases["1p.db"];
+    db.prepare("INSERT INTO ui_preferences VALUES (?, ?, ?)").run(
+      STARTER_CHATS_PREFS_KEY,
+      JSON.stringify({ v: 1, enabled: true, used: [], dismissed: false }),
+      "2026-12-26T00:00:00.000Z",
+    );
+    const restoredValue = JSON.stringify({ v: 1, enabled: true, used: ["check-email"], dismissed: true });
+    stage();
+    write(
+      staged("state", "rows/1p.db/ui_preferences.jsonl"),
+      [
+        JSON.stringify({ key: "sidebar", value_json: '{"open":false}', updated_at: "2026-09-01" }),
+        JSON.stringify({
+          key: STARTER_CHATS_PREFS_KEY,
+          value_json: restoredValue,
+          updated_at: "2026-12-25T12:00:00.000Z",
+        }),
+      ].join("\n") + "\n",
+    );
+    const uiPrefsIndex = journal().steps.findIndex(
+      (step) => step.kind === "insertRows" && step.table === "ui_preferences",
+    );
+    const killed = await applyPendingRestore(
+      options({
+        afterStep: (index) => {
+          if (index === uiPrefsIndex) {
+            throw new Error("killed");
+          }
+        },
+      }),
+    );
+    expect(killed).toBeNull();
+    expect(db.prepare("SELECT value_json FROM ui_preferences WHERE key = ?").get(STARTER_CHATS_PREFS_KEY)).toEqual({
+      value_json: restoredValue,
+    });
+
+    const outcome = await applyPendingRestore(options());
+    expect(outcome?.ok).toBe(true);
+    expect(db.prepare("SELECT value_json FROM ui_preferences WHERE key = ?").get(STARTER_CHATS_PREFS_KEY)).toEqual({
+      value_json: restoredValue,
+    });
+  });
+
+  it("does not clear starter-chat state on a resumed restore when the ui_preferences step is already marked done", async () => {
+    const db = databases["1p.db"];
+    const restoredValue = JSON.stringify({ v: 1, enabled: true, used: ["check-email"], dismissed: false });
+    db.prepare("INSERT INTO ui_preferences VALUES (?, ?, ?)").run(
+      STARTER_CHATS_PREFS_KEY,
+      restoredValue,
+      "2026-12-25T12:00:00.000Z",
+    );
+    const j = journal();
+    const uiPrefsIndex = j.steps.findIndex((step) => step.kind === "insertRows" && step.table === "ui_preferences");
+    db.exec(
+      `CREATE TABLE IF NOT EXISTS ${RESTORE_PROGRESS_TABLE} (
+         importId TEXT NOT NULL,
+         step     INTEGER NOT NULL,
+         doneAt   INTEGER NOT NULL,
+         PRIMARY KEY (importId, step)
+       )`,
+    );
+    db.prepare(`INSERT INTO ${RESTORE_PROGRESS_TABLE} (importId, step, doneAt) VALUES (?, ?, ?)`).run(
+      IMPORT_ID,
+      uiPrefsIndex,
+      Date.now(),
+    );
+    stage(j);
+    const outcome = await applyPendingRestore(options());
+    expect(outcome?.ok).toBe(true);
+    expect(db.prepare("SELECT value_json FROM ui_preferences WHERE key = ?").get(STARTER_CHATS_PREFS_KEY)).toEqual({
+      value_json: restoredValue,
+    });
+  });
+
+  it("leaves target starter-chat state intact when a restore is refused before running", async () => {
+    const db = databases["1p.db"];
+    const targetValue = JSON.stringify({ v: 1, enabled: true, used: [], dismissed: false });
+    db.prepare("INSERT INTO ui_preferences VALUES (?, ?, ?)").run(
+      STARTER_CHATS_PREFS_KEY,
+      targetValue,
+      "2026-12-26T00:00:00.000Z",
+    );
+    stage(journal({ sourceRuntimeVersion: "9.9.9" }));
+    const outcome = await applyPendingRestore(options());
+    expect(outcome?.refused).toBe("too_new");
+    expect(db.prepare("SELECT value_json FROM ui_preferences WHERE key = ?").get(STARTER_CHATS_PREFS_KEY)).toEqual({
+      value_json: targetValue,
+    });
   });
 });
 

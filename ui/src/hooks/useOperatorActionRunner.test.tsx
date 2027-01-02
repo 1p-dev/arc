@@ -230,4 +230,21 @@ describe("useOperatorActionRunner", () => {
       expect(result.current.openingRequestId).toBeNull();
     }
   });
+
+  it("opens a job ask's page and closes the Inbox without claiming or finalising it", async () => {
+    const onOpened = vi.fn(() => calls.push("opened"));
+    const { result } = renderHook(() => useOperatorActionRunner({ onOpened }));
+    const jobReq = request(
+      { kind: "open_path", path: "/jobs/job-42", label: "Open job" } as OperatorRequest["action"],
+      { source: { kind: "job", jobId: "job-42" }, expectReply: false } as Partial<OperatorRequest>,
+    );
+    await act(async () => {
+      await result.current.runAction(jobReq);
+    });
+    expect(mocks.api.claimOperatorRequestAction).not.toHaveBeenCalled();
+    expect(mocks.api.finaliseOperatorRequestAction).not.toHaveBeenCalled();
+    expect(onOpened).toHaveBeenCalledTimes(1);
+    expect(mocks.navigate).toHaveBeenCalledWith("/jobs/job-42");
+    expect(result.current.openingRequestId).toBeNull();
+  });
 });

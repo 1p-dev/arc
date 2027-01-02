@@ -111,8 +111,8 @@ describe("a checkout whose HEAD cannot be read", () => {
   });
 });
 
-describe("a checkout found lately is opened again directly, for a minute", () => {
-  it("answers from the checkout it found before, until the minute is up", async () => {
+describe("a checkout found lately is opened again directly, for five minutes", () => {
+  it("answers from the checkout it found before, until five minutes are up", async () => {
     const real = (id: string) => ({ [`${DIVISION}/tasks/T-${id}-x.md`]: `# In ${id}\n\n**Status:** open\n` });
     cloneOnBranch(path.join(workspace, "z", "example-plan-repo"), "main", LONG_AGO, real("aaaaaaaaaaaa"));
     let clock = 5_000_000;
@@ -122,7 +122,7 @@ describe("a checkout found lately is opened again directly, for a minute", () =>
     cloneOnBranch(path.join(workspace, "a", "example-plan-repo"), "main", LATELY, real("bbbbbbbbbbbb"));
     clock += 1_000;
     expect(idsOf(await listRecords(QUERY, sources))).toEqual(["T-aaaaaaaaaaaa"]);
-    clock += 61_000;
+    clock += 300_000 + 1_000;
     expect(idsOf(await listRecords(QUERY, sources))).toEqual(["T-bbbbbbbbbbbb"]);
   });
 });
@@ -166,17 +166,17 @@ describe("one id is one item", () => {
   });
 });
 
-describe("the place a checkout was found is kept for a minute from the search, not from the last call", () => {
-  it("searches again a minute after the search even when a call came every 30 seconds", async () => {
+describe("the place a checkout was found is kept for five minutes from the search, not from the last call", () => {
+  it("searches again five minutes after the search even when a call came every 150 seconds", async () => {
     const real = (id: string) => ({ [`${DIVISION}/tasks/T-${id}-x.md`]: `# In ${id}\n\n**Status:** open\n` });
     cloneOnBranch(path.join(workspace, "z", "example-plan-repo"), "main", LONG_AGO, real("aaaaaaaaaaaa"));
     let clock = 9_000_000;
     const sources = sourcesFor({ now: () => clock });
     expect(idsOf(await listRecords(QUERY, sources))).toEqual(["T-aaaaaaaaaaaa"]);
-    clock += 30_000;
+    clock += 150_000;
     cloneOnBranch(path.join(workspace, "a", "example-plan-repo"), "main", LATELY, real("bbbbbbbbbbbb"));
     expect(idsOf(await listRecords(QUERY, sources))).toEqual(["T-aaaaaaaaaaaa"]);
-    clock += 31_000;
+    clock += 150_000 + 1_000;
     expect(idsOf(await listRecords(QUERY, sources))).toEqual(["T-bbbbbbbbbbbb"]);
   });
 });

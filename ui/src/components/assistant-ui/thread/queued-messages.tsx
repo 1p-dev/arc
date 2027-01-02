@@ -31,7 +31,13 @@ import { useChatModel } from "@/contexts/ChatModelContext";
 import type { QueuedChatMessagePreview } from "@/hooks/useChatSync";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import { hasVirtualKeyboard } from "@/lib/virtual-keyboard";
-import { GOES_AFTER_REPLY, JOINS_AFTER_COMPACTION, JOINS_AT_NEXT_STEP } from "@/lib/queue-wait-words";
+import {
+  GOES_AFTER_REPLY,
+  JOINS_AFTER_COMPACTION,
+  JOINS_AT_NEXT_STEP,
+  WAITING_FOR_OTHER_CHAT,
+} from "@/lib/queue-wait-words";
+import type { ComposerQueueWaitReason } from "@/lib/server-composer-queue";
 import { canFixDeliveryIssueInChat, formatQueueDeliveryIssue, isRetryUnhelpfulDeliveryIssue } from "@/lib/queue-delivery-issue";
 import { useAccountPools } from "@/gateway/accountPools";
 import { useEasedHeight } from "./queue-panel-motion";
@@ -137,26 +143,38 @@ export function useQueueComposerDraft() {
 }
 
 /**
- * When a waiting message goes in: at the running reply's next step, once a compaction is done, or after the reply when it
- * can't join one. With neither running it shows `idle`. Its own component, so the compaction flag is read only while the
- * queue holds a waiting message.
+ * When a waiting message goes in: at the running reply's next step, once a compaction is done, after the reply when it
+ * can't join one, or once another chat frees a command-line model. With none of those in play it shows `idle`. Its own
+ * component, so the compaction flag is read only while the queue holds a waiting message.
  */
 function WhenItGoesIn({
+  waitReason,
   afterReply,
   isRunning,
   files,
   idle,
 }: {
+  waitReason?: ComposerQueueWaitReason;
   afterReply: boolean;
   isRunning: boolean;
   files: string;
   idle: string;
 }) {
   const isCompacting = useChatIsCompacting();
-  if (!isRunning && !isCompacting) return <>{idle}</>;
-  // A compaction between two replies has no reply to go after.
-  const { label, note } =
-    afterReply && isRunning ? GOES_AFTER_REPLY : isCompacting ? JOINS_AFTER_COMPACTION : JOINS_AT_NEXT_STEP;
+  const words =
+    waitReason === "other_chat"
+      ? WAITING_FOR_OTHER_CHAT
+      : waitReason === "after_reply"
+        ? GOES_AFTER_REPLY
+        : !isRunning && !isCompacting
+          ? null
+          : afterReply && isRunning
+            ? GOES_AFTER_REPLY
+            : isCompacting
+              ? JOINS_AFTER_COMPACTION
+              : JOINS_AT_NEXT_STEP;
+  if (!words) return <>{idle}</>;
+  const { label, note } = words;
   return (
     <span title={note}>
       {files ? <span>{files} · </span> : null}
@@ -174,6 +192,7 @@ function WhenItGoesIn({
 function staysOutOfReply(queued: QueuedChatMessagePreview): boolean {
   if (queued.kind === "session-settings") return true;
   if (queued.agentRead === true || queued.state === "read" || queued.state === "failed") return false;
+  if (queued.waitReason !== undefined) return true;
   if (queued.ownTurnStarted === true) return false;
   return queued.ownTurn === true || queued.state === "next_turn";
 }
@@ -212,6 +231,7 @@ const QueuedMessagesRows = ({
     clearQueuedMessages,
     isQueuePaused,
     queuePauseReason,
+    cliWaitReason = null,
     isQueueReconnecting,
     pauseQueue,
     resumeQueue,
@@ -505,6 +525,21 @@ const QueuedMessagesRows = ({
           !isProcessingAudio &&
           (firstAudio < 0 || index < firstAudio) &&
           (queued.status === "delivering" || (!isQueuePaused && itemState !== "paused" && itemState !== "failed"));
+        const rowWaitReason: ComposerQueueWaitReason | undefined =
+          queued.kind !== "message"
+            ? undefined
+            : queued.waitReason ??
+              (cliWaitReason === "other_chat" &&
+              (itemState === undefined ||
+                itemState === "queued" ||
+                itemState === "next_turn" ||
+                itemState === "delivering")
+                ? "other_chat"
+                : cliWaitReason === "after_reply" &&
+                    queued.status !== "delivering" &&
+                    (itemState === undefined || itemState === "queued" || itemState === "next_turn")
+                  ? "after_reply"
+                  : undefined);
         // One message couldn't be sent and the queue goes on without it, so the way to retry stands on its own row. A
         // queue that stands still has it in the header.
         const heldAlone = Boolean(deliveryIssue) && itemState === "failed" && !isQueuePaused;
@@ -646,10 +681,11 @@ const QueuedMessagesRows = ({
                           </Button>
                         )
                         : "Held"
-                    : ownTurnStarted
+                    : ownTurnStarted && rowWaitReason === undefined
                       ? "Delivering…"
                       : waits
                         ? <WhenItGoesIn
+                            waitReason={rowWaitReason}
                             afterReply={firstOutside >= 0 && index >= firstOutside && itemState !== "steered"}
                             isRunning={isRunning}
                             files={fileCount}

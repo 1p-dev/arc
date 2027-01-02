@@ -17,6 +17,7 @@
 
 import {
   askOperator,
+  cancelOperatorRequestByDedupeKey,
   findOpenOperatorEntryByDedupeKey,
   markOperatorNoticesRead,
   notifyOperator,
@@ -85,6 +86,36 @@ export async function postJobInboxEntrySafely(params: JobInboxEntryParams): Prom
       err instanceof Error ? err.message : String(err),
     );
     return undefined;
+  }
+}
+
+/**
+ * Withdraw any open Inbox ask for `jobId` (for example when the job is resumed
+ * or closed from chat). Serialized on the job's dedupe key and best-effort so
+ * the caller's own state transition never fails because of the inbox.
+ */
+export async function withdrawJobInboxEntrySafely(jobId: string, reason: string): Promise<void> {
+  const key = jobInboxDedupeKey(jobId);
+  const previous = inFlight.get(key) ?? Promise.resolve();
+  const next = previous
+    .catch(() => undefined)
+    .then(async () => {
+      try {
+        await cancelOperatorRequestByDedupeKey({ dedupeKey: key, reason, notifyReplyTarget: false });
+      } catch (err) {
+        log.warn(
+          { evt: "job-inbox-entry-withdraw-failed", job: jobId, reason },
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    });
+  inFlight.set(key, next);
+  try {
+    await next;
+  } finally {
+    if (inFlight.get(key) === next) {
+      inFlight.delete(key);
+    }
   }
 }
 

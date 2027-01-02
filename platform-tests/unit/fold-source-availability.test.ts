@@ -559,7 +559,8 @@ describe("#700 an endpoint whose credential resolver throws", () => {
     );
     const row = getFoldSource("fold:second-endpoint");
     expect(row?.availability).toBe("unreachable");
-    expect(row?.availabilityReason).toMatch(/credential resolution failed: vault read failed/i);
+    expect(row?.availabilityReason).toBe("the endpoint did not answer (credential resolution failed)");
+    expect(row?.availabilityReason).not.toContain("vault read failed");
     // Never missing, and never removed: we could not ask.
     expect(sweep.removed).toEqual([]);
     expect(listFoldSources()).toHaveLength(3);

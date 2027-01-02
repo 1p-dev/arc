@@ -10,9 +10,9 @@
  * pick and waits. A pool or account store that can't be read doesn't either: the turn stops with its own reason.
  */
 
-import { storedPinOrderUse } from "../agents/auth-profiles/account-use-refusal.js";
+import { accountUseSubject, storedPinOrderUse } from "../agents/auth-profiles/account-use-refusal.js";
 import { pinnedAccountExtensionNotConfirmedInstalled } from "../agents/auth-profiles/extension-ready.js";
-import { isOverrideInActivePool } from "../agents/auth-profiles/named-account-off.js";
+import { isOverrideInActivePool, namedAccountOff } from "../agents/auth-profiles/named-account-off.js";
 import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import { parsePinnedModelOverride } from "../agents/auth-profiles/payer-affinity.js";
 import { pickedAccountOffAlone } from "../agents/auth-profiles/picked-account-hold.js";
@@ -123,8 +123,12 @@ export function resolveModelPoolRefusal(params: {
   // A superseded model has moved to its successor by now, as it has on the turn.
   const provider = picked.providerOverride ?? pick.provider;
   const model = picked.modelOverride ? parsePinnedModelOverride(picked.modelOverride).model : pick.model;
-  if (!poolPassesOver({ cfg, store, entry: picked, provider, model, poolId })) {
+  const passedOver = poolPassesOver({ cfg, store, entry: picked, provider, model, poolId });
+  if (!passedOver) {
     return undefined;
+  }
+  if (passedOver.why) {
+    return refusal({ cfg, sessionKey: params.sessionKey, candidate, reason: passedOver.why });
   }
   const verdict = evaluateAvailability(
     {
@@ -144,7 +148,10 @@ export function resolveModelPoolRefusal(params: {
   });
 }
 
-/** The turn's own question about a stored pick: does the pool's list leave it no account at all? */
+/**
+ * The turn's own question about a stored pick: does the pool's list leave it no account at all? `why` is the picked
+ * account's own reason, when that is what leaves it none.
+ */
 function poolPassesOver(params: {
   cfg: PlayerOneConfig;
   store: AuthProfileStore;
@@ -152,37 +159,41 @@ function poolPassesOver(params: {
   provider: string;
   model: string;
   poolId: string | undefined;
-}): boolean {
+}): { why?: string } | undefined {
   const { cfg, store, entry, provider, model, poolId } = params;
   if (!isPoolListFenced(poolId) || fixtureProviderPassesPoolFence(provider, cfg)) {
-    return false;
+    return undefined;
   }
   const notReady = pinnedAccountExtensionNotConfirmedInstalled(entry, store);
   if (notReady && isOverrideInActivePool(notReady.profileId, poolId)) {
     // Its extension is missing, or the extension list can't be read: the turn decides about this account itself.
     // Refused here, the pick would be gone and the route's account would pay.
-    return false;
+    return undefined;
   }
   const turn = { cfg, provider, modelId: model, ...(poolId ? { poolId } : {}) };
-  if (pickedAccountOffAlone(entry, store, turn)) {
-    // The turn refuses this one itself, with the account's own reason; no other model answers.
-    return false;
+  const pickAlone = pickedAccountOffAlone(entry, store, turn);
+  if (pickAlone) {
+    const off = namedAccountOff({ store, profileId: pickAlone, ...turn });
+    // One that is off can come back, so the pick is written, and the turn refuses it with the account's own reason. One
+    // that doesn't offer the model could never answer it.
+    return off?.code === "model_not_offered"
+      ? { why: `${accountUseSubject(store, off.profileId)} doesn't offer this model` }
+      : undefined;
   }
   if (keylessPickRunsInDefaultPool({ cfg, store, provider, model, poolId, pick: entry })) {
-    return false;
+    return undefined;
   }
   const use = storedPinOrderUse(store, provider, isOperatorModelPin(entry));
-  return (
-    resolveAuthProfileOrder({
-      ...turn,
-      store,
-      routableFor: "chat",
-      ...(use ? { use } : {}),
-      ...(entry.authProfileOverride && entry.authProfileOverrideSource === "user"
-        ? { named: [entry.authProfileOverride] }
-        : {}),
-    }).length === 0
-  );
+  const order = resolveAuthProfileOrder({
+    ...turn,
+    store,
+    routableFor: "chat",
+    ...(use ? { use } : {}),
+    ...(entry.authProfileOverride && entry.authProfileOverrideSource === "user"
+      ? { named: [entry.authProfileOverride] }
+      : {}),
+  });
+  return order.length === 0 ? {} : undefined;
 }
 
 /** Whether two `provider/model` refs name the same provider. */

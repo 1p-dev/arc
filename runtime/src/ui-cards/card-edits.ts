@@ -1,6 +1,6 @@
 import { readEditableFieldPaths, resolveBindingPath, sameFieldValue } from "../canon/a2ui-chat-catalogue.mjs";
 import type { CardEdits, CardEditsStore } from "./card-edits-store.js";
-import { checkValues } from "./card-values.js";
+import { checkValues, normalizeChoiceValues } from "./card-values.js";
 import { isUiId } from "./ids.js";
 import type { UiInstancesStore } from "./store.js";
 import type { CardLimits, CardRecord } from "./types.js";
@@ -176,17 +176,18 @@ export function createCardEdits(deps: {
           `/values/${outside}`,
         );
       }
+      const normalized = normalizeChoiceValues(card, values);
       // A field cleared to nothing (null) is saved as empty, whatever its type; every other value is checked as a press's.
       const problem = checkValues(
         card,
-        Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null)),
+        Object.fromEntries(Object.entries(normalized).filter(([, value]) => value !== null)),
         deps.limits,
       );
       if (problem) {
         return refuse("invalid_values", problem.message, problem.path);
       }
       const before = currentEdits(card);
-      const typed = { ...before?.values, ...values };
+      const typed = { ...before?.values, ...normalized };
       const bytes = Buffer.byteLength(JSON.stringify(laidOver(card.data, typed)), "utf8");
       if (bytes > deps.limits.maxDataBytes) {
         return refuse(

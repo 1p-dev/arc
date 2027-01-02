@@ -14,6 +14,7 @@ import type { EffortLevel } from "../../catalog/curated-models.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { switchedOffRouterOf } from "../providers/switched-off.js";
 import { isVirtualAccountProfileId, parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
 import { accountUsableInArc } from "./account-use-refusal.js";
@@ -116,7 +117,7 @@ function siblingMayJoin(
   if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
     return false;
   }
-  return !isProfileDisabledUpstream(store, profileId);
+  return !isProfileDisabledUpstream(store, profileId) && switchedOffRouterOf(store, profileId) === undefined;
 }
 
 export function resolvePayerAffinityProfiles(params: {

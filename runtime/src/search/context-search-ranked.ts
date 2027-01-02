@@ -200,7 +200,10 @@ export function classifyContextSearchCall(params: Record<string, unknown>): Cont
  * `providers` switches a source off with 0 or caps it lower, never higher.
  * Forge matching stays strict (raw mode's primary-field gate, never relaxed).
  */
-export function rankedFanOutProfile(providers?: ContextSearchParams["providers"]): FanOutProfile {
+export function rankedFanOutProfile(
+  providers?: ContextSearchParams["providers"],
+  skillsCap: number = RANKED_SOURCE_CAPS.skills,
+): FanOutProfile {
   const cap = (value: number | undefined, sourceCap: number) =>
     typeof value === "number" && Number.isFinite(value)
       ? Math.max(0, Math.min(Math.floor(value), sourceCap))
@@ -208,7 +211,7 @@ export function rankedFanOutProfile(providers?: ContextSearchParams["providers"]
   return {
     limits: {
       fts5: cap(providers?.fts5, RANKED_SOURCE_CAPS.fts5),
-      skills: cap(providers?.skills, RANKED_SOURCE_CAPS.skills),
+      skills: cap(providers?.skills, skillsCap),
       tools: cap(providers?.tools, RANKED_SOURCE_CAPS.tools),
       flows: cap(providers?.flows, RANKED_SOURCE_CAPS.flows),
       triggers: cap(providers?.triggers, RANKED_SOURCE_CAPS.triggers),
@@ -216,7 +219,7 @@ export function rankedFanOutProfile(providers?: ContextSearchParams["providers"]
       forge_templates: cap(providers?.forge_templates, RANKED_SOURCE_CAPS.forge_templates),
       agents: cap(providers?.agents, RANKED_SOURCE_CAPS.agents),
     },
-    skillsCeiling: RANKED_SOURCE_CAPS.skills,
+    skillsCeiling: skillsCap,
     foldCeilings: { rawFetch: RANKED_SOURCE_CAPS.fold, hardCeiling: RANKED_SOURCE_CAPS.fold },
     types: ALL_FTS5_TYPES,
     verbose: false,
@@ -680,11 +683,12 @@ export async function gatherRankedCandidates(
   ctx: RankedSearchContext,
   params: ContextSearchParams,
   deps: Pick<RankedSearchDeps, "workspaces" | "memorySpaceRoots" | "recordSearchedRepos">,
+  skillsCap: number = RANKED_SOURCE_CAPS.skills,
 ): Promise<GatheredCandidates> {
   const fan = await runContextSearchFanOut(
     ctx.agentId,
     params,
-    rankedFanOutProfile(params.providers),
+    rankedFanOutProfile(params.providers, skillsCap),
     ctx.workspaceDir,
     ctx.projectId,
     ctx.callerPolicy,
@@ -729,12 +733,13 @@ export async function gatherRankedCandidates(
   // A candidate a named source found takes the budget first, and is shown
   // before the rest of what the ranker keeps.
   const named = namedSourceTags(fan);
+  const capOf = (source: string) => (source === "skills" ? skillsCap : rankedSourceCap(source));
   const budgeted = fillBucketBudget(
     prioritiseNameMatches(mergeDuplicateCandidates(candidates), params.keywords?.trim() || params.query).map(
       (candidate): Candidate =>
         candidate.sources.some((tag) => named.has(tag)) ? { ...candidate, named: true } : candidate,
     ),
-    { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf: rankedSourceCap },
+    { buckets: RANKED_BUCKETS, total: RANKED_TOTAL_BUDGET, capOf },
   );
   const overBudget = budgeted.overBudget;
   // A candidate the caller named in its keywords or query (#868), or one

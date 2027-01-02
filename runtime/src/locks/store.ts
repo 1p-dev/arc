@@ -47,6 +47,10 @@ type Row = {
   end_reason: LockEndReason | null;
   end_note: string | null;
   notice: LockNotice | null;
+  start_by: number | null;
+  wait_until: number | null;
+  passed_over: number | null;
+  passed_over_at: number | null;
   created_at: number;
   updated_at: number;
 };
@@ -70,6 +74,10 @@ const COLUMNS = [
   "end_reason",
   "end_note",
   "notice",
+  "start_by",
+  "wait_until",
+  "passed_over",
+  "passed_over_at",
   "created_at",
   "updated_at",
 ] as const;
@@ -97,6 +105,10 @@ function fromRow(row: Row): LockRow {
     ...(row.end_reason === null ? {} : { endReason: row.end_reason }),
     ...(row.end_note === null ? {} : { endNote: row.end_note }),
     ...(row.notice === null ? {} : { notice: row.notice }),
+    ...(row.start_by === null ? {} : { startBy: Number(row.start_by) }),
+    ...(row.wait_until === null ? {} : { waitUntil: Number(row.wait_until) }),
+    ...(row.passed_over === null ? {} : { passedOver: Number(row.passed_over) }),
+    ...(row.passed_over_at === null ? {} : { passedOverAt: Number(row.passed_over_at) }),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -122,6 +134,10 @@ function values(row: LockRow): Array<string | number | null> {
     row.endReason ?? null,
     row.endNote ?? null,
     row.notice ?? null,
+    row.startBy ?? null,
+    row.waitUntil ?? null,
+    row.passedOver ?? null,
+    row.passedOverAt ?? null,
     row.createdAt,
     row.updatedAt,
   ];
@@ -224,10 +240,12 @@ export async function markPassedOnGrantsTold(ids: readonly string[]): Promise<vo
   });
 }
 
-/** Whether `id` is still a held, unexpired claim in the table. */
+/** Whether `id` is still a held claim in the table: unexpired, or granted and waiting for its session's turn to start. */
 export function isLockClaimHeld(id: string, now: number): boolean {
   const row = getPlayerOneDb()
-    .prepare(`SELECT 1 FROM ${LOCKS_TABLE} WHERE id = ? AND state = 'held' AND expires_at > ?`)
+    .prepare(
+      `SELECT 1 FROM ${LOCKS_TABLE} WHERE id = ? AND state = 'held' AND (expires_at > ? OR start_by IS NOT NULL)`,
+    )
     .get(id, now);
   return row !== undefined;
 }
@@ -272,6 +290,16 @@ export function listDueLockResources(now: number): string[] {
     )
     .all(now) as Array<{ resource: string }>;
   return rows.map((row) => row.resource);
+}
+
+/** The session's granted claims whose time has not begun: its turn has not started yet. Matched without case. */
+export function listUnstartedGrants(sessionKey: string): LockRow[] {
+  const rows = getPlayerOneDb()
+    .prepare(
+      `SELECT * FROM ${LOCKS_TABLE} WHERE state = 'held' AND start_by IS NOT NULL AND lower(session_key) = lower(?)`,
+    )
+    .all(sessionKey) as Row[];
+  return rows.map(fromRow);
 }
 
 /** Forget ended rows older than the retention that owe nothing. */

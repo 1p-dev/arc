@@ -222,11 +222,19 @@ describe("the account that compacts a chat on a router model the operator picked
     it.each([
       ["the account's own limit", accountLimit],
       ["a limit on the model alone", modelLimit],
+      ["a rest after an overload", { cooldownUntil: until, failureCounts: { overloaded: 1 } }],
     ])("is none where the vendor allows no move between its accounts: %s", (_label, limit) => {
       oneAccountVendor.id = "anthropic";
       state.store = accounts({ usageStats: { [FIRST]: limit } });
       expect(decide(answeredBy(FIRST), SYNCED_MODEL)).toEqual({ skip: "account_unavailable" });
       expect(decide(answeredBy(SECOND), SYNCED_MODEL)).toMatchObject({ profileId: SECOND });
+    });
+
+    it("is none there either when the chat's last turn ended at that limit, before any answer", () => {
+      oneAccountVendor.id = "anthropic";
+      state.store = accounts({ usageStats: { [FIRST]: accountLimit } });
+      const keptAccounts = { sessionId: "s-1", byProvider: { anthropic: FIRST } };
+      expect(decide(chat(SYNCED_MODEL, { keptAccounts }), SYNCED_MODEL)).toEqual({ skip: "account_unavailable" });
     });
   });
 

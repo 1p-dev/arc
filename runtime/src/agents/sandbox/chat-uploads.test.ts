@@ -280,6 +280,41 @@ describe("the operator's web uploads in a jailed agent's workspace", () => {
     expect(fs.readFileSync(file, "utf8")).toBe(PLAN);
   });
 
+  it("do not consume the listing file cap ahead of the chat's own files and knowledge", async () => {
+    const folderA = chatUploadFolderName(CHAT_A)!;
+    const folderB = chatUploadFolderName(CHAT_B)!;
+    for (let i = 0; i < 20; i += 1) {
+      operatorAttaches(`attachments/2026/oct/20/item-${String(i).padStart(2, "0")}.txt`);
+    }
+    const otherInbound = path.join(agentWorkspace, "media", "inbound", folderA);
+    fs.mkdirSync(otherInbound, { recursive: true });
+    for (let i = 0; i < 20; i += 1) {
+      fs.writeFileSync(path.join(otherInbound, `other-${String(i).padStart(2, "0")}.txt`), "other");
+    }
+    const otherInbox = path.join(agentWorkspace, "inbox", folderA, "set-1");
+    fs.mkdirSync(otherInbox, { recursive: true });
+    for (let i = 0; i < 20; i += 1) {
+      fs.writeFileSync(path.join(otherInbox, `inbox-${String(i).padStart(2, "0")}.txt`), "other");
+    }
+    fs.mkdirSync(path.join(agentWorkspace, "KNOWLEDGE"), { recursive: true });
+    fs.writeFileSync(path.join(agentWorkspace, "KNOWLEDGE", "hours.md"), "open nine to five\n");
+    await visitorSends(CHAT_B, receivedFile("receipt---0002.txt", "chat B's own receipt"));
+    const ownInbox = path.join(agentWorkspace, "inbox", folderB, "set-2");
+    fs.mkdirSync(ownInbox, { recursive: true });
+    fs.writeFileSync(path.join(ownInbox, "notes.txt"), "chat B's own notes");
+
+    const { bridge } = await toolsOf(CHAT_B);
+    const listed = (await bridge.listFiles!({ dir: ".", cwd: agentWorkspace, maxFiles: 10 })).toSorted();
+
+    expect(listed).toEqual(
+      [
+        "KNOWLEDGE/hours.md",
+        `inbox/${folderB}/set-2/notes.txt`,
+        `media/inbound/${folderB}/receipt---0002.txt`,
+      ].toSorted(),
+    );
+  });
+
   it("leave a knowledge folder that happens to be called attachments readable", async () => {
     operatorAttaches("KNOWLEDGE/attachments/brochure.txt");
 

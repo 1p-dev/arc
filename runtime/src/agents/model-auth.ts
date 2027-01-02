@@ -2,6 +2,7 @@ import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import type { AccountKind } from "../canon/account-kind.js";
 import type { RoutableKind } from "../canon/account-routability.js";
+import { isOperatorDisableActive } from "../canon/availability.js";
 import { providerExtensionInstalledState } from "../canon/provider-extension-installed.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -46,6 +47,7 @@ import {
   mayCredentialExtensionServe,
   signInModeOfCredential,
 } from "./auth-profiles/extension-ready.js";
+import { accountOffMessage } from "./auth-profiles/named-account-off.js";
 import {
   AccountKeptOutError,
   type AccountUse,
@@ -68,6 +70,7 @@ import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
 import { describeProviderNotInPool } from "./providers/provider-access-message.js";
 import { accountListsModel } from "./providers/router-account-lists.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
+import { switchedOffRouterOf } from "./providers/switched-off.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
 import {
   DEFAULT_ACCOUNT_POOL_ID,
@@ -383,6 +386,13 @@ export async function resolveApiKeyForProvider(params: {
   excludeManagedInfrastructure?: boolean;
   /** With `profileId`: only that account's own sign-in may answer (`resolveApiKeyForProfile`), as for a test of it. */
   exactProfile?: boolean;
+  /** `AuthProfileOrderParams.keepSwitchedOffRouters`: for the inference endpoints, whose account walk refuses it. */
+  keepSwitchedOffRouters?: boolean;
+  /**
+   * An account the owner turned off gives no key, not as the last one left either, nor when `keepSwitchedOffRouters`
+   * keeps it in the order.
+   */
+  skipTurnedOff?: boolean;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
   // The turn the key is for, on every path (T-1207): what the caller passed joined with the run's scope, else an
@@ -445,6 +455,16 @@ export async function resolveApiKeyForProvider(params: {
       throw new FailoverError(pausedMessage, {
         reason: "no_usable_account",
         code: "disabled_upstream",
+        provider,
+        profileId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
+    // Behind a switched-off router: no key, whoever names the account. A test or a discovery, outside any turn, may ask.
+    if (params.turnContext !== OUTSIDE_ANY_TURN && switchedOffRouterOf(store, profileId) !== undefined) {
+      throw new FailoverError(accountOffMessage(store, { profileId, code: "router_switched_off" }, turnContext), {
+        reason: "no_usable_account",
+        code: "router_switched_off",
         provider,
         profileId,
         ...(params.modelId ? { model: params.modelId } : {}),
@@ -549,7 +569,7 @@ export async function resolveApiKeyForProvider(params: {
       throw new Error(`No credentials found for profile "${profileId}".`);
     }
     const mode = store.profiles[profileId]?.type;
-    const accountKind = accountKindOfStoredProfile(store, profileId, params.modelId);
+    const accountKind = accountKindOfStoredProfile(store, profileId, params.modelId, provider);
     return {
       apiKey: resolved.apiKey,
       profileId,
@@ -581,6 +601,7 @@ export async function resolveApiKeyForProvider(params: {
     ...(params.routableFor ? { routableFor: params.routableFor } : {}),
     ...(use ? { use } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
+    ...(params.keepSwitchedOffRouters ? { keepSwitchedOffRouters: true } : {}),
     turnContext,
     ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
   });
@@ -645,7 +666,8 @@ export async function resolveApiKeyForProvider(params: {
       model: params.modelId,
     });
   }
-  for (const candidate of servingOrder) {
+  const off = (id: string) => params.skipTurnedOff && isOperatorDisableActive(store.operatorDisabled?.[id], Date.now());
+  for (const candidate of servingOrder.filter((id) => !off(id))) {
     try {
       const resolved = await resolveApiKeyForProfile({
         cfg,
@@ -655,7 +677,7 @@ export async function resolveApiKeyForProvider(params: {
       });
       if (resolved) {
         const mode = store.profiles[candidate]?.type;
-        const accountKind = accountKindOfStoredProfile(store, candidate, params.modelId);
+        const accountKind = accountKindOfStoredProfile(store, candidate, params.modelId, provider);
         return {
           apiKey: resolved.apiKey,
           profileId: candidate,
@@ -929,6 +951,10 @@ export async function getApiKeyForModel(params: {
   turnContext?: TurnContextInput;
   /** Only `profileId`'s own sign-in may answer (`resolveApiKeyForProvider`). */
   exactProfile?: boolean;
+  /** `AuthProfileOrderParams.keepSwitchedOffRouters`: for the inference endpoints, whose account walk refuses it. */
+  keepSwitchedOffRouters?: boolean;
+  /** An account the owner turned off gives no key (`resolveApiKeyForProvider`). */
+  skipTurnedOff?: boolean;
 }): Promise<ResolvedProviderAuth> {
   // The Player One AI row runs on its plan's account alone, even when a caller names another (a pin, a probe): it is
   // priced at $0, and an operator's own key of the provider bills per use. Without the plan's account, the row fails.
@@ -956,6 +982,8 @@ export async function getApiKeyForModel(params: {
       ...(params.use ? { use: params.use } : {}),
       ...(params.turnContext ? { turnContext: params.turnContext } : {}),
       ...(params.exactProfile ? { exactProfile: true } : {}),
+      ...(params.keepSwitchedOffRouters ? { keepSwitchedOffRouters: true } : {}),
+      ...(params.skipTurnedOff ? { skipTurnedOff: true } : {}),
       excludeManagedInfrastructure: true,
     });
   } catch (err) {

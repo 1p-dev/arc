@@ -30,6 +30,7 @@ import {
 } from "../../agents/prompt-config/config.js";
 import type { PromptConfig } from "../../agents/prompt-config/config.js";
 import { getTool } from "./registry/catalog.js";
+import { resolveOcToolAlias } from "./registry/tool-name-alias.js";
 import { expandToolset, getToolset, listToolsets } from "./registry/toolsets.js";
 
 type Action = "force" | "hint" | "remove" | "reset";
@@ -56,7 +57,8 @@ function resolveTargets(
     return { error: { code: "conflicting_arguments", message: "Pass `tool` or `toolset`, not both." } };
   }
   if (tool) {
-    return { names: [tool], label: `tool ${tool}`, isToolset: false };
+    const resolved = resolveOcToolAlias(tool, (candidate) => getTool(candidate) !== undefined) ?? tool;
+    return { names: [resolved], label: `tool ${resolved}`, isToolset: false };
   }
   if (toolset) {
     const set = getToolset(toolset);

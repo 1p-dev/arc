@@ -12,6 +12,7 @@ vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { SendChangesDialog } from "@/components/sharing/SendChangesDialog";
+import { sendOutcomeWords } from "@/components/sharing/send-words";
 import { ShareSendsList } from "@/components/sharing/ShareSendsList";
 import { readShareView } from "@/components/sharing/share-types";
 import { resetSharesStoreForTest } from "@/components/sharing/shares-store";
@@ -184,5 +185,12 @@ describe("Send changes", () => {
   it("an empty note sends nothing", async () => {
     const dialog = await renderSend();
     expect(within(dialog).getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("words an unconfirmed outcome using the existing unreachable text and falls back safely for unknown outcomes", () => {
+    expect(sendOutcomeWords({ participantId: JAKE_PID, outcome: "unconfirmed", reason: "unconfirmed" })).toBe(
+      sendOutcomeWords({ participantId: JAKE_PID, outcome: "unreachable", reason: "unreachable" }),
+    );
+    expect(sendOutcomeWords({ participantId: JAKE_PID, outcome: "future_outcome", reason: null })).toBe("sent");
   });
 });

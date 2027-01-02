@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 Manage inbound HTTP webhooks that let external services (GitHub, CI, monitoring, etc.) trigger agent actions in Arc.
 
-**A run reporting back to this chat** (a test runner, a build, any long command elsewhere telling you how it ended) is not a webhook you make: load `run_notice`, which mints a one-use URL bound to this chat and needs no hooks set up.
+**A run reporting back to this chat** (a test runner, a build, any long command elsewhere telling you how it ended) is not a webhook you make: load `run_notice`, which mints a one-use URL bound to this chat and needs no hooks set up. It gives you the path of a private file holding the URL (on this installation, or on the paired computer for a paired coding harness) plus a non-secret `ref` (`run_notice:{<id>}`), never the URL: hand local runs the path, pipe `< path` into `ssh` for another host, or pass `ref` in `env` (never in `command`) for `exec` on a macOS or Linux paired computer (`host: "node"`, POSIX shell), and never read or print the file.
 
 ## The fast path: the `webhook` tool (use this first)
 
@@ -411,7 +411,7 @@ Some setups pass the token as part of the path, but Arc explicitly rejects query
 
 Push a commit or trigger a workflow run. Check:
 1. GitHub webhook delivery shows `200` response
-2. Your main session receives the system event
+2. Your main session receives the system event (`action: "wake"`). An agent run with `deliver: false` sends it nothing when it succeeds; when it fails, its agent's main session gets a notice
 3. If `deliver: true`, the notification appears in your chat channel
 
 ---

@@ -180,6 +180,19 @@ export async function executeTabsAction(params: {
   return formatTabsToolResult(tabs);
 }
 
+const WHOLE_PAGE_SNAPSHOT_SELECTOR = /^(?:body|html|:root)$/i;
+
+/** Treat whole-page CSS selectors as unscoped on Sidekick snapshots without a frame. */
+export function normalizeSidekickSnapshotSelector(
+  selector: string | undefined,
+  frame: string | undefined,
+): string | undefined {
+  if (!selector || frame) {
+    return selector;
+  }
+  return WHOLE_PAGE_SNAPSHOT_SELECTOR.test(selector) ? undefined : selector;
+}
+
 export async function executeSnapshotAction(params: {
   input: Record<string, unknown>;
   baseUrl?: string;
@@ -187,6 +200,8 @@ export async function executeSnapshotAction(params: {
   proxyRequest: BrowserProxyRequest | null;
   /** Masks the value of every secret field in the snapshot handed back (see browser-tool.secrets.ts). */
   secretProbe?: SecretFieldProbe;
+  /** True when `proxyRequest` targets a person's browser through the Sidekick extension. */
+  isExtensionNode?: boolean;
 }): Promise<AgentToolResult<unknown>> {
   const { input, baseUrl, profile, proxyRequest } = params;
   const snapshotDefaults = browserToolActionDeps.loadConfig().browser?.snapshotDefaults;
@@ -214,8 +229,9 @@ export async function executeSnapshotAction(params: {
   const interactive = typeof input.interactive === "boolean" ? input.interactive : undefined;
   const compact = typeof input.compact === "boolean" ? input.compact : undefined;
   const depth = typeof input.depth === "number" && Number.isFinite(input.depth) ? input.depth : undefined;
-  const selector = typeof input.selector === "string" ? input.selector.trim() : undefined;
+  const rawSelector = typeof input.selector === "string" ? input.selector.trim() : undefined;
   const frame = typeof input.frame === "string" ? input.frame.trim() : undefined;
+  const selector = params.isExtensionNode ? normalizeSidekickSnapshotSelector(rawSelector, frame) : rawSelector;
   const resolvedMaxChars =
     format === "ai"
       ? hasMaxChars

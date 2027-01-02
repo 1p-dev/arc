@@ -23,7 +23,10 @@ import { projectScopeIncludesFlow, type ProjectContextSearchScope } from "./cont
 // ---------------------------------------------------------------------------
 
 export const DEFAULT_TIMEOUT_MS = 2000;
-export const DEFAULT_FTS5_TIMEOUT_MS = 5000;
+/** Skills does local disk scans (workspace + project skills) that can pass 2 s under load; other catalogues stay at DEFAULT_TIMEOUT_MS. */
+export const DEFAULT_SKILLS_TIMEOUT_MS = 5000;
+/** Above the search indexer's 8 s SearchRunner deadline so 5-8 s queries finish cleanly and pass-1 fallbacks arrive before socket abort; still below READ_REQUEST_TIMEOUT_MS (10 s). */
+export const DEFAULT_FTS5_TIMEOUT_MS = 8500;
 export const DEFAULT_SESSION_RESULTS_PER_CHAT = 2;
 export const MAX_SESSION_RESULTS_PER_CHAT = 4;
 /**
@@ -375,12 +378,24 @@ function isFoldServerDown(reason: unknown): boolean {
  * as a broken index, and it is a provider quota that clears itself
  * (1p-dev/fold#41, fold's issue #39).
  */
+const SEARCH_INDEXER_TIMEOUT_RE = /^search_indexer_(?:http_504|timeout):/;
+
+/** Whether a strand failure is a client deadline or a search-indexer timeout / 504. */
+export function isSearchIndexerTimeoutError(reason: unknown): boolean {
+  const name = (reason as { name?: unknown } | null | undefined)?.name;
+  if (name === "TimeoutError" || name === "GateTimeoutError") {
+    return true;
+  }
+  const message = reason instanceof Error ? reason.message : typeof reason === "string" ? reason : "";
+  return SEARCH_INDEXER_TIMEOUT_RE.test(message);
+}
+
 export function describeStrandFailure(label: string, reason: unknown, timeoutMs: number): string {
   const name = (reason as { name?: unknown } | null | undefined)?.name;
   if (name === "GateSkippedError") {
     return `[${label}] skipped (search backend at capacity)`;
   }
-  if (name === "TimeoutError" || name === "GateTimeoutError") {
+  if (isSearchIndexerTimeoutError(reason)) {
     return `[${label}] timed out (${timeoutMs}ms)`;
   }
   if (isFoldEmbeddingUnavailableError(reason)) {

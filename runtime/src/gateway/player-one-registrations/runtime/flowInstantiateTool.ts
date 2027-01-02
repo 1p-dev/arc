@@ -19,7 +19,12 @@ function err(code: string, message: string): ToolResult {
 }
 
 /** `runId`: the run this tool set serves, whose origin the new build records as its maker's (`flowdown/builds/maker-origin.ts`). */
-export function createFlowInstantiateTool(runId?: string) {
+export function createFlowInstantiateTool(
+  runId?: string,
+  sessionKey?: string,
+  agentId?: string,
+  caller?: { sandboxed?: boolean; passthrough?: boolean },
+) {
   return {
     name: "flow_instantiate",
     label: "Instantiate Flow Variant",
@@ -89,6 +94,10 @@ export function createFlowInstantiateTool(runId?: string) {
           bindings,
           note: typeof params.note === "string" ? params.note : undefined,
           smokeTimeoutMs: typeof params.smokeTimeoutMs === "number" ? params.smokeTimeoutMs : undefined,
+          requesterAgentId: agentId,
+          sessionKey,
+          sandboxed: caller?.sandboxed,
+          passthrough: caller?.passthrough,
         });
         return ok({
           flowName: result.flowName,

@@ -432,7 +432,7 @@ describe("persistChatRequestFailure", () => {
       rawError: 'invalid agent params: unknown agent id "ghost"',
     });
 
-    expect(result).toEqual({ ok: false, error: 'chat failure unknown agent id "ghost"' });
+    expect(result).toEqual({ ok: false, error: 'chat failure unknown agent id "ghost"', permanent: true });
     expect(sessionState.entries.get(sessionKey)?.sessionId).toBeUndefined();
     expect(fs.existsSync(transcriptPath)).toBe(false);
   });
@@ -468,7 +468,7 @@ describe("persistChatRequestFailure", () => {
       rawError: "engram_coordinator_admission_required",
     });
 
-    expect(result).toEqual({ ok: false, error: "engram_coordinator_admission_required" });
+    expect(result).toEqual({ ok: false, error: "engram_coordinator_admission_required", permanent: true });
     expect(fs.readFileSync(transcriptPath, "utf8")).toBe(before);
   });
 

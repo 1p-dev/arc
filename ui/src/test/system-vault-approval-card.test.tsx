@@ -4,9 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   decide: vi.fn(async () => ({})),
-  projectCtx: vi.fn(() => ({
-    projects: [{ id: "8d8dba04-3d86-4c85-82cd-c29f776b8f51", name: "Mai development testing" }],
-  })) as unknown as () => { projects: Array<{ id: string; name: string }> } | null,
+  agents: [] as Array<{ id: string; name?: string }>,
+  projectCtx: vi.fn((): { projects: Array<{ id: string; name: string }> } | null => ({
+    projects: [{ id: "8d8dba04-3d86-4c85-82cd-c29f776b8f51", name: "Operations" }],
+  })),
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -20,6 +21,14 @@ vi.mock("@/gateway/vaultApi", () => ({
 vi.mock("@/contexts/ProjectContext", () => ({
   useProjectOptional: () => mocks.projectCtx(),
 }));
+
+vi.mock("@/monitors/hooks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/monitors/hooks")>();
+  return {
+    ...actual,
+    useAgentList: () => mocks.agents,
+  };
+});
 
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 
@@ -90,7 +99,7 @@ describe("SystemNoticeCard vault approval", () => {
     expect(boldParts()).toEqual(["worker-a"]);
     // The project is named on the ask, not shown as a UUID.
     expect(
-      screen.getByText("Requests discover, use on Billing API key in Mai development testing"),
+      screen.getByText("Requests discover, use on Billing API key in Operations"),
     ).toBeInTheDocument();
     // A raw project id never belongs in the headline of a permission prompt.
     expect(headline()).not.toContain("8d8dba04");
@@ -99,15 +108,13 @@ describe("SystemNoticeCard vault approval", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Details/ }));
     expect(screen.getByText("Billing API key (api-key)")).toBeInTheDocument();
-    expect(screen.getByText("Mai development testing")).toBeInTheDocument();
+    expect(screen.getByText("Operations")).toBeInTheDocument();
     expect(screen.queryByText("8d8dba04-3d86-4c85-82cd-c29f776b8f51")).not.toBeInTheDocument();
   });
 
   it("falls back to the raw id when the project list is unavailable", () => {
     // A card must still draw itself outside the project provider.
-    (mocks.projectCtx as unknown as { mockReturnValueOnce: (v: unknown) => void }).mockReturnValueOnce(
-      null,
-    );
+    mocks.projectCtx.mockReturnValueOnce(null);
     renderCard(legacyPending({ requestId: "req-noctx" }));
     expect(
       screen.getByText(
@@ -295,7 +302,7 @@ describe("SystemNoticeCard vault approval", () => {
       renderCard(filePending({ requestId: "req-file" }));
 
       expect(headline()).toBe(
-        "worker-a asks for a file for Claude Code in project Mai development testing: Deploy token",
+        "worker-a asks for a file for Claude Code in project Operations: Deploy token",
       );
       expect(fileLine()).toBe(
         "Claude Code can read the file, and so can anything it runs. The file stays for as long as the harness's session lasts, and the agent that asked never gets the key.",
@@ -319,7 +326,7 @@ describe("SystemNoticeCard vault approval", () => {
       fireEvent.click(screen.getByRole("button", { name: "Approve" }));
       await waitFor(() => expect(mocks.decide).toHaveBeenCalled());
       await waitFor(() =>
-        expect(headline()).toBe("Approved: a file for Claude Code in project Mai development testing: Deploy token"),
+        expect(headline()).toBe("Approved: a file for Claude Code in project Operations: Deploy token"),
       );
       expect(fileLine()).toBe("");
     });
@@ -348,9 +355,9 @@ describe("SystemNoticeCard vault approval", () => {
       renderCard(webhookPending({ requestId: "req-webhook" }));
 
       expect(headline()).toBe(
-        "worker-a asks to let the webhook github-pr of the flow gh-pr-events in project Mai development testing verify signed deliveries with GitHub PR secret",
+        "worker-a asks to let the webhook github-pr of the flow gh-pr-events in project Operations verify signed deliveries with GitHub PR secret",
       );
-      expect(boldParts()).toEqual(["worker-a", "Mai development testing", "GitHub PR secret"]);
+      expect(boldParts()).toEqual(["worker-a", "Operations", "GitHub PR secret"]);
       // The two names an agent chose are chips of their own, never in quotes.
       expect(nameParts()).toEqual(["github-pr", "gh-pr-events"]);
       expect(headline()).not.toMatch(/[“”"]/u);
@@ -377,7 +384,7 @@ describe("SystemNoticeCard vault approval", () => {
       // Take the chips out and what is left is the card's sentence and nothing
       // else: none of the names' words, and no quotation mark to be mistaken for one.
       expect(headlineOutsideNames()).toBe(
-        "worker-a asks to let the webhook  of the flow  in project Mai development testing verify signed deliveries with GitHub PR secret",
+        "worker-a asks to let the webhook  of the flow  in project Operations verify signed deliveries with GitHub PR secret",
       );
       // The same holds in the details.
       fireEvent.click(screen.getByRole("button", { name: /Details/ }));
@@ -399,7 +406,7 @@ describe("SystemNoticeCard vault approval", () => {
       await waitFor(() => expect(headline()).toMatch(/^Approved: /u));
       expect(nameParts()).toEqual(["github-pr", flow]);
       expect(headlineOutsideNames()).toBe(
-        "Approved: the webhook  of the flow  in project Mai development testing can verify signed deliveries with GitHub PR secret",
+        "Approved: the webhook  of the flow  in project Operations can verify signed deliveries with GitHub PR secret",
       );
     });
 
@@ -416,7 +423,7 @@ describe("SystemNoticeCard vault approval", () => {
       await waitFor(() => expect(mocks.decide).toHaveBeenCalledWith("req-webhook-approve", "approve"));
       await waitFor(() =>
         expect(headline()).toBe(
-          "Approved: the webhook github-pr of the flow gh-pr-events in project Mai development testing can verify signed deliveries with GitHub PR secret",
+          "Approved: the webhook github-pr of the flow gh-pr-events in project Operations can verify signed deliveries with GitHub PR secret",
         ),
       );
       expect(webhookLine()).toBe("");
@@ -428,8 +435,122 @@ describe("SystemNoticeCard vault approval", () => {
         "info",
       );
       expect(headline()).toBe(
-        "Denied: the webhook github-pr of the flow gh-pr-events in project Mai development testing cannot verify with GitHub PR secret",
+        "Denied: the webhook github-pr of the flow gh-pr-events in project Operations cannot verify with GitHub PR secret",
       );
+    });
+  });
+
+  describe("a flow's connected account", () => {
+    const PROJECT = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
+    const flowConnPending = (overrides: Record<string, unknown> = {}) =>
+      legacyPending({
+        requesterLabel: `main in ${PROJECT}`,
+        recipientLabel: `flow:ws-1:weekly-digest in ${PROJECT}`,
+        flowConnection: { flow: "weekly-digest", access: "readwrite" },
+        itemName: "Google Workspace (ops@example.com)",
+        itemKind: "oauth-bundle",
+        actions: ["discover", "use"],
+        ...overrides,
+      });
+    const flowConnLine = (): string =>
+      document.querySelector("[data-vault-approval-flow-connection]")?.textContent ?? "";
+
+    it("uses the agent display name, exact approved body, flow chip, and plain-word permissions", () => {
+      mocks.agents = [{ id: "main", name: "Assistant" }];
+      try {
+        renderCard(flowConnPending({ requestId: "req-flow-conn-1" }));
+
+        expect(headline()).toBe(
+          "Assistant asks to let the flow weekly-digest in project Operations use Google Workspace (ops@example.com)",
+        );
+        expect(nameParts()).toEqual(["weekly-digest"]);
+        expect(flowConnLine()).toBe(
+          "The flow can use this connected account whenever it runs, including after it is changed. Agents that can change the flow can change what it does with the account. Access stays until you revoke it in Vault.",
+        );
+        expect(document.querySelector("[data-vault-approval-bills]")).toBeNull();
+
+        fireEvent.click(screen.getByRole("button", { name: /Details/ }));
+        expect(detailValue("Account")).toBe("Google Workspace (ops@example.com)");
+        expect(detailValue("Requested by")).toBe("Assistant");
+        expect(detailValue("Access for")).toBe("The flow weekly-digest");
+        expect(detailValue("Permissions")).toBe("Can view and change");
+      } finally {
+        mocks.agents = [];
+      }
+    });
+
+    it("falls back to the agent id when no display name is known and maps readonly/unknown permissions", () => {
+      mocks.agents = [];
+      const { unmount } = renderCard(
+        flowConnPending({
+          requestId: "req-flow-conn-ro",
+          flowConnection: { flow: "weekly-digest", access: "readonly" },
+        }),
+      );
+      expect(headline()).toMatch(/^main asks to let /);
+      fireEvent.click(screen.getByRole("button", { name: /Details/ }));
+      expect(detailValue("Requested by")).toBe("main");
+      expect(detailValue("Permissions")).toBe("View only");
+      unmount();
+
+      renderCard(
+        flowConnPending({
+          requestId: "req-flow-conn-unknown",
+          flowConnection: { flow: "weekly-digest", access: "unknown" },
+        }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Details/ }));
+      expect(detailValue("Permissions")).toBe("Use this connected account");
+    });
+
+    it("updates headline on inline Approve and Deny", async () => {
+      mocks.decide.mockClear();
+      renderCard(flowConnPending({ requestId: "req-flow-conn-approve" }));
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(mocks.decide).toHaveBeenCalledWith("req-flow-conn-approve", "approve"));
+      await waitFor(() =>
+        expect(headline()).toBe(
+          "Approved: the flow weekly-digest in project Operations can use Google Workspace (ops@example.com)",
+        ),
+      );
+      expect(flowConnLine()).toBe("");
+    });
+
+    it("keeps cross-project flow connection requests in the Vault and warns with both projects", () => {
+      mocks.projectCtx.mockReturnValue({
+        projects: [
+          { id: "project-source", name: "Source Project" },
+          { id: PROJECT, name: "Operations" },
+        ],
+      });
+      try {
+        renderCard(
+          flowConnPending({
+            requestId: "req-flow-conn-cross",
+            itemProjectId: "project-source",
+          }),
+        );
+        expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Deny" })).not.toBeInTheDocument();
+        const warning = document.querySelector("[data-vault-approval-cross-project]")?.textContent ?? "";
+        expect(warning).toContain("Source Project");
+        expect(warning).toContain("Operations");
+        expect(screen.getByRole("link", { name: "Review in Vault" })).toBeInTheDocument();
+      } finally {
+        mocks.projectCtx.mockReturnValue({
+          projects: [{ id: PROJECT, name: "Operations" }],
+        });
+      }
+    });
+
+    it("does not suppress a runtime canBill warning even when flowConnection is present", () => {
+      renderCard(
+        flowConnPending({
+          requestId: "req-flow-conn-bills",
+          canBill: true,
+        }),
+      );
+      expect(document.querySelector("[data-vault-approval-bills]")).not.toBeNull();
     });
   });
 });

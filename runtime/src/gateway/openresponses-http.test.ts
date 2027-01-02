@@ -687,6 +687,44 @@ describe("OpenResponses HTTP API (e2e)", () => {
     expect(events.at(-1)?.data).toBe("[DONE]");
   });
 
+  it("emits response.failed rather than response.completed when lifecycle error arrives before resolve", async () => {
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: unknown) => {
+      const runId = (opts as { runId: string }).runId;
+      emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "error" } });
+      return { payloads: [] };
+    }) as never);
+
+    const res = await postResponses(enabledPort, { stream: true, model: "player-one", input: "hi" });
+    expect(res.status).toBe(200);
+    const events = parseSseEvents(await res.text());
+
+    expect(events.filter((e) => e.event === "response.failed")).toHaveLength(1);
+    expect(events.some((e) => e.event === "response.completed")).toBe(false);
+    expect(events.at(-1)?.data).toBe("[DONE]");
+  });
+
+  it("ignores fallbackPending lifecycle errors so a recovered fallback still emits response.completed", async () => {
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: unknown) => {
+      const runId = (opts as { runId: string }).runId;
+      emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "error", fallbackPending: true } });
+      emitAgentEvent({ runId, stream: "assistant", data: { delta: "recovered reply" } });
+      emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "end" } });
+      return { payloads: [{ text: "recovered reply" }] };
+    }) as never);
+
+    const res = await postResponses(enabledPort, { stream: true, model: "player-one", input: "hi" });
+    expect(res.status).toBe(200);
+    const events = parseSseEvents(await res.text());
+
+    expect(events.some((e) => e.event === "response.failed")).toBe(false);
+    const completed = events.find((e) => e.event === "response.completed");
+    expect(completed).toBeDefined();
+    expect(completed?.data).toContain("recovered reply");
+    expect(events.at(-1)?.data).toBe("[DONE]");
+  });
+
   it("preserves assistant text alongside non-stream function_call output", async () => {
     const port = enabledPort;
     agentCommand.mockClear();

@@ -35,6 +35,38 @@ describe("selectAuthProfile", () => {
     expect(sel.yieldedFromPin).toBeUndefined();
   });
 
+  describe("with an account the owner keeps back", () => {
+    const held = (strategy: "spread" | "reserve") => ({
+      auth: { placement: { strategy, reserve: "anthropic:default" } },
+    });
+    const pick = (params: Partial<Parameters<typeof selectAuthProfile>[0]> = {}) =>
+      selectAuthProfile({
+        cfg: held("reserve"),
+        store: makeStore(),
+        provider: "anthropic",
+        routableFor: "chat",
+        ...params,
+      }).profileId;
+
+    it("asks it after the others, whether they have an order or not", () => {
+      expect(pick()).toBe("anthropic:work");
+      const { order: _order, ...unordered } = makeStore();
+      expect(pick({ store: unordered })).toBe("anthropic:work");
+      expect(pick({ cfg: held("spread") })).toBe("anthropic:default");
+    });
+
+    it("asks it once the others have no room", () => {
+      expect(pick({ store: makeStore(["anthropic:work"]) })).toBe("anthropic:default");
+      expect(pick({ isPastPlanStop: (id) => id === "anthropic:work" })).toBe("anthropic:default");
+    });
+
+    it("keeps a chat that is on it there, picked or placed", () => {
+      for (const preferredSource of ["user", "auto"] as const) {
+        expect(pick({ preferredProfile: "anthropic:default", preferredSource })).toBe("anthropic:default");
+      }
+    });
+  });
+
   it("honours a healthy preferred account", () => {
     const sel = selectAuthProfile({
       store: makeStore(),

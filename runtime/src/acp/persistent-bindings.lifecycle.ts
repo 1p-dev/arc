@@ -1,6 +1,8 @@
+import type { ConfiguredBindingInboundSender } from "../channels/plugins/binding-types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionAcpMeta } from "../config/sessions/types.js";
 import { logVerbose } from "../globals.js";
+import { isChannelOperatorIdentity, isGroupOperatorContext } from "../infra/exec-approval-chat-approver.js";
 import { getAcpSessionManager } from "./control-plane/manager.js";
 import { resolveAcpAgentFromSessionKey } from "./control-plane/manager.utils.js";
 import { carryModelAccount } from "./model-account-record.js";
@@ -111,9 +113,34 @@ export async function ensureConfiguredAcpBindingSession(params: {
 export async function ensureConfiguredAcpBindingReady(params: {
   cfg: PlayerOneConfig;
   configuredBinding: ResolvedConfiguredAcpBinding | null;
+  inboundSender?: ConfiguredBindingInboundSender;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!params.configuredBinding) {
     return { ok: true };
+  }
+  if (params.inboundSender) {
+    const senderId = params.inboundSender.senderId?.trim();
+    const isGroup = isGroupOperatorContext({
+      channel: params.inboundSender.channel,
+      conversationId: params.configuredBinding.spec.conversationId,
+      isGroup: params.inboundSender.isGroup,
+    });
+    if (
+      isGroup ||
+      !senderId ||
+      !isChannelOperatorIdentity({
+        cfg: params.cfg,
+        channel: params.inboundSender.channel,
+        accountId: params.inboundSender.accountId,
+        senderId,
+        isGroup: false,
+      })
+    ) {
+      logVerbose(
+        `acp-configured-binding: skipping session ensure for ${params.configuredBinding.spec.channel}:${params.configuredBinding.spec.accountId}:${params.configuredBinding.spec.conversationId}`,
+      );
+      return { ok: true };
+    }
   }
   const ensured = await ensureConfiguredAcpBindingSession({
     cfg: params.cfg,

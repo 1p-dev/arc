@@ -22,5 +22,5 @@ export async function reactivateJobIfNeeded(job: Job, now = new Date().toISOStri
     resumeAttempts: 0,
   };
   job.updatedAt = now;
-  await saveJob(job);
+  await saveJob(job, { allowReactivate: true });
 }

@@ -15,13 +15,15 @@ import * as autoModelRun from "../../agents/auto-model/run.js";
 import { runBtwSideQuestion } from "../../agents/btw.js";
 import { FailoverError } from "../../agents/failover-error.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
+import { isModelFallbackFailureError, serializeOwnersModelFailure } from "../../agents/model-fallback-failure.js";
+import { refusalCardOf } from "../../agents/no-answer/refusal-card.js";
 import { getProvider, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
 } from "../../agents/providers/virtual-account-adapter.js";
 import { resolveActivePoolForContext, sessionRowPoolInput } from "../../agents/routing/active-pool.js";
-import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../../agents/routing/pool-fence-seen.js";
+import { observePoolFence, ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../../agents/routing/pool-fence-seen.js";
 import { UNREADABLE_ACCOUNT_POOL_ID, writeAccountPool } from "../../agents/routing/pools-store.js";
 import {
   reconcilePendingRouterDrops,
@@ -46,7 +48,9 @@ import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createProject, setSessionProjectId } from "../../projects/store.js";
 import { createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { getReplyFromConfig } from "../reply.js";
+import type { MsgContext, TemplateContext } from "../templating.js";
 import { createFollowupRunner } from "./followup-runner.js";
+import { resolveReplyDirectives } from "./get-reply-directives.js";
 import { clearFollowupQueue, getFollowupQueueDepth, scheduleFollowupDrain } from "./queue.js";
 import { createMockFollowupRun, createMockTypingController } from "./test-helpers.js";
 
@@ -2303,8 +2307,162 @@ describe("removed account pins through the real reply pipeline", () => {
           rawError: expect.stringContaining("Nothing else was tried"),
         }),
       ]);
+      const failure = cards[0]?.failure;
+      expect(isModelFallbackFailureError(failure) && serializeOwnersModelFailure(failure).noAnswer).toMatchObject({
+        accounts: [],
+        cause: { reason: "picked_account_removed", removedAt: Date.UTC(2026, 11, 21) },
+        ownMessage: false,
+      });
       expect(piEmbeddedMock.runEmbeddedPiAgent).not.toHaveBeenCalled();
       expect(loadSessionStore(storePath, "test")[sessionKey]?.authProfileOverride).toBe(removedProfile);
+    });
+  });
+
+  it("records a route_account_removed card when a contact turn hits a removed routing account", async () => {
+    await withTempHome(async (home) => {
+      const sessionKey = "agent:main:main";
+      const removedProfile = "anthropic:removed-route";
+      const liveProfile = "openai:live-key";
+      const { cfg } = seedEnv({
+        home,
+        sessionKey,
+        entry: { sessionId: "s-route-removed-contact", updatedAt: Date.now() },
+        authStore: {
+          version: 1,
+          profiles: { [liveProfile]: { type: "api_key", provider: "openai", key: "sk-live" } }, // secret-scan-ok
+          accountPlace: { [liveProfile]: "routable" },
+        },
+        poolAccounts: [liveProfile],
+        removedProfiles: [removedProfile],
+        routingModels: [`anthropic/claude-opus-5-5@${removedProfile}`],
+      });
+      cards.length = 0;
+
+      const res = await getReplyFromConfig(
+        {
+          Body: "hello",
+          From: "+3000",
+          SenderId: "+3000",
+          To: "+2000",
+          MessageSid: "msg-route-removed-contact",
+          Provider: "telegram",
+          SessionKey: sessionKey,
+        },
+        {},
+        cfg,
+      );
+
+      expect(replyTexts(res)).toEqual([CONTACT_FAILURE_TEXT]);
+      expect(cards).toEqual([
+        expect.objectContaining({
+          sessionKey,
+          cardOnly: true,
+          rawError: expect.stringContaining("Edit the default chain in Routing."),
+        }),
+      ]);
+      expect(refusalCardOf(cards[0]?.failure)?.noAnswer).toMatchObject({
+        accounts: [],
+        cause: { reason: "route_account_removed" },
+        ownMessage: false,
+      });
+      expect(piEmbeddedMock.runEmbeddedPiAgent).not.toHaveBeenCalled();
+    });
+  });
+
+  it("records a pools_unreadable card for the owner when pools are unreadable and route is absent", async () => {
+    await withTempHome(async (home) => {
+      const sessionKey = "agent:main:main";
+      const pinned = "openai:acct-o";
+      const entry: SessionEntry = {
+        sessionId: "s-unreadable-no-route",
+        updatedAt: Date.now(),
+        providerOverride: "openai",
+        modelOverride: "gpt-5.5",
+        authProfileOverride: pinned,
+        authProfileOverrideSource: "user",
+      };
+      const { cfg, storePath } = seedEnv({
+        home,
+        sessionKey,
+        entry,
+        authStore: {
+          version: 1,
+          profiles: { [pinned]: { type: "api_key", provider: "openai", key: "sk-live" } }, // secret-scan-ok
+          accountPlace: { [pinned]: "routable" },
+        },
+        poolAccounts: [pinned],
+      });
+      writeAccountPool({
+        id: "pool-other",
+        name: "Other Pool",
+        isDefault: false,
+        accountOrder: [pinned],
+        strategy: { kind: "inherit" },
+      });
+      observePoolFence();
+      closeRoutingStore();
+      const badDbDir = path.join(home, "unreadable-routing-db");
+      fs.mkdirSync(badDbDir, { recursive: true });
+      setRoutingDbPathForTests(badDbDir);
+      flushRouterCaches();
+      cards.length = 0;
+
+      const res = await resolveReplyDirectives({
+        ctx: {
+          Body: "hello",
+          From: "+3000",
+          SenderId: "+3000",
+          To: "+2000",
+          Provider: "telegram",
+          Surface: "telegram",
+          OriginatingChannel: "telegram",
+          ChatType: "direct",
+          SessionKey: sessionKey,
+        } as MsgContext,
+        cfg,
+        agentId: "main",
+        agentDir: resolveAgentDir(cfg, "main"),
+        workspaceDir: path.join(home, "player-one"),
+        agentCfg: undefined,
+        sessionCtx: {
+          Body: "hello",
+          From: "+3000",
+          SenderId: "+3000",
+          To: "+2000",
+          Provider: "telegram",
+          Surface: "telegram",
+        } as TemplateContext,
+        sessionEntry: entry,
+        sessionStore: { [sessionKey]: entry },
+        sessionKey,
+        storePath,
+        sessionScope: "per-sender",
+        groupResolution: undefined,
+        isGroup: false,
+        triggerBodyNormalized: "hello",
+        commandAuthorized: false,
+        defaultProvider: "openai",
+        defaultModel: "gpt-5.5",
+        aliasIndex: { byAlias: new Map(), byKey: new Map() },
+        provider: "openai",
+        model: "gpt-5.5",
+        hasResolvedSentryModelOverride: false,
+        typing: createMockTypingController(),
+      });
+
+      expect(res).toEqual({ kind: "reply", reply: { text: CONTACT_FAILURE_TEXT, isError: true } });
+      expect(cards).toEqual([
+        expect.objectContaining({
+          sessionKey,
+          cardOnly: true,
+          rawError: ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
+        }),
+      ]);
+      expect(refusalCardOf(cards[0]?.failure)?.noAnswer).toMatchObject({
+        accounts: [],
+        cause: { reason: "pools_unreadable" },
+        ownMessage: false,
+      });
     });
   });
 

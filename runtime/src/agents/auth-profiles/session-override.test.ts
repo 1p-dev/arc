@@ -254,10 +254,10 @@ describe("a chat keeps its account for life", () => {
     );
   }
 
-  async function resolveFor(agentDir: string, sessionEntry: SessionEntry) {
+  async function resolveFor(agentDir: string, sessionEntry: SessionEntry, cfg: PlayerOneConfig = {}) {
     const sessionKey = "agent:main:aa:chat";
     return resolveSessionAuthProfileOverride({
-      cfg: {} as PlayerOneConfig,
+      cfg,
       provider: "anthropic",
       agentDir,
       sessionEntry,
@@ -266,6 +266,33 @@ describe("a chat keeps its account for life", () => {
       storePath: undefined,
     });
   }
+
+  describe("with an account the owner keeps back", () => {
+    const [reserve, ...others] = ids;
+    const cfg: PlayerOneConfig = { auth: { placement: { strategy: "reserve", reserve } } };
+    const cooled = { usageCooldownUntil: Date.now() + 60 * 60 * 1000, usageCooldownReason: "5h-limit" };
+    const chatOn = async (usageStats: Record<string, unknown>, row: Partial<SessionEntry> = {}) =>
+      await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+        const agentDir = path.join(stateDir, "agent");
+        await fs.mkdir(agentDir, { recursive: true });
+        await writeAnthropicStore(agentDir, usageStats);
+        return await resolveFor(agentDir, { sessionId: "s1", updatedAt: Date.now(), ...row }, cfg);
+      });
+
+    it("starts new chats on the others while they have room", async () => {
+      for (let chat = 0; chat < 4; chat += 1) {
+        expect(others).toContain(await chatOn({}));
+      }
+    });
+
+    it("starts a new chat on it once the others are at their limit", async () => {
+      expect(await chatOn(Object.fromEntries(others.map((id) => [id, cooled])))).toBe(reserve);
+    });
+
+    it("leaves a chat that is on it there", async () => {
+      expect(await chatOn({}, { authProfileOverride: reserve, authProfileOverrideSource: "auto" })).toBe(reserve);
+    });
+  });
 
   it("stays on its account after a compaction", async () => {
     await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {

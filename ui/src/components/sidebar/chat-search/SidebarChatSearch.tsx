@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { SidebarQuickFilters, type SidebarQuickFiltersProps } from "@/components/sidebar/recent-chats/SidebarQuickFilters";
+import { usePresentation } from "@/contexts/PresentationContext";
 import { SidebarChatSearchField } from "./SidebarChatSearchField";
 import { SIDEBAR_SEARCH_STEP_ITEMS, SidebarChatSearchResults, type SidebarChatSearchResultsProps } from "./SidebarChatSearchResults";
 
@@ -38,6 +39,11 @@ export interface SidebarChatSearchProps extends Omit<SidebarChatSearchResultsPro
    * outside `wrapBody`.
    */
   aboveTop?: ReactNode;
+  /**
+   * Desktop with the app rail: the control at the right of the single top row (New chat pencil). When set, the search
+   * box itself forms the 52px top row, indented past the sidebar toggle icon at the left.
+   */
+  topRowEnd?: ReactNode;
   /** The chat list below the field: Folders, Pinned and the day groups. */
   children: ReactNode;
 }
@@ -62,11 +68,13 @@ export function SidebarChatSearch({
   scrollRef,
   wrapBody,
   aboveTop,
+  topRowEnd,
   filterMenu,
   quickFilters,
   children,
   ...results
 }: SidebarChatSearchProps) {
+  const desktopWindow = Boolean(usePresentation().desktop);
   const [value, setValue] = useState("");
   // Spaces alone search for nothing, so they leave the list where it is.
   const open = enabled && value.trim() !== "";
@@ -143,23 +151,37 @@ export function SidebarChatSearch({
       </div>
     </>
   );
+  const searchField = (
+    <SidebarChatSearchField
+      inputRef={inputRef}
+      value={value}
+      onChange={change}
+      onClear={clear}
+      disabled={disabled}
+      // ArrowDown steps into the results, as the arrows step through them.
+      onArrowDown={() => resultsRef.current?.querySelector<HTMLElement>(SIDEBAR_SEARCH_STEP_ITEMS)?.focus()}
+      end={filterMenu}
+    />
+  );
   const listTop = (
     <div
       data-sidebar-list-top
       className={aboveTop ? "sticky top-0 z-20 bg-sidebar pt-1.5 pb-0.5" : "relative z-10 shrink-0 bg-sidebar"}
     >
-      <div className="px-2">
-        <SidebarChatSearchField
-          inputRef={inputRef}
-          value={value}
-          onChange={change}
-          onClear={clear}
-          disabled={disabled}
-          // ArrowDown steps into the results, as the arrows step through them.
-          onArrowDown={() => resultsRef.current?.querySelector<HTMLElement>(SIDEBAR_SEARCH_STEP_ITEMS)?.focus()}
-          end={filterMenu}
-        />
-      </div>
+      {topRowEnd ? (
+        <div
+          data-sidebar-search-row=""
+          data-sidekick-drag={desktopWindow ? "" : undefined}
+          className="flex h-[52px] items-center gap-1.5 bg-sidebar pl-12 pr-2.5"
+        >
+          <div className="min-w-0 flex-1" data-sidekick-no-drag={desktopWindow ? "" : undefined}>
+            {searchField}
+          </div>
+          {topRowEnd}
+        </div>
+      ) : (
+        <div className="px-2">{searchField}</div>
+      )}
       <SidebarQuickFilters {...quickFilters} searching={open} />
     </div>
   );

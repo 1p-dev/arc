@@ -36,12 +36,21 @@ import {
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry } from "../sessions/system-entry.js";
 import { advanceTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
+import { noteTeamChatTurnSender } from "../sessions/team-chat-turn-senders.js";
 import {
   buildTeamChatGuidanceSystemEntry,
   buildTeamChatModelMarker,
   type TeamChatRecord,
 } from "../sessions/team-chat.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
+import {
+  normalizeScheduledJobMakerStamp,
+  normalizeScheduledJobs,
+  sameScheduledJobMakerStamp,
+  type ScheduledJobMakers,
+  type ScheduledJobMakerStamp,
+  scheduledJobsOverflowed,
+} from "../sessions/turn-scheduled-jobs.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { UiResponseStamp } from "../ui-cards/stamp.js";
 import { buildQueueSummaryLine, buildQueueSummaryPrompt, type QueueDropPolicy } from "../utils/queue-helpers.js";
@@ -295,6 +304,8 @@ type SteerPushParams = {
   onDrained?: () => void | Promise<void>;
   liftsOperatorAnswerBlock?: boolean;
   operatorCardAnswer?: boolean;
+  /** The chat of the teammate who sent it, noted on the run that reads it (`sessions/team-chat-turn-senders.ts`). */
+  teammateChat?: string;
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   onWithdrawn?: () => void | Promise<void>;
   /** Dropped before entering the model's context (stale while armed or at pi's drain seam). */
@@ -511,7 +522,8 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
     }
     const noteWord = params.operatorCardAnswer ? noteOperatorWordInRun : undefined;
     const onOperatorWord = params.liftsOperatorAnswerBlock ? allowOperatorAnswerForRun : noteWord;
-    const targetRunId = onOperatorWord ? getSteeredMessageRunId(ref) : undefined;
+    const { teammateChat } = params;
+    const targetRunId = onOperatorWord || teammateChat ? getSteeredMessageRunId(ref) : undefined;
     if (params.liftsOperatorAnswerBlock) {
       noteOperatorJoinedRun(targetRunId);
     }
@@ -519,6 +531,9 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
       const onDrained = targetRunId
         ? () => {
             onOperatorWord?.(targetRunId);
+            if (teammateChat) {
+              noteTeamChatTurnSender(targetRunId, teammateChat);
+            }
             return params.onDrained?.();
           }
         : params.onDrained;
@@ -766,8 +781,8 @@ export function steerIntoActiveRun(
     // outside user message (for example, another member in a group chat),
     // steered into the owner's running turn, would be read by a model holding
     // the owner's tools: it takes a turn of its own right after the owner turn.
-    // An inside teammate's message still joins one a teammate's message
-    // started (`teammateOwnerTurnRefusal`).
+    // An inside teammate's message still joins one a teammate's message or
+    // the runtime's own notice started (`teammateOwnerTurnRefusal`).
     ...(source === "inter_session" ||
     (source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId)) ||
     (source === "user" && steerInputIsOutside(source, opts?.inputProvenance))
@@ -850,6 +865,8 @@ export function steerIntoActiveRun(
     ...(steerId ? { steerId } : {}),
     ...(onQueued ? { onQueued } : {}),
     ...(onDrained ? { onDrained } : {}),
+    // A job the turn creates from here may be this sender's (`agents/tools/jobs/job-create.ts`).
+    ...(opts?.teamChat?.direction === "incoming" ? { teammateChat: opts.teamChat.fromSessionKey } : {}),
     liftsOperatorAnswerBlock:
       source === "user" && !flow && !outsideInput && opts?.inputProvenance?.kind !== "internal_system",
     ...(opts?.onLost ? { onLost: opts.onLost } : {}),
@@ -899,17 +916,81 @@ export function steerInputIsOutside(source: MidTurnSteerSource, provenance: Inpu
   return !(provenance?.origin !== undefined && turnIsInside({ origin: provenance.origin, passedOn: true }));
 }
 
+function parseMessageJobMakers(
+  rawMakers: unknown,
+  messageJobs: readonly string[],
+): { ok: true; makers?: ScheduledJobMakers } | { ok: false } {
+  if (rawMakers === undefined) {
+    return { ok: true };
+  }
+  if (typeof rawMakers !== "object" || rawMakers === null || Array.isArray(rawMakers)) {
+    return { ok: false };
+  }
+  const allowedIds = new Set(messageJobs);
+  const entries: Array<[string, ScheduledJobMakerStamp]> = [];
+  for (const [rawId, rawStamp] of Object.entries(rawMakers)) {
+    const id = rawId.trim();
+    if (!id || !allowedIds.has(id)) {
+      return { ok: false };
+    }
+    if (typeof rawStamp !== "object" || rawStamp === null || Array.isArray(rawStamp)) {
+      return { ok: false };
+    }
+    const rec = rawStamp as Record<string, unknown>;
+    if (
+      !Object.keys(rec).every((key) => key === "writtenBy" || key === "makerSessionKey" || key === "timer") ||
+      (rec.writtenBy !== undefined && rec.writtenBy !== "operator") ||
+      (rec.makerSessionKey !== undefined && (typeof rec.makerSessionKey !== "string" || !rec.makerSessionKey.trim())) ||
+      (rec.timer !== undefined && rec.timer !== true)
+    ) {
+      return { ok: false };
+    }
+    const stamp = normalizeScheduledJobMakerStamp(rec);
+    if (!stamp) {
+      return { ok: false };
+    }
+    const existing = entries.find(([existingId]) => existingId === id);
+    if (existing) {
+      if (!sameScheduledJobMakerStamp(existing[1], stamp)) {
+        return { ok: false };
+      }
+      continue;
+    }
+    entries.push([id, stamp]);
+  }
+  return { ok: true, ...(entries.length > 0 ? { makers: Object.fromEntries(entries) } : {}) };
+}
+
 /**
  * Pure. Which owner turns refuse a teammate's message, for the steer itself and for what its sender is told beforehand
- * (`team-chat/embedded-delivery.ts`): every one, except that an inside message joins one a teammate's message started
- * and the operator has not joined.
- * Not a message sent for a scheduled job: its own turn reads that job's stamp.
+ * (`team-chat/embedded-delivery.ts`): every one, except that an inside message joins one that a teammate's message or
+ * the runtime's own notice started and the operator has not joined. A message sent for scheduled jobs names them and
+ * their maker stamps: it joins only a turn that carries those jobs with matching maker stamps already, since its own
+ * turn would be judged by them.
  */
 export function teammateOwnerTurnRefusal(provenance: InputProvenance | undefined): OwnerTurnRefusal {
-  const forScheduledJob =
-    provenance !== undefined &&
-    (Object.hasOwn(provenance, "scheduledJobs") || Object.hasOwn(provenance, "scheduledJobMakers"));
-  return steerInputIsOutside("inter_session", provenance) || forScheduledJob ? true : "unless-teammate-started";
+  const malformedJobIds =
+    provenance?.scheduledJobs !== undefined &&
+    (!Array.isArray(provenance.scheduledJobs) ||
+      provenance.scheduledJobs.some((id) => typeof id !== "string" || !id.trim()));
+  const messageJobs = normalizeScheduledJobs(provenance?.scheduledJobs) ?? [];
+  const parsedMakers = parseMessageJobMakers(provenance?.scheduledJobMakers, messageJobs);
+  // A maker's stamp with no job to its name, malformed/extra maker entries, or more jobs than can be judged:
+  // nothing shows which turn may take it.
+  const unreadableJobs =
+    malformedJobIds ||
+    scheduledJobsOverflowed(messageJobs) ||
+    !parsedMakers.ok ||
+    (messageJobs.length === 0 &&
+      (provenance?.scheduledJobs !== undefined || provenance?.scheduledJobMakers !== undefined));
+  const ownerAuthorityWithheld = provenance?.ownerAuthorityWithheld === true;
+  return steerInputIsOutside("inter_session", provenance) || unreadableJobs || ownerAuthorityWithheld
+    ? true
+    : {
+        unlessAgentStarted: true,
+        messageJobs,
+        ...(parsedMakers.makers ? { messageJobMakers: parsedMakers.makers } : {}),
+      };
 }
 
 /**

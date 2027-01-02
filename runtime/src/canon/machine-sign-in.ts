@@ -415,6 +415,16 @@ export const MACHINE_SIGN_IN_METADATA = {
   identityCheck: "identityCheck",
   /** "1" after a restore: nothing has rechecked the identity on this installation yet, so starts wait for a probe. */
   identityRecheckDue: "identityRecheckDue",
+  /**
+   * Epoch ms (decimal) since the sign-in was made again there and no status read has shown who it is: a chat started
+   * before that goes on only once a read has. Gone at the next read that does.
+   */
+  signInUnreadSince: "signInUnreadSince",
+  /**
+   * Epoch ms (decimal) when a status read last showed another account than the one before, or the sign-in was made
+   * again with none seen before to compare: a chat started before that, with no account recorded, does not go on.
+   */
+  accountMovedAt: "accountMovedAt",
 } as const;
 
 /** Parse `metadata.planAt` as a positive finite epoch-ms timestamp, or undefined when absent/invalid. */

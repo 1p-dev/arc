@@ -1,6 +1,6 @@
 /**
  * Focus rules for a Radix `DropdownMenu` that resting the pointer can open
- * (`AppRailMenuTile`, `AdminRailSection`).
+ * (`AdminRailSection`).
  *
  * Stopping `onOpenAutoFocus` alone is not enough: Radix's menu items focus
  * themselves on `pointermove` and refocus the menu content on `pointerleave`,

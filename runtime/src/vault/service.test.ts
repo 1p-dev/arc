@@ -1388,4 +1388,44 @@ describe("vault service", () => {
       allowed: true,
     });
   });
+
+  it("filters listOwnAccessRequests by itemId, follows merged item redirects, and preserves the status-string overload", async () => {
+    const operator = operatorContext();
+    const worker = workerContext();
+    const itemA = await service.createItem(operator, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: metadata("First requested key"),
+      material: Buffer.from("shared-secret-material"),
+    });
+    const itemB = await service.createItem(operator, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: metadata("Second requested key"),
+      material: Buffer.from("other-secret-material"),
+    });
+    const itemADuplicate = await service.createItem(operator, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: metadata("Duplicate first key"),
+      material: Buffer.from("shared-secret-material"),
+    });
+
+    await service.requestAccess(worker, { itemId: itemA.id, actions: ["discover", "use"], reason: "first" });
+    await service.requestAccess(worker, { itemId: itemB.id, actions: ["discover", "use"], reason: "second" });
+
+    const onlyA = await service.listOwnAccessRequests(worker, { itemId: itemA.id });
+    expect(onlyA.map((entry) => entry.itemId)).toEqual([itemA.id]);
+
+    const missing = await service.listOwnAccessRequests(worker, { itemId: "non-existent-item" });
+    expect(missing).toEqual([]);
+
+    const allPending = await service.listOwnAccessRequests(worker, "pending");
+    expect(allPending.map((entry) => entry.itemId).toSorted()).toEqual([itemA.id, itemB.id].toSorted());
+
+    // After a duplicate merge, querying by the retired item id still finds the survivor's request.
+    expect(store.mergeItemInto(itemADuplicate.id, itemA.id)).toBe(true);
+    const viaRedirect = await service.listOwnAccessRequests(worker, { itemId: itemADuplicate.id });
+    expect(viaRedirect.map((entry) => entry.itemId)).toEqual([itemA.id]);
+  });
 });

@@ -226,6 +226,35 @@ describe("an app the agent's own first model runs on", () => {
     route([`${OPUS}[harness=claude]`, SONNET]);
     expect(await start({ forAgent: true })).toMatchObject({ kind: "refused", code: "pool_harness_not_allowed" });
   });
+
+  it("omits operator settings advice when sign-in locations are redacted", async () => {
+    writePool(["arc"]);
+    route([`${OPUS}[harness=claude]`, SONNET]);
+    const redacted = await start({ forAgent: true, redactSignInLocations: true });
+    expect(redacted).toMatchObject({
+      kind: "refused",
+      code: "pool_harness_not_allowed",
+      error: 'Account pool "Shop" does not allow Claude Code (it allows Arc). Nothing was started.',
+    });
+    if (redacted.kind === "refused") {
+      expect(redacted.error).not.toContain("allowed harnesses");
+      expect(redacted.error).not.toContain("pick another pool");
+    }
+
+    const notAllowed = await start({
+      cfg: { ...cfg, acp: { enabled: true, allowedAgents: ["codex"] } },
+      forAgent: true,
+      redactSignInLocations: true,
+    });
+    expect(notAllowed).toMatchObject({
+      kind: "refused",
+      code: "acp_harness_not_allowed",
+      error: 'ACP agent "claude" is not allowed by policy. Nothing was started.',
+    });
+    if (notAllowed.kind === "refused") {
+      expect(notAllowed.error).not.toContain("acp.allowedAgents");
+    }
+  });
 });
 
 describe("a first model on Auto", () => {

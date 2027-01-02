@@ -1381,4 +1381,79 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     const fileDel = events.filter((e) => e.path === doomedDir && e.type === "delete")[2];
     expect(fileDel?.isDirectory).toBe(false);
   }, 15_000);
+
+  it("serializes concurrent root parcel.subscribe calls so boot watchers hold at most one thread", async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "native-dir-watcher-serial-"));
+    tempDirs.push(tempDir);
+    const roots = [1, 2, 3, 4].map((n) => {
+      const dir = path.join(tempDir, `serial-root-${n}`);
+      fs.mkdirSync(dir, { recursive: true });
+      return dir;
+    });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const subscribedRoots: string[] = [];
+    const resolvers: Array<() => void> = [];
+
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async (dir) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        subscribedRoots.push(dir);
+        await new Promise<void>((resolve) => {
+          resolvers.push(resolve);
+        });
+        inFlight -= 1;
+        return { unsubscribe: async () => {} };
+      },
+    };
+
+    const h1 = watchDirectory({
+      root: roots[0],
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      onBatch: () => {},
+    });
+    const h2 = watchDirectory({
+      root: roots[1],
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      onBatch: () => {},
+    });
+    const h3 = watchDirectory({
+      root: roots[2],
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      onBatch: () => {},
+    });
+    const h4 = watchDirectory({
+      root: roots[3],
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      onBatch: () => {},
+    });
+    openHandles.push(h1, h2, h3, h4);
+
+    // Wait for the first subscribe to enter; the others must wait behind it.
+    await vi.waitFor(() => expect(resolvers).toHaveLength(1));
+    expect(maxInFlight).toBe(1);
+    expect(subscribedRoots).toHaveLength(1);
+
+    // Close h3 while it is still queued: it must never invoke parcel.subscribe.
+    await h3.close();
+
+    resolvers[0]();
+    await vi.waitFor(() => expect(resolvers).toHaveLength(2));
+    expect(maxInFlight).toBe(1);
+
+    resolvers[1]();
+    await vi.waitFor(() => expect(resolvers).toHaveLength(3));
+    expect(maxInFlight).toBe(1);
+
+    resolvers[2]();
+    await Promise.all([h1.ready, h2.ready, h3.ready, h4.ready]);
+    expect(maxInFlight).toBe(1);
+    expect(subscribedRoots).toHaveLength(3);
+    expect(subscribedRoots).not.toContain(fs.realpathSync(roots[2]));
+  });
 });

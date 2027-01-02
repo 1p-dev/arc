@@ -1,9 +1,10 @@
 /** @vitest-environment jsdom */
 
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AddAccountFromChatProvider } from "@/components/add-account/AddAccountFromChat";
 import { browserLanguage } from "@/components/BrowserLanguageHint";
 import { BootstrapGate } from "@/components/setup/BootstrapGate";
 import { GatewayContext } from "@/gateway/store";
@@ -14,14 +15,24 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => useContext(GatewayContext),
   useGatewayStatus: () => ({ status: "connected", error: null }),
+  useFeatures: () => null,
 }));
 
 vi.mock("@/components/chat-artifacts/ChatArtifactWorkspace", () => ({
   default: (props: Record<string, unknown>) => {
     mocks.chatProps.push(props);
-    return <div data-testid="bootstrap-chat">{props.topRight as ReactNode}</div>;
+    return (
+      <AddAccountFromChatProvider sessionKey={props.sessionKey as string} readOnly={false}>
+        <div data-testid="bootstrap-chat">{props.topRight as ReactNode}</div>
+      </AddAccountFromChatProvider>
+    );
   },
+}));
+
+vi.mock("@/components/add-account/AddAccountDialog", () => ({
+  AddAccountDialog: ({ open }: { open: boolean }) => (open ? <div role="dialog" aria-label="Add an account" /> : null),
 }));
 
 vi.mock("@/components/settings/ProvidersSection", () => ({
@@ -45,6 +56,9 @@ describe("BootstrapGate composer actions", () => {
       }
       if (method === "onboarding.kickoff") {
         return { ok: true, payload: { ensured: true, status: "queued" } };
+      }
+      if (method === "onboarding.ownAccount") {
+        return { ok: true, payload: { freeTrial: true } };
       }
       throw new Error(`Unexpected RPC: ${method}`);
     });
@@ -81,20 +95,12 @@ describe("BootstrapGate composer actions", () => {
     expect(mocks.chatProps.at(-1)).not.toHaveProperty("autoSendMessage");
     expect(mocks.chatProps.at(-1)).not.toHaveProperty("hideAudioActions");
 
-    const providersButton = screen.getByRole("button", { name: "Providers" });
-    expect(providersButton).toHaveAttribute("aria-haspopup", "dialog");
-    providersButton.focus();
-    fireEvent.click(providersButton);
-    expect(await screen.findByRole("heading", { name: "Manage providers" })).toBeInTheDocument();
-    // The heading is eager and the section is not: `ProvidersSection` is a
-    // `lazyWithRetry` import behind `<Suspense fallback={null}>`
-    // (`BootstrapGate.tsx:487`), so it mounts a tick after the dialog. Reading
-    // it synchronously wins on an idle box and loses under a full-suite run,
-    // which is how this file came back red in a sweep where it passed alone.
-    expect(await screen.findByTestId("providers-section")).toBeInTheDocument();
-
-    fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(providersButton).toHaveFocus();
+    // The top right button opens the Add account window itself, not the list of accounts.
+    expect(screen.queryByRole("button", { name: "Providers" })).toBeNull();
+    const addButton = screen.getByRole("button", { name: "Add AI account" });
+    expect(addButton).toHaveAttribute("aria-haspopup", "dialog");
+    fireEvent.click(addButton);
+    expect(await screen.findByRole("dialog", { name: "Add an account" })).toBeInTheDocument();
+    expect(screen.queryByTestId("providers-section")).toBeNull();
   });
 });

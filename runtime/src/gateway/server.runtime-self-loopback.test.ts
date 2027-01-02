@@ -133,7 +133,7 @@ describe("runtime-self checks with a loopback reverse proxy in trustedProxies", 
         scopes: ["operator.admin"],
       });
       expect(connected.ok).toBe(true);
-      expect(connected.payload?.features).toEqual({ methods: ["health"], events: [] });
+      expect(connected.payload?.features).toEqual({ methods: ["health"], events: [], capabilities: [] });
       expect(JSON.stringify(connected)).not.toContain(issued.token);
     } finally {
       await stop(started);

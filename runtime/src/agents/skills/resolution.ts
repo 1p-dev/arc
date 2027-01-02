@@ -36,6 +36,7 @@
  * remove (private-repo/1p/plans/skills-resolution-rearchitecture/PLAN.md).
  */
 
+import syncFs from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
@@ -43,6 +44,7 @@ import {
   resolvePlayerOneCustomSkillsDir,
   resolvePlayerOneManagedSkillsDir,
 } from "../../canon/paths.js";
+import { openBoundaryFile } from "../../infra/boundary-file-read.js";
 import { operatorSkillLegs } from "../../plugins/operator-extensions/skills.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { readProjectSkillFile, resolveProjectSkill, type ProjectSkillMetadata } from "../../projects/skills-store.js";
@@ -113,6 +115,23 @@ async function readIfExists(p: string): Promise<string | null> {
   }
 }
 
+async function readContainedSkillFile(skillFile: string, rootDir: string): Promise<string | null> {
+  const opened = await openBoundaryFile({
+    absolutePath: skillFile,
+    rootPath: rootDir,
+    boundaryLabel: "skill root",
+    rejectHardlinks: false,
+  });
+  if (!opened.ok) {
+    return null;
+  }
+  try {
+    return syncFs.readFileSync(opened.fd, "utf-8");
+  } finally {
+    syncFs.closeSync(opened.fd);
+  }
+}
+
 /**
  * Workspace bodies and shipped-skill metadata resolve through the runtime
  * skill catalog. Runtime, plugin and UI always deploy together at the same
@@ -132,11 +151,11 @@ export async function catalogSkillMeta(
   return entry ? { description: entry.description, emoji: entry.emoji, path: entry.skillFile } : null;
 }
 
-async function readSkillBody(skillFile: string | null): Promise<{ dir: string; content: string } | null> {
+async function readSkillBody(skillFile: string | null, root: string): Promise<{ dir: string; content: string } | null> {
   if (skillFile === null) {
     return null;
   }
-  const content = await readIfExists(skillFile);
+  const content = await readContainedSkillFile(skillFile, root);
   return content ? { dir: path.dirname(skillFile), content } : null;
 }
 
@@ -155,21 +174,23 @@ async function resolveWorkspaceSkillBody(
   workspaceDir: string,
   skillName: string,
   rescue?: WorkspaceSkillWalk,
+  sandboxed = false,
 ): Promise<{ dir: string; content: string } | null> {
-  const catalogued = await readSkillBody(await catalogWorkspaceSkillFileByDir(workspaceDir, skillName));
+  const catalogRoot = sandboxed ? workspaceDir : path.join(workspaceDir, "skills");
+  const catalogued = await readSkillBody(await catalogWorkspaceSkillFileByDir(workspaceDir, skillName), catalogRoot);
   if (catalogued || !rescue) {
     return catalogued;
   }
 
   if (await catalogRefreshWorkspaceSource(workspaceDir)) {
-    const refreshed = await readSkillBody(await catalogWorkspaceSkillFileByDir(workspaceDir, skillName));
+    const refreshed = await readSkillBody(await catalogWorkspaceSkillFileByDir(workspaceDir, skillName), catalogRoot);
     if (refreshed) {
       return refreshed;
     }
   }
 
   const walked = (await rescue(workspaceDir)).find((skill) => skill.name === skillName);
-  return readSkillBody(walked?.path ?? null);
+  return readSkillBody(walked?.path ?? null, workspaceDir);
 }
 
 /**
@@ -286,7 +307,7 @@ export async function resolveSkillWithContext(
   }
 
   if (workspaceDir) {
-    const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName, options.workspaceRescue);
+    const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName, options.workspaceRescue, jailed(context));
     if (hit) {
       return {
         dir: hit.dir,
@@ -328,7 +349,7 @@ export async function resolveWorkspaceSkill(
   if (!workspaceDir || !isSkillName(skillName)) {
     return null;
   }
-  const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName, options.workspaceRescue);
+  const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName, options.workspaceRescue, true);
   if (!hit) {
     return null;
   }

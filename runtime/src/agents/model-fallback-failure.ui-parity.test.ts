@@ -53,6 +53,6 @@ describe("the page draws every failure card the runtime sends", () => {
       const card = ui.parseTerminalModelFailure(present(reason));
       return card !== null && !ui.isFixedAtTheProviders(card);
     });
-    expect(own.toSorted()).toEqual(["format", "gateway_restarting", "invalid_config"]);
+    expect(own.toSorted()).toEqual(["format", "gateway_restarting", "invalid_config", "own_fault"]);
   });
 });

@@ -62,6 +62,7 @@ import { AMAZON_BEDROCK_PROVIDER_ID, isBedrockConverseApi } from "../amazon-bedr
 import { bedrockHostCredentialsEnabled } from "../aws-credentials.js";
 import { HOST_CLOUD_PROVIDERS, resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { hasEmptyDiscoveredModelList } from "../providers/discovery-cache.js";
 import { getKnownProvider, isUserAddressProvider } from "../providers/known-providers.js";
 import { wouldTurnOnEndPlayerOneFreeTrial } from "../providers/player-one-plans-own-chat.js";
 import { SWITCH_ONLY_META_KEY } from "../providers/store.js";
@@ -69,7 +70,7 @@ import { getVirtualAccountAdapter, type VirtualAccountVia } from "../providers/v
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { keyNeverUsedReason, retiredProviderNotice } from "./extension-ready.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
-import { storedProfilePlanOverage } from "./may-bill.js";
+import { storedProfileBill, storedProfilePlanOverage } from "./may-bill.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
 import { accountOwnerBillingView } from "./owner-billing-read.js";
 import {
@@ -540,6 +541,8 @@ export type ProviderInfo = {
   uses?: OnboardAccountUses;
   /** The account is paused in its router (the router's own `disabled` field), for every app on that router. */
   routerPaused?: boolean;
+  /** The router flagged this account as needing sign-in again (`display.status === "sign_in_failed"`). */
+  routerSignInFailed?: true;
   /** Whether the provider trains on what this account sends, from its catalogue file, by account kind. */
   training?: OnboardAccountTraining;
   /**
@@ -1753,6 +1756,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
             ?.until
         : undefined;
       const disabledInRouter = virtualDisplay?.status === "disabled_upstream" ? (true as const) : undefined;
+      const routerSignInFailed = virtualDisplay?.status === "sign_in_failed" ? (true as const) : undefined;
       const failureStats = store.usageStats?.[profileId] as
         | { disabledReason?: unknown; disabledUntil?: unknown }
         | undefined;
@@ -1786,6 +1790,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
         ...(routerDown ? { routerDown } : {}),
         ...(routerManagementHeldUntil !== undefined ? { routerManagementHeldUntil } : {}),
         ...(disabledInRouter ? { disabledInRouter } : {}),
+        ...(routerSignInFailed ? { routerSignInFailed } : {}),
         // The router's own `disabled` field, which "Pause in the router too" sets (Use in Arc 03 row 15).
         ...(disabledInRouter ? { routerPaused: true } : {}),
         ...(suspendedByProvider ? { suspendedByProvider } : {}),
@@ -1925,6 +1930,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
   // with an address shows it (host and path) in its window. Virtual accounts behind an adapter are ordinary accounts
   // and never carry the router's own address, management-key state, or router panel controls.
   const addressFacts = readRouterAddressFacts(storeRows);
+  const uncountedRouterSources = new Set<string>();
   const connectionsOf = (provider: string): ConnectionFacts[] => {
     const wanted = normalizeProviderIdForAuth(provider);
     const entries = Object.entries(configProviders).filter(
@@ -1941,28 +1947,37 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
   for (const row of providers) {
     const isVirtual = row.source === "profile" && virtualProfileIds.has(row.id);
     const facts = row.source === "env" || isVirtual ? undefined : addressFacts.get(row.provider.trim().toLowerCase());
-    if (row.providerSwitchedOff) {
-      const billing = facts?.routerType
-        ? "any_use"
-        : switchOnBillingOf(
-            row,
-            connectionsOf(row.canonicalProvider ?? row.provider),
-            bedrockLogin,
-            row.source === "profile" ? profileStoreById.get(row.id) : undefined,
-          );
+    const accountDisabled =
+      !row.providerSwitchedOff &&
+      row.source === "profile" &&
+      row.disabled !== undefined &&
+      (row.disabled.until === null || row.disabled.until > now);
+    if (row.providerSwitchedOff || accountDisabled) {
+      const store = row.source === "profile" ? profileStoreById.get(row.id) : undefined;
+      const base =
+        row.providerSwitchedOff && facts?.routerType
+          ? "any_use"
+          : switchOnBillingOf(row, connectionsOf(row.canonicalProvider ?? row.provider), bedrockLogin, store);
+      const billing =
+        base ??
+        (accountDisabled && store && storedProfileBill(store, row.id) === "bills"
+          ? billingPhraseOfStoredProfile(store, row.id) === "plan_can_cost_extra"
+            ? "past_plan"
+            : "any_use"
+          : undefined);
       if (billing) {
         row.switchOnCanBill = billing;
       }
       const target = {
         providerId: row.canonicalProvider ?? row.provider,
         profileId: row.id,
-        providerStayedOff: true,
-        accountStayedOff: false,
+        providerStayedOff: row.providerSwitchedOff === true,
+        accountStayedOff: accountDisabled,
       };
       if (
-        loadedStores.some((store) =>
+        loadedStores.some((s) =>
           wouldTurnOnEndPlayerOneFreeTrial({
-            store,
+            store: s,
             rows: storeRows,
             target,
             now,
@@ -1981,6 +1996,10 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
     }
     if (facts?.routerKeyLinked) {
       row.routerKeyLinked = true;
+      const storeRow = storeRows.find((r) => r.id.trim().toLowerCase() === row.provider.trim().toLowerCase());
+      if (row.source === "profile" && storeRow?.baseUrl && hasEmptyDiscoveredModelList(storeRow.id, storeRow.baseUrl)) {
+        uncountedRouterSources.add(`profile:${row.id}`);
+      }
     }
     if (facts?.routerType) {
       row.routerType = facts.routerType;
@@ -2005,7 +2024,9 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
     Object.assign(row, resolveRowExtensionMetadata(row, manifestSnapshot));
   }
 
-  return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
+  const countedSources = sources.filter((source) => !uncountedRouterSources.has(source));
+  const hasCredentials = countedSources.length > 0; // secret-scan-ok: boolean readiness flag
+  return { hasCredentials, sources: countedSources, providers, accountOrder, lastGood };
 }
 
 /** One account's use switches on its Accounts row (`uses`); a switch the account does not carry is absent. */

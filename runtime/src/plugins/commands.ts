@@ -207,6 +207,7 @@ export async function executePluginCommand(params: {
   channelId?: PluginCommandContext["channelId"];
   isAuthorizedSender: boolean;
   gatewayClientScopes?: PluginCommandContext["gatewayClientScopes"];
+  gatewayClientDeviceId?: PluginCommandContext["gatewayClientDeviceId"];
   commandBody: string;
   config: PlayerOneConfig;
   from?: PluginCommandContext["from"];
@@ -271,6 +272,7 @@ export async function executePluginCommand(params: {
     channelId: params.channelId,
     isAuthorizedSender,
     gatewayClientScopes: params.gatewayClientScopes,
+    gatewayClientDeviceId: params.gatewayClientDeviceId,
     args: sanitizedArgs,
     commandBody,
     config,

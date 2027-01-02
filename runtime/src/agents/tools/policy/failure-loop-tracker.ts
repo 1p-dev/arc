@@ -37,6 +37,7 @@
  */
 
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
+import { ownerSetupNote } from "./inside-session.js";
 import { policyDeniedRemedy, TOOL_NOT_FOUND_CAPTURE_REGEX, type NotFoundCase } from "./not-found.js";
 
 type FailureKind = "not_found" | "generic";
@@ -270,6 +271,7 @@ export function getInlineLoopStop(sessionKey: string): string | null {
         "  • achieve the goal a different way with the tools you already have, or",
         `  • hand it back to the owner / operator agent to run \`${entry.toolName}\`, or`,
         "  • stop and tell the user this action needs an owner session.",
+        ...[ownerSetupNote(sessionKey)].filter(Boolean),
         "",
         "---",
       ].join("\n");
@@ -349,6 +351,7 @@ export function consumeNotFoundWarning(sessionKey: string): string | null {
       "STOP retrying. It is dispatchable only in an owner session; `tools_load` cannot attach it for a non-owner sender (e.g. a spawned subagent), so loading will not help.",
       "",
       `Achieve the goal another way, or hand it back to the owner / operator agent to run \`${entry.toolName}\`.`,
+      ...[ownerSetupNote(sessionKey)].filter(Boolean),
     ].join("\n");
   }
 

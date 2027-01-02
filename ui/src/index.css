@@ -236,6 +236,18 @@
      * 2026-11-15). The tiles' track and the hub's page list sit on
      * --admin-surface, the Admin menu's own ground. */
     --tile-chip: 50 9% 92%;                    /* #ECEBE7                  */
+    /* Desktop app rail: darker than the sidebar list, lighter tiles, crisp dark hover label. */
+    --rail-surface: var(--admin-surface);
+    --rail-tile: 48 20% 96%;                   /* #F7F6F3 rested tile      */
+    --rail-tile-hover: var(--card);            /* #FFFFFF hovered tile     */
+    --rail-tile-chosen: var(--card);           /* #FFFFFF chosen tile      */
+    --rail-tile-ring: inset 0 0 0 1px rgba(0, 0, 0, 0.045);
+    --rail-tile-hover-ring: inset 0 0 0 1px rgba(0, 0, 0, 0.09);
+    --rail-chosen-inner: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+    --rail-chosen-ring: 0 0 0 2px rgba(255, 255, 255, 0.88), 0 2px 6px rgba(0, 0, 0, 0.1);
+    --rail-tooltip: 60 2% 16%;                 /* #2A2A28 hover label      */
+    --rail-tooltip-foreground: 60 33% 99%;     /* #FCFCFA label text       */
+    --rail-tooltip-border: transparent;
 
     --warning: var(--status-warn);
     --warning-foreground: 0 0% 100%;
@@ -311,8 +323,19 @@
     --secondary-foreground: 45 10% 92%;
     --muted: 30 2% 19%;                        /* #323130 hover            */
     --muted-foreground: 48 3% 65%;             /* #A7A6A2 muted text       */
-    --accent: 30 2% 19%;                       /* #323130 hover            */
+    --accent: 40 3% 24%;                       /* #3F3E3B hover            */
     --accent-foreground: 45 10% 92%;
+    /* Lighter secondary and destructive inks for highlighted dark rows
+       (--accent), keeping hints, shortcuts, counts and Delete at 4.5:1+. */
+    --accent-muted-foreground: 48 3% 68%;      /* #B0AFAB 4.9:1 on --accent */
+    --accent-destructive: 0 91% 77%;           /* #FA8F8F 4.8:1 on --accent */
+    /* A chosen row on a dark popover picker: one clear step above --accent
+       (1.23:1) and 1.49:1 above --popover, with its own muted, destructive
+       and focus-ring tones so text stays 4.5:1+ and rings stay 3:1+. */
+    --row-current: 40 3% 29%;                  /* #4C4B48 chosen on popover */
+    --row-current-muted-foreground: 48 3% 74%; /* #BFBEBB 4.7:1 on chosen   */
+    --row-current-destructive: 0 94% 82%;      /* #FCA6A6 4.7:1 on chosen   */
+    --row-current-ring: 45 4% 60%;             /* #9D9B95 3.1:1 on chosen   */
     /* red-400: readable as text on dark surfaces (Delete rows, errors); red fills take dark text (B54). */
     --destructive: 0 91% 71%;
     /* The "All projects" red (lib/all-projects-tone.ts: Tailwind red-700 and red-800 pressed), as HSL parts so the
@@ -361,6 +384,17 @@
     --admin-row-foreground: 45 4% 76%;         /* #C4C2BE                  */
     /* A step above the dark tile, which is the card's own tone. */
     --tile-chip: 40 3% 22%;                    /* #3A3937                  */
+    --rail-surface: 60 5% 7%;                  /* #131311 desktop rail     */
+    --rail-tile: 60 3% 13%;                    /* #222220 rested tile      */
+    --rail-tile-hover: 45 3% 17%;              /* #2D2C2A hovered tile     */
+    --rail-tile-chosen: 45 4% 19.6%;           /* #343330 chosen tile      */
+    --rail-tile-ring: inset 0 0 0 1px rgba(255, 255, 255, 0.055);
+    --rail-tile-hover-ring: inset 0 0 0 1px rgba(255, 255, 255, 0.11);
+    --rail-chosen-inner: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --rail-chosen-ring: 0 0 0 2px rgba(245, 244, 240, 0.36), 0 2px 8px rgba(0, 0, 0, 0.45);
+    --rail-tooltip: 45 3% 25%;                 /* #42413E hover label      */
+    --rail-tooltip-foreground: 48 20% 95%;     /* #F5F4F0 label text       */
+    --rail-tooltip-border: rgba(255, 255, 255, 0.12);
     --highlight: oklch(0.852 0.199 91.936);
     --brand: oklch(0.943 0.004 91.45);         /* #EDECE9 as oklch         */
     --brand-icon: 45 10% 92%;                  /* #EDECE9, the dark primary */
@@ -442,6 +476,24 @@
   [data-nav-variant="admin"] {
     --sidebar-background: var(--admin-surface);
     --sidebar-accent: var(--admin-surface-hover);
+  }
+
+  /* The app rail (desktop strip and phone drawer) takes its own strip tone, lighter tiles, and a bordered chosen
+     picture. The list, the page and Admin stay untouched. */
+  [data-app-rail] {
+    --sidebar-background: var(--rail-surface);
+  }
+  [data-app-rail] [data-entry-picture="icon"] {
+    box-shadow: var(--rail-tile-ring);
+  }
+  [data-app-rail] [data-sidebar-touch-target]:not([data-app-rail-chosen]):hover :is([data-entry-picture="icon"], [data-entry-picture="letters"]) {
+    box-shadow: var(--rail-tile-hover-ring);
+  }
+  [data-app-rail] [data-sidebar-touch-target][data-app-rail-chosen] [data-app-rail-picture] {
+    box-shadow: var(--rail-chosen-ring);
+  }
+  [data-app-rail] [data-sidebar-touch-target][data-app-rail-chosen] [data-app-rail-picture][data-app-rail-shape="square"] :is([data-entry-picture="icon"], [data-entry-picture="letters"]) {
+    box-shadow: var(--rail-chosen-inner);
   }
 }
 
@@ -1896,6 +1948,14 @@
 [data-radix-popper-content-wrapper]:has(> :is([data-state="delayed-open"], [data-state="instant-open"])) {
   background-color: hsl(var(--popover));
 }
+/* The desktop rail's dark hover label floats over the sidebar, so its opaque ClearType wrapper fill takes the sidebar's
+   own tone rather than white --popover. */
+[data-radix-popper-content-wrapper]:has(> [data-app-rail-label]:is([data-state="delayed-open"], [data-state="instant-open"])) {
+  background-color: hsl(var(--sidebar-background));
+}
+[data-radix-popper-content-wrapper]:has(> [data-inbox-mode-label]:is([data-state="delayed-open"], [data-state="instant-open"])) {
+  background-color: hsl(var(--background));
+}
 /* Popups that open from the shell's floating row (data-header-popover: the
    corner's widgets, the bell, the sidebar's project row; lib/header-popover.ts)
    stand over the page and keep their rounding (data-shell-corner,
@@ -3088,4 +3148,37 @@ html[data-page-hidden] *::after {
    lifts this attribute immediately so clicks and typing inside the frame work. */
 html[data-sidebar-peek-shield] iframe {
   pointer-events: none !important;
+}
+
+/* On a highlighted dark row or control (--accent), lift muted and destructive
+   ink on the highlighted surface alone so hints, shortcuts, second lines,
+   counts and Delete stay at 4.5:1 or better without changing resting surfaces
+   or light mode. */
+.dark :is(
+  .bg-accent,
+  .hover\:bg-accent:hover:not(:disabled):not([data-disabled]):not([aria-disabled="true"]),
+  .focus\:bg-accent:focus:not(:disabled):not([data-disabled]):not([aria-disabled="true"]),
+  .focus-visible\:bg-accent:focus-visible:not(:disabled):not([data-disabled]):not([aria-disabled="true"]),
+  .data-\[selected\=\'true\'\]\:bg-accent[data-selected="true"],
+  .data-\[state\=open\]\:bg-accent[data-state="open"],
+  .data-\[state\=on\]\:bg-accent[data-state="on"],
+  .aria-expanded\:bg-accent[aria-expanded="true"]
+):not(.row-current-surface) {
+  --muted-foreground: var(--accent-muted-foreground);
+  --destructive: var(--accent-destructive);
+  --tone-danger-fg: var(--accent-destructive);
+}
+
+/* Chosen row in dark popover pickers (model picker, pool chooser, scope list):
+   stays one step above hovered --accent even under the pointer, with its own
+   4.5:1+ secondary/destructive text and 3:1+ focus ring. */
+.dark .row-current-surface,
+.dark .row-current-surface:hover,
+.dark .row-current-surface:focus-visible {
+  background-color: hsl(var(--row-current));
+  --muted-foreground: var(--row-current-muted-foreground);
+  --destructive: var(--row-current-destructive);
+  --tone-danger-fg: var(--row-current-destructive);
+  --focus-ring: var(--row-current-ring);
+  --ring: var(--row-current-ring);
 }

@@ -15,7 +15,7 @@ import {
 } from "../secrets/runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { withEnvAsync } from "../test-utils/env.js";
-import { AGENT_FILE_SCHEMA_VERSION, writeAgentDeletionTombstone } from "./agent-files.js";
+import { AGENT_FILE_SCHEMA_VERSION, onConfigCommitted, writeAgentDeletionTombstone } from "./agent-files.js";
 import { clearConfigRecoveryAttempted } from "./io-recovery.js";
 import {
   clearConfigCache,
@@ -2652,6 +2652,40 @@ describe("config transaction side-effect boundary", () => {
         expect(await fileIdentity(configPath)).toEqual(committedIdentity);
         expect(await snapshotArtifacts(root)).toEqual(committedArtifacts);
       });
+    });
+  });
+
+  it("tells the settings caches what a structural write committed, includes resolved, without a reread", async () => {
+    const initialRaw = jsonRaw({ $include: "./included.json", logging: { level: "info" } });
+    await withFixture({ initialRaw }, async ({ root, configPath, io }) => {
+      const list = [{ id: "helper", name: "Alpha" }];
+      await fs.writeFile(path.join(root, "included.json"), jsonRaw({ agents: { list } }), "utf-8");
+      const nextRaw = jsonRaw({ $include: "./included.json", logging: { level: "debug" } });
+      const told: Array<{ configPath: string; config: Record<string, unknown> }> = [];
+      const listenerKey = Symbol("io.transaction.test committed listener");
+      onConfigCommitted(listenerKey, (committedPath, config) => told.push({ configPath: committedPath, config }));
+      const realReadFileSync = fsSync.readFileSync.bind(fsSync);
+      let rereads = 0;
+      const readSpy = vi.spyOn(fsSync, "readFileSync").mockImplementation((...args) => {
+        const raw = realReadFileSync(...args);
+        if (path.resolve(String(args[0])) === path.resolve(configPath) && String(raw) === nextRaw) {
+          rereads += 1;
+        }
+        return raw;
+      });
+      try {
+        await io.writeRawConfigStructuralTransaction({
+          label: "committed-listener-test",
+          mutate: () => ({ raw: nextRaw, result: undefined }),
+        });
+      } finally {
+        readSpy.mockRestore();
+        onConfigCommitted(listenerKey, () => {});
+      }
+
+      expect(await fs.readFile(configPath, "utf-8")).toBe(nextRaw);
+      expect(rereads).toBe(0);
+      expect(told).toEqual([{ configPath, config: { agents: { list }, logging: { level: "debug" } } }]);
     });
   });
 

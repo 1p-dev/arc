@@ -10,6 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +19,8 @@ import { DEVICE_CODE_TTL_MS, deriveCodeChallenge } from "../infra/device-code.js
 import { approveDevicePairing, removePairedDevice, requestDevicePairing } from "../infra/device-pairing.js";
 import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 import type { PlatformRefreshOutcome, PlatformSessionTokens } from "../infra/platform-sessions.js";
+import { initializeVaultKeyRingFile } from "../vault/key-provider.js";
+import { VaultLockedError } from "../vault/store.js";
 import {
   __resetMaintenanceRegistrationsForTest,
   registerMaintenanceJob,
@@ -37,6 +40,7 @@ import {
   PLATFORM_SESSION_REFRESH_JOB,
   createPlayerOneAuthService,
   resolvePlayerOneAuthEnvironment,
+  resolvePlayerOneOidcConfigWithVault,
   type PlatformSessionEndedEvent,
   type PlayerOneAuthService,
   type PlayerOneAuthServiceOptions,
@@ -1404,7 +1408,14 @@ describe("Player One platform sign-in sessions", () => {
       });
       await service.whenSessionsPersisted();
       const stored = readFile("platform-sessions.json")[digestOf(token)];
-      expect(stored.platform).toMatchObject({ refreshToken: "rt-2", confirmedAtMs: confirmedAt, refusedAtMs: null });
+      expect(stored.platform).toMatchObject({
+        tokenVaultRef: { source: "vault", provider: "player-one", id: expect.any(String) },
+        confirmedAtMs: confirmedAt,
+        refusedAtMs: null,
+      });
+      const rawPlatform = readFileSync(path.join(baseDir, "devices", "platform-sessions.json"), "utf8");
+      expect(rawPlatform).not.toContain("rt-2");
+      expect(rawPlatform).not.toContain("id-token-2");
 
       // The hour now counts from the confirmation, not from the sign-in.
       clock = signedInAt + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS + 1;
@@ -1609,14 +1620,16 @@ describe("Player One platform sign-in sessions", () => {
       [digest]: {
         user: { id: "guid-1", username: "ann@example.com", role: "user", createdAt: user.createdAt },
         platform: {
-          refreshToken: "rt-1",
-          idToken: "id-token-1",
+          tokenVaultRef: { source: "vault", provider: "player-one", id: expect.any(String) },
           accessTokenExpiresAtMs: clock + 300_000,
           confirmedAtMs: clock,
           refusedAtMs: null,
         },
       },
     });
+    const rawPlatformSessions = readFileSync(path.join(baseDir, "devices", "platform-sessions.json"), "utf8");
+    expect(rawPlatformSessions).not.toContain("rt-1");
+    expect(rawPlatformSessions).not.toContain("id-token-1");
     if (process.platform !== "win32") {
       expect(statSync(path.join(baseDir, "devices", "platform-sessions.json")).mode & 0o777).toBe(0o600);
     }
@@ -1634,6 +1647,78 @@ describe("Player One platform sign-in sessions", () => {
     expect(readFile("platform-sessions.json")).toEqual({});
     const third = await boot();
     expect(third.validateToken(token)).toBeNull();
+  });
+
+  it("migrates legacy plaintext platform sessions into Vault custody on boot without signing active users out", async () => {
+    const token = "legacy-session-token"; // secret-scan-ok: inert fixture
+    const digest = digestOf(token);
+    const devicesDir = path.join(baseDir, "devices");
+    mkdirSync(devicesDir, { recursive: true });
+    writeFileSync(
+      path.join(devicesDir, "auth-sessions.json"),
+      JSON.stringify({
+        [digest]: {
+          userId: "guid-1",
+          deviceId: "browser-legacy",
+          expiresAtMs: clock + PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS,
+        },
+      }),
+    );
+    writeFileSync(
+      path.join(devicesDir, "platform-sessions.json"),
+      JSON.stringify({
+        [digest]: {
+          user: { id: "guid-1", username: "ann@example.com", role: "admin", createdAt: new Date(clock).toISOString() },
+          platform: {
+            refreshToken: "legacy-rt-1", // secret-scan-ok: inert fixture
+            idToken: "legacy-id-1", // secret-scan-ok: inert fixture
+            accessTokenExpiresAtMs: clock + 300_000,
+            confirmedAtMs: clock,
+            refusedAtMs: null,
+          },
+        },
+      }),
+    );
+
+    const upgraded = await boot();
+    expect(upgraded.validateToken(token)).toMatchObject({ id: "guid-1", username: "ann@example.com", role: "admin" });
+    expect(upgraded.getPlatformSession(token)).toEqual({
+      refreshToken: "legacy-rt-1",
+      idToken: "legacy-id-1",
+      accessTokenExpiresAtMs: clock + 300_000,
+    });
+    const rawAfterUpgrade = readFileSync(path.join(devicesDir, "platform-sessions.json"), "utf8");
+    expect(rawAfterUpgrade).not.toContain("legacy-rt-1");
+    expect(rawAfterUpgrade).not.toContain("legacy-id-1");
+    expect(readFile("platform-sessions.json")[digest]?.platform).toMatchObject({
+      tokenVaultRef: { source: "vault", provider: "player-one", id: expect.any(String) },
+      confirmedAtMs: clock,
+    });
+
+    const restarted = await boot();
+    expect(restarted.validateToken(token)).toMatchObject({ id: "guid-1", username: "ann@example.com" });
+    expect(restarted.getPlatformSession(token)).toEqual({
+      refreshToken: "legacy-rt-1",
+      idToken: "legacy-id-1",
+      accessTokenExpiresAtMs: clock + 300_000,
+    });
+  });
+
+  it("resolves OIDC configuration from Vault when the client secret is absent from the environment", async () => {
+    const envWithoutSecret = {
+      PLAYER_ONE_OIDC_ISSUER: PLATFORM_ENV.PLAYER_ONE_OIDC_ISSUER,
+      PLAYER_ONE_OIDC_CLIENT_ID: PLATFORM_ENV.PLAYER_ONE_OIDC_CLIENT_ID,
+      PLAYER_ONE_GATEWAY_PUBLIC_URL: PLATFORM_ENV.PLAYER_ONE_GATEWAY_PUBLIC_URL,
+    };
+    const resolved = await resolvePlayerOneOidcConfigWithVault(envWithoutSecret, {
+      useVault: true,
+      readClientSecret: async () => "vault-held-secret", // secret-scan-ok: inert fixture
+    });
+    expect(resolved).toMatchObject({
+      issuer: PLATFORM_ENV.PLAYER_ONE_OIDC_ISSUER,
+      clientId: PLATFORM_ENV.PLAYER_ONE_OIDC_CLIENT_ID,
+      clientSecret: "vault-held-secret",
+    });
   });
 
   // The platform mints every subject with Guid.NewGuid(), the very shape
@@ -1957,5 +2042,386 @@ describe("Player One platform sign-in sessions", () => {
       await gateway.stop({ timeoutMs: 0 });
       __resetMaintenanceRegistrationsForTest();
     }
+  });
+
+  it("keeps OIDC configured when Vault is temporarily unavailable, and preserves persisted sessions across Vault-locked boots", async () => {
+    const envWithoutSecret = {
+      PLAYER_ONE_OIDC_ISSUER: PLATFORM_ENV.PLAYER_ONE_OIDC_ISSUER,
+      PLAYER_ONE_OIDC_CLIENT_ID: PLATFORM_ENV.PLAYER_ONE_OIDC_CLIENT_ID,
+      PLAYER_ONE_GATEWAY_PUBLIC_URL: PLATFORM_ENV.PLAYER_ONE_GATEWAY_PUBLIC_URL,
+    };
+    const degraded = await resolvePlayerOneOidcConfigWithVault(envWithoutSecret, {
+      useVault: true,
+      readClientSecret: async () => {
+        throw new VaultLockedError("locked");
+      },
+    });
+    expect(degraded).not.toBeNull();
+    expect(degraded?.issuer).toBe(PLATFORM_ENV.PLAYER_ONE_OIDC_ISSUER);
+    expect(degraded?.clientId).toBe(PLATFORM_ENV.PLAYER_ONE_OIDC_CLIENT_ID);
+
+    // Absent item in an unlocked Vault remains unconfigured (null).
+    expect(
+      await resolvePlayerOneOidcConfigWithVault(envWithoutSecret, {
+        useVault: true,
+        readClientSecret: async () => null,
+      }),
+    ).toBeNull();
+
+    // Create a live migrated platform session in baseDir.
+    const first = await boot();
+    const user = first.upsertPlatformUser({ sub: "vault-hold-user", email: "hold@example.com" })!;
+    const token = first.generateToken(user, "browser-hold", { platform: tokens() });
+    await first.whenSessionsPersisted();
+    const digest = digestOf(token);
+    expect(readFile("auth-sessions.json")[digest]).toBeDefined();
+    expect(readFile("platform-sessions.json")[digest]).toBeDefined();
+
+    // Simulate a boot while Vault is locked by setting PLAYER_ONE_VAULT_AUTO_INIT=0
+    // and removing the local keyring file so vault.db stays locked.
+    const keyringPath = path.join(baseDir, "vault-keys", "keyring.json");
+    const savedKeyring = readFileSync(keyringPath, "utf8");
+    rmSync(keyringPath, { force: true });
+    const prevAutoInit = process.env.PLAYER_ONE_VAULT_AUTO_INIT;
+    process.env.PLAYER_ONE_VAULT_AUTO_INIT = "0";
+    try {
+      const lockedBoot = await boot();
+      // Fail closed while Vault is locked, without wiping auth-sessions.json or platform-sessions.json.
+      expect(lockedBoot.validateToken(token)).toBeNull();
+      expect(readFile("auth-sessions.json")[digest]).toBeDefined();
+      expect(readFile("platform-sessions.json")[digest]).toBeDefined();
+
+      // Restore keyring and run unlock recovery: active session returns without signing out.
+      writeFileSync(keyringPath, savedKeyring, { mode: 0o600 });
+      await lockedBoot.retryPlatformSessionCustodyOnVaultUnlock();
+      expect(lockedBoot.validateToken(token)?.id).toBe("vault-hold-user");
+    } finally {
+      if (prevAutoInit === undefined) {
+        delete process.env.PLAYER_ONE_VAULT_AUTO_INIT;
+      } else {
+        process.env.PLAYER_ONE_VAULT_AUTO_INIT = prevAutoInit;
+      }
+    }
+  });
+
+  it("migrates legacy plaintext platform sessions after Vault unlocks when upgrade boots with Vault locked", async () => {
+    const digest = digestOf("legacy-locked-token");
+    const devicesDir = path.join(baseDir, "devices");
+    mkdirSync(devicesDir, { recursive: true });
+    writeFileSync(
+      path.join(devicesDir, "auth-sessions.json"),
+      JSON.stringify({
+        [digest]: { userId: "legacy-user", expiresAtMs: clock + 3_600_000, deviceId: "browser-legacy" },
+      }),
+    );
+    writeFileSync(
+      path.join(devicesDir, "platform-sessions.json"),
+      JSON.stringify({
+        [digest]: {
+          user: {
+            id: "legacy-user",
+            username: "legacy@example.com",
+            role: "admin",
+            createdAt: new Date(clock).toISOString(),
+          },
+          platform: {
+            refreshToken: "legacy-rt-locked", // secret-scan-ok: inert fixture
+            idToken: "legacy-id-locked", // secret-scan-ok: inert fixture
+            accessTokenExpiresAtMs: clock + 300_000,
+            confirmedAtMs: clock,
+            refusedAtMs: null,
+          },
+        },
+      }),
+    );
+
+    const keyringPath = path.join(baseDir, "vault-keys", "keyring.json");
+    const prevAutoInit = process.env.PLAYER_ONE_VAULT_AUTO_INIT;
+    process.env.PLAYER_ONE_VAULT_AUTO_INIT = "0";
+    try {
+      const upgraded = await boot();
+      // Active user remains signed in even while Vault is locked.
+      expect(upgraded.validateToken("legacy-locked-token")?.id).toBe("legacy-user");
+
+      // Once Vault keyring is mounted/unlocked, retryPlatformSessionCustodyOnVaultUnlock migrates tokens into Vault custody.
+      initializeVaultKeyRingFile(keyringPath);
+      await upgraded.retryPlatformSessionCustodyOnVaultUnlock();
+      const persisted = readFile("platform-sessions.json")[digest] as { platform: Record<string, unknown> };
+      expect(persisted.platform.tokenVaultRef).toMatchObject({ source: "vault", provider: "player-one" });
+      expect(persisted.platform.refreshToken).toBeUndefined();
+      expect(persisted.platform.idToken).toBeUndefined();
+    } finally {
+      if (prevAutoInit === undefined) {
+        delete process.env.PLAYER_ONE_VAULT_AUTO_INIT;
+      } else {
+        process.env.PLAYER_ONE_VAULT_AUTO_INIT = prevAutoInit;
+      }
+    }
+  });
+
+  it("prunes orphaned Vault session items after Vault unlocks when the last session ends while Vault is locked", async () => {
+    const first = await boot();
+    const user = first.upsertPlatformUser({ sub: "prune-user", email: "prune@example.com" })!;
+    const token = first.generateToken(user, "browser-prune", { platform: tokens() });
+    await first.whenSessionsPersisted();
+    const digest = digestOf(token);
+    expect(readFile("platform-sessions.json")[digest]).toBeDefined();
+
+    // Lock Vault while the process is running by removing keyring and disabling auto-init.
+    const keyringPath = path.join(baseDir, "vault-keys", "keyring.json");
+    const savedKeyring = readFileSync(keyringPath, "utf8");
+    rmSync(keyringPath, { force: true });
+    const prevAutoInit = process.env.PLAYER_ONE_VAULT_AUTO_INIT;
+    process.env.PLAYER_ONE_VAULT_AUTO_INIT = "0";
+    try {
+      // Logout ends the last session: platform-sessions.json is cleared immediately, Vault prune defers.
+      first.revokeToken(token);
+      await first.whenSessionsPersisted();
+      expect(readFile("platform-sessions.json")).toEqual({});
+
+      // Unlock Vault and run unlock recovery: deferred pruning runs and removes the obsolete Vault item.
+      writeFileSync(keyringPath, savedKeyring, { mode: 0o600 });
+      await first.retryPlatformSessionCustodyOnVaultUnlock();
+
+      // Re-opening the Vault store confirms zero platform-sign-in-session items remain.
+      const second = await boot();
+      expect(second.validateToken(token)).toBeNull();
+    } finally {
+      if (prevAutoInit === undefined) {
+        delete process.env.PLAYER_ONE_VAULT_AUTO_INIT;
+      } else {
+        process.env.PLAYER_ONE_VAULT_AUTO_INIT = prevAutoInit;
+      }
+    }
+  });
+
+  it("reports incomplete from signOutOtherDevices while platform sessions are held and skips ended pre-boot sessions on unlock", async () => {
+    const first = await boot();
+    const user = first.upsertPlatformUser({ sub: "held-other-user", email: "held-other@example.com" })!;
+    const preBootToken = first.generateToken(user, "browser-old", { platform: tokens() });
+    await first.whenSessionsPersisted();
+
+    const keyringPath = path.join(baseDir, "vault-keys", "keyring.json");
+    const savedKeyring = readFileSync(keyringPath, "utf8");
+    rmSync(keyringPath, { force: true });
+    const prevAutoInit = process.env.PLAYER_ONE_VAULT_AUTO_INIT;
+    process.env.PLAYER_ONE_VAULT_AUTO_INIT = "0";
+    try {
+      const lockedBoot = await boot();
+      const liveUser = lockedBoot.upsertPlatformUser({ sub: "held-other-user", email: "held-other@example.com" })!;
+      const keepToken = lockedBoot.generateToken(liveUser, "browser-current", { platform: tokens() });
+      expect(await lockedBoot.signOutOtherDevices(keepToken)).toBe("incomplete");
+
+      writeFileSync(keyringPath, savedKeyring, { mode: 0o600 });
+      await lockedBoot.retryPlatformSessionCustodyOnVaultUnlock();
+      expect(lockedBoot.validateToken(keepToken)?.id).toBe("held-other-user");
+      expect(lockedBoot.validateToken(preBootToken)).toBeNull();
+      expect(readFile("platform-sessions.json")[digestOf(preBootToken)]).toBeUndefined();
+      expect(readFile("platform-sessions.json")[digestOf(keepToken)]).toBeDefined();
+    } finally {
+      if (prevAutoInit === undefined) {
+        delete process.env.PLAYER_ONE_VAULT_AUTO_INIT;
+      } else {
+        process.env.PLAYER_ONE_VAULT_AUTO_INIT = prevAutoInit;
+      }
+    }
+  });
+
+  it.each(["EMFILE", "EACCES"] as const)("propagates a lasting %s read error from isDeviceRevoked", async (code) => {
+    const service = await boot();
+    const revokedPath = path.join(baseDir, "devices", "revoked.json");
+    const originalReadFile = fsPromises.readFile.bind(fsPromises);
+    const readSpy = vi.spyOn(fsPromises, "readFile").mockImplementation(((
+      filePath: Parameters<typeof fsPromises.readFile>[0],
+      options?: Parameters<typeof fsPromises.readFile>[1],
+    ) => {
+      if (typeof filePath === "string" && filePath === revokedPath) {
+        const err = new Error(`${code}: ${revokedPath}`) as NodeJS.ErrnoException;
+        err.code = code;
+        err.path = revokedPath;
+        return Promise.reject(err);
+      }
+      return originalReadFile(filePath, options);
+    }) as typeof fsPromises.readFile);
+
+    try {
+      await expect(service.isDeviceRevoked!("browser-1")).rejects.toMatchObject({ code });
+    } finally {
+      readSpy.mockRestore();
+    }
+  });
+
+  it("refuses device-bound sessions on an unreadable revocation list at boot without holding later sign-ins or sign-outs", async () => {
+    const first = await boot();
+    const user1 = first.upsertPlatformUser({ sub: "rev-boot-u1", email: "rev-boot-u1@example.com" })!;
+    const user2 = first.upsertPlatformUser({ sub: "rev-boot-u2", email: "rev-boot-u2@example.com" })!;
+    const endedUser = first.upsertPlatformUser({ sub: "rev-boot-ended", email: "rev-boot-ended@example.com" })!;
+    const devToken1 = first.generateToken(user1, "browser-boot-1", { platform: tokens() });
+    const devToken2 = first.generateToken(user2, "browser-boot-2", { platform: tokens() });
+    const endedToken = first.generateToken(endedUser, undefined, { platform: tokens() });
+    await first.whenSessionsPersisted();
+
+    const revokedPath = path.join(baseDir, "devices", "revoked.json");
+    const originalReadFile = fsPromises.readFile.bind(fsPromises);
+    let revokedReads = 0;
+    const readSpy = vi.spyOn(fsPromises, "readFile").mockImplementation(((
+      filePath: Parameters<typeof fsPromises.readFile>[0],
+      options?: Parameters<typeof fsPromises.readFile>[1],
+    ) => {
+      if (typeof filePath === "string" && filePath === revokedPath) {
+        revokedReads += 1;
+        const err = new Error(`EACCES: ${revokedPath}`) as NodeJS.ErrnoException;
+        err.code = "EACCES";
+        err.path = revokedPath;
+        return Promise.reject(err);
+      }
+      return originalReadFile(filePath, options);
+    }) as typeof fsPromises.readFile);
+
+    let keepToken = "";
+    logWarnSpy.mockClear();
+    try {
+      const degraded = await boot();
+      await degraded.whenSessionsPersisted();
+      expect(degraded.validateToken(devToken1)).toBeNull();
+      expect(degraded.validateToken(devToken2)).toBeNull();
+      expect(degraded.validateToken(endedToken)?.id).toBe("rev-boot-ended");
+      expect(revokedReads).toBe(2);
+      expect(
+        logWarnSpy.mock.calls.filter(([message]) => String(message).includes("devices/revoked.json")),
+      ).toHaveLength(1);
+
+      const keepUser = degraded.upsertPlatformUser({ sub: "rev-boot-keep", email: "rev-boot-keep@example.com" })!;
+      keepToken = degraded.generateToken(keepUser, "browser-boot-keep", { platform: tokens() });
+      expect(degraded.revokeToken(endedToken)).toBe(true);
+      await degraded.whenSessionsPersisted();
+    } finally {
+      readSpy.mockRestore();
+    }
+
+    const restarted = await boot();
+    expect(restarted.validateToken(keepToken)?.id).toBe("rev-boot-keep");
+    expect(restarted.validateToken(endedToken)).toBeNull();
+    expect(restarted.validateToken(devToken1)).toBeNull();
+    expect(restarted.validateToken(devToken2)).toBeNull();
+  });
+
+  it("refuses device-bound sessions on an unreadable revocation list after Vault unlocks without holding later sign-ins or sign-outs", async () => {
+    const first = await boot();
+    const user1 = first.upsertPlatformUser({ sub: "rev-unlock-u1", email: "rev-unlock-u1@example.com" })!;
+    const user2 = first.upsertPlatformUser({ sub: "rev-unlock-u2", email: "rev-unlock-u2@example.com" })!;
+    const endedUser = first.upsertPlatformUser({ sub: "rev-unlock-ended", email: "rev-unlock-ended@example.com" })!;
+    const devToken1 = first.generateToken(user1, "browser-unlock-1", { platform: tokens() });
+    const devToken2 = first.generateToken(user2, "browser-unlock-2", { platform: tokens() });
+    const endedToken = first.generateToken(endedUser, undefined, { platform: tokens() });
+    await first.whenSessionsPersisted();
+
+    const revokedPath = path.join(baseDir, "devices", "revoked.json");
+    const keyringPath = path.join(baseDir, "vault-keys", "keyring.json");
+    const savedKeyring = readFileSync(keyringPath, "utf8");
+    rmSync(keyringPath, { force: true });
+    const prevAutoInit = process.env.PLAYER_ONE_VAULT_AUTO_INIT;
+    process.env.PLAYER_ONE_VAULT_AUTO_INIT = "0";
+    let keepToken = "";
+    try {
+      const lockedBoot = await boot();
+      expect(lockedBoot.validateToken(devToken1)).toBeNull();
+      expect(lockedBoot.validateToken(devToken2)).toBeNull();
+      expect(lockedBoot.validateToken(endedToken)).toBeNull();
+
+      writeFileSync(keyringPath, savedKeyring, { mode: 0o600 });
+      const originalReadFile = fsPromises.readFile.bind(fsPromises);
+      let revokedReads = 0;
+      const readSpy = vi.spyOn(fsPromises, "readFile").mockImplementation(((
+        filePath: Parameters<typeof fsPromises.readFile>[0],
+        options?: Parameters<typeof fsPromises.readFile>[1],
+      ) => {
+        if (typeof filePath === "string" && filePath === revokedPath) {
+          revokedReads += 1;
+          const err = new Error(`EACCES: ${revokedPath}`) as NodeJS.ErrnoException;
+          err.code = "EACCES";
+          err.path = revokedPath;
+          return Promise.reject(err);
+        }
+        return originalReadFile(filePath, options);
+      }) as typeof fsPromises.readFile);
+
+      logWarnSpy.mockClear();
+      try {
+        await lockedBoot.retryPlatformSessionCustodyOnVaultUnlock();
+        expect(lockedBoot.validateToken(devToken1)).toBeNull();
+        expect(lockedBoot.validateToken(devToken2)).toBeNull();
+        expect(lockedBoot.validateToken(endedToken)?.id).toBe("rev-unlock-ended");
+        expect(revokedReads).toBe(2);
+        expect(
+          logWarnSpy.mock.calls.filter(([message]) => String(message).includes("devices/revoked.json")),
+        ).toHaveLength(1);
+
+        const keepUser = lockedBoot.upsertPlatformUser({
+          sub: "rev-unlock-keep",
+          email: "rev-unlock-keep@example.com",
+        })!;
+        keepToken = lockedBoot.generateToken(keepUser, "browser-unlock-keep", { platform: tokens() });
+        expect(lockedBoot.revokeToken(endedToken)).toBe(true);
+        await lockedBoot.whenSessionsPersisted();
+      } finally {
+        readSpy.mockRestore();
+      }
+    } finally {
+      if (prevAutoInit === undefined) {
+        delete process.env.PLAYER_ONE_VAULT_AUTO_INIT;
+      } else {
+        process.env.PLAYER_ONE_VAULT_AUTO_INIT = prevAutoInit;
+      }
+    }
+
+    const restarted = await boot();
+    expect(restarted.validateToken(keepToken)?.id).toBe("rev-unlock-keep");
+    expect(restarted.validateToken(endedToken)).toBeNull();
+    expect(restarted.validateToken(devToken1)).toBeNull();
+    expect(restarted.validateToken(devToken2)).toBeNull();
+  });
+
+  it("persists ended and new password sessions when devices/platform-sessions.json cannot be read while Vault is open", async () => {
+    const first = await boot({ platformSignIn: false });
+    const alice = await first.createUser("alice", "alice-password", "user");
+    expect(alice).not.toBeNull();
+    const ended = await first.login("alice", "alice-password", "alice-device-1");
+    expect(ended).not.toBeNull();
+    await first.whenSessionsPersisted();
+
+    const platformPath = path.join(baseDir, "devices", "platform-sessions.json");
+    writeFileSync(platformPath, "{}");
+
+    const originalReadFile = fsPromises.readFile.bind(fsPromises);
+    const readSpy = vi.spyOn(fsPromises, "readFile").mockImplementation(((
+      filePath: Parameters<typeof fsPromises.readFile>[0],
+      options?: Parameters<typeof fsPromises.readFile>[1],
+    ) => {
+      if (typeof filePath === "string" && filePath === platformPath) {
+        const err = new Error(`EACCES: ${platformPath}`) as NodeJS.ErrnoException;
+        err.code = "EACCES";
+        err.path = platformPath;
+        return Promise.reject(err);
+      }
+      return originalReadFile(filePath, options);
+    }) as typeof fsPromises.readFile);
+
+    let keptToken = "";
+    try {
+      const degraded = await boot({ platformSignIn: false });
+      expect(degraded.validateToken(ended!.token)?.id).toBe(alice!.id);
+      expect(degraded.revokeToken(ended!.token)).toBe(true);
+      const kept = await degraded.login("alice", "alice-password", "alice-device-2");
+      expect(kept).not.toBeNull();
+      keptToken = kept!.token;
+      await degraded.whenSessionsPersisted();
+    } finally {
+      readSpy.mockRestore();
+    }
+
+    const restarted = await boot({ platformSignIn: false });
+    expect(restarted.validateToken(ended!.token)).toBeNull();
+    expect(restarted.validateToken(keptToken)?.id).toBe(alice!.id);
   });
 });

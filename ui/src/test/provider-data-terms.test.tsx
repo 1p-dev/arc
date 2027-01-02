@@ -1,10 +1,14 @@
 /** @vitest-environment jsdom */
 
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
+import { catalogueIdOf, providerDefs } from "@/components/setup/provider-defs";
 import {
   PROVIDER_DATA_TERMS_STORAGE_KEY,
+  connectionKindForAuthMethod,
   customEndpointProviderId,
   isProviderDataTermsConfirmed,
   JUDGEMENT_DATA_SENTENCE,
@@ -12,6 +16,13 @@ import {
   providerDataTermsId,
   setProviderDataTermsConfirmed,
 } from "@/lib/provider-data-terms";
+import { dataTermsCompany } from "@/lib/provider-display";
+import type {
+  ConnectableProvider,
+  ConnectCardCopy,
+  ProviderConnectCardMeta,
+  ProviderUiMeta,
+} from "@/lib/providerConnectCards";
 import { fixtureModel, fixtureProviderAccount } from "@/test/helpers/models";
 import { cardIds, cardOf, renderAddAccount } from "@/test/helpers/add-account";
 
@@ -474,5 +485,410 @@ describe("platform-covered providers (connectCards[].coveredByPlatformTerms)", (
     expect(screen.getByRole("button", { name: "Save provider" })).toBeDisabled();
     expect(isProviderDataTermsConfirmed("first.example.com:custom_endpoint")).toBe(true);
     expect(isProviderDataTermsConfirmed("second.example.com:custom_endpoint")).toBe(false);
+  });
+});
+
+interface ExtensionManifest {
+  providers?: string[];
+  providerLabels?: Record<string, string>;
+  providerAttachments?: string[];
+  connectCards?: ProviderConnectCardMeta[];
+  uiMeta?: Record<string, ProviderUiMeta>;
+}
+
+const RUNTIME_NATIVE_IDS = [
+  "typesafe",
+  "voyage",
+  "brave",
+  "exa",
+  "tavily",
+  "firecrawl",
+  "deepgram",
+  "groq",
+  "elevenlabs",
+  "cloud-ollama",
+] as const;
+
+function loadAllConnectableRows(): ConnectableProvider[] {
+  const extensionsDir = path.resolve(__dirname, "../../../runtime/extensions");
+  const manifests: ExtensionManifest[] = [];
+  for (const entry of readdirSync(extensionsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const manifestPath = path.join(extensionsDir, entry.name, "1p.plugin.json");
+    if (!existsSync(manifestPath)) continue;
+    manifests.push(JSON.parse(readFileSync(manifestPath, "utf8")) as ExtensionManifest);
+  }
+
+  const attachedCards = new Map<string, ProviderConnectCardMeta[]>();
+  for (const manifest of manifests) {
+    if (!manifest.providerAttachments || !manifest.connectCards) continue;
+    for (const card of manifest.connectCards) {
+      const target = (card.provider ?? manifest.providerAttachments[0])?.toLowerCase();
+      if (!target) continue;
+      const list = attachedCards.get(target) ?? [];
+      list.push(card);
+      attachedCards.set(target, list);
+    }
+  }
+
+  const rows: ConnectableProvider[] = [];
+  const seen = new Set<string>();
+  for (const manifest of manifests) {
+    for (const rawId of manifest.providers ?? []) {
+      const id = rawId.toLowerCase();
+      if (id.startsWith("player-one-curated-") || seen.has(id)) continue;
+      seen.add(id);
+      const baseCards = (manifest.connectCards ?? []).filter((card) => (card.provider ?? id).toLowerCase() === id);
+      const connectCards = [...baseCards, ...(attachedCards.get(id) ?? [])];
+      const uiMeta = manifest.uiMeta?.[rawId] ?? manifest.uiMeta?.[id];
+      const label = manifest.providerLabels?.[rawId] ?? manifest.providerLabels?.[id] ?? uiMeta?.displayName ?? id;
+      rows.push({
+        id,
+        label,
+        ...(connectCards.length > 0 ? { connectCards } : {}),
+        ...(uiMeta ? { uiMeta } : {}),
+      });
+    }
+  }
+
+  const fallbackCard: ConnectCardCopy = {
+    auth: "api_key",
+    description: "Fixture card",
+    keyPlaceholder: "key-...",
+    keyHelp: { url: "https://fixture.invalid/keys", linkText: "Create a key" },
+  };
+  for (const id of RUNTIME_NATIVE_IDS) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    rows.push({ id, label: id, authKinds: ["api_key"], card: fallbackCard });
+  }
+  return rows;
+}
+
+describe("data terms name the company, not the card, key or plan", () => {
+  const companyRows: ConnectableProvider[] = [
+    {
+      id: "anthropic",
+      label: "Anthropic",
+      authKinds: ["api_key", "oauth"],
+      uiMeta: { displayName: "Anthropic" },
+      connectCards: [
+        {
+          cardId: "anthropic-api",
+          provider: "anthropic",
+          title: "Anthropic API key",
+          subtitle: "Direct Anthropic API key",
+          auth: "api_key",
+        },
+        {
+          cardId: "claude-code",
+          provider: "anthropic",
+          title: "Claude Subscription",
+          subtitle: "Sign in with your Claude Pro or Max account",
+          auth: "oauth",
+          oauthProviderLabel: "Claude",
+        },
+      ],
+      links: {
+        terms: "https://www.anthropic.com/legal/commercial-terms",
+        dataUse: "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention",
+        subscriptionTerms: "https://www.anthropic.com/legal/consumer-terms",
+        subscriptionDataUse: "https://privacy.claude.com/en/articles/10023580-is-my-data-used-for-model-training",
+      },
+    },
+    {
+      id: "openai-codex",
+      label: "OpenAI Codex",
+      authKinds: ["oauth"],
+      uiMeta: { displayName: "OpenAI Codex" },
+      connectCards: [
+        {
+          cardId: "codex",
+          provider: "openai-codex",
+          title: "ChatGPT Subscription",
+          subtitle: "Sign in with your ChatGPT Plus or Pro account",
+          auth: "oauth",
+          oauthProviderLabel: "ChatGPT",
+        },
+      ],
+      links: {
+        terms: "https://openai.com/policies/row-terms-of-use/",
+        dataUse: "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance",
+      },
+    },
+    {
+      id: "modelstudio",
+      label: "Alibaba Model Studio Coding Plan",
+      authKinds: ["api_key"],
+      uiMeta: { displayName: "Alibaba Model Studio Coding Plan" },
+      connectCards: [
+        {
+          cardId: "modelstudio",
+          provider: "modelstudio",
+          title: "Alibaba Model Studio Coding Plan",
+          auth: "api_key",
+        },
+      ],
+      card: {
+        auth: "api_key",
+        description: "Subscription, uses your Coding Plan request quota",
+        keyPlaceholder: "sk-sp-...",
+        keyHelp: {
+          url: "https://modelstudio.console.aliyuncs.com/ap-southeast-1/subscription/coding-plan",
+          linkText: "Get your Coding Plan key",
+        },
+      },
+      links: {
+        terms: "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+        dataUse: "https://www.alibabacloud.com/help/en/legal/latest/alibaba-cloud-international-website-privacy-policy",
+      },
+    },
+    {
+      id: "vercel-ai-gateway",
+      label: "Vercel AI Gateway",
+      authKinds: ["api_key"],
+      uiMeta: { displayName: "Vercel AI Gateway" },
+      connectCards: [
+        {
+          cardId: "vercel-ai-gateway",
+          provider: "vercel-ai-gateway",
+          title: "Vercel AI Gateway",
+          auth: "api_key",
+        },
+      ],
+      card: {
+        auth: "api_key",
+        description: "Pay as you go, billed per token by Vercel at each provider's list price",
+        keyPlaceholder: "AI Gateway API key",
+        keyHelp: {
+          url: "https://vercel.com/docs/ai-gateway",
+          linkText: "Create an AI Gateway API key",
+        },
+      },
+      links: {
+        terms: "https://vercel.com/legal/ai-product-terms",
+        dataUse: "https://vercel.com/legal/privacy-policy",
+      },
+    },
+    {
+      id: "player-one-provider",
+      label: "Player One Provider",
+      authKinds: ["api_key"],
+      connectCards: [
+        {
+          cardId: "player-one-provider",
+          provider: "player-one-provider",
+          title: "Player One",
+          auth: "api_key",
+        },
+      ],
+      card: {
+        auth: "api_key",
+        description: "AI that comes with your Player One plan.",
+        keyPlaceholder: "Player One Provider client key",
+        keyHelp: {
+          url: "https://fixture.invalid/account",
+          linkText: "Open your Player One Provider account",
+        },
+      },
+    },
+    {
+      id: "acme-card-only",
+      label: "acme-card-only",
+      fromExtension: true,
+      authKinds: ["api_key"],
+      connectCards: [
+        {
+          cardId: "acme-card-only-api",
+          provider: "acme-card-only",
+          title: "Acme Labs",
+          auth: "api_key",
+        },
+      ],
+      card: {
+        auth: "api_key",
+        description: "An extension provider without providerLabels or uiMeta.displayName",
+        keyPlaceholder: "acme-...",
+        keyHelp: { url: "https://fixture.invalid/acme-keys", linkText: "Create an Acme Labs key" },
+      },
+    },
+    {
+      id: "acme-labeled",
+      label: "Acme Corp",
+      fromExtension: true,
+      authKinds: ["api_key"],
+      connectCards: [
+        {
+          cardId: "acme-labeled-api",
+          provider: "acme-labeled",
+          title: "Acme Corp API key",
+          auth: "api_key",
+        },
+      ],
+      card: {
+        auth: "api_key",
+        description: "An extension provider with an explicit provider label and an API key card title",
+        keyPlaceholder: "acme-...",
+        keyHelp: { url: "https://fixture.invalid/acme-corp-keys", linkText: "Create an Acme Corp key" },
+      },
+    },
+  ];
+
+  beforeEach(() => {
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "providers.available") return { ok: true, payload: { providers: companyRows } };
+      if (method === "onboard.oauth.start") {
+        return {
+          ok: true,
+          payload: { authUrl: "https://auth.example.test/sign-in", sessionId: "s", flowType: "redirect" },
+        };
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+  });
+
+  it("names Anthropic, not Anthropic API key, on the Anthropic key card", async () => {
+    render(<ProviderSetupScreen initialProviderId="anthropic-api" recheck={() => {}} />);
+    await keyField();
+
+    const box = consentBox();
+    expect(box).toHaveAccessibleName(
+      "I understand that Anthropic handles my data under its own terms, not Player One's. " +
+        "I have checked how Anthropic uses my data, including whether it trains on it, and I accept that.",
+    );
+    expect(box).toHaveAccessibleDescription(/is processed by Anthropic\./);
+    expect(screen.getByRole("link", { name: "Read Anthropic's terms" })).toHaveAttribute(
+      "href",
+      "https://www.anthropic.com/legal/commercial-terms",
+    );
+    expect(screen.getByRole("link", { name: "How Anthropic uses your data" })).toHaveAttribute(
+      "href",
+      "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention",
+    );
+
+    fireEvent.click(box);
+    const stored = JSON.parse(window.localStorage.getItem(PROVIDER_DATA_TERMS_STORAGE_KEY) ?? "{}");
+    expect(Object.keys(stored)).toEqual(["anthropic-api:api_key"]);
+  });
+
+  it("names OpenAI, not ChatGPT or ChatGPT Subscription, on a subscription card", async () => {
+    render(<ProviderSetupScreen initialProviderId="codex" recheck={() => {}} />);
+    await screen.findByRole("button", { name: "Sign in with ChatGPT" });
+
+    const box = consentBox();
+    expect(box).toHaveAccessibleName(
+      "I understand that OpenAI handles my data under its own terms, not Player One's. " +
+        "I have checked how OpenAI uses my data, including whether it trains on it, and I accept that.",
+    );
+    expect(box).toHaveAccessibleDescription(/is processed by OpenAI\./);
+    expect(screen.getByRole("link", { name: "Read OpenAI's terms" })).toHaveAttribute(
+      "href",
+      "https://openai.com/policies/row-terms-of-use/",
+    );
+    expect(screen.getByRole("link", { name: "How OpenAI uses your data" })).toHaveAttribute(
+      "href",
+      "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance",
+    );
+
+    fireEvent.click(box);
+    const stored = JSON.parse(window.localStorage.getItem(PROVIDER_DATA_TERMS_STORAGE_KEY) ?? "{}");
+    expect(Object.keys(stored)).toEqual(["codex:subscription"]);
+  });
+
+  it("names Alibaba Cloud, not the coding plan title, on a catalogue card", async () => {
+    render(<ProviderSetupScreen initialProviderId="modelstudio" recheck={() => {}} />);
+    await keyField();
+
+    const box = consentBox();
+    expect(box).toHaveAccessibleName(
+      "I understand that Alibaba Cloud handles my data under its own terms, not Player One's. " +
+        "I have checked how Alibaba Cloud uses my data, including whether it trains on it, and I accept that.",
+    );
+    expect(box).toHaveAccessibleDescription(/is processed by Alibaba Cloud\./);
+    expect(screen.getByRole("link", { name: "Read Alibaba Cloud's terms" })).toHaveAttribute(
+      "href",
+      "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+    );
+    expect(screen.getByRole("link", { name: "How Alibaba Cloud uses your data" })).toHaveAttribute(
+      "href",
+      "https://www.alibabacloud.com/help/en/legal/latest/alibaba-cloud-international-website-privacy-policy",
+    );
+
+    fireEvent.click(box);
+    const stored = JSON.parse(window.localStorage.getItem(PROVIDER_DATA_TERMS_STORAGE_KEY) ?? "{}");
+    expect(Object.keys(stored)).toEqual(["modelstudio:api_key"]);
+  });
+
+  it("names Vercel and Cloudflare, keeps other gateway/host labels, and leaves Player One cards alone", async () => {
+    expect(dataTermsCompany("vercel-ai-gateway", "Vercel AI Gateway")).toBe("Vercel");
+    expect(dataTermsCompany("cloudflare-ai-gateway", "Cloudflare AI Gateway")).toBe("Cloudflare");
+    expect(dataTermsCompany("kilocode", "Kilo Gateway")).toBe("Kilo Gateway");
+    expect(dataTermsCompany("copilot-proxy", "Copilot Proxy")).toBe("Copilot Proxy");
+    expect(dataTermsCompany("vllm", "vLLM")).toBe("vLLM");
+    expect(dataTermsCompany("sglang", "SGLang")).toBe("SGLang");
+    expect(dataTermsCompany("player-one-provider", "Player One")).toBe("Player One");
+
+    const vercel = render(<ProviderSetupScreen initialProviderId="vercel-ai-gateway" recheck={() => {}} />);
+    await keyField();
+    expect(consentBox()).toHaveAccessibleName(
+      "I understand that Vercel handles my data under its own terms, not Player One's. " +
+        "I have checked how Vercel uses my data, including whether it trains on it, and I accept that.",
+    );
+    expect(screen.getByRole("link", { name: "Read Vercel's terms" })).toHaveAttribute(
+      "href",
+      "https://vercel.com/legal/ai-product-terms",
+    );
+    expect(screen.getByRole("link", { name: "How Vercel uses your data" })).toHaveAttribute(
+      "href",
+      "https://vercel.com/legal/privacy-policy",
+    );
+    vercel.unmount();
+
+    render(<ProviderSetupScreen initialProviderId="player-one-provider" recheck={() => {}} />);
+    await keyField();
+    expect(consentBox()).toHaveAccessibleName(
+      "I understand that Player One handles my data under its own terms, not Player One's. " +
+        "I have checked how Player One uses my data, including whether it trains on it, and I accept that.",
+    );
+  });
+
+  it("uses the card title when an unknown extension omits its label, and the label when explicit", async () => {
+    const cardOnly = render(<ProviderSetupScreen initialProviderId="acme-card-only-api" recheck={() => {}} />);
+    await keyField();
+    expect(consentBox()).toHaveAccessibleName(
+      "I understand that Acme Labs handles my data under its own terms, not Player One's. " +
+        "I have checked how Acme Labs uses my data, including whether it trains on it, and I accept that.",
+    );
+    cardOnly.unmount();
+
+    render(<ProviderSetupScreen initialProviderId="acme-labeled-api" recheck={() => {}} />);
+    await keyField();
+    expect(consentBox()).toHaveAccessibleName(
+      "I understand that Acme Corp handles my data under its own terms, not Player One's. " +
+        "I have checked how Acme Corp uses my data, including whether it trains on it, and I accept that.",
+    );
+  });
+
+  it("walks every shipped card and fails when any data-terms name contains 'API key'", () => {
+    const rows = loadAllConnectableRows();
+    const defs = providerDefs(rows);
+    expect(defs.length).toBeGreaterThan(35);
+
+    for (const def of defs) {
+      if (def.coveredByPlatformTerms || def.baseUrlField) continue;
+      const row = rows.find((entry) => entry.id === catalogueIdOf(def));
+      const rowName = row?.uiMeta?.displayName ?? (row?.label !== row?.id ? row?.label : "");
+      const company = dataTermsCompany(catalogueIdOf(def), rowName || def.name);
+      const copy = providerDataTermsCopy(company, connectionKindForAuthMethod(def.auth), {
+        judgement: def.judgement,
+      });
+
+      expect(company.trim(), def.id).not.toBe("");
+      expect(company, `${def.id}: data-terms name must not contain "API key"`).not.toMatch(/api\s*key/i);
+      expect(copy.label, `${def.id}: label`).not.toMatch(/api\s*key/i);
+      expect(copy.detail, `${def.id}: detail`).not.toMatch(/api\s*key/i);
+      expect(copy.links?.terms ?? "", `${def.id}: terms link`).not.toMatch(/api\s*key/i);
+      expect(copy.links?.dataUse ?? "", `${def.id}: data-use link`).not.toMatch(/api\s*key/i);
+    }
   });
 });

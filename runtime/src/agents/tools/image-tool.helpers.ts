@@ -1,5 +1,6 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { mediaKindOrder } from "../../media-understanding/media-kind.js";
+import { everyPieceMatches } from "../../media/base64.js";
 import { isDelegatedManualOnly } from "../providers/discovered-model-metadata.js";
 import { ToolInputError } from "./common.js";
 import { coerceImageAssistantText } from "./image-assistant-text.js";
@@ -15,15 +16,16 @@ export function decodeDataUrl(dataUrl: string): {
   kind: "image";
 } {
   const trimmed = dataUrl.trim();
-  const match = /^data:([^;,]+);base64,([a-z0-9+/=\r\n]+)$/i.exec(trimmed);
-  if (!match) {
+  const match = /^data:([^;,]+);base64,/i.exec(trimmed);
+  const body = trimmed.slice(match?.[0].length ?? 0);
+  if (!match || !everyPieceMatches(body, /^[a-z0-9+/=\r\n]+$/i)) {
     throw new ToolInputError("Invalid data URL (expected base64 data: URL).");
   }
   const mimeType = (match[1] ?? "").trim().toLowerCase();
   if (!mimeType.startsWith("image/")) {
     throw new ToolInputError(`Unsupported data URL type: ${mimeType || "unknown"}`);
   }
-  const b64 = (match[2] ?? "").trim();
+  const b64 = body.trim();
   const buffer = Buffer.from(b64, "base64");
   if (buffer.length === 0) {
     throw new ToolInputError("Invalid data URL: empty payload.");

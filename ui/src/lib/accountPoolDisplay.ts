@@ -501,6 +501,7 @@ export function summarizePoolPlacement(placement: AccountPoolPlacement | undefin
   if (placement === "fill") return "Fill (use order first)";
   if (placement === "spread") return "Spread";
   if (placement === "reserve") return "Reserve";
+  if (placement === "soonest-refill") return "Soonest refill first";
   return "Inherit install setting";
 }
 

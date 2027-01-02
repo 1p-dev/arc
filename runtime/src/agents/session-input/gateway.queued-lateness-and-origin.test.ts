@@ -637,3 +637,165 @@ describe("queued teammate replay: origin preservation, lateness banner, and fail
     expect(lateLinesAfterFresh).toHaveLength(1);
   });
 });
+
+describe("a team message that joins a running turn says how many earlier ones of its sender still wait", () => {
+  const T0 = Date.parse("2026-12-02T08:00:00.000Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const one = (sent: string) =>
+    `[Earlier message waiting: 1 earlier message from this sender (sent ${sent}) was still waiting when this one was passed on. If you haven't had it yet, it comes separately.]`;
+  const clock = { ms: T0 };
+
+  // ROLLER's turn stays open. A text with "refused" never joins it (as an origin refusal), any other text joins and drains.
+  async function busyRoller() {
+    clock.ms = T0;
+    const dispatched: SubagentRunParams[] = [];
+    const gw = startGatewayInstance({
+      clock: () => clock.ms,
+      processStartedAt: T0 - 60 * 60_000,
+      dispatched,
+      waitForRun: () => new Promise(() => undefined),
+    });
+    gw.store.enqueue(
+      {
+        sessionKey: ROLLER,
+        idempotencyKey: "active-turn",
+        steerMode: "defer",
+        consumeOnClaim: true,
+        input: { kind: "system", type: "gateway-restart", text: "Continue prior turn." },
+      },
+      { now: T0 },
+    );
+    gw.service.start();
+    await vi.waitFor(() => {
+      expect(dispatched).toHaveLength(1);
+    });
+    fixture.setSteerHandler((_sessionId, text, opts) => {
+      if (text.includes("refused")) {
+        (opts as { onRejected?: (reason: string) => void } | undefined)?.onRejected?.("origin_mismatch");
+        return false;
+      }
+      queueMicrotask(() => opts?.onDrained?.());
+      return true;
+    });
+    return gw;
+  }
+
+  async function sendAt(
+    gw: Awaited<ReturnType<typeof busyRoller>>,
+    atMs: number,
+    row: Parameters<typeof teammateSendRow>[0],
+  ) {
+    clock.ms = atMs;
+    await gw.service.deliver(teammateSendRow({ origin: "operator", ...row }));
+  }
+
+  async function joined(gw: Awaited<ReturnType<typeof busyRoller>>, idempotencyKey: string) {
+    await vi.waitFor(() => {
+      expect(gw.store.deliveryStatus({ sessionKey: ROLLER, idempotencyKey }).status).toBe("processed");
+    });
+  }
+
+  const joinedText = (body: string) => fixture.steerCalls.filter((call) => call.text.includes(body)).at(-1)?.text;
+
+  it("puts the line in front of a message that joins while one earlier from the same sender waits", async () => {
+    const gw = await busyRoller();
+    await sendAt(gw, T0 + 1_000, { idempotencyKey: "a", text: "A refused: merge conditions." });
+    await sendAt(gw, T0 + 120_000, { idempotencyKey: "b", text: "B: release now." });
+    await joined(gw, "b");
+
+    expect(joinedText("B: release now.")).toBe(`${one(iso(T0 + 1_000))}\n\nB: release now.`);
+    expect(gw.store.deliveryStatus({ sessionKey: ROLLER, idempotencyKey: "a" }).status).toBe("queued");
+  });
+
+  it("counts several and names the oldest send time, never the waiting text", async () => {
+    const gw = await busyRoller();
+    await sendAt(gw, T0 + 1_000, { idempotencyKey: "a1", text: "A1 refused: secret condition one." });
+    await sendAt(gw, T0 + 2_000, { idempotencyKey: "a2", text: "A2 refused: secret condition two." });
+    await sendAt(gw, T0 + 120_000, { idempotencyKey: "b", text: "B: release now." });
+    await joined(gw, "b");
+
+    const text = joinedText("B: release now.");
+    expect(text).toBe(
+      `[Earlier message waiting: 2 earlier messages from this sender (the oldest sent ${iso(T0 + 1_000)}) were still waiting when this one was passed on. Any you haven't had yet come separately.]\n\nB: release now.`,
+    );
+    expect(text).not.toContain("secret condition");
+  });
+
+  it("leaves a message unchanged when nothing waits, and does not count another sender's waiting message", async () => {
+    const gw = await busyRoller();
+    await sendAt(gw, T0 + 1_000, { idempotencyKey: "alone", text: "Alone: first message." });
+    await joined(gw, "alone");
+    expect(joinedText("Alone: first message.")).toBe("Alone: first message.");
+
+    await sendAt(gw, T0 + 2_000, {
+      idempotencyKey: "primary",
+      text: "Primary refused: other sender.",
+      fromSessionKey: MAI,
+      fromAgentId: "main",
+    });
+    await sendAt(gw, T0 + 3_000, { idempotencyKey: "b", text: "B: not overtaking Primary." });
+    await joined(gw, "b");
+    expect(joinedText("B: not overtaking Primary.")).toBe("B: not overtaking Primary.");
+  });
+
+  it("reads nothing for a message with no sender key, and reads once for a team message", async () => {
+    const gw = await busyRoller();
+    const read = vi.spyOn(gw.store, "earlierWaitingFromSender");
+    clock.ms = T0 + 1_000;
+    await gw.service.deliver({
+      sessionKey: ROLLER,
+      idempotencyKey: "plain",
+      steerMode: "interrupt",
+      // A team message whose provenance names no sending session: it may interrupt, and carries no sender key.
+      input: {
+        kind: "user",
+        text: "Plain: no sender.",
+        inputProvenance: { kind: "inter_session", sourceChannel: "webchat", sourceTool: "teammate" },
+      },
+    });
+    await joined(gw, "plain");
+    expect(read).not.toHaveBeenCalled();
+    expect(joinedText("Plain: no sender.")).toBe("Plain: no sender.");
+
+    await sendAt(gw, T0 + 2_000, { idempotencyKey: "team", text: "Team: has a sender." });
+    await joined(gw, "team");
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets the message join without the line when the count fails", async () => {
+    const gw = await busyRoller();
+    vi.spyOn(gw.store, "earlierWaitingFromSender").mockImplementation(() => {
+      throw new Error("unreadable row with a private words");
+    });
+    await sendAt(gw, T0 + 1_000, { idempotencyKey: "a", text: "A refused: waits." });
+    await sendAt(gw, T0 + 2_000, { idempotencyKey: "b", text: "B: still joins." });
+    await joined(gw, "b");
+
+    expect(joinedText("B: still joins.")).toBe("B: still joins.");
+    const warnings = gw.logger.warn.mock.calls.map(([line]) => String(line));
+    expect(warnings.some((line) => line.includes("earlier waiting messages not counted"))).toBe(true);
+    expect(warnings.join("\n")).not.toContain("private words");
+  });
+
+  it("keeps the line true when the earlier message then arrives on its own, with its own delayed banner", async () => {
+    const gw = await busyRoller();
+    await sendAt(gw, T0 + 1_000, { idempotencyKey: "a", text: "A refused: merge conditions." });
+    await sendAt(gw, T0 + 120_000, { idempotencyKey: "b", text: "B: release now." });
+    await joined(gw, "b");
+    expect(joinedText("B: release now.")).toContain(one(iso(T0 + 1_000)));
+    gw.service.stop();
+
+    fixture.setSteerHandler(() => false);
+    clock.ms = T0 + 2 * 60 * 60_000;
+    const dispatched: SubagentRunParams[] = [];
+    const gw2 = startGatewayInstance({ clock: () => clock.ms, processStartedAt: clock.ms - 60_000, dispatched });
+    gw2.service.start();
+    await gw2.service.drainNow();
+    await gw2.service.waitForIdle();
+
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]?.message).toContain(`superseded by ${iso(T0 + 120_000)} message`);
+    expect(dispatched[0]?.message).toContain("A refused: merge conditions.");
+    expect(dispatched[0]?.message).not.toContain("Earlier message waiting");
+  });
+});

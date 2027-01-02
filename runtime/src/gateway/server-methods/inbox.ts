@@ -237,6 +237,7 @@ function collectChatRowsFromPage(
     const sanitized = sanitizeHistoryMessage(message, {
       includeReasoning: false,
       includeTurnInfo: false,
+      hideKeys: true,
     });
     const text = historyMessageText(sanitized.message, false);
     if (sanitized.drop || text === NON_TEXT_HISTORY_MESSAGE || !text.trim()) {

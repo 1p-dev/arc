@@ -1,6 +1,6 @@
 ---
 name: ui-manage
-description: "Router for the Manage area of the Arc web UI (/agents, /manage/teams, /project, /manage/memories, /workspaces, /manage/contacts, /apps and /activity): agents, teams, project, memories, files, contacts, apps and messages. Also routes the pages in the ribbon's Dashboard menu, which are not in Manage: Active, Flows, Jobs, Scheduled and Active agents. Load when the operator asks about one of those pages and its page skill is not yet known."
+description: "Router for the Manage area of the Arc web UI (/agents, /manage/teams, /project, /manage/memories, /workspaces, /manage/contacts, /apps and /activity): agents, teams, project, memories, files, contacts, apps and messages. Also routes the Activity pages in Settings: Flows, Jobs, Scheduled and Active agents. Load when the operator asks about one of those pages and its page skill is not yet known."
 tags: [manage, manage-menu, work-surfaces, active-agents, teams, team, project, memories, files, workspaces, contacts, apps, messages, activity, flows, scheduled, jobs]
 parent: ui-assistant
 metadata:
@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Manage (web UI) -- router
 
-Manage sits on the ribbon after Dashboard; its menu holds the surfaces the operator works *with*. Configuring or supervising the instance itself is a separate menu -- use the `ui-admin` skill for anything under `/admin/*`.
+These are the surfaces the operator works *with*: under **Settings** > **Agents and data**, and in Compact Sidebar under **Manage** too. Configuring or supervising the instance itself is a separate menu -- use the `ui-admin` skill for anything under `/admin/*`.
 
 Match the page in front of the operator to its skill -- one hop, not the family:
 
@@ -27,7 +27,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 
 `/activity`, the cross-job message and activity feed, is a working route with no menu row; link it directly when it is genuinely what the operator wants.
 
-Dashboard sits on the ribbon above Manage: pressing it opens `/dashboard` (the `ui-dashboard` skill: the Board, and Running with status cards, warnings and one list of running and recent work), and its menu holds these pages, in this order:
+**Dashboard** opens `/dashboard` (the `ui-dashboard` skill: the Board, and Running with status cards, warnings and one list of running and recent work). **Settings** > **Activity** holds these pages, in this order:
 
 | Page | Skill | For |
 |---|---|---|

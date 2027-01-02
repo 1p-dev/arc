@@ -159,11 +159,16 @@ export function createProcessSupervisor(options?: {
     const memorySampleIntervalMs = clampTimeout(input.memorySampleIntervalMs) ?? 500;
 
     const setForcedReason = (reason: TerminationReason) => {
-      if (forcedReason) {
+      if (settled || forcedReason) {
         return;
       }
       forcedReason = reason;
       registry.updateState(runId, "exiting", { terminationReason: reason });
+      try {
+        input.onCancel?.(reason);
+      } catch {
+        // Cancellation listeners must not block process teardown.
+      }
     };
 
     let cancelAdapter: ((reason: TerminationReason) => void) | null = null;

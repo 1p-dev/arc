@@ -38,6 +38,26 @@ export type AssignProjectAccountPoolsDeps = {
   finishWrite?: () => void;
 };
 
+type ProjectPools = { defaultPoolId?: string | null; allowedPools?: readonly string[] | null };
+
+/**
+ * The pool a project's chats use once a change to its pools is made, whether or not it is on this Arc (Rule 4,
+ * `resolveSessionPoolChoice`): its default pool, else its first allowed one, else Default Pool. A field the change
+ * leaves out stays as the project has it.
+ */
+export function projectPoolIdAfter(project: ProjectPools, change: ProjectPools): string {
+  const defaultPoolId = change.defaultPoolId === undefined ? project.defaultPoolId : change.defaultPoolId;
+  const allowedPools = change.allowedPools === undefined ? project.allowedPools : change.allowedPools;
+  return defaultPoolId || allowedPools?.[0] || DEFAULT_ACCOUNT_POOL_ID;
+}
+
+export function formatProjectPoolMissingMessage(projectLabel: string, poolId: string): string {
+  return (
+    `Account pool "${poolId}" isn't on this Arc, and project ${projectLabel}'s chats would still use it, so they would stay paused. ` +
+    "Ask again with poolId too: the id of a pool on this Arc for them to use."
+  );
+}
+
 function poolExists(poolId: string, readPool: typeof readAccountPool): boolean {
   if (poolId === DEFAULT_ACCOUNT_POOL_ID) {
     return true;

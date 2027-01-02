@@ -326,6 +326,68 @@ describe("inbox model", () => {
 
     expect(model.unreadCount([readQuestion, unreadQuestion, unreadInfo])).toBe(2);
   });
+
+  it("formats past deadlines as Was due while keeping future deadlines as Due", () => {
+    expect(model.deadlineLabel(NOW + 90 * MIN, NOW)).toBe("Due 02:30");
+    expect(model.deadlineLabel(NOW + 2 * DAY, NOW)).toBe("Due Thu");
+    expect(model.deadlineLabel(NOW + 13 * DAY, NOW)).toBe("Due 28 Dec");
+    expect(model.deadlineLabel(NOW - 30 * MIN, NOW)).toBe("Was due 00:30");
+    expect(model.deadlineLabel(NOW, NOW)).toBe("Was due 01:00");
+    expect(model.deadlineLabel(NOW - 2 * DAY, NOW)).toBe("Was due 13 Dec");
+
+    const overdue = model.waitingRowOf(makeRequest("late", { deadline: new Date(NOW - 30 * MIN).toISOString() }), NOW);
+    expect(overdue.deadlineMs).toBeNull();
+    expect(overdue.dueSoon).toBe(false);
+    expect(overdue.timeLabel).toBe("5m");
+    expect(model.waitingDeadlineMs(overdue)).toBe(NOW - 30 * MIN);
+
+    const infoWithDeadline = model.waitingRowOf(
+      makeRequest("late-info", { inboxKind: "notice", expectReply: false, deadline: new Date(NOW - 30 * MIN).toISOString() }),
+      NOW,
+    );
+    expect(infoWithDeadline.deadlineMs).toBeNull();
+    expect(model.waitingDeadlineMs(infoWithDeadline)).toBeNull();
+  });
+
+  it("sorts an overdue entry like one without a deadline, behind upcoming deadlines and by last update", () => {
+    const future = model.waitingRowOf(
+      makeRequest("future", {
+        priority: "normal",
+        deadline: new Date(NOW + 60 * MIN).toISOString(),
+        updatedAt: new Date(NOW - 20 * MIN).toISOString(),
+      }),
+      NOW,
+    );
+    const noDeadlineNewer = model.waitingRowOf(
+      makeRequest("no-deadline-newer", {
+        priority: "normal",
+        updatedAt: new Date(NOW - 2 * MIN).toISOString(),
+      }),
+      NOW,
+    );
+    const overdueOlder = model.waitingRowOf(
+      makeRequest("overdue-older", {
+        priority: "normal",
+        deadline: new Date(NOW - 30 * MIN).toISOString(),
+        updatedAt: new Date(NOW - 10 * MIN).toISOString(),
+      }),
+      NOW,
+    );
+    const overdueNewer = model.waitingRowOf(
+      makeRequest("overdue-newer", {
+        priority: "normal",
+        deadline: new Date(NOW - 90 * MIN).toISOString(),
+        updatedAt: new Date(NOW - 1 * MIN).toISOString(),
+      }),
+      NOW,
+    );
+    expect(model.sortWaiting([overdueOlder, noDeadlineNewer, future, overdueNewer]).map((r) => r.id)).toEqual([
+      "future",
+      "overdue-newer",
+      "no-deadline-newer",
+      "overdue-older",
+    ]);
+  });
 });
 
 
@@ -360,6 +422,28 @@ describe("History outcomes for entries the runtime stores cancelled", () => {
     }
   });
 
+  it("an expired permission-request notice reads as Expired, never Information · Nothing to answer", () => {
+    const row = model.historyRowOf(
+      served("p-expired", { ...INFO, cancelReason: "expired" }),
+      NOW,
+    );
+    expect(row.outcomeKind).toBe("expired");
+    expect(row.outcomeLabel).toBe("Expired");
+    expect(row.outcomeSummary).toBe("Expired unanswered at 00:40 · Ada was told");
+    expect(row.outcomeSummary).not.toContain("Nothing to answer");
+  });
+
+  it("a withdrawn permission-request notice reads as Withdrawn, never Information, Expired, or Denied", () => {
+    const row = model.historyRowOf(
+      served("p-withdrawn", { ...INFO, cancelReason: "withdrawn by the asking chat" }),
+      NOW,
+    );
+    expect(row.outcomeKind).toBe("withdrawn");
+    expect(row.outcomeLabel).toBe("Withdrawn");
+    expect(row.outcomeSummary).toBe("Withdrawn by Ada");
+    expect(row.outcomeSummary).not.toContain("Nothing to answer");
+  });
+
   it("an opened action prompt reads Opened, with when", () => {
     const row = model.historyRowOf(served("o", { cancelReason: "action_opened", unread: undefined }), NOW);
     expect([row.outcomeKind, row.outcomeLabel, row.outcomeSummary]).toEqual(["opened", "Opened", "Opened by you at 00:40"]);
@@ -385,6 +469,54 @@ describe("History outcomes for entries the runtime stores cancelled", () => {
     }
     const dismissed = model.historyRowOf(served("d", { status: "dismissed", dismissedAt: CANCELLED_AT, cancelReason: "operator_dismissed" }), NOW);
     expect(dismissed.outcomeSummary).toBe("Dismissed · Ada was told");
+  });
+
+  it("omits 'Arc was told' when a notice from Arc itself is dismissed or expires, while keeping agent words", () => {
+    const arcSources = [
+      { kind: "system", id: "arc-update", label: "Arc", installationWide: true },
+      { kind: "agent", agentId: "system" },
+      { kind: "agent", agentId: "ui" },
+    ];
+    for (const source of arcSources) {
+      const dismissed = model.historyRowOf(
+        served("arc-d", { ...INFO, source, status: "dismissed", dismissedAt: CANCELLED_AT, cancelReason: "operator_dismissed" }),
+        NOW,
+      );
+      expect([dismissed.outcomeKind, dismissed.outcomeLabel, dismissed.outcomeSummary]).toEqual(["dismissed", "Dismissed", "Dismissed"]);
+
+      const expired = model.historyRowOf(
+        served("arc-e", { ...INFO, source, status: "timed_out", cancelledAt: undefined, updatedAt: CANCELLED_AT }),
+        NOW,
+      );
+      expect([expired.outcomeKind, expired.outcomeLabel, expired.outcomeSummary]).toEqual(["expired", "Expired", "Expired unanswered at 00:40"]);
+
+      const expiredCancelled = model.historyRowOf(
+        served("arc-ec", { ...INFO, source, status: "cancelled", cancelReason: "expired" }),
+        NOW,
+      );
+      expect(expiredCancelled.outcomeSummary).toBe("Expired unanswered at 00:40");
+    }
+
+    const withReason = model.historyRowOf(
+      served("arc-dr", {
+        ...INFO,
+        source: { kind: "system", id: "arc-update", label: "Arc" },
+        status: "dismissed",
+        dismissedAt: CANCELLED_AT,
+        cancelReason: "Not relevant here",
+      }),
+      NOW,
+    );
+    expect(withReason.outcomeSummary).toBe("Dismissed · Not relevant here");
+
+    // Agent entries keep "<agent> was told" on both Dismiss and expiry.
+    const agentDismissed = model.historyRowOf(served("ag-d", { status: "dismissed", dismissedAt: CANCELLED_AT }), NOW);
+    expect(agentDismissed.outcomeSummary).toBe("Dismissed · Ada was told");
+    const agentExpired = model.historyRowOf(
+      served("ag-e", { status: "timed_out", cancelledAt: undefined, updatedAt: CANCELLED_AT }),
+      NOW,
+    );
+    expect(agentExpired.outcomeSummary).toBe("Expired unanswered at 00:40 · Ada was told");
   });
 
   it("strips the runtime's withdrawal prefix so a withdrawn entry never says withdrawn twice", () => {
@@ -458,14 +590,53 @@ describe("History outcomes for entries the runtime stores cancelled", () => {
     }
   });
 
+  it("renders cancelled, item-deleted, and missing Vault requests as Withdrawn with accurate summaries", () => {
+    const cancelledAccess = model.historyRowOf(
+      { ...VAULT_FIXTURES.accessApprovedHistory, cancelReason: "access_request_cancelled" },
+      NOW,
+    );
+    expect([cancelledAccess.outcomeKind, cancelledAccess.outcomeLabel, cancelledAccess.outcomeSummary]).toEqual([
+      "withdrawn",
+      "Withdrawn",
+      `Withdrawn by ${cancelledAccess.agent.name}`,
+    ]);
+
+    const deletedItem = model.historyRowOf(
+      { ...VAULT_FIXTURES.accessApprovedHistory, cancelReason: "access_request_item_deleted" },
+      NOW,
+    );
+    expect([deletedItem.outcomeKind, deletedItem.outcomeLabel, deletedItem.outcomeSummary]).toEqual([
+      "withdrawn",
+      "Withdrawn",
+      "Vault item deleted",
+    ]);
+
+    for (const [entry, cancelReason] of [
+      [VAULT_FIXTURES.accessApprovedHistory, "access_request_gone"],
+      [VAULT_FIXTURES.capabilityDeniedHistory, "capability_request_gone"],
+    ] as const) {
+      const gone = model.historyRowOf({ ...entry, cancelReason }, NOW);
+      expect([gone.outcomeKind, gone.outcomeLabel, gone.outcomeSummary]).toEqual([
+        "withdrawn",
+        "Withdrawn",
+        "No longer in the Vault",
+      ]);
+    }
+  });
+
   it("gives the Vault's outcomes only to entries with a Vault request, and lets other entries fall through", () => {
     for (const reason of [
       "access_request_approve",
       "access_request_deny",
       "access_request_expired",
+      "access_request_cancelled",
+      "access_request_item_deleted",
+      "access_request_gone",
       "capability_request_approve",
       "capability_request_deny",
       "capability_request_expired",
+      "capability_request_cancelled",
+      "capability_request_gone",
     ]) {
       const row = model.historyRowOf(
         makeRequest(`plain-${reason}`, { status: "cancelled", cancelReason: reason }),
@@ -494,5 +665,66 @@ describe("History outcomes for entries the runtime stores cancelled", () => {
       NOW,
     );
     expect([infoRow.outcomeKind, infoRow.outcomeLabel]).toEqual(["info", "Information"]);
+  });
+});
+
+describe("long notice list rows", () => {
+  const noticeReq = (id: string, extra: Record<string, unknown> = {}): InboxRequest => ({
+    id,
+    status: "cancelled",
+    cancelReason: "notify_only",
+    expectReply: false,
+    inboxKind: "notice",
+    unread: true,
+    tags: ["kind:notice"],
+    source: { kind: "agent", agentId: "ada", displayName: "Ada", sessionKey: "agent:ada:main" },
+    createdAt: new Date(NOW - 5 * MIN).toISOString(),
+    updatedAt: new Date(NOW - 5 * MIN).toISOString(),
+    ...extra,
+  });
+
+  it("uses the split title and start of the rest as preview when no tagline is set, keeping order, counts, unread and askChanged intact", () => {
+    const bodyText =
+      "Greenhouse check finished. No valves moved.\n\nOpen items:\n• Bench two needs potting mix.\n• Water meter needs a fresh battery.";
+    const req = noticeReq("n-long", { question: bodyText });
+    const row = model.waitingRowOf(req, NOW);
+    expect(row.subject).toBe("Greenhouse check finished.");
+    expect(row.tagline).toBe("No valves moved.");
+    expect(row.unread).toBe(true);
+    expect(row.isInfo).toBe(true);
+
+    const hist = model.historyRowOf(req, NOW);
+    expect(hist.subject).toBe("Greenhouse check finished.");
+
+    // Explicit tagline wins over the split preview.
+    const withTagline = model.waitingRowOf(noticeReq("n-tag", { question: bodyText, tagline: "Explicit summary" }), NOW);
+    expect(withTagline.subject).toBe("Greenhouse check finished.");
+    expect(withTagline.tagline).toBe("Explicit summary");
+
+    // askChanged still detects edits to the later text in question.
+    const edited = model.waitingRowOf(noticeReq("n-long", { question: bodyText.replace("No valves moved.", "One valve opened.") }), NOW);
+    expect(model.askChanged(row.askSig, edited.askSig)).toBe(true);
+
+    // Order and actionable/unread counts remain unchanged.
+    const q = model.waitingRowOf(makeRequest("q-1"), NOW);
+    expect(model.sortWaiting([row, q]).map((r) => r.id)).toEqual(["q-1", "n-long"]);
+    expect(model.waitingActionCount([row, q])).toBe(1);
+    expect(model.unreadCount([row, q])).toBe(2);
+  });
+
+  it("leaves a long question row and a short notice row unchanged", () => {
+    const longQ = model.waitingRowOf(
+      makeRequest("q-long", {
+        question: "Approve the kiln schedule?\nTwo batches are queued for Saturday morning.",
+        tagline: "",
+        context: "",
+      }),
+      NOW,
+    );
+    expect(longQ.subject).toBe("Approve the kiln schedule? Two batches are queued for Saturday morning.");
+
+    const shortNotice = model.waitingRowOf(noticeReq("n-short", { question: "The kiln cooled overnight." }), NOW);
+    expect(shortNotice.subject).toBe("The kiln cooled overnight.");
+    expect(shortNotice.tagline).toBe("");
   });
 });

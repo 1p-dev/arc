@@ -1,7 +1,6 @@
 import { emitArcChanged } from "../arc-live/events.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
-import { redactSensitiveText } from "../logging/redact.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
 
 /**
@@ -17,9 +16,8 @@ export type ParsedStatusLine = { ok: true; statusLine: string | undefined } | { 
 
 /**
  * Checked once, where the model's words come in: one line with its whitespace
- * collapsed, bounded, and anything secret-shaped masked, because the line
- * crosses into every session above that reads the tree (as a teammate message
- * does, `redactTeamChatMessage`). An empty line clears it.
+ * collapsed, and bounded. Its words are kept as written, as a teammate
+ * message's are. An empty line clears it.
  */
 export function parseStatusLine(raw: unknown): ParsedStatusLine {
   if (typeof raw !== "string") {
@@ -38,7 +36,7 @@ export function parseStatusLine(raw: unknown): ParsedStatusLine {
       error: `A status line is at most ${MAX_STATUS_LINE_CHARS} characters (this one has ${line.length}). Say what you are doing now in one short line.`,
     };
   }
-  return { ok: true, statusLine: redactSensitiveText(line) };
+  return { ok: true, statusLine: line };
 }
 
 /** Set or clear a session's own status line. False when the store holds no row for it. */

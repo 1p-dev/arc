@@ -1,11 +1,20 @@
 /**
  * The order of the chat list while somebody's hand is on it: the screen never moves under input.
  * A row keeps its place and what is new above waits, while the text and marks of the rows on screen go on updating.
- * Pure rules; `useHandOnList` says when, and `useHeld` applies them.
+ * The rules; `useHandOnList` says when, and `useHeld` applies them.
  */
 import type { SessionTeam } from "@/hooks/useSessionTeam";
 
 type Row = { key: string; updatedAt?: number | null };
+
+/**
+ * Chats started by pressing a line of the list itself (Things to try). The press leaves the hand on the list, and the
+ * line leaves it for the chat, so the chat does not wait for the hand to go: without it the line just vanished.
+ */
+const startedFromList = new Set<string>();
+export function noteChatStartedFromList(sessionKey: string): void {
+  startedFromList.add(sessionKey);
+}
 
 /** Where `row` goes among `rows`: by time, or in front of the row it has under it in `live`. */
 function placeOf<R extends Row>(row: R, rows: readonly R[], live: readonly R[], byTime: boolean): number {
@@ -22,7 +31,8 @@ function placeOf<R extends Row>(row: R, rows: readonly R[], live: readonly R[], 
  * - A row that is gone from the list goes at once: it can't be opened any more.
  * - A row that comes after all the others is added: more of the list was loaded.
  * - Any other row that is new to this list waits, unless it is in `known`, the rows the list held already. Then it only
- *   changed its section, as a chat does that the person pins, unpins or files, and it goes to its place at once.
+ *   changed its section, as a chat does that the person pins, unpins or files, and it goes to its place at once. So
+ *   does a chat started from a line of the list (`noteChatStartedFromList`).
  *
  * With `byTime` the list is ordered by time, and a row keeps the time it had: the day headings go by it, so a new one
  * would stand under the wrong day.
@@ -38,7 +48,7 @@ export function holdRows<R extends Row>(shown: readonly R[], live: R[], known: R
   for (const row of live) {
     if (kept.has(row.key)) continue;
     const at = placeOf(row, rows, live, byTime);
-    if (at === rows.length || known.has(row.key)) rows.splice(at, 0, row);
+    if (at === rows.length || known.has(row.key) || startedFromList.has(row.key)) rows.splice(at, 0, row);
   }
   return rows.length === live.length && rows.every((row, index) => row === live[index]) ? live : rows;
 }

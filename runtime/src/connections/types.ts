@@ -571,7 +571,7 @@ export type ConnectionAdapter = {
   use(input: { capability: string; access?: ConnectionAccess; transport?: "structured" | "proxy" }): ConnectionUseSpec;
   /**
    * Optional metadata-only check run before `discoverConnectionItem` writes an unasked
-   * owner/flow grant and before `useForItem` resolves Vault material. Throw a `ConnectionFailure`
+   * owner grant and before `useForItem` resolves Vault material. Throw a `ConnectionFailure`
    * (or an `Error`, normalized to `missing_capability`) when this item cannot serve the request.
    */
   validateItemUse?(input: {

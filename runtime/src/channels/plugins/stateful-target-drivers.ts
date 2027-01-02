@@ -1,5 +1,9 @@
 import type { PlayerOneConfig } from "../../config/config.js";
-import type { ConfiguredBindingResolution, StatefulBindingTargetDescriptor } from "./binding-types.js";
+import type {
+  ConfiguredBindingInboundSender,
+  ConfiguredBindingResolution,
+  StatefulBindingTargetDescriptor,
+} from "./binding-types.js";
 
 export type StatefulBindingTargetReadyResult = { ok: true } | { ok: false; error: string };
 export type StatefulBindingTargetSessionResult =
@@ -12,6 +16,7 @@ export type StatefulBindingTargetDriver = {
   ensureReady: (params: {
     cfg: PlayerOneConfig;
     bindingResolution: ConfiguredBindingResolution;
+    inboundSender?: ConfiguredBindingInboundSender;
   }) => Promise<StatefulBindingTargetReadyResult>;
   ensureSession: (params: {
     cfg: PlayerOneConfig;

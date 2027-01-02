@@ -1,15 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { useShellListPlace } from "@/components/shell/shell-list";
+import { setCornerInbox } from "@/components/shell/corner-page-slot";
 import { usePresentation } from "@/contexts/PresentationContext";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_STORAGE_KEY, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSidebarPeek, type SidebarPeekOptions } from "@/hooks/useSidebarPeek";
 import { useWindowAtMost } from "@/hooks/useWindowAtMost";
 import { SIDEKICK_PEEKING_ATTR, SIDEKICK_TIGHT_ATTR } from "@/lib/sidekick-desktop-window";
 import { cn } from "@/lib/utils";
+import { SidebarPanelHolder, type SidebarPanel } from "./SidebarPanelHolder";
 import { SidebarResizeSeam } from "./SidebarResizeSeam";
 import { SidebarToggle } from "./SidebarToggle";
 import { pageHasChatList } from "./page-chat-list";
+
+export type { SidebarPanel } from "./SidebarPanelHolder";
 
 /** The one icon's holder: 10px down, in the chat's 52px lane and over the title row. */
 const TOGGLE_HOLDER_CLASS =
@@ -18,15 +22,15 @@ const TOGGLE_HOLDER_CLASS =
  *  corner does (--shell-bell-top), sliding there by transform. */
 const TOGGLE_HOLDER_BAND_CLASS = `${TOGGLE_HOLDER_CLASS} md:translate-y-[var(--shell-bell-top)]`;
 
-/** `left-3` in the holder's class, and the icon's own width on the desktop (SidebarToggle). */
+/** `left-3` in the holder's class, and the icon's inset past the app rail's right edge. */
 const TOGGLE_LEFT_PX = 12;
-const TOGGLE_PX = 30;
+const TOGGLE_PAST_RAIL_PX = 10;
 /**
- * On the app rail the icon stands over the middle of its entries, which is the strip without its hairline. Whole pixels,
- * or the glyph would blur. By transform, so that it slides when the rail goes and comes.
+ * Beside the app rail the icon stands at the top left of the list's column, 10px past the rail's right edge. Whole
+ * pixels, or the glyph would blur. By transform, so that it slides smoothly in tight space when the rail comes and goes.
  */
-const toggleOnRail = (railWidth: number) =>
-  ({ "--tw-translate-x": `${Math.round((railWidth - 1 - TOGGLE_PX) / 2) - TOGGLE_LEFT_PX}px` }) as CSSProperties;
+const toggleBesideRail = (railWidth: number) =>
+  ({ "--tw-translate-x": `${railWidth + TOGGLE_PAST_RAIL_PX - TOGGLE_LEFT_PX}px` }) as CSSProperties;
 
 /** With tabs open beside a chat in a window this narrow, the chat's column has no room for a rail beside it. */
 export const RAIL_TIGHT_MAX_PX = 1280;
@@ -34,6 +38,8 @@ export const RAIL_TIGHT_MAX_PX = 1280;
 export interface SidebarFrameProps {
   /** What stands in the app rail's place, at the far left, and its width. With nothing in it the place takes no room. */
   rail?: { width: number; content: ReactNode };
+  /** A panel standing in the list's place (beside the app rail, or covering Compact Sidebar from left 0). */
+  panel?: SidebarPanel | null;
   /** The chat list's column: what stands in the list's place unless the page says otherwise (`useShellList`). */
   children: ReactNode;
   /** The list is off the page: by the person's choice, for a job's own page, or while tabs hold its room. */
@@ -50,7 +56,7 @@ export interface SidebarFrameProps {
  * then waits off the page, still mounted. The rail leaves in one case, tight space: it goes with the list, and the icon
  * floats the two out as one piece.
  */
-export function SidebarFrame({ rail, children, hidden, onClickCapture }: SidebarFrameProps) {
+export function SidebarFrame({ rail, panel = null, children, hidden, onClickCapture }: SidebarFrameProps) {
   const { overrideHidden, previewActive, peeking, setPeeking, setHidden, sidebarWidth, setSidebarWidth } = useSidebarCollapse();
   const desktopWindow = Boolean(usePresentation().desktop);
   const { list, setPlace } = useShellListPlace();
@@ -61,33 +67,44 @@ export function SidebarFrame({ rail, children, hidden, onClickCapture }: Sidebar
   // `previewActive` is the tabs' alone (the side chat hides the list too, but leaves the rail) and is there from the first
   // render of a chat that had tabs, so the rail is never drawn first and then taken away.
   const tight = rail !== undefined && !noList && !pageList && overrideHidden && previewActive && narrow;
+  const panelOpen = panel !== null;
   const away = hidden || noList;
   const out = hidden && !noList && peeking;
+  // In tight space the rail stays out beside an open panel so the panel never floats without its ribbon.
+  const railOut = out || (tight && panelOpen);
+  const showToggle = !panelOpen && (rail === undefined || !noList);
+  const toggleAtFarLeft = tight && !out;
+  const toggleFloating = overrideHidden && (!rail || toggleAtFarLeft);
   // A list that floats does not outlive the page it stood beside.
   useLayoutEffect(() => {
     if (noList) setPeeking(false);
   }, [noList, setPeeking]);
+  // Opening a panel over a peeking list outside tight space ends the list's peek so it stays hidden after close.
+  useLayoutEffect(() => {
+    if (panelOpen && !tight && peeking) setPeeking(false);
+  }, [panelOpen, tight, peeking, setPeeking]);
   // Expose tight & peek state to the Sidekick desktop window stylesheet only when hosted there.
   useLayoutEffect(() => {
     if (!desktopWindow) return;
     const root = document.documentElement;
     root.setAttribute(SIDEKICK_TIGHT_ATTR, tight ? "1" : "0");
-    root.setAttribute(SIDEKICK_PEEKING_ATTR, out ? "1" : "0");
+    root.setAttribute(SIDEKICK_PEEKING_ATTR, railOut ? "1" : "0");
     return () => {
       root.removeAttribute(SIDEKICK_TIGHT_ATTR);
       root.removeAttribute(SIDEKICK_PEEKING_ATTR);
     };
-  }, [desktopWindow, tight, out]);
+  }, [desktopWindow, tight, railOut]);
   // In tight space the rail and the list travel the same way, so they slide as one piece.
   const railWidth = rail?.width ?? 0;
-  const gone = tight && !out ? ({ "--tw-translate-x": `${-(railWidth + sidebarWidth)}px` } as CSSProperties) : undefined;
+  const railGone = tight && !railOut ? ({ "--tw-translate-x": `${-(railWidth + sidebarWidth)}px` } as CSSProperties) : undefined;
+  const asideGone = tight && !out ? ({ "--tw-translate-x": `${-(railWidth + sidebarWidth)}px` } as CSSProperties) : undefined;
   // The one icon and the aside, for the peek controller (rulings 15 to 17).
   const iconRef = useRef<HTMLButtonElement>(null);
   const asideRef = useRef<HTMLElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   // A press in a floating list pins it. `onClickCapture` does that for the chat list; a page's own list is drawn from the
   // page (`useShellList`), so React hands its presses to the page and only the element itself sees them here.
-  const pinsPageList = pageList !== null && hidden && !overrideHidden;
+  const pinsPageList = pageList !== null && hidden && !overrideHidden && !panelOpen;
   useEffect(() => {
     const aside = asideRef.current;
     if (!aside || !pinsPageList) return;
@@ -95,38 +112,43 @@ export function SidebarFrame({ rail, children, hidden, onClickCapture }: Sidebar
     aside.addEventListener("click", pin, true);
     return () => aside.removeEventListener("click", pin, true);
   }, [pinsPageList, setHidden]);
+  // Hand the corner the one fact it needs so the Inbox icon shows only where neither the rail nor Compact Sidebar does:
+  // tight space hides the rail (unless a panel holds it out), and Compact Sidebar hides or is covered by a panel.
+  const cornerInbox = rail !== undefined ? tight && !panelOpen : away || panelOpen;
+  useLayoutEffect(() => {
+    setCornerInbox(cornerInbox);
+  }, [cornerInbox]);
+  useLayoutEffect(() => () => setCornerInbox(false), []);
   return (
     <>
-      {/* The one icon (ruling 19): over the title row's left end while the
-          sidebar is pinned, at the page's top left while it is hidden, the
-          same spot in both, above the aside so a peek slides in under it.
-          The peek controller watches it (rulings 15 to 17). The holder
-          carries the position: the toggle's own `shell-backed` rule
-          (index.css, after the utilities) makes the button
-          `position: relative`, which beats `absolute` on the button and
-          would put it in the row's flow, 32px in front of the aside. */}
-      <div
-        data-sidebar-toggle-holder
-        className={overrideHidden && previewActive && (!rail || tight) ? TOGGLE_HOLDER_BAND_CLASS : TOGGLE_HOLDER_CLASS}
-        // In tight space it floats over the chat, and stays there while the rail is out, under the pointer resting on it.
-        style={rail && !tight ? toggleOnRail(railWidth) : undefined}
-      >
-        <SidebarToggle ref={iconRef} idle={noList} onRail={rail !== undefined && !tight} />
-      </div>
-      {/* Over the list's place, so that a floating list slides out from under the rail's edge. */}
+      {/* The one icon (ruling 19): at the top left of the list's column (10px past the rail), same spot whether the
+          list is pinned, hidden or floating. Not shown on a page with no list, nor while a panel covers or floats in
+          the list's place. In tight space it floats at the far left while hidden and slides over the list when the
+          ribbon comes out, so it never covers the logo. */}
+      {showToggle ? (
+        <div
+          data-sidebar-toggle-holder
+          data-sidebar-toggle-floating={toggleFloating ? "" : undefined}
+          className={overrideHidden && previewActive && (!rail || !out) ? TOGGLE_HOLDER_BAND_CLASS : TOGGLE_HOLDER_CLASS}
+          style={rail && !toggleAtFarLeft ? toggleBesideRail(railWidth) : undefined}
+        >
+          <SidebarToggle ref={iconRef} idle={noList} onRail={rail !== undefined && !toggleAtFarLeft} />
+        </div>
+      ) : null}
+      {/* Over the list's place, so that a floating list or panel slides out from under the rail's edge. */}
       {rail ? (
         <div
           ref={railRef}
-          data-shell-rail-place={tight ? (out ? "peek" : "hidden") : "pinned"}
-          aria-hidden={tight && !out ? true : undefined}
-          {...({ inert: tight && !out ? "" : undefined } as Record<string, unknown>)}
+          data-shell-rail-place={tight ? (railOut ? "peek" : "hidden") : "pinned"}
+          aria-hidden={tight && !railOut ? true : undefined}
+          {...({ inert: tight && !railOut ? "" : undefined } as Record<string, unknown>)}
           className={cn(
             "z-[45] hidden h-full shrink-0 md:flex",
             tight
               ? "absolute bottom-0 left-0 top-0 translate-x-0 transition-transform [transition-duration:160ms] ease-out motion-reduce:transition-none"
               : "relative",
           )}
-          style={{ width: railWidth, ...gone }}
+          style={{ width: railWidth, ...railGone }}
         >
           {desktopWindow ? (
             <div
@@ -138,7 +160,7 @@ export function SidebarFrame({ rail, children, hidden, onClickCapture }: Sidebar
           {rail.content}
         </div>
       ) : null}
-      {noList ? null : (
+      {noList || panelOpen ? null : (
         <SidebarPeekController iconRef={iconRef} asideRef={asideRef} {...(rail ? { railRef, railFloats: tight } : {})} />
       )}
       {/* The aside stays mounted in every state: pinned it is in the flow
@@ -151,8 +173,8 @@ export function SidebarFrame({ rail, children, hidden, onClickCapture }: Sidebar
         ref={asideRef}
         data-sidebar-navigation-scope
         data-sidebar-state={away ? (out ? "peek" : "hidden") : "pinned"}
-        aria-hidden={away && !out ? true : undefined}
-        {...({ inert: away && !out ? "" : undefined } as Record<string, unknown>)}
+        aria-hidden={(away && !out) || panelOpen ? true : undefined}
+        {...({ inert: (away && !out) || panelOpen ? "" : undefined } as Record<string, unknown>)}
         className={cn(
           "hidden h-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground md:flex",
           away
@@ -162,7 +184,7 @@ export function SidebarFrame({ rail, children, hidden, onClickCapture }: Sidebar
           out && "translate-x-0 shadow-floating",
           noList && "transition-none",
         )}
-        style={{ width: pageList ? pageList.width : sidebarWidth, ...(rail && away ? { left: railWidth } : {}), ...gone }}
+        style={{ width: pageList ? pageList.width : sidebarWidth, ...(rail && away ? { left: railWidth } : {}), ...asideGone }}
         onClickCapture={onClickCapture}
       >
         {/* Hidden, not unmounted, while a page has a list of its own here: the chat list never reloads. */}
@@ -172,7 +194,7 @@ export function SidebarFrame({ rail, children, hidden, onClickCapture }: Sidebar
             it so resizing remains available while leaving the inner track
             draggable. A keyboard reaches it too: the last stop in the
             sidebar, a separator the arrow keys move. */}
-        {!away && !pageList && (
+        {!away && !pageList && !panelOpen && (
           <SidebarResizeSeam
             label="Resize the sidebar"
             width={sidebarWidth}
@@ -183,6 +205,15 @@ export function SidebarFrame({ rail, children, hidden, onClickCapture }: Sidebar
           />
         )}
       </aside>
+      {panelOpen && panel ? (
+        <SidebarPanelHolder
+          panel={panel}
+          railWidth={railWidth}
+          width={sidebarWidth}
+          mode={away ? "float" : "cover"}
+          elevated={away || pageList !== null}
+        />
+      ) : null}
     </>
   );
 }

@@ -31,8 +31,8 @@ export type OperatorCardFacts = {
   timezone?: string;
   /** The language the operator speaks with their agents (ISO 639-1), or undefined. */
   language?: string;
-  /** One-line summary of the operator's active notification mode (A7, N-09). */
-  activeMode?: OperatorActiveModeFact;
+  /** Active notification mode (A7, N-09), `null` when read with none in force, or `undefined` when not read. */
+  activeMode?: OperatorActiveModeFact | null;
 };
 
 type OperatorCardFactsState = { reader?: () => OperatorCardFacts | undefined };

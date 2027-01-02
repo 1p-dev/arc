@@ -171,7 +171,8 @@ function resolveAgent(agentId: string | undefined, fallbackWho: string | undefin
 export function buildBoardViewModel(input: BuildBoardModelInput): BoardViewModel {
   const { board, todoSummaries, conversations, queue, queuedTitles = {}, automations, recentRuns = [], inboxWaiting = [], agentsById, systemAlerts, nowMs } = input;
   const liveConversations = conversations.filter((c) => isDashboardAgentSession(c.sessionKey));
-  const liveBySession = new Map(liveConversations.map((c) => [c.sessionKey, c]));
+  const liveBySession = new Map(liveConversations.map((c) => [c.sessionKey.trim().toLowerCase(), c]));
+  const todoBySession = new Map(Object.entries(todoSummaries).map(([k, v]) => [k.trim().toLowerCase(), v]));
   const activeJobsById = new Map<string, AutomationCard>();
   for (const card of automations) if (card.kind === "job" && card.bucket === "active" && card.sourceId) activeJobsById.set(card.sourceId, card);
 
@@ -195,8 +196,9 @@ export function buildBoardViewModel(input: BuildBoardModelInput): BoardViewModel
       if (better(row, pj, row.status === "active" ? 1 : 0, pj ? (pj.status === "active" ? 1 : 0) : -1)) primaryRowByJob.set(jid, row);
     }
     if (!sk) continue;
-    const prev = primaryRowBySession.get(sk);
-    if (better(row, prev, runnableRank(row, sk), prev ? runnableRank(prev, sk) : -1)) primaryRowBySession.set(sk, row);
+    const skNorm = sk.toLowerCase();
+    const prev = primaryRowBySession.get(skNorm);
+    if (better(row, prev, runnableRank(row, sk), prev ? runnableRank(prev, sk) : -1)) primaryRowBySession.set(skNorm, row);
   }
 
   const nextCards: BoardCardModel[] = [];
@@ -221,38 +223,35 @@ export function buildBoardViewModel(input: BuildBoardModelInput): BoardViewModel
   const coveredSessions = new Set<string>();
   const workingSessions = new Set<string>();
   const coveredJobIds = new Set<string>();
-  let workingOpenTasks = 0;
-  let checkingOpenTasks = 0;
-  let extraNext = 0;
+  let sentGatewayChecking = 0;
 
   for (const row of openRows) {
     const sessionKey = cleanSessionKey(row.sessionKey);
-    const isPrimary = !sessionKey || primaryRowBySession.get(sessionKey)?.id === row.id;
-    if (sessionKey) coveredSessions.add(sessionKey);
+    const skNorm = sessionKey?.toLowerCase();
+    const isPrimary = !skNorm || primaryRowBySession.get(skNorm)?.id === row.id;
+    if (skNorm) coveredSessions.add(skNorm);
     const rawJobId = jobIdOf(row, sessionKey);
     const jobId = rawJobId && primaryRowByJob.get(rawJobId)?.id === row.id ? rawJobId : undefined;
     const joinedJob = jobId ? activeJobsById.get(jobId) : undefined;
 
     const agentId = sessionKey ? agentIdFromSessionKey(sessionKey) : undefined;
     const agent = resolveAgent(agentId, row.who, agentsById);
-    const liveConv = sessionKey ? liveBySession.get(sessionKey) : undefined;
+    const liveConv = skNorm ? liveBySession.get(skNorm) : undefined;
     const jobPaused = joinedJob?.stateKey === "paused";
     const jobAttention = !joinedJob?.pendingReview && (joinedJob?.stateKey === "needs_input" || joinedJob?.stateKey === "attention");
     const isReview = row.waitsOn?.kind === "review" || joinedJob?.pendingReview === true;
-    const checking =
-      !jobPaused && !jobAttention &&
-      ((row.status === "waiting" && (row.waitsOn?.kind === "run" || row.waitsOn?.kind === "report" || row.waitsOn?.kind === "review")) ||
-        joinedJob?.pendingReview === true);
+    const isGwCheck = row.status === "waiting" && (row.waitsOn?.kind === "run" || row.waitsOn?.kind === "report" || row.waitsOn?.kind === "review");
+    if (isGwCheck) sentGatewayChecking += 1;
+    const checking = !jobPaused && !jobAttention && (isGwCheck || joinedJob?.pendingReview === true);
     const waitsOnOperator = !checking && !jobPaused && (row.waitsOn?.kind === "question" || jobAttention);
     const isLiveWorking = Boolean(liveConv && isPrimary && row.status === "active" && !jobPaused && !checking && !waitsOnOperator);
     const isRunningJob = Boolean(joinedJob && !jobPaused && !checking && !jobAttention && row.status === "active");
     const column: BoardColumnId = jobPaused || waitsOnOperator ? "next" : checking ? "checking" : isLiveWorking || isRunningJob ? "working" : "next";
-    if (column === "working") { workingOpenTasks += 1; if (sessionKey && isLiveWorking) workingSessions.add(sessionKey); }
-    else if (column === "checking") checkingOpenTasks += 1;
+    if (column === "working" && skNorm && isLiveWorking) workingSessions.add(skNorm);
     const coversJob = Boolean(jobId && (column !== "next" || jobPaused || jobAttention));
     if (coversJob) coveredJobIds.add(jobId!);
 
-    const chatSteps = isPrimary && sessionKey && (!liveConv || column === "working") ? stepsFromSummary(todoSummaries[sessionKey]) : undefined;
+    const chatSteps = isPrimary && skNorm && (!liveConv || column === "working") ? stepsFromSummary(todoBySession.get(skNorm)) : undefined;
     const steps = chatSteps ?? (coversJob ? stepsFromJobProgress(joinedJob?.progress) : undefined);
     const waitLabel = jobAttention ? "Waiting for you" : (formatWaitPhrase(row, agentsById, nowMs) ?? (column === "next" && !jobPaused && row.status === "active" ? "Not running right now" : undefined));
 
@@ -277,11 +276,12 @@ export function buildBoardViewModel(input: BuildBoardModelInput): BoardViewModel
   }
 
   for (const conv of liveConversations) {
-    if (workingSessions.has(conv.sessionKey)) continue;
-    coveredSessions.add(conv.sessionKey);
+    const ck = conv.sessionKey.trim().toLowerCase();
+    if (workingSessions.has(ck)) continue;
+    coveredSessions.add(ck);
     const agentId = conv.agentId || agentIdFromSessionKey(conv.sessionKey);
     const agent = resolveAgent(agentId, undefined, agentsById);
-    const steps = stepsFromSummary(todoSummaries[conv.sessionKey]);
+    const steps = stepsFromSummary(todoBySession.get(ck));
     const title =
       readableTitle(conv.session?.title) ||
       readableTitle(conv.session?.pinLabel) ||
@@ -319,7 +319,6 @@ export function buildBoardViewModel(input: BuildBoardModelInput): BoardViewModel
     const column: BoardColumnId = isPaused || waitsOnOperator ? "next" : isReview ? "checking" : "working";
     const nextBand: 0 | 1 | 2 | 3 | undefined = column !== "next" ? undefined : waitsOnOperator ? 0 : 1;
     const isLiveRunning = column === "working";
-    if (column === "next") extraNext += 1;
     (column === "next" ? nextCards : column === "checking" ? checkingCards : workingCards).push({
       id: `auto:${card.id}`,
       column,
@@ -349,12 +348,12 @@ export function buildBoardViewModel(input: BuildBoardModelInput): BoardViewModel
   }
 
   for (const waiter of queue?.waiting ?? []) {
-    if (!waiter.sessionKey || !isDashboardAgentSession(waiter.sessionKey) || coveredSessions.has(waiter.sessionKey)) continue;
-    coveredSessions.add(waiter.sessionKey);
-    extraNext += 1;
-    const agentId = agentIdFromSessionKey(waiter.sessionKey);
+    const qk = cleanSessionKey(waiter.sessionKey);
+    if (!qk || !isDashboardAgentSession(qk) || coveredSessions.has(qk.toLowerCase())) continue;
+    coveredSessions.add(qk.toLowerCase());
+    const agentId = agentIdFromSessionKey(qk);
     const agent = resolveAgent(agentId, undefined, agentsById);
-    const steps = stepsFromSummary(todoSummaries[waiter.sessionKey]);
+    const steps = stepsFromSummary(todoBySession.get(qk.toLowerCase()));
     nextCards.push({
       id: `queue:${waiter.sessionKey}:${waiter.runId ?? waiter.position}`,
       column: "next",
@@ -474,17 +473,17 @@ export function buildBoardViewModel(input: BuildBoardModelInput): BoardViewModel
     return { key: bar.key, label: dayLabelOf(bar.key, isToday), moves: bar.moves, completed: isToday ? doneToday : bar.completed, partial: bar.partial, isToday };
   });
 
-  const nextTotal =
-    board !== null
-      ? Math.max(nextCards.length, Math.max(0, board.openTotal - ((board.open?.length ?? 0) - openRows.length) - workingOpenTasks - checkingOpenTasks) + extraNext)
-      : nextCards.length;
+  const unreturnedChecking = typeof board?.checkingTotal === "number" ? Math.max(0, board.checkingTotal - sentGatewayChecking) : 0;
+  const checkingTotal = checkingCards.length + unreturnedChecking;
+  const unreturnedOpen = board !== null ? Math.max(0, board.openTotal - (board.open?.length ?? 0)) : 0;
+  const nextTotal = nextCards.length + Math.max(0, unreturnedOpen - unreturnedChecking);
 
   return {
     hero: { runningAgents, waitingAgents, doneToday },
     attention,
     agents,
     columns: { next: nextCards, working: workingCards, checking: checkingCards, done: doneCards },
-    counts: { next: nextTotal, working: workingCards.length, checking: checkingCards.length, done: doneToday },
+    counts: { next: nextTotal, working: workingCards.length, checking: checkingTotal, done: doneToday },
     openTruncated: board?.openTruncated === true,
     openTotal: board?.openTotal ?? 0,
     openShown: openRows.length,

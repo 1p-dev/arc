@@ -14,18 +14,18 @@
 
 > **Arc, by Player One, is a self-hosted, memory-first agent harness:** a team of AI agents in your browser with a memory they save to and search, running on your own machine with the AI accounts you connect.
 
-<!-- demo: a real run on a test Arc 4.1.3 with made-up data -->
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/arc-demo-dark.gif">
-  <img src="docs/images/arc-demo-light.gif" alt="In one chat Arc is asked to remember the details of a made-up team trip; in a new chat it uses them without being told again." width="1000">
-</picture>
-<p><sub>Real run on Arc 4.1.3; waits cut, typing sped up.</sub></p>
+<!-- video: It remembers why -->
 
 - **Memory in your own installation**: agents save notes to memory and recall them in later chats by meaning, and past chats are searchable by keyword. To index saved memory, Arc uses your chat model for summaries and an embedding provider you choose (Gemini, OpenRouter or your own Ollama) for vectors.
 - **Your AI accounts, several at once**: connect subscriptions (ChatGPT, SuperGrok, GitHub Copilot) or API keys. For chats and scheduled runs, Arc moves to another ready account or fallback model on limits and provider errors.
+
+<!-- video: Several AIs at once -->
+
 - **Work that carries on without you**: agents run jobs and scheduled tasks, and bring their questions and approvals to one inbox.
 
-The coding harnesses OpenCode, Kimi Code and GitHub Copilot CLI can work as Arc agents, on a model you choose from your connected accounts, and you can describe repeatable processes (flows, early access) in plain English for Arc to compile and run.
+<!-- video: The Inbox -->
+
+The coding harnesses **Claude Code**, **Codex**, **Antigravity**, **Kimi Code**, **OpenCode** and **GitHub Copilot CLI** can work as Arc agents over ACP alongside Arc's own embedded runner, and you can describe repeatable processes (flows, early access) in plain English for Arc to compile and run.
 
 ## Install
 
@@ -40,7 +40,7 @@ The coding harnesses OpenCode, Kimi Code and GitHub Copilot CLI can work as Arc 
    The installer fetches the latest release, pins that exact version in `.env` (it never tracks `latest`), downloads that release and keeps only its `deploy/` files (no git required), generates your secrets, starts the stack and runs a smoke check. It sends no telemetry.
 3. **Answer a few prompts:** where to install (default `~/arc`), your operator username (default `admin`), password and the address where you will open Arc (default `http://localhost:8080`), which embedding provider to use for memory search (Gemini, OpenRouter or Ollama), and whether to include optional real-time voice calls.
 4. **Open Arc:** go to the address the installer prints (usually `http://localhost:8080`), sign in with your username and password, then open **Accounts** to connect an AI account (a subscription sign-in or an API key).
-5. **Upgrade later:** new versions are announced on [GitHub Releases](https://github.com/1p-dev/arc/releases); a running installation does not check for new versions of Arc or notify you on its own. To get notified, open the [repository on GitHub](https://github.com/1p-dev/arc), click **Watch** > **Custom**, and select **Releases**. When a new version is out, run `./upgrade.sh <version>` in your install folder:
+5. **Upgrade later:** at start and every 30 minutes a running installation fetches the signed update file from `updates.1p.dev` and, when there is a newer one, the model list from `models.1p.dev`. New versions of Arc and notices from 1p wait until you choose under **Admin → Installation → Runtime → Updates**; with **"Tell me first"** they arrive in your Inbox. New versions are also on [GitHub Releases](https://github.com/1p-dev/arc/releases) (to get notified there, open the [repository on GitHub](https://github.com/1p-dev/arc), click **Watch** > **Custom**, and select **Releases**). Arc never updates itself: run `./upgrade.sh <version>` in your install folder:
 
    ```bash
    cd ~/arc
@@ -53,36 +53,43 @@ For manual Docker Compose setup, unattended installs, environment options, TLS o
 
 ## Why?
 
-We needed it ourselves, for our friends and family. 90% of people can't (or don't want to) use a terminal; Arc puts the power of an agent harness in everyone's hands, as a web app. We've been battle-testing it with hundreds of customers since April 2026.
+Having been a developer for a few decades, I had found myself struggling with way too many sessions in Claude Code, desperately trying to create orchestration patterns and skills to work around it all. My time wasn't spent coding anymore, it was now spent keeping the agents moving and on-task. The problem was memory, without it I was continually shunting agents to the next task, while confirming they knew the 'bigger picture'. So I developed Arc.
 
-Another reason was trust. Handing every conversation to a closed system, and tethering ourselves to a company like OpenAI or Anthropic, felt dangerous. We wanted the same features they offer on their sites, with the freedom of owning our data, chats, jobs and projects, and without the mess of switching between them and finding half our history in one place and half in the other.
+Handing every conversation to a closed system, and tethering ourselves to a company like OpenAI or Anthropic, felt dangerous. An assistant that forgets everything between conversations is useless, and the memory that builds up on one of the big sites is theirs, not yours.
 
-And then there was memory. An assistant that forgets everything between conversations is useless, and the memory that builds up on one of the big sites is theirs, not yours: if AGI arrives one day, everything you have taught it will need exporting, and that will probably not be possible. So from the start Arc has been built as a memory-first harness, running on Fold, our memory store that remembers by meaning, and on Engram, the curator that organises what agents learn and keeps that memory healthy. Both were built because the systems that did this well were becoming closed, and we wanted the opposite.
+What makes it perhaps worth your time is the way it integrates five separate stages of memory: collecting, classifying, curating, indexing and retrieving.
 
-## What it does
+To do the kind of heavy enterprise work many of us require, agents need to understand the parts they've been asked to work on, but more importantly the parts they can't easily see. Using a simple memory store, or following call trees while grepping for files can leave agents with blind spots. We prompt around it: “don't forget to use the centralised helper for steering”. As systems grow, and businesses evolve - this all becomes unmanageable.
 
-- **Memory (always installed)**: Fold Community and Engram ship as part of every Arc installation alongside full-text search, giving agents and coding harnesses durable memory recalled by meaning from a proto-holographic knowledge graph. Engram curates what agents learn and keeps Memory Spaces healthy, and you can also connect external Fold accounts and repository memory spaces. [Memory](https://docs.1p.dev/parts/memory/), [Fold](https://docs.1p.dev/parts/fold/), [Engram](https://docs.1p.dev/parts/engram/)
-- **Harness control**: run external coding harnesses as Arc agents over the Agent Client Protocol (ACP): OpenCode, Kimi Code and GitHub Copilot CLI, managed with your connected accounts, harness pools, spending rules, read-only or write reach, live tool streaming and access to Arc's memory and MCP tools. [Build with it](https://docs.1p.dev/can-do/build-with-it/), [Coding harness](docs/technical/subsystems/coding-harness.md)
-- **Sidekick**: native companions that connect your computers and browsers to Arc behind locally enforced access levels (Off, Observe only, Change things, Full access). Released as signed desktop apps for Windows (10 and 11) and macOS (14+, notarised) with a chat side panel, screen observation and control, persistent shell and granted folders; as a Chromium browser extension (Chrome, Brave and Edge) with the side panel and gated page actions; and as a headless Linux service (`sidekickd`) for servers in place of SSH. [Sidekick](https://docs.1p.dev/parts/sidekick/), [Downloads](https://1p.dev/downloads/)
-- **Unified Inbox**: one inbox across the sidebar, corner panel and mobile view gathering every question, approval, share request, vault request, notice and item waiting on others from agents, flows, jobs, schedules, webhooks and coding harnesses, with tag filters and notification modes (Current, Work, Home, Travelling, Away, Sleep or custom) routing alerts across in-app and connected channels. [Channels and communication](docs/technical/subsystems/channels.md)
-- **Any AI provider, several at once**: connect as many accounts and providers as you like (subscription sign-ins or API keys) and every turn is routed across them with failover between accounts and models. Nothing is tied to one vendor. [Models](https://docs.1p.dev/parts/models/)
-- **Advanced routing**: send particular kinds of work to particular models and providers, from named scenarios such as coordination, job workers, coding, research and voice calls, with effort levels per model and a simulator that answers "which model would take this?" before anything is sent. [Models](https://docs.1p.dev/parts/models/)
-- **Flows**: processes you write in plain English that compile into hybrid programmes, where deterministic code runs as one with a language model and has access to your agents and LLMs. A flow runs the same way every time and pauses for your approval where you ask. [Flows](https://docs.1p.dev/parts/flows/)
-- **A team of agents**, not one chatbot: a main assistant, a general worker, a coordinator and a gallery of specialists, with jobs that put several of them on one piece of work. [Agents](https://docs.1p.dev/parts/agents/), [Jobs](https://docs.1p.dev/parts/jobs/)
-- **The Forge**: a catalogue of 77 ready-made specialist packs across 14 categories, ready to activate. Customise them, create new ones, and sandbox the ones that face your customers. [The Forge](https://docs.1p.dev/parts/forge/)
-- **Projects and workspaces**: organise chats, agents, flows, jobs, schedules, shared workspaces (with optional Google Drive, Dropbox, OneDrive and Box sync) and inherited Memory Spaces into hierarchical projects up to three levels deep. [Projects](https://docs.1p.dev/parts/projects/), [Workspaces](https://docs.1p.dev/parts/workspaces/)
-- **Arc apps**: small web apps (bundled or created inside a project) that open as sidebar pages, chat side panels, dashboard tiles or separate browser windows, connected directly to the runtime. [Arc apps](docs/technical/subsystems/apps.md)
-- **A real browser**: a Chromium of its own, driven by Playwright, headless for routine work and streamed live into the web UI through noVNC when you want to watch or take over. Logins are yours to type, in the same window, and are remembered in named profiles. [The browser](https://docs.1p.dev/parts/browser/)
-- **Scheduled work, watchers and webhooks**, so things happen while nobody is at the desk. [Scheduled tasks and watchers](https://docs.1p.dev/parts/scheduled-tasks-and-watchers/)
-- **A vault and sandboxing**: a credential broker that holds secrets out of the agents' sight, Linux-user sandboxes with a fixed tool floor for agents that face the public, and optional Docker container sandboxes for trusted agents' shell commands. [Vault and sandboxing](https://docs.1p.dev/parts/vault/)
-- **Machines and networks**: over SSH or Sidekick, an agent repairs a computer, installs and connects a server, keeps a router configured or talks to a board or sensor. [Let it see and act](https://docs.1p.dev/can-do/let-it-see-and-act/)
-- **A preview pane beside the chat**, where documents, web pages, apps and the browser appear as they are made. [The preview pane](https://docs.1p.dev/parts/preview-pane/)
-- **Documents**: reports, letters, spreadsheets, presentations and PDFs, built by a document toolchain rather than pasted as text. [Make things](https://docs.1p.dev/can-do/make-things/)
-- **Channels**: Telegram, WhatsApp, Slack, Discord, email and 15 other bundled channel extensions, reaching the same agents with the same memory. [Channels](https://docs.1p.dev/parts/channels/)
-- **Voice and telephony**: voice messages, spoken replies and live calls in the browser, and a real telephone number for any agent. It answers inbound calls and places outbound ones through a telephony provider, with every call transcribed into the chat as it happens. [Voice](https://docs.1p.dev/parts/voice/)
-- **Skills, tools and MCP**: ready-made skills for the services you already use, tools agents load on demand, external MCP servers and Arc's own MCP server for coding harnesses and external clients. [Skills](https://docs.1p.dev/parts/skills/), [MCP](https://docs.1p.dev/parts/mcp/)
+*And of course, for me to put that in the prompt, I've got to remember it myself.*
 
-Each installation is your own, with its own state, connected AI accounts and data. Arc is provider-agnostic: it connects the AI accounts you give it (subscription sign-ins or API keys) and routes every turn through a catalogue-driven router with failover across accounts and models.
+If you need to one-shot a game using the latest frontier model, that's one thing. If you want to maintain a product used by people, with thousands of product decisions, complex legal requirements, mature SOPs, while respecting infrastructure requirements over multiple deployments - that's quite another.
+
+### How Engram and Fold work
+
+There are two main components behind Arc: Engram & Fold. My agents are reminded periodically to take notes. A little while later, Engram organises and sorts those notes during 'sleep'. I tried using Claude Code and others to do this, but the wiring to get this done needs to be an essential and first-class part of the harness, otherwise things just get missed.
+
+Engram then adapts each memory space to the type of work the agent is doing. To do this it first understands the shape of the memory space and works on it like any other agent, note by note it looks for the relationships. It may find a decision has been reversed, create an entry for that, and update older entries with the successor's reference.
+
+Next, Fold indexes those notes. It also indexes the repositories and workspaces you connect, and links what belongs together. These all become what I've been calling Memory Spaces. Arc then lets agents search across conversations, tools, skills and memory spaces in one go.
+
+Things that were needed that I couldn't find elsewhere:
+
+1. Full journaling & memory save/recall in all sessions (any harness).
+2. Agent-managed compaction strategies (single chat & long-horizon orchestration).
+3. Pinning information to sessions (rules/directives/task lists - single chat/orchestration).
+4. Intelligent routing, account pools, all with agentic management (agents make strategies to correctly use tokens/models over long periods of work - days).
+5. Agents aware of resets/manual resets/token budgets on subs etc (so tokens aren't wasted, used wisely).
+6. Deep third-party harness integration (Antigravity/Claude Code/Codex/Kimi etc) things like in-session triggers (needed for shunting agents towards using memory/saving memory etc) / inter-harness communications, unified harness tool sets for things like file management, memory etc. Basically normalising harness access via ACP.
+
+### What it costs in tokens and training
+
+- Tokens, a bit heavy on usage. Any serious orchestration (real/long-range tasking & journaling) has overhead.
+- Models often become obsessed with dates and times. They'll happily pick a date for something they could do now, then sit there waiting for it. Frequently annoying.
+- It still can drift, and in long-running sessions (weeks) drift compounds drift.
+- If you're running 60+ sessions at once, all doing heavy coding work, you're going to need more than one computer. Most 3rd party harnesses tend to get resource hungry at those levels.
+
+It's not as easy as 'Computer, do my job for me'. It requires training. Your repos would need AGENTS.md files that branch off into various 'dev skills' (it'll help with that if you've not got them yet). You'll also need to spend weeks observing and training each 'division' (think department) to make sure it doesn't blow a hole in your world.
 
 ## What it consists of
 
@@ -103,6 +110,29 @@ Each installation is your own, with its own state, connected AI accounts and dat
 | [Sandbox images](docs/technical/subsystems/sandbox.md) | `runtime/Dockerfile.sandbox*` | The containers agents run commands in, and the browser image for human-assisted sign-in |
 
 A complete installation runs all of these. The runtime and the web UI ship as two container images built from one commit; the vault broker and the document toolchain travel inside the runtime image; the search indexer, Fold Community and Qdrant run alongside them as their own containers, and the voice bot is an optional Compose profile.
+
+## What it does
+
+- **Memory (always installed)**: Fold Community and Engram ship as part of every Arc installation alongside full-text search, giving agents and coding harnesses durable memory recalled by meaning from a proto-holographic knowledge graph. Engram curates what agents learn and keeps Memory Spaces healthy, and you can also connect external Fold accounts and repository memory spaces. [Memory](https://docs.1p.dev/parts/memory/), [Fold](https://docs.1p.dev/parts/fold/), [Engram](https://docs.1p.dev/parts/engram/)
+- **Harness control**: run external coding harnesses as Arc agents over the Agent Client Protocol (ACP) with your connected accounts, harness pools, spending rules, read-only or write reach, live tool streaming and access to Arc's memory and MCP tools ([Build with it](https://docs.1p.dev/can-do/build-with-it/), [Coding harness](docs/technical/subsystems/coding-harness.md)):
+  - **Claude Code**: a Claude API key (Claude subscription sign-in is not in the public release).
+  - **Codex**: a ChatGPT sign-in or an OpenAI API key.
+  - **Antigravity**: its own Google sign-in on a computer paired through Sidekick.
+  - **Kimi Code**: a Kimi Code key, a Moonshot API key or any connected chat account once its model is set.
+  - **OpenCode**: any connected chat account with a model chosen for it.
+  - **GitHub Copilot CLI**: a GitHub Copilot sign-in (or token) or any connected chat account once its model is set.
+- **Sidekick**: native companions that connect your computers and browsers to Arc behind locally enforced access levels (Off, Observe only, Change things, Full access). Released as signed desktop apps for Windows (10 and 11) and macOS (14+, notarised) with a chat side panel, screen observation and control, persistent shell and granted folders; as a Chromium browser extension (Chrome, Brave and Edge) with the side panel and gated page actions; and as a headless Linux service (`sidekickd`) for servers in place of SSH. [Sidekick](https://docs.1p.dev/parts/sidekick/), [Downloads](https://1p.dev/downloads/)
+- **Unified Inbox**: one inbox across the sidebar, corner panel and mobile view gathering every question, approval, share request, vault request, notice and item waiting on others from agents, flows, jobs, schedules, webhooks and coding harnesses, with tag filters and notification modes (Current, Work, Home, Travelling, Away, Sleep or custom) routing alerts across in-app and connected channels. [Channels and communication](docs/technical/subsystems/channels.md)
+- **Any AI provider, several at once**: connect as many accounts and providers as you like (subscription sign-ins or API keys) and every turn is routed across them with failover between accounts and models. Nothing is tied to one vendor. [Models](https://docs.1p.dev/parts/models/)
+- **Advanced routing**: send particular kinds of work to particular models and providers, from named scenarios such as coordination, job workers, coding, research and voice calls, with effort levels per model and a simulator that answers "which model would take this?" before anything is sent. [Models](https://docs.1p.dev/parts/models/)
+- **Flows**: processes you write in plain English that compile into hybrid programmes, where deterministic code runs as one with a language model and has access to your agents and LLMs. A flow runs the same way every time and pauses for your approval where you ask. [Flows](https://docs.1p.dev/parts/flows/)
+- **A team of agents**, not one chatbot: a main assistant, a general worker, a coordinator and a gallery of specialists, with jobs that put several of them on one piece of work. [Agents](https://docs.1p.dev/parts/agents/), [Jobs](https://docs.1p.dev/parts/jobs/)
+- **Projects and workspaces**: organise chats, agents, flows, jobs, schedules, shared workspaces (with optional Google Drive, Dropbox, OneDrive and Box sync) and inherited Memory Spaces into hierarchical projects up to three levels deep. [Projects](https://docs.1p.dev/parts/projects/), [Workspaces](https://docs.1p.dev/parts/workspaces/)
+- **A vault and sandboxing**: a credential broker that holds secrets out of the agents' sight, Linux-user sandboxes with a fixed tool floor for agents that face the public, and optional Docker container sandboxes for trusted agents' shell commands. [Vault and sandboxing](https://docs.1p.dev/parts/vault/)
+- **Skills, tools and MCP**: ready-made skills for the services you already use, tools agents load on demand, external MCP servers and Arc's own MCP server for coding harnesses and external clients. [Skills](https://docs.1p.dev/parts/skills/), [MCP](https://docs.1p.dev/parts/mcp/)
+- **Also included**: [The Forge](https://docs.1p.dev/parts/forge/) (77 ready-made specialist packs across 14 categories), [scheduled tasks, watchers and webhooks](https://docs.1p.dev/parts/scheduled-tasks-and-watchers/), a managed Playwright and noVNC [browser](https://docs.1p.dev/parts/browser/), [Arc apps](docs/technical/subsystems/apps.md) and a [preview pane](https://docs.1p.dev/parts/preview-pane/), a [document toolchain](https://docs.1p.dev/can-do/make-things/), [channels](https://docs.1p.dev/parts/channels/) (Telegram, WhatsApp, Slack, Discord, email and 15 other bundled extensions), and [voice and telephony](https://docs.1p.dev/parts/voice/).
+
+Each installation is your own, with its own state, connected AI accounts and data. Arc is provider-agnostic: it connects the AI accounts you give it (subscription sign-ins or API keys) and routes every turn through a catalogue-driven router with failover across accounts and models.
 
 ## Documentation
 

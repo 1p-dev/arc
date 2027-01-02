@@ -18,7 +18,12 @@ import { resolvePlayerOneCanonicalAuthDir } from "../../src/canon/paths.js";
 import { storeRouterMintedClientKey } from "../../src/vault/provider-credentials.js";
 import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "../../src/vault/runtime.js";
 import { reserveHarnessProvider, routeDefaultToHarness, waitForResponsiveInstance } from "./harness-provider.js";
-import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance } from "./player-one-instance.js";
+import {
+  markModelNewsSeen,
+  startPlayerOneInstance,
+  waitForProvisionedAgent,
+  type PlayerOneInstance,
+} from "./player-one-instance.js";
 
 const START_TIMEOUT_MS = 10 * 60 * 1000;
 const SEED_KEY = "inert-test-key-seed"; // secret-scan-ok: inert fixture
@@ -525,6 +530,7 @@ async function main(): Promise<void> {
 
   try {
     await waitForProvisionedAgent(instance, { agentId: "main" });
+    await markModelNewsSeen(instance);
     await waitForResponsiveInstance(instance);
     await giveLocalProvider(instance);
     await routeDefaultToHarness(instance);

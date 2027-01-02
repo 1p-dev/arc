@@ -59,7 +59,6 @@ import {
   dryOpenFlowVaultBindings,
   type FlowVaultDryOpenOutcome,
   instantiateAgentFlowArtifact,
-  readFlowBuildVaultBindings,
   vendorRuntimeIntoFlow,
 } from "./artifact-runner.js";
 import { FLOWDOWN_BUILD_ADMISSION_MARKER, FlowdownBuildAdmission } from "./build-admission.js";
@@ -79,11 +78,17 @@ import {
 } from "./build-security.js";
 import { isPlainObject, requiredString, resolveAcceptedBuildTriggerState } from "./build-shared.js";
 import {
+  findUngrantedFlowConnections,
+  requestFlowConnectionApprovals,
+  type FlowConnectionApprovalRequestOutcome,
+} from "./flow-connection-facts.js";
+import {
   collectGroundedAcceptanceWarnings,
   validateEntryPointSchema,
   validateRecipientResolution,
   validateRecipientShapes,
 } from "./recipient-gate.js";
+import { readFlowBuildVaultBindings } from "./vault-binding-defs.js";
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -166,6 +171,7 @@ export async function runFlowBuild(
   acceptance: AcceptanceSmokeResult | null;
   triggers: { registered: number; subscriptions: unknown[] };
   credentials: FlowVaultDryOpenOutcome[];
+  connectionApprovals?: FlowConnectionApprovalRequestOutcome[];
 }> {
   assertFlowdownBuildAdmission(admission);
   // Accept either the canonical workspace UUID or a slug like "main".
@@ -398,8 +404,20 @@ export async function runFlowBuild(
             `A binding minted in a chat belongs to that agent and cannot be re-homed; reseal with the right identity and recompile.`,
         );
       }
-      if (credentialProbe.some((outcome) => outcome.status === "pending_approval")) {
-        // Accepted, but it cannot run until the operator grants the flow its use.
+      const declaredConnectionNames = new Set(
+        readFlowBuildVaultBindings(artifact)
+          .filter((def) => Boolean(def.connectionRef))
+          .map((def) => def.name),
+      );
+      if (
+        credentialProbe.some(
+          (outcome) =>
+            outcome.status === "pending_approval" ||
+            (declaredConnectionNames.has(outcome.name) && outcome.status !== "openable"),
+        )
+      ) {
+        // Accepted, but it cannot run until the operator grants the flow its use
+        // (fail closed if the connection probe could not confirm an openable grant).
         buildTriggerState = "disabled";
       }
       acceptanceSmoke = await withFlowBuildAcceptanceCopy(
@@ -424,6 +442,27 @@ export async function runFlowBuild(
           });
         },
       );
+    }
+
+    if (status === "built" && (shape === "agent" || shape === "llm-stepped")) {
+      const connectionDefs = readFlowBuildVaultBindings(artifact).filter((def) => Boolean(def.connectionRef));
+      if (connectionDefs.length > 0 && executionProjectId) {
+        const missing = await findUngrantedFlowConnections({
+          workspaceId,
+          flowName,
+          projectId: executionProjectId,
+          definitions: connectionDefs,
+        }).catch(() =>
+          connectionDefs.map((def) => ({
+            itemId: def.connectionRef!.id,
+            adapter: def.connectionRef!.adapter,
+            names: [def.name],
+          })),
+        );
+        if (missing.length > 0) {
+          buildTriggerState = "disabled";
+        }
+      }
     }
 
     if (status === "built") {
@@ -472,6 +511,46 @@ export async function runFlowBuild(
       snapshotFlowMdIfChanged(dirname(flowPath), workspaceRoot);
     }
 
+    let connectionApprovals: FlowConnectionApprovalRequestOutcome[] = [];
+    const buildSandboxed = params.sandboxed === true;
+    const buildPassthrough = params.passthrough === true;
+    if (
+      status === "built" &&
+      executionProjectId &&
+      admission.makerOrigin === "operator" &&
+      !buildSandboxed &&
+      !buildPassthrough
+    ) {
+      const declaredConnections = readFlowBuildVaultBindings(artifact).filter((def) => Boolean(def.connectionRef));
+      const needsApprovalFromProbe = new Set(
+        credentialProbe.filter((outcome) => outcome.status !== "openable").map((outcome) => outcome.name),
+      );
+      const defsToRequest =
+        shape === "state-machine"
+          ? declaredConnections.filter((def) => needsApprovalFromProbe.has(def.name))
+          : declaredConnections;
+      if (defsToRequest.length > 0) {
+        const requesterAgentId =
+          typeof params.requesterAgentId === "string" && params.requesterAgentId.trim()
+            ? params.requesterAgentId.trim()
+            : undefined;
+        const sessionKey =
+          typeof params.sessionKey === "string" && params.sessionKey.trim() ? params.sessionKey.trim() : undefined;
+        const requested = await requestFlowConnectionApprovals({
+          workspaceId,
+          flowName,
+          projectId: executionProjectId,
+          definitions: defsToRequest,
+          requesterAgentId,
+          sessionKey,
+          sandboxed: buildSandboxed,
+          passthrough: buildPassthrough,
+          reason: `Let the flow ${flowName} use this connected account`,
+        }).catch(() => ({ pending: [], alreadyGranted: [], errors: [] }));
+        connectionApprovals = requested.pending;
+      }
+    }
+
     return {
       build,
       acceptance: acceptanceSmoke,
@@ -483,6 +562,7 @@ export async function runFlowBuild(
       // means accepted-with-activation-withheld and names the grant the operator
       // still needs to give; `withheld`/`error` are reported, never refusals.
       credentials: credentialProbe,
+      ...(connectionApprovals.length > 0 ? { connectionApprovals } : {}),
     };
   } finally {
     stagedArtifact?.discard();

@@ -398,10 +398,10 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
     const currentStore = store();
     const currentRows = accountUsedFor({ store: currentStore, profileId });
     // A use that cannot add to a bill (in a plan, included, free) is anyone's to switch on (`providers` use_for),
-    // except while every use of the account waits for the operator.
+    // except while every use of the account waits for the operator, or models of it that bill would start with it.
     const anyones =
       place === "routable" &&
-      currentRows?.find((row) => row.kind === kind)?.canBill === false &&
+      currentRows?.some((row) => row.kind === kind && !row.canBill && !row.startsPerUseModels) === true &&
       !everyUseWaits(currentStore, profileId);
     if (place !== "not_routable" && !anyones && !isOperatorCaller(client)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_UP));

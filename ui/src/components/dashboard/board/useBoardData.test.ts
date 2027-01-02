@@ -35,6 +35,7 @@ vi.mock("@/gateway/inboxApi", () => ({
   useInboxApi: () => state.inboxApi,
 }));
 
+import { writeSidebarProjectScope } from "@/lib/sidebar-project-scope";
 import { useBoardData } from "./useBoardData";
 
 function makeBoard(taskId: string, project: string): JournalBoardResponse {
@@ -65,6 +66,7 @@ function makeBoard(taskId: string, project: string): JournalBoardResponse {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   state.projectId = "proj-a";
   state.gatewayRequest.mockReset();
   state.listPage.mockClear();
@@ -141,5 +143,34 @@ describe("useBoardData", () => {
     // When inbox resolves with hasMore: true, inboxHasMore reflects it.
     await act(async () => { resolveInbox({ ok: true, requests: [], hasMore: true, nextCursor: null }); });
     expect(result.current.inboxHasMore).toBe(true);
+  });
+
+  it("scopes the waiting list to the project picker without changing the board's own project", async () => {
+    state.gatewayRequest.mockImplementation((method: string) => {
+      if (method === "journal.board") return Promise.resolve({ ok: true, payload: makeBoard("task-a", "proj-a") });
+      return Promise.resolve({ ok: true, payload: { summaries: {} } });
+    });
+
+    renderHook(() => useBoardData({ enabled: true, extraSessionKeys: [], queuedSessionKeys: [] }));
+
+    await waitFor(() =>
+      expect(state.listPage).toHaveBeenCalledWith(
+        expect.objectContaining({ view: "waiting", scope: { allProjects: true, projectId: null } }),
+      ),
+    );
+    expect(state.gatewayRequest).toHaveBeenCalledWith("journal.board", expect.objectContaining({ project: "proj-a" }));
+
+    state.listPage.mockClear();
+    act(() => {
+      writeSidebarProjectScope("project");
+    });
+
+    await waitFor(() =>
+      expect(state.listPage).toHaveBeenCalledWith(
+        expect.objectContaining({ view: "waiting", scope: { allProjects: false, projectId: "proj-a" } }),
+      ),
+    );
+    expect(state.gatewayRequest).toHaveBeenCalledWith("journal.board", expect.objectContaining({ project: "proj-a" }));
+    expect(state.gatewayRequest).not.toHaveBeenCalledWith("journal.board", expect.objectContaining({ project: "all" }));
   });
 });

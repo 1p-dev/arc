@@ -1,7 +1,10 @@
+import { setWaitingTrialRouterSink } from "../agents/providers/discovery-cache.js";
 import { setProviderCredentialRefusedSink, type ProviderCredentialRefusedEvent } from "../agents/providers/events.js";
+import { removePlayerOnePlansForWaitingRouter } from "../agents/providers/player-one-plans-own-account.js";
 import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { removePlansAfterChatUse } from "./player-one-plans-own-account.js";
 import { appendBootSystemEntry } from "./system-entry.js";
 
 const log = createSubsystemLogger("providers-discovery");
@@ -86,5 +89,11 @@ export function installProviderDiscoveryNotices(deps?: {
       log.warn(`provider discovery notice failed: ${String(err)}`);
     }
   });
-  return () => setProviderCredentialRefusedSink(null);
+  setWaitingTrialRouterSink((routerId) =>
+    removePlansAfterChatUse(routerId, { remove: removePlayerOnePlansForWaitingRouter }),
+  );
+  return () => {
+    setProviderCredentialRefusedSink(null);
+    setWaitingTrialRouterSink(null);
+  };
 }

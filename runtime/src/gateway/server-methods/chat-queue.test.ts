@@ -28,6 +28,7 @@ vi.mock("../../player-one-db/database.js", () => ({
     }
     return mocks.db;
   },
+  runPlayerOneDbWrite: <T>(fn: () => T) => Promise.resolve(fn()),
 }));
 
 vi.mock("../../config/config.js", async (importOriginal) => {
@@ -594,6 +595,56 @@ describe("chat.queue.* RPCs", () => {
     }
   });
 
+  it("requires an owner connection for chat.queue.pause and chat.queue.resume", async () => {
+    const writeOnly = makeClient("device-write-only", "conn-write-only", { scopes: [READ_SCOPE, WRITE_SCOPE] });
+    const nonOwnerApp = {
+      connId: "conn-non-owner-app",
+      connect: {
+        role: "operator",
+        scopes: [READ_SCOPE, WRITE_SCOPE],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: false },
+      },
+    } as never;
+    const ownerApp = {
+      connId: "conn-owner-app",
+      connect: {
+        role: "operator",
+        scopes: [READ_SCOPE, WRITE_SCOPE],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: true },
+      },
+    } as never;
+
+    for (const caller of [writeOnly, nonOwnerApp]) {
+      const pauseRefused = await callHandler("chat.queue.pause", { sessionKey }, caller);
+      expect(pauseRefused.ok).toBe(false);
+      expect(pauseRefused.error).toMatchObject({ code: "INVALID_REQUEST", details: { code: "owner_only" } });
+    }
+    expect(service.getComposerQueueSnapshot(sessionKey).paused).toBe(false);
+
+    // Owner pauses the queue; non-owner callers cannot resume it.
+    const ownerPaused = await callHandler("chat.queue.pause", { sessionKey });
+    expect(ownerPaused.ok).toBe(true);
+    expect(service.getComposerQueueSnapshot(sessionKey).paused).toBe(true);
+
+    for (const caller of [writeOnly, nonOwnerApp]) {
+      const resumeRefused = await callHandler("chat.queue.resume", { sessionKey }, caller);
+      expect(resumeRefused.ok).toBe(false);
+      expect(resumeRefused.error).toMatchObject({ code: "INVALID_REQUEST", details: { code: "owner_only" } });
+    }
+    expect(service.getComposerQueueSnapshot(sessionKey).paused).toBe(true);
+
+    // Owner-minted installation app is allowed.
+    const appResumed = await callHandler("chat.queue.resume", { sessionKey }, ownerApp);
+    expect(appResumed.ok).toBe(true);
+    expect(service.getComposerQueueSnapshot(sessionKey).paused).toBe(false);
+  });
+
   it("chat.queue.resume retries one failed message when idempotencyKey is given and all failed messages when omitted", async () => {
     const store = createSessionInputQueueStore(db);
     await callHandler("chat.queue.enqueue", {
@@ -654,5 +705,97 @@ describe("chat.queue.* RPCs", () => {
       ["failed-1", "queued", undefined],
       ["failed-2", "queued", undefined],
     ]);
+  });
+
+  it("records operator participation on chat.queue.enqueue for the operator and owner apps, never for software, non-owner apps, or unauthenticated write-only devices", async () => {
+    const readParticipation = (key: string) =>
+      db.prepare("SELECT operator_id FROM session_operator_last WHERE session_key = ?").all(key) as Array<{
+        operator_id: string;
+      }>;
+
+    const writeOnly = makeClient("device-write-only", "conn-write-only", { scopes: [READ_SCOPE, WRITE_SCOPE] });
+    const nonOwnerApp = {
+      connId: "conn-non-owner-app",
+      connect: {
+        role: "operator",
+        scopes: [READ_SCOPE, WRITE_SCOPE],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: { app: { source: "arc", name: "third-party", title: "Third Party", mintedByOwner: false } },
+    } as never;
+    const softwareCaller = {
+      connId: "conn-software",
+      connect: {
+        role: "operator",
+        scopes: [READ_SCOPE, WRITE_SCOPE],
+        client: { id: "platform-caller", mode: "backend" },
+      },
+      internal: { platformCaller: { actor: "svc-bot" } },
+    } as never;
+    const ownerApp = {
+      connId: "conn-owner-app",
+      connect: {
+        role: "operator",
+        scopes: [READ_SCOPE, WRITE_SCOPE],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: { app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: true } },
+    } as never;
+
+    const cases: Array<[string, never, boolean]> = [
+      ["agent:main:webchat:part-write-only", writeOnly, false],
+      ["agent:main:webchat:part-non-owner-app", nonOwnerApp, false],
+      ["agent:main:webchat:part-software", softwareCaller, false],
+      ["agent:main:webchat:part-owner", makeClient("device-owner", "conn-owner"), true],
+      ["agent:main:webchat:part-owner-app", ownerApp, true],
+    ];
+    for (const [key, caller, expectedRecorded] of cases) {
+      const res = await callHandler(
+        "chat.queue.enqueue",
+        { sessionKey: key, idempotencyKey: `idem-${key}`, kind: "message", text: "waiting hello" },
+        caller,
+      );
+      expect(res.ok).toBe(true);
+      expect(readParticipation(key).length > 0).toBe(expectedRecorded);
+    }
+  });
+
+  it("leaves session_operator_last untouched when chat.queue.enqueue queues a message in a chat that already has messages", async () => {
+    const earlier = "2026-12-29T00:00:00.000Z";
+    const withPriorKey = "agent:main:webchat:existing-with-prior";
+    const withoutPriorKey = "agent:main:webchat:existing-without-prior";
+    for (const [key, count] of [
+      [withPriorKey, 1],
+      [withoutPriorKey, 2],
+    ] as const) {
+      db.prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, messageCount, createdAt, updatedAt)
+         VALUES (?, ?, 'main', ?, ?, ?)`,
+      ).run(key, `sid-${key}`, count, earlier, earlier);
+    }
+    db.prepare(
+      `INSERT INTO session_operator_last (operator_id, session_key, last_at, project_id, agent_id)
+       VALUES ('owner-1', ?, ?, 'default', 'main')`,
+    ).run(withPriorKey, earlier);
+
+    const owner = makeClient("device-owner", "conn-owner");
+    for (const key of [withPriorKey, withoutPriorKey]) {
+      const res = await callHandler(
+        "chat.queue.enqueue",
+        { sessionKey: key, idempotencyKey: `idem-${key}`, kind: "message", text: "queued follow-up" },
+        owner,
+      );
+      expect(res.ok).toBe(true);
+    }
+
+    const readRows = (key: string) =>
+      (
+        db.prepare("SELECT operator_id, last_at FROM session_operator_last WHERE session_key = ?").all(key) as Array<{
+          operator_id: string;
+          last_at: string;
+        }>
+      ).map((row) => [row.operator_id, row.last_at]);
+    expect(readRows(withPriorKey)).toEqual([["owner-1", earlier]]);
+    expect(readRows(withoutPriorKey)).toEqual([]);
   });
 });

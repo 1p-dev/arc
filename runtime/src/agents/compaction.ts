@@ -7,7 +7,9 @@ import { curatedTokenizerFamily } from "../catalog/curated-models.js";
 import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
 import { recordLoopHolderAround } from "../infra/loop-holders.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { prepareScheduledTaskPostsForModel } from "../sessions/scheduled-task-post.js";
 import { charsPerTokenForFamily, describeCalibration } from "../sessions/tokenizer-calibration.js";
+import { prepareRemoteLiveVoiceMessagesForModel } from "../voice/remote-live-voice.js";
 import { isAuthProfileRotationWorthy } from "./auth-profile-rotation.js";
 import { resolveCompactorInputBudget } from "./compaction-policy.js";
 import {
@@ -467,6 +469,15 @@ function finaliseV2Checkpoint(params: { rawCheckpoint: string; expectedNonce: st
   return { checkpoint, reportFragments: [], reportStatus: "valid" };
 }
 
+/**
+ * Project scheduled-task posts and remote live-voice rows into their fenced,
+ * labelled user-role view before compaction serializes them. Idempotent:
+ * already-projected rows carry neither on-disk field.
+ */
+export function projectMessagesForCompaction(messages: AgentMessage[]): AgentMessage[] {
+  return prepareScheduledTaskPostsForModel(prepareRemoteLiveVoiceMessagesForModel(messages));
+}
+
 export async function summarizeInStagesV2(params: {
   messages: AgentMessage[];
   model: NonNullable<ExtensionContext["model"]>;
@@ -525,7 +536,10 @@ export async function summarizeInStagesV2(params: {
           stripToolResultDetails(
             canonicalizeAssistantContent(
               // Each sender's label first: the summary outlives the messages it reads.
-              annotateIncomingTeamChatMessagesForModel(params.messages, params.resolveSpeaker),
+              annotateIncomingTeamChatMessagesForModel(
+                projectMessagesForCompaction(params.messages),
+                params.resolveSpeaker,
+              ),
             ),
           ),
           COMPACTION_THINKING_MAX_CHARS,

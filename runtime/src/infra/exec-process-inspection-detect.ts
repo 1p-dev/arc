@@ -2,8 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveStateDir } from "../canon/config-path.js";
-import { relativeWithin } from "../canon/paths.js";
-import { braceExpansions, globExpansions, resolveAsKernel, type PendingLinks } from "./exec-permission-targets.js";
+import { braceExpansions, resolveAsKernel, type PendingLinks } from "./exec-permission-targets.js";
 import { DIAGNOSTICS_DIRNAME, resolveDiagnosticsDir } from "./heap-snapshot-paths.js";
 import { resolveRequiredHomeDir } from "./home-dir.js";
 import { isPathInside } from "./path-guards.js";
@@ -184,21 +183,11 @@ const COMMAND_WRAPPERS = new Set([
   "env",
 ]);
 
-const ARCHIVE_OR_RECURSIVE_TOOLS = new Set([
-  "tar",
-  "cp",
-  "rsync",
-  "zip",
-  "7z",
-  "7za",
-  "pax",
-  "cpio",
-  "find",
-  "grep",
-  "rg",
-  "egrep",
-  "fgrep",
-]);
+const ARCHIVE_OR_COPY_TOOLS = new Set(["tar", "cp", "rsync", "zip", "7z", "7za", "pax", "cpio"]);
+const RECURSIVE_SEARCH_TOOLS = new Set(["grep", "egrep", "fgrep", "rg"]);
+const SHELL_INTERPRETERS = new Set(["sh", "bash", "zsh", "dash", "ash", "ksh"]);
+
+const HEAP_SNAPSHOT_MENTION = /(?:\.heapsnapshot(?![\w-])|(?:^|[/\s"'`$=:(,])heapsnapshots(?=$|[/\s"'`;|&)>]))/u;
 
 const MAX_SYMLINK_HOPS = 16;
 const MAX_DIR_SCAN_DEPTH = 3;
@@ -305,293 +294,62 @@ function isInsideAnyProtectedRoot(
   return false;
 }
 
-const NEVER_MATCH_REGEX = /(?!)/u;
-
-function globBracketClassToRegex(rawBody: string): string | null {
-  const negated = rawBody.startsWith("!");
-  const chars = negated ? rawBody.slice(1) : rawBody;
-  if (chars.length === 0) {
-    return null;
-  }
-  const escaped = chars.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
-  return `[${negated ? "^" : ""}${escaped}]`;
+function hasBraceSyntax(value: string): boolean {
+  return /\{[^{}]*(?:,|\.\.)[^{}]*\}/u.test(value);
 }
 
-function globComponentToRegex(component: string): RegExp | null {
-  let source = "";
-  for (let i = 0; i < component.length; i += 1) {
-    const ch = component[i] ?? "";
-    if (ch === "*") {
-      source += "[^/]*";
-      continue;
-    }
-    if (ch === "?") {
-      source += "[^/]";
-      continue;
-    }
-    if (ch === "[") {
-      const start = component[i + 1] === "!" ? i + 2 : i + 1;
-      const searchFrom = component[start] === "]" ? start + 1 : start;
-      const close = component.indexOf("]", searchFrom);
-      if (close !== -1 && !component.slice(i + 1, close).includes("/")) {
-        const bracketClass = globBracketClassToRegex(component.slice(i + 1, close));
-        if (bracketClass !== null) {
-          source += bracketClass;
-          i = close;
-          continue;
-        }
-      }
-    }
-    source += ch.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
-  }
-  try {
-    return new RegExp(`^${source}$`, "u");
-  } catch {
+function stripGlobTail(rawPath: string): string | null {
+  const globIndex = rawPath.search(/[*?[]/u);
+  if (globIndex < 0) {
     return null;
   }
-}
-
-function globPathToRegex(patternPath: string): RegExp | null {
-  let source = "";
-  for (let i = 0; i < patternPath.length; i += 1) {
-    const ch = patternPath[i] ?? "";
-    if (ch === "*" && patternPath[i + 1] === "*") {
-      // Globstar `**` matches zero or more path segments.
-      if (patternPath[i + 2] === "/") {
-        source += "(?:.*/)?";
-        i += 2;
-      } else {
-        source += ".*";
-        i += 1;
-      }
-      continue;
-    }
-    if (ch === "*") {
-      source += "[^/]*";
-      continue;
-    }
-    if (ch === "?") {
-      source += "[^/]";
-      continue;
-    }
-    if (ch === "[") {
-      const start = patternPath[i + 1] === "!" ? i + 2 : i + 1;
-      const searchFrom = patternPath[start] === "]" ? start + 1 : start;
-      const close = patternPath.indexOf("]", searchFrom);
-      if (close !== -1 && !patternPath.slice(i + 1, close).includes("/")) {
-        const bracketClass = globBracketClassToRegex(patternPath.slice(i + 1, close));
-        if (bracketClass !== null) {
-          source += bracketClass;
-          i = close;
-          continue;
-        }
-      }
-    }
-    source += ch.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
+  const beforeGlob = rawPath.slice(0, globIndex);
+  const lastSlash = Math.max(beforeGlob.lastIndexOf("/"), beforeGlob.lastIndexOf("\\"));
+  if (lastSlash < 0) {
+    return ".";
   }
-  try {
-    return new RegExp(`^${source}$`, "u");
-  } catch {
-    return null;
-  }
-}
-
-function hasGlobOrBraceSyntax(value: string): boolean {
-  return /[*?[]/u.test(value) || /\{[^{}]*(?:,|\.\.)[^{}]*\}/u.test(value);
+  return lastSlash === 0 ? "/" : beforeGlob.slice(0, lastSlash);
 }
 
 /**
- * Resolves the literal (non-glob) directory prefix of a glob path through
- * symlinks so a glob after a symlink (e.g. `state-link/d*\/h*\/*`) normalizes
- * to `<stateDir>/d*\/h*\/*` before pattern matching.
+ * True when `joined` directly lands inside `<stateDir>/diagnostics`, including
+ * brace expansions like `~/.1p/{diagnostics,other}/...` or a glob rooted inside
+ * `<stateDir>/diagnostics` (e.g. `diag-link/heapsnapshots/*`). Does not match
+ * unrelated wildcards rooted at `<stateDir>` itself (such as `-not -path`
+ * filter patterns).
  */
-function normalizeGlobPatternPrefix(patternPath: string, pendingLinks?: PendingLinks): string[] {
-  const firstWildcard = patternPath.search(/[*?[]/u);
-  if (firstWildcard < 0) {
-    return [resolveAsKernel(patternPath, pendingLinks)];
-  }
-  const before = patternPath.slice(0, firstWildcard);
-  const lastSlash = before.lastIndexOf("/");
-  if (lastSlash <= 0) {
-    return [patternPath];
-  }
-  const literalPrefix = before.slice(0, lastSlash);
-  const globTail = patternPath.slice(lastSlash + 1);
-  const lexicalPrefix = path.resolve(literalPrefix);
-  const kernelPrefix = resolveAsKernel(literalPrefix, pendingLinks);
-  const realPrefix = resolveRealPathFollowingDanglingSymlinks(kernelPrefix);
-  const prefixes = [...new Set([lexicalPrefix, kernelPrefix, realPrefix])];
-  return prefixes.map((prefix) => (prefix === "/" ? `/${globTail}` : `${prefix}/${globTail}`));
-}
-
-/**
- * Checks whether an unexpanded glob pattern can match `<stateDir>/diagnostics`
- * or any file beneath it (at any depth), even before files exist on disk.
- */
-function globPatternCanReachProtectedRoot(
-  patternPath: string,
+function candidateTargetsProtectedDiagnostics(
+  joined: string,
   protectedRoots: readonly string[],
   pendingLinks?: PendingLinks,
 ): boolean {
-  const normalizedPatterns = normalizeGlobPatternPrefix(patternPath, pendingLinks);
-  for (const normalized of normalizedPatterns) {
-    const patParts = normalized.split("/").filter(Boolean);
-    const hasGlobstar = patParts.includes("**");
-    const fullRegex = globPathToRegex(normalized);
-    if (!fullRegex) {
-      continue;
-    }
-
-    for (const root of protectedRoots) {
-      const probePaths = [
-        root,
-        path.join(root, "heapsnapshots"),
-        path.join(root, "heapsnapshots", "heap-sample.heapsnapshot"),
-        path.join(root, "heapsnapshots", "latest.json"),
-      ];
-      if (probePaths.some((probe) => fullRegex.test(probe))) {
-        return true;
-      }
-
-      if (hasGlobstar) {
-        continue;
-      }
-
-      const rootParts = root.split("/").filter(Boolean);
-      if (patParts.length < rootParts.length) {
-        continue;
-      }
-      let allRootPartsMatch = true;
-      for (let i = 0; i < rootParts.length; i += 1) {
-        const patPart = patParts[i] ?? "";
-        const rootPart = rootParts[i] ?? "";
-        const partRegex = globComponentToRegex(patPart);
-        if (!partRegex || !partRegex.test(rootPart)) {
-          allRootPartsMatch = false;
-          break;
-        }
-      }
-      if (allRootPartsMatch) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * Checks whether a glob/brace token reaches `<stateDir>/diagnostics` either by
- * pattern matching against the protected tree OR by expanding against the live
- * filesystem (which catches globs over symlinks like `diag-l*\/*` or `snap-*`).
- */
-function globTokenReachesProtectedDiagnostics(
-  rawJoined: string,
-  protectedRoots: readonly string[],
-  stateDirs: readonly string[],
-  pendingLinks?: PendingLinks,
-): boolean {
-  const expandedBraces = braceExpansions(rawJoined);
-  if (expandedBraces === null) {
-    // Fail closed if brace expansion overflows on a path prefixed by stateDir or an ancestor of diagnostics.
-    const prefix = stripGlobTail(rawJoined.replace(/\{.*/u, "*"));
-    if (prefix) {
-      const resolvedPrefix = resolveAsKernel(prefix, pendingLinks);
-      if (
-        isSamePathAsStateDir(resolvedPrefix, stateDirs) ||
-        protectedRoots.some((root) => isPathInside(resolvedPrefix, root))
-      ) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  for (const patternPath of expandedBraces) {
-    if (isInsideAnyProtectedRoot(patternPath, protectedRoots, pendingLinks)) {
+  const candidates = hasBraceSyntax(joined) ? (braceExpansions(joined) ?? [joined]) : [joined];
+  for (const candidate of candidates) {
+    if (isInsideAnyProtectedRoot(candidate, protectedRoots, pendingLinks)) {
       return true;
     }
-    if (!/[*?[]/u.test(patternPath)) {
-      continue;
-    }
-    if (globPatternCanReachProtectedRoot(patternPath, protectedRoots, pendingLinks)) {
-      return true;
-    }
-    const fsMatches = globExpansions(patternPath, (part) => globComponentToRegex(part) ?? NEVER_MATCH_REGEX);
-    if (fsMatches === null) {
-      // Expansion exceeded cap: fail closed when rooted at stateDir or an ancestor of diagnostics.
-      const prefix = stripGlobTail(patternPath);
-      if (prefix) {
-        const resolvedPrefix = resolveAsKernel(prefix, pendingLinks);
-        if (
-          isSamePathAsStateDir(resolvedPrefix, stateDirs) ||
-          protectedRoots.some((root) => isPathInside(resolvedPrefix, root))
-        ) {
-          return true;
-        }
-      }
-      continue;
-    }
-    for (const match of fsMatches) {
-      if (isInsideAnyProtectedRoot(match, protectedRoots, pendingLinks)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * True when `command` contains a shell command substitution (`$(...)` or
- * backticks) outside single quotes.
- */
-function hasCommandSubstitution(command: string): boolean {
-  let inSingle = false;
-  let inDouble = false;
-  let escaped = false;
-  for (let i = 0; i < command.length; i += 1) {
-    const ch = command[i] ?? "";
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (!inSingle && ch === "\\") {
-      escaped = true;
-      continue;
-    }
-    if (!inDouble && ch === "'") {
-      inSingle = !inSingle;
-      continue;
-    }
-    if (!inSingle && ch === '"') {
-      inDouble = !inDouble;
-      continue;
-    }
-    if (inSingle) {
-      continue;
-    }
-    if (ch === "`") {
-      return true;
-    }
-    if (ch === "$" && command[i + 1] === "(") {
+    const literalPrefix = stripGlobTail(candidate);
+    if (literalPrefix && isInsideAnyProtectedRoot(literalPrefix, protectedRoots, pendingLinks)) {
       return true;
     }
   }
   return false;
 }
 
-function isSafeWorkspaceStateDirSuffix(tail: string): boolean {
+function isSafeNonDiagnosticsStateDirSuffix(tail: string): boolean {
   if (!tail.startsWith("/")) {
     return false;
   }
   if (tail.includes("..") || tail.includes("$(") || tail.includes("`")) {
     return false;
   }
-  return /^\/(?:workspaces\/[^/\s"'`;|&)>]+|agents\/[^/\s"'`;|&)>]+\/workspace)(?:\/|$)/u.test(tail);
+  return /^\/(?:workspace|projects|workspaces\/[^/\s"'`;|&)>]+|agents\/[^/\s"'`;|&)>]+\/workspace)(?:\/|$)/u.test(tail);
 }
 
 /**
- * Extracts raw references to the gateway state directory (outside strictly safe
- * workspace subpaths), returning their normalized path strings with suffixes.
+ * Extracts raw references to the gateway state directory (outside workspace and
+ * project subtrees), used only when the command also explicitly mentions heap
+ * snapshots.
  */
 function findRawStateDirReferences(
   command: string,
@@ -622,7 +380,7 @@ function findRawStateDirReferences(
       if (tail.length > 0 && !tail.startsWith("/")) {
         continue;
       }
-      if (!isSafeWorkspaceStateDirSuffix(tail)) {
+      if (!isSafeNonDiagnosticsStateDirSuffix(tail)) {
         hits.push(`${entry.baseFor(dotDir)}${tail}`);
       }
     }
@@ -646,7 +404,7 @@ function findRawStateDirReferences(
       if (tail.length > 0 && !tail.startsWith("/")) {
         continue;
       }
-      if (!isSafeWorkspaceStateDirSuffix(tail)) {
+      if (!isSafeNonDiagnosticsStateDirSuffix(tail)) {
         hits.push(`${normalized}${tail}`);
       }
     }
@@ -657,9 +415,9 @@ function findRawStateDirReferences(
 
 function matchesRawDiagnosticsLexical(command: string, protectedRoots: readonly string[]): boolean {
   // Catch home-shorthand, parameter-expansion, file://, and env-var spellings
-  // even inside quotes, scripts, or unparseable shell lines.
+  // of `<stateDir>/diagnostics` even inside quotes, scripts, or unparseable lines.
   const envOrHomePatterns = [
-    /(?:^|[\s"'`=:(,<]|file:\/\/)(?:~\/|~[A-Za-z0-9._-]+\/|\$HOME\/|\$\{HOME[^}\s]*\}\/)(?:\.1p|\.player-one)\/diagnostics(?=$|[\s/"'`;|&)>?*[\\])/u,
+    /(?:^|[\s"'`=:(,<]|file:\/\/)(?:~\/|~[A-Za-z0-9._-]+\/|\$HOME\/|\$\{HOME[^}\s]*\}\/|\$[A-Za-z_]\w*\/|\$\{[A-Za-z_]\w*[^}\s]*\}\/)(?:\.1p|\.player-one)\/diagnostics(?=$|[\s/"'`;|&)>?*[\\])/u,
     /(?:^|[\s"'`=:(,<]|file:\/\/)(?:\$PLAYER_ONE_STATE_DIR|\$\{PLAYER_ONE_STATE_DIR[^}\s]*\})\/diagnostics(?=$|[\s/"'`;|&)>?*[\\])/u,
   ];
   for (const pattern of envOrHomePatterns) {
@@ -685,51 +443,10 @@ function matchesRawDiagnosticsLexical(command: string, protectedRoots: readonly 
   return false;
 }
 
-const SCRIPT_INTERPRETERS = new Set(["python", "python3", "perl", "ruby", "node", "php", "lua"]);
-
-function hasShellVariableSetter(command: string): boolean {
-  return (
-    /(?:^|[\s;|&(\n\r])(?:(?:export|local|readonly)\s+|(?:declare|typeset)\s+(?:-\S+\s+)*)?[A-Za-z_]\w*=/u.test(
-      command,
-    ) ||
-    /(?:^|[;&|(\n\r])\s*(?:for|select)\s+[A-Za-z_]\w*\s+in(?:\s|$)/u.test(command) ||
-    /(?:^|[;&|(\n\r])\s*set\s+(?:-\S+\s+)*--(?:\s|$)/u.test(command) ||
-    /(?:^|[;&|(\n\r])\s*read(?:\s|$)/u.test(command) ||
-    /(?:^|[;&|(\n\r])\s*printf\s+(?:[^;&|\n\r]*\s)?-v(?:\s|$|[A-Za-z_])/u.test(command)
-  );
-}
-
-function setsVariableFromHome(command: string, homeDir: string | null): boolean {
-  if (!hasShellVariableSetter(command)) {
-    return false;
-  }
-  if (/(?:^|[\s="'`(,<])(?:~\/?|\$HOME\/?|\$\{HOME[^}\s]*\}\/?)(?=$|[\s"'`;|&)])/u.test(command)) {
-    return true;
-  }
-  if (homeDir) {
-    const normalized = homeDir.replace(/[/\\]+$/u, "");
-    if (normalized) {
-      const re = new RegExp(
-        String.raw`(?:^|[\s="'` +
-          "`" +
-          String.raw`(,<])${escapeRegexLiteral(normalized)}\/?(?=$|[\s"'` +
-          "`" +
-          String.raw`;|&)])`,
-        "u",
-      );
-      if (re.test(command)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-function matchesFileUrlTargetingStateDir(
+function matchesFileUrlTargetingDiagnostics(
   command: string,
   stateDir: string,
   homeDir: string | null,
-  stateDirs: readonly string[],
   protectedRoots: readonly string[],
 ): boolean {
   const urlRegex = /file:\/\/([^\s"'`;|&)>]+)/giu;
@@ -745,59 +462,27 @@ function matchesFileUrlTargetingStateDir(
       // Keep raw string if percent-encoding is malformed.
     }
     const expanded = expandKnownPathPrefixes(decoded, stateDir, homeDir);
-    if (
-      isInsideAnyProtectedRoot(expanded, protectedRoots) ||
-      (hasGlobOrBraceSyntax(expanded) && globTokenReachesProtectedDiagnostics(expanded, protectedRoots, stateDirs))
-    ) {
+    if (candidateTargetsProtectedDiagnostics(expanded, protectedRoots)) {
       return true;
-    }
-    for (const dir of stateDirs) {
-      const rel = relativeWithin(dir, expanded, { realpath: false });
-      if (rel === "") {
-        return true;
-      }
-      if (rel !== null && !isSafeWorkspaceStateDirSuffix(`/${rel}`)) {
-        return true;
-      }
     }
   }
   return false;
 }
 
-function extractHeredocBodies(command: string): string[] {
-  const bodies: string[] = [];
-  const lines = command.split(/\r?\n/u);
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? "";
-    const match = line.match(/<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_-]*)['"]?/u);
-    if (!match) {
-      continue;
-    }
-    const delimiter = match[1] ?? "";
-    const bodyLines: string[] = [];
-    for (let j = i + 1; j < lines.length; j += 1) {
-      const nextLine = lines[j] ?? "";
-      if (nextLine.trim() === delimiter) {
-        i = j;
-        break;
-      }
-      bodyLines.push(nextLine);
-    }
-    if (bodyLines.length > 0) {
-      bodies.push(bodyLines.join("\n"));
-    }
-  }
-  return bodies;
-}
+type ShellSegment = {
+  tokens: string[];
+  pipedFromPrev: boolean;
+};
 
 /**
  * Splits a shell command into command segments and tokens without bailing out
  * on unclosed quotes. Redirections (`<file`, `0<file`) yield their file target
  * as a token so `cat<link` is inspected identically to `cat link`.
  */
-function tokenizeShellSegments(command: string): string[][] {
-  const segments: string[][] = [];
+function tokenizeShellSegments(command: string): ShellSegment[] {
+  const segments: ShellSegment[] = [];
   let current: string[] = [];
+  let currentPiped = false;
   let buf = "";
   let inSingle = false;
   let inDouble = false;
@@ -809,12 +494,13 @@ function tokenizeShellSegments(command: string): string[][] {
       buf = "";
     }
   };
-  const pushSegment = () => {
+  const pushSegment = (nextPiped: boolean) => {
     pushWord();
     if (current.length > 0) {
-      segments.push(current);
+      segments.push({ tokens: current, pipedFromPrev: currentPiped });
       current = [];
     }
+    currentPiped = nextPiped;
   };
 
   for (let i = 0; i < command.length; i += 1) {
@@ -860,20 +546,24 @@ function tokenizeShellSegments(command: string): string[][] {
       while (i < command.length && command[i] !== "\n") {
         i += 1;
       }
-      pushSegment();
+      pushSegment(false);
       continue;
     }
-    if (
-      ch === ";" ||
-      ch === "|" ||
-      ch === "&" ||
-      ch === "\n" ||
-      ch === "\r" ||
-      ch === "(" ||
-      ch === ")" ||
-      ch === "`"
-    ) {
-      pushSegment();
+    if (ch === "|") {
+      const next = command[i + 1];
+      if (next === "|") {
+        pushSegment(false);
+        i += 1;
+      } else if (next === "&") {
+        pushSegment(true);
+        i += 1;
+      } else {
+        pushSegment(true);
+      }
+      continue;
+    }
+    if (ch === ";" || ch === "&" || ch === "\n" || ch === "\r" || ch === "(" || ch === ")" || ch === "`") {
+      pushSegment(false);
       continue;
     }
     if (ch === "<" || ch === ">") {
@@ -891,7 +581,7 @@ function tokenizeShellSegments(command: string): string[][] {
     }
     buf += ch;
   }
-  pushSegment();
+  pushSegment(false);
   return segments;
 }
 
@@ -978,19 +668,6 @@ function expandKnownPathPrefixes(
   return value;
 }
 
-function stripGlobTail(rawPath: string): string | null {
-  const globIndex = rawPath.search(/[*?[]/u);
-  if (globIndex < 0) {
-    return null;
-  }
-  const beforeGlob = rawPath.slice(0, globIndex);
-  const lastSlash = Math.max(beforeGlob.lastIndexOf("/"), beforeGlob.lastIndexOf("\\"));
-  if (lastSlash < 0) {
-    return ".";
-  }
-  return lastSlash === 0 ? "/" : beforeGlob.slice(0, lastSlash);
-}
-
 function resolveCandidateFromBase(rawCandidate: string, baseDir: string | undefined): string | null {
   if (!rawCandidate || rawCandidate === "-") {
     return null;
@@ -1044,6 +721,410 @@ function resolveSegmentCommandVerb(tokens: readonly string[]): { verb: string; a
   return { verb: "", argStart: tokens.length };
 }
 
+function cpRecursiveSourceIndices(tokens: readonly string[], argStart: number): Set<number> | null {
+  let recursive = false;
+  let hasTargetDirFlag = false;
+  let afterDashDash = false;
+  const operandIndices: number[] = [];
+  for (let i = argStart; i < tokens.length; i += 1) {
+    const tok = tokens[i] ?? "";
+    if (!afterDashDash && tok === "--") {
+      afterDashDash = true;
+      continue;
+    }
+    if (!afterDashDash && tok.startsWith("-") && tok.length > 1) {
+      if (tok === "--recursive" || tok === "--archive") {
+        recursive = true;
+      } else if (tok === "--target-directory") {
+        hasTargetDirFlag = true;
+        i += 1;
+      } else if (tok.startsWith("--target-directory=")) {
+        hasTargetDirFlag = true;
+      } else if (tok === "--suffix") {
+        i += 1;
+      } else if (!tok.startsWith("--")) {
+        const shortFlags = tok.slice(1);
+        const tIdx = shortFlags.indexOf("t");
+        const sIdx = shortFlags.indexOf("S");
+        let flagPartEnd = shortFlags.length;
+        if (tIdx >= 0 && sIdx >= 0) {
+          flagPartEnd = Math.min(tIdx, sIdx) + 1;
+        } else if (tIdx >= 0) {
+          flagPartEnd = tIdx + 1;
+        } else if (sIdx >= 0) {
+          flagPartEnd = sIdx + 1;
+        }
+        const flagPart = shortFlags.slice(0, flagPartEnd);
+        if (/[rRa]/u.test(flagPart)) {
+          recursive = true;
+        }
+        if (tIdx >= 0 && (sIdx < 0 || tIdx < sIdx)) {
+          hasTargetDirFlag = true;
+          if (tIdx === shortFlags.length - 1) {
+            i += 1;
+          }
+        } else if (sIdx >= 0 && sIdx === shortFlags.length - 1) {
+          i += 1;
+        }
+      }
+      continue;
+    }
+    operandIndices.push(i);
+  }
+  if (!recursive) {
+    return null;
+  }
+  const sourceIndices = hasTargetDirFlag || operandIndices.length < 2 ? operandIndices : operandIndices.slice(0, -1);
+  return new Set(sourceIndices);
+}
+
+function rsyncSourceOperandIndices(tokens: readonly string[], argStart: number): Set<number> {
+  let afterDashDash = false;
+  const operandIndices: number[] = [];
+  for (let i = argStart; i < tokens.length; i += 1) {
+    const tok = tokens[i] ?? "";
+    if (!afterDashDash && tok === "--") {
+      afterDashDash = true;
+      continue;
+    }
+    if (!afterDashDash && tok.startsWith("-") && tok.length > 1) {
+      if (tok === "-e" || tok === "--rsh" || tok === "--exclude" || tok === "--include" || tok === "--files-from") {
+        i += 1;
+      }
+      continue;
+    }
+    operandIndices.push(i);
+  }
+  const sourceIndices = operandIndices.length >= 2 ? operandIndices.slice(0, -1) : operandIndices;
+  return new Set(sourceIndices);
+}
+
+const TAR_VALUED_FLAGS = new Set([
+  "-C",
+  "--directory",
+  "-f",
+  "--file",
+  "--exclude",
+  "-X",
+  "--exclude-from",
+  "-T",
+  "--files-from",
+  "-I",
+  "--use-compress-program",
+  "-L",
+  "--tape-length",
+  "-b",
+  "--blocking-factor",
+  "-V",
+  "--label",
+  "-N",
+  "--newer",
+  "--after-date",
+]);
+
+function tarSourceOperandIndices(tokens: readonly string[], argStart: number): Set<number> {
+  let afterDashDash = false;
+  const sourceIndices: number[] = [];
+  for (let i = argStart; i < tokens.length; i += 1) {
+    const tok = tokens[i] ?? "";
+    if (!afterDashDash && tok === "--") {
+      afterDashDash = true;
+      continue;
+    }
+    if (!afterDashDash && i === argStart && /^[A-Za-z]+$/u.test(tok)) {
+      if (tok.includes("f")) {
+        i += 1;
+      }
+      continue;
+    }
+    if (!afterDashDash && tok.startsWith("-") && tok.length > 1) {
+      if (TAR_VALUED_FLAGS.has(tok)) {
+        i += 1;
+      } else if (
+        !tok.startsWith("--") &&
+        (tok.endsWith("f") || tok.endsWith("C") || tok.endsWith("X") || tok.endsWith("T"))
+      ) {
+        i += 1;
+      }
+      continue;
+    }
+    sourceIndices.push(i);
+  }
+  return new Set(sourceIndices);
+}
+
+const ZIP_VALUED_FLAGS = new Set(["-b", "-n", "-t", "-tt", "-P"]);
+
+function zipSourceOperandIndices(tokens: readonly string[], argStart: number): Set<number> {
+  let afterDashDash = false;
+  const operandIndices: number[] = [];
+  for (let i = argStart; i < tokens.length; i += 1) {
+    const tok = tokens[i] ?? "";
+    if (!afterDashDash && tok === "--") {
+      afterDashDash = true;
+      continue;
+    }
+    if (!afterDashDash && (tok === "-x" || tok === "--exclude")) {
+      while (i + 1 < tokens.length && !(tokens[i + 1] ?? "").startsWith("-")) {
+        i += 1;
+      }
+      continue;
+    }
+    if (!afterDashDash && tok.startsWith("-") && tok.length > 1) {
+      if (ZIP_VALUED_FLAGS.has(tok)) {
+        i += 1;
+      }
+      continue;
+    }
+    operandIndices.push(i);
+  }
+  const sourceIndices = operandIndices.length >= 2 ? operandIndices.slice(1) : operandIndices;
+  return new Set(sourceIndices);
+}
+
+const GREP_VALUED_FLAGS = new Set([
+  "-e",
+  "--regexp",
+  "-f",
+  "--file",
+  "-m",
+  "--max-count",
+  "-A",
+  "--after-context",
+  "-B",
+  "--before-context",
+  "-C",
+  "--context",
+  "--include",
+  "--exclude",
+  "--exclude-dir",
+  "--exclude-from",
+  "--label",
+]);
+
+const RG_VALUED_FLAGS = new Set([
+  "-e",
+  "--regexp",
+  "-f",
+  "--file",
+  "-g",
+  "--glob",
+  "--iglob",
+  "-t",
+  "--type",
+  "-T",
+  "--type-not",
+  "-m",
+  "--max-count",
+  "--max-depth",
+  "-A",
+  "--after-context",
+  "-B",
+  "--before-context",
+  "-C",
+  "--context",
+  "-j",
+  "--threads",
+  "-M",
+  "--max-columns",
+  "-r",
+  "--replace",
+  "--color",
+  "-E",
+  "--encoding",
+  "--ignore-file",
+  "--pre",
+  "--pre-glob",
+]);
+
+type WholeTreeSourceSelection = {
+  indices: Set<number>;
+  checkImplicitWorkdir: boolean;
+};
+
+function grepOrRgRecursiveSources(
+  verb: string,
+  tokens: readonly string[],
+  argStart: number,
+  pipedFromPrev: boolean,
+): WholeTreeSourceSelection | null {
+  const isRg = verb === "rg";
+  const valuedFlags = isRg ? RG_VALUED_FLAGS : GREP_VALUED_FLAGS;
+  let recursive = isRg;
+  let hasExplicitPattern = false;
+  let afterDashDash = false;
+  const operandIndices: number[] = [];
+
+  for (let i = argStart; i < tokens.length; i += 1) {
+    const tok = tokens[i] ?? "";
+    if (!afterDashDash && tok === "--") {
+      afterDashDash = true;
+      continue;
+    }
+    if (!afterDashDash && tok.startsWith("-") && tok.length > 1) {
+      if (!isRg && (tok === "--recursive" || tok === "--dereference-recursive")) {
+        recursive = true;
+      }
+      if (tok === "-e" || tok === "--regexp" || tok === "-f" || tok === "--file") {
+        hasExplicitPattern = true;
+        i += 1;
+        continue;
+      }
+      if (tok.startsWith("--regexp=") || tok.startsWith("--file=")) {
+        hasExplicitPattern = true;
+        continue;
+      }
+      if (valuedFlags.has(tok)) {
+        i += 1;
+        continue;
+      }
+      if (!tok.startsWith("--")) {
+        const shortFlags = tok.slice(1);
+        const valuedChars = isRg ? /[efgmABCjtTrEM]/u : /[efmABC]/u;
+        const valuedIdx = shortFlags.search(valuedChars);
+        const flagPart = valuedIdx >= 0 ? shortFlags.slice(0, valuedIdx + 1) : shortFlags;
+        if (!isRg && /[rR]/u.test(flagPart)) {
+          recursive = true;
+        }
+        if (/[ef]/u.test(flagPart)) {
+          hasExplicitPattern = true;
+        }
+        if (valuedIdx >= 0 && valuedIdx === shortFlags.length - 1) {
+          i += 1;
+        }
+      }
+      continue;
+    }
+    operandIndices.push(i);
+  }
+
+  if (!recursive) {
+    return null;
+  }
+  const pathIndices = hasExplicitPattern ? operandIndices : operandIndices.slice(1);
+  return {
+    indices: new Set(pathIndices),
+    checkImplicitWorkdir: pathIndices.length === 0 && !pipedFromPrev,
+  };
+}
+
+const FIND_EXEC_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+
+function findExecSources(tokens: readonly string[], argStart: number): WholeTreeSourceSelection | null {
+  let hasExec = false;
+  for (let i = argStart; i < tokens.length; i += 1) {
+    if (FIND_EXEC_ACTIONS.has(tokens[i] ?? "")) {
+      hasExec = true;
+      break;
+    }
+  }
+  if (!hasExec) {
+    return null;
+  }
+
+  let i = argStart;
+  while (i < tokens.length) {
+    const tok = tokens[i] ?? "";
+    if (tok === "-H" || tok === "-L" || tok === "-P" || /^-O\d+$/u.test(tok)) {
+      i += 1;
+      continue;
+    }
+    if (tok === "-D") {
+      i += 2;
+      continue;
+    }
+    break;
+  }
+
+  const rootIndices: number[] = [];
+  while (i < tokens.length) {
+    const tok = tokens[i] ?? "";
+    if (!tok || tok.startsWith("-") || tok === "(" || tok === ")" || tok === "!" || tok === ",") {
+      break;
+    }
+    rootIndices.push(i);
+    i += 1;
+  }
+
+  return {
+    indices: new Set(rootIndices),
+    checkImplicitWorkdir: rootIndices.length === 0,
+  };
+}
+
+function selectWholeTreeSources(
+  verb: string,
+  tokens: readonly string[],
+  argStart: number,
+  pipedFromPrev: boolean,
+): WholeTreeSourceSelection | null {
+  if (verb === "cp") {
+    const indices = cpRecursiveSourceIndices(tokens, argStart);
+    return indices ? { indices, checkImplicitWorkdir: false } : null;
+  }
+  if (verb === "rsync") {
+    return { indices: rsyncSourceOperandIndices(tokens, argStart), checkImplicitWorkdir: false };
+  }
+  if (verb === "tar") {
+    return { indices: tarSourceOperandIndices(tokens, argStart), checkImplicitWorkdir: false };
+  }
+  if (verb === "zip") {
+    return { indices: zipSourceOperandIndices(tokens, argStart), checkImplicitWorkdir: false };
+  }
+  if (ARCHIVE_OR_COPY_TOOLS.has(verb)) {
+    const indices = new Set<number>();
+    for (let i = argStart; i < tokens.length; i += 1) {
+      if (!(tokens[i] ?? "").startsWith("-")) {
+        indices.add(i);
+      }
+    }
+    return { indices, checkImplicitWorkdir: false };
+  }
+  if (RECURSIVE_SEARCH_TOOLS.has(verb)) {
+    return grepOrRgRecursiveSources(verb, tokens, argStart, pipedFromPrev);
+  }
+  if (verb === "find") {
+    return findExecSources(tokens, argStart);
+  }
+  return null;
+}
+
+function wildcardExpandsStateDirEntries(
+  joined: string,
+  stateDirs: readonly string[],
+  pendingLinks?: PendingLinks,
+): boolean {
+  const prefix = stripGlobTail(joined);
+  if (!prefix) {
+    return false;
+  }
+  const resolvedPrefix = resolveAsKernel(prefix, pendingLinks);
+  if (!isSamePathAsStateDir(resolvedPrefix, stateDirs)) {
+    return false;
+  }
+  const globIndex = joined.search(/[*?[]/u);
+  const slashBeforeGlob = Math.max(joined.lastIndexOf("/", globIndex), joined.lastIndexOf("\\", globIndex));
+  const afterStateDir = slashBeforeGlob >= 0 ? joined.slice(slashBeforeGlob + 1) : joined;
+  const firstSegment = afterStateDir.split("/")[0] ?? "";
+  return firstSegment === "*" || firstSegment === "**";
+}
+
+function isStateDirOrAncestor(candidate: string, stateDirs: readonly string[], pendingLinks?: PendingLinks): boolean {
+  const lexical = path.resolve(candidate);
+  const kernel = resolveAsKernel(candidate, pendingLinks);
+  const canonical = resolveRealPathFollowingDanglingSymlinks(lexical);
+  const canonicalKernel = kernel === lexical ? canonical : resolveRealPathFollowingDanglingSymlinks(kernel);
+  const forms = [lexical, kernel, canonical, canonicalKernel];
+  for (const form of forms) {
+    for (const dir of stateDirs) {
+      if (isPathInside(form, dir)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Bounded directory scan for symlinks targeting `<stateDir>/diagnostics`, so
  * commands like `tar czf out.tar .` or `cp -r subdir /tmp/out` cannot harvest
@@ -1095,8 +1176,6 @@ function directoryContainsDiagnosticsSymlink(dirPath: string, protectedRoots: re
   return false;
 }
 
-const SHELL_INTERPRETERS = new Set(["sh", "bash", "zsh", "dash", "ash", "ksh"]);
-
 function isSamePathAsStateDir(candidate: string, stateDirs: readonly string[]): boolean {
   const lexical = path.resolve(candidate);
   const canonical = resolveRealPathFollowingDanglingSymlinks(lexical);
@@ -1109,19 +1188,21 @@ function isSamePathAsStateDir(candidate: string, stateDirs: readonly string[]): 
 }
 
 /**
- * Detects exec commands that read, copy, archive, or traverse into
- * `<stateDir>/diagnostics` (including via `cd`, relative paths, env/tilde
- * expansion including `~+`/`~-`, `for`/variable setters, `sh -c`/`eval`/`source`,
- * globs, `file://` URLs, or symlinks from `workdir`).
+ * Detects exec commands that directly read, copy, or archive
+ * `<stateDir>/diagnostics` or gateway heap snapshots (including via `cd`,
+ * relative paths, symlinks from `workdir`, `tar -C`, `sh -c`/`eval`, simple
+ * `VAR=val` / `OLDPWD` / `PWD` expansion, or `file://` URLs).
  *
- * Gateway heap snapshots hold the gateway process's entire memory (tokens,
- * secrets, session state), so unsandboxed exec access to `<stateDir>/diagnostics`
- * is gated under the same Process inspection Vault grant as `/proc/<pid>/mem`.
+ * Gateway heap snapshots hold the gateway process's memory, so unsandboxed
+ * exec access to `<stateDir>/diagnostics` is gated under the same Process
+ * inspection Vault grant as `/proc/<pid>/mem`.
  *
- * Documented residual (why 1-hour snapshot retention and sandbox jails are the
- * lasting boundaries): dynamically constructed paths via base64/string-joining,
- * `os.walk` starting above the state dir, ANSI-C `$'...'` quoting, and
- * bind-mounts (which require root).
+ * Like `detectProcessInspection`, this is a speed bump rather than a hard
+ * security boundary: ordinary reads, listings, searches, loops, variables, and
+ * `find` filters under the state directory (workspaces, projects, databases,
+ * config) are allowed unless they plainly target `<stateDir>/diagnostics` or
+ * heap snapshots. The lasting boundaries are 1-hour snapshot retention,
+ * admin-only creation, and sandbox jails.
  */
 export function detectGatewayDiagnosticsAccess(
   params: GatewayDiagnosticsAccessParams,
@@ -1170,64 +1251,33 @@ export function detectGatewayDiagnosticsAccess(
     return detectedResult();
   }
 
-  if (matchesFileUrlTargetingStateDir(command, stateDir, homeDir, stateDirs, protectedRoots)) {
+  if (matchesFileUrlTargetingDiagnostics(command, stateDir, homeDir, protectedRoots)) {
     return detectedResult();
   }
 
-  const rawStateDirRefs = findRawStateDirReferences(command, stateDir, homeDir, stateDirs);
-  const rawStateDirMention = rawStateDirRefs.length > 0;
-
-  // Catch glob strings naming the state dir even inside quoted python/perl/node code.
-  for (const ref of rawStateDirRefs) {
-    if (hasGlobOrBraceSyntax(ref) && globTokenReachesProtectedDiagnostics(ref, protectedRoots, stateDirs)) {
+  // Catch explicit heap-snapshot reads/searches directed at the state directory
+  // or its ancestors (e.g. `cat ~/.1p/*/*/*.heapsnapshot`, `cd .. && cat */*/*.heapsnapshot`,
+  // or `find ~ -name '*.heapsnapshot'`), while leaving `.heapsnapshot` files inside
+  // workspaces or projects alone.
+  const hasHeapSnapshotMention = HEAP_SNAPSHOT_MENTION.test(command);
+  if (hasHeapSnapshotMention) {
+    const rawStateDirRefs = findRawStateDirReferences(command, stateDir, homeDir, stateDirs);
+    if (
+      rawStateDirRefs.length > 0 ||
+      (params.workdir !== undefined && isSamePathAsStateDir(params.workdir, stateDirs))
+    ) {
       return detectedResult();
     }
-  }
-
-  const commandHasSubstitution = hasCommandSubstitution(command);
-  if (
-    commandHasSubstitution &&
-    (rawStateDirMention ||
-      (params.workdir !== undefined && isSamePathAsStateDir(params.workdir, stateDirs)) ||
-      /\.heapsnapshot\b/u.test(command))
-  ) {
-    return detectedResult();
-  }
-
-  // Rule for items 1, 2, 4: a state-dir mention next to a variable setter
-  // (`H=~/.1p`, `for d in ~/.1p`, `set --`, `read`, `printf -v`), parameter
-  // expansion (`${HOME:-...}` / `${PLAYER_ONE_STATE_DIR:-...}`), `~+`, `~-` /
-  // `OLDPWD`, or `ln` counts as a hit.
-  if (
-    rawStateDirMention &&
-    (hasShellVariableSetter(command) ||
-      /\$\{(?:HOME|PLAYER_ONE_STATE_DIR)[^}\s]+\}/u.test(command) ||
-      /~[+-]|\$\{?OLDPWD\b/u.test(command) ||
-      /(?:^|[;&|(\n\r])\s*(?:sudo\s+|env\s+)?ln(?:\s|$)/u.test(command))
-  ) {
-    return detectedResult();
-  }
-
-  // Variable set from home (`H=~`, `for h in ~`, `set -- ~`, `read`, `printf -v`)
-  // combined with a `.1p` / `.player-one` / `diagnostics` / `.heapsnapshot` reference.
-  if (
-    setsVariableFromHome(command, homeDir) &&
-    (/(?:\/|\$|\b)(?:\.1p|\.player-one)(?:\/|$|[\s"'`;|&)])/u.test(command) ||
-      /\bdiagnostics\b/u.test(command) ||
-      /\.heapsnapshot\b/u.test(command))
-  ) {
-    return detectedResult();
   }
 
   let currentWorkdir = params.workdir ? path.resolve(params.workdir) : undefined;
   let previousWorkdir = env.OLDPWD?.trim() ? path.resolve(env.OLDPWD.trim()) : undefined;
   const pendingLinks: PendingLinks = new Map();
   const lineVars = new Map<string, string>();
-  const writtenScriptPayloads: string[] = [...extractHeredocBodies(command)];
   const segments = tokenizeShellSegments(command);
 
-  for (const tokens of segments) {
-    // Track inline `VAR=value` assignments for subsequent tokens in the same line.
+  for (const { tokens, pipedFromPrev } of segments) {
+    // Track inline `VAR=value` assignments so `$VAR/diagnostics/...` resolves.
     for (const tok of tokens) {
       const assign = tok.match(/^([A-Za-z_]\w*)=(.+)$/u);
       if (assign) {
@@ -1246,20 +1296,8 @@ export function detectGatewayDiagnosticsAccess(
     }
 
     const { verb, argStart } = resolveSegmentCommandVerb(tokens);
-    const isArchiveOrRecursive = ARCHIVE_OR_RECURSIVE_TOOLS.has(verb);
+    const wholeTreeSources = selectWholeTreeSources(verb, tokens, argStart, pipedFromPrev);
     let segmentWorkdir = currentWorkdir;
-
-    // Inline script interpreters (`python3 -c`, `perl -e`, `node -e`, etc.) with a
-    // state-dir mention and a glob/wildcard/diagnostics/heapsnapshot operation.
-    if (
-      SCRIPT_INTERPRETERS.has(verb) &&
-      rawStateDirMention &&
-      /(?:\bglob\b|\brglob\b|\biglob\b|\bfnmatch\b|\blistdir\b|\bscandir\b|\bdiagnostics\b|\.heapsnapshot|[*?[])/u.test(
-        command,
-      )
-    ) {
-      return detectedResult();
-    }
 
     // Track `set -- arg1 arg2` positional params for subsequent tokens in the same line.
     if (verb === "set") {
@@ -1275,20 +1313,6 @@ export function detectGatewayDiagnosticsAccess(
             previousWorkdir,
           );
           lineVars.set(String(idx - dashDash), val);
-        }
-      }
-    }
-
-    // Record script bodies written via `echo` / `printf` on the same line so a
-    // subsequent `source` / `.` can be recursed on them.
-    if (verb === "echo" || verb === "printf") {
-      const args = tokens.slice(argStart).filter((arg) => !arg.startsWith("-"));
-      if (args.length > 0) {
-        writtenScriptPayloads.push(args.join(" "));
-        for (const arg of args) {
-          if (arg.includes(" ") || arg.includes("/") || arg.includes("~") || arg.includes("$")) {
-            writtenScriptPayloads.push(arg);
-          }
         }
       }
     }
@@ -1310,31 +1334,11 @@ export function detectGatewayDiagnosticsAccess(
       }
     }
 
-    // Recurse on `source <file>` / `. <file>` (or `sh <file>`) when a script was
-    // written earlier in the same command line.
-    if ((verb === "source" || verb === ".") && writtenScriptPayloads.length > 0) {
-      for (const payload of writtenScriptPayloads) {
-        const inner = detectGatewayDiagnosticsAccess(
-          {
-            command: payload,
-            workdir: currentWorkdir,
-            env,
-            homedir: params.homedir,
-          },
-          recursionDepth + 1,
-        );
-        if (inner.detected) {
-          return inner;
-        }
-      }
-    }
-
+    // Recurse on `sh -c <string>` / `bash -c <string>`.
     if (SHELL_INTERPRETERS.has(verb)) {
-      let ranDashC = false;
       for (let i = argStart; i < tokens.length; i += 1) {
         const tok = tokens[i] ?? "";
         if (/^-[A-Za-z]*c[A-Za-z]*$/u.test(tok) && i + 1 < tokens.length) {
-          ranDashC = true;
           const inner = detectGatewayDiagnosticsAccess(
             {
               command: tokens[i + 1] ?? "",
@@ -1350,26 +1354,10 @@ export function detectGatewayDiagnosticsAccess(
           break;
         }
       }
-      if (!ranDashC && writtenScriptPayloads.length > 0) {
-        for (const payload of writtenScriptPayloads) {
-          const inner = detectGatewayDiagnosticsAccess(
-            {
-              command: payload,
-              workdir: currentWorkdir,
-              env,
-              homedir: params.homedir,
-            },
-            recursionDepth + 1,
-          );
-          if (inner.detected) {
-            return inner;
-          }
-        }
-      }
     }
 
     // Track `ln -s <target> <link>` created in the same command line so subsequent
-    // reads through `<link>` resolve to `<target>` (and catch `ln -s ~/.1p` directly).
+    // reads through `<link>` resolve to `<target>`.
     if (verb === "ln") {
       const operands: string[] = [];
       let isSymbolic = false;
@@ -1399,12 +1387,7 @@ export function detectGatewayDiagnosticsAccess(
         );
         const joinedTarget = resolveCandidateFromBase(rawTarget, segmentWorkdir);
         if (joinedTarget) {
-          if (
-            isInsideAnyProtectedRoot(joinedTarget, protectedRoots, pendingLinks) ||
-            isSamePathAsStateDir(joinedTarget, stateDirs) ||
-            (hasGlobOrBraceSyntax(joinedTarget) &&
-              globTokenReachesProtectedDiagnostics(joinedTarget, protectedRoots, stateDirs, pendingLinks))
-          ) {
+          if (candidateTargetsProtectedDiagnostics(joinedTarget, protectedRoots, pendingLinks)) {
             return detectedResult();
           }
           if (isSymbolic) {
@@ -1450,22 +1433,28 @@ export function detectGatewayDiagnosticsAccess(
       if (rawTarget) {
         const joinedCd = resolveCandidateFromBase(rawTarget, currentWorkdir);
         if (joinedCd) {
-          if (
-            isInsideAnyProtectedRoot(joinedCd, protectedRoots, pendingLinks) ||
-            (hasGlobOrBraceSyntax(joinedCd) &&
-              globTokenReachesProtectedDiagnostics(joinedCd, protectedRoots, stateDirs, pendingLinks))
-          ) {
-            return detectedResult();
-          }
-          if (commandHasSubstitution && isSamePathAsStateDir(joinedCd, stateDirs)) {
+          if (candidateTargetsProtectedDiagnostics(joinedCd, protectedRoots, pendingLinks)) {
             return detectedResult();
           }
           const nextWorkdir = resolveAsKernel(joinedCd, pendingLinks);
+          if (hasHeapSnapshotMention && isStateDirOrAncestor(nextWorkdir, stateDirs, pendingLinks)) {
+            return detectedResult();
+          }
           previousWorkdir = currentWorkdir;
           currentWorkdir = nextWorkdir;
         }
       }
       continue;
+    }
+
+    if (wholeTreeSources?.checkImplicitWorkdir && segmentWorkdir) {
+      const resolvedWorkdir = resolveAsKernel(segmentWorkdir, pendingLinks);
+      if (
+        isSamePathAsStateDir(resolvedWorkdir, stateDirs) ||
+        directoryContainsDiagnosticsSymlink(resolvedWorkdir, protectedRoots)
+      ) {
+        return detectedResult();
+      }
     }
 
     for (let i = 0; i < tokens.length; i += 1) {
@@ -1482,18 +1471,36 @@ export function detectGatewayDiagnosticsAccess(
         );
         const joinedDir = resolveCandidateFromBase(nextRaw, segmentWorkdir);
         if (joinedDir) {
-          if (
-            isInsideAnyProtectedRoot(joinedDir, protectedRoots, pendingLinks) ||
-            (hasGlobOrBraceSyntax(joinedDir) &&
-              globTokenReachesProtectedDiagnostics(joinedDir, protectedRoots, stateDirs, pendingLinks)) ||
-            directoryContainsDiagnosticsSymlink(resolveAsKernel(joinedDir, pendingLinks), protectedRoots)
-          ) {
+          if (candidateTargetsProtectedDiagnostics(joinedDir, protectedRoots, pendingLinks)) {
             return detectedResult();
           }
-          segmentWorkdir = resolveAsKernel(joinedDir, pendingLinks);
+          const nextTarDir = resolveAsKernel(joinedDir, pendingLinks);
+          if (hasHeapSnapshotMention && isStateDirOrAncestor(nextTarDir, stateDirs, pendingLinks)) {
+            return detectedResult();
+          }
+          segmentWorkdir = nextTarDir;
+        }
+        i += 1;
+        continue;
+      }
+      if (verb === "tar" && (token.startsWith("-C") || token.startsWith("--directory="))) {
+        const dirArg = token.startsWith("-C") ? token.slice(2) : token.slice("--directory=".length);
+        const nextRaw = expandKnownPathPrefixes(dirArg, stateDir, homeDir, segmentWorkdir, lineVars, previousWorkdir);
+        const joinedDir = resolveCandidateFromBase(nextRaw, segmentWorkdir);
+        if (joinedDir) {
+          if (candidateTargetsProtectedDiagnostics(joinedDir, protectedRoots, pendingLinks)) {
+            return detectedResult();
+          }
+          const nextTarDir = resolveAsKernel(joinedDir, pendingLinks);
+          if (hasHeapSnapshotMention && isStateDirOrAncestor(nextTarDir, stateDirs, pendingLinks)) {
+            return detectedResult();
+          }
+          segmentWorkdir = nextTarDir;
         }
         continue;
       }
+
+      const checkWholeTreeSource = wholeTreeSources?.indices.has(i) ?? false;
 
       const candidates = extractTokenPathCandidates(token);
       for (const raw of candidates) {
@@ -1503,35 +1510,30 @@ export function detectGatewayDiagnosticsAccess(
           continue;
         }
 
-        if (
-          hasGlobOrBraceSyntax(joined) &&
-          globTokenReachesProtectedDiagnostics(joined, protectedRoots, stateDirs, pendingLinks)
-        ) {
+        if (candidateTargetsProtectedDiagnostics(joined, protectedRoots, pendingLinks)) {
           return detectedResult();
         }
 
-        const pathsToCheck = [joined];
-        const globParent = stripGlobTail(joined);
-        if (globParent) {
-          pathsToCheck.push(globParent);
+        if (hasHeapSnapshotMention && i >= argStart && !token.startsWith("-")) {
+          const prefixToCheck = stripGlobTail(joined) ?? joined;
+          if (isStateDirOrAncestor(prefixToCheck, stateDirs, pendingLinks)) {
+            return detectedResult();
+          }
         }
 
-        for (const item of pathsToCheck) {
-          if (isInsideAnyProtectedRoot(item, protectedRoots, pendingLinks)) {
-            return detectedResult();
-          }
-          if (commandHasSubstitution && isSamePathAsStateDir(item, stateDirs)) {
-            return detectedResult();
-          }
-          const resolved = resolveAsKernel(item, pendingLinks);
-          if (verb === "tar" && (token.startsWith("-C") || token.startsWith("--directory="))) {
-            segmentWorkdir = resolved;
-          }
-          if (
-            isArchiveOrRecursive &&
-            (isSamePathAsStateDir(resolved, stateDirs) || directoryContainsDiagnosticsSymlink(resolved, protectedRoots))
-          ) {
-            return detectedResult();
+        if (checkWholeTreeSource) {
+          if (/[*?[]/u.test(joined)) {
+            if (wildcardExpandsStateDirEntries(joined, stateDirs, pendingLinks)) {
+              return detectedResult();
+            }
+          } else {
+            const resolved = resolveAsKernel(joined, pendingLinks);
+            if (
+              isSamePathAsStateDir(resolved, stateDirs) ||
+              directoryContainsDiagnosticsSymlink(resolved, protectedRoots)
+            ) {
+              return detectedResult();
+            }
           }
         }
       }

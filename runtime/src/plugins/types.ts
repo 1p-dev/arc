@@ -1125,8 +1125,8 @@ export type ProviderHarnessSignInComputer = { name: string; nodeId: string; home
 /** Which sign-in on a computer: its node, and its home when not the account's own (a computer object is one). */
 export type ProviderHarnessSignInTarget = { nodeId: string; home?: string };
 
-/** A rest at the provider's limit: the sign-in runs nothing until `until`. */
-export type ProviderHarnessSignInRest = { until: number; reason: string };
+/** A rest at the provider's limit (`until`), with `untilIfUnread` for a text-only limit when quota can't be read. */
+export type ProviderHarnessSignInRest = { until: number; reason: string; untilIfUnread?: number };
 
 /** What changes the machine-held account Arc keeps for a vendor-CLI own sign-in. */
 export type ProviderHarnessSignInChange =
@@ -1863,8 +1863,8 @@ export type ProviderPlugin = {
   /**
    * The coding harnesses of the provider's own family, by the name their routing scope uses (`claude` for Claude
    * Code, `codex` for Codex). A plan account of this provider (one that cannot bill, such as a sign-in to a
-   * subscription) joins those harnesses' account pools by itself, a later sign-in too, until someone takes it out. An
-   * account that can bill never joins one by itself.
+   * subscription) joins those harnesses' account pools by itself, a later sign-in too, until someone takes it out. A
+   * key, or a plan that can bill, does while it is on for chat.
    */
   familyHarnesses?: readonly string[];
   /**
@@ -2236,6 +2236,8 @@ export type PluginCommandContext = {
   isAuthorizedSender: boolean;
   /** Runtime client scopes for internal control-plane callers */
   gatewayClientScopes?: string[];
+  /** Runtime client device id for internal control-plane callers */
+  gatewayClientDeviceId?: string;
   /** Raw command arguments after the command name */
   args?: string;
   /** The full normalized command body */
@@ -2312,9 +2314,7 @@ export type PluginConversationBindingResolvedEvent = {
   };
 };
 
-/**
- * Result returned by a plugin command handler.
- */
+/** Result returned by a plugin command handler. */
 export type PluginCommandResult = ReplyPayload;
 
 /**

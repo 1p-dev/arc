@@ -544,6 +544,37 @@ describe("isLikelyContextOverflowError", () => {
       expect(isLikelyContextOverflowError(sample)).toBe(false);
     }
   });
+
+  it("excludes output token limit refusals while keeping genuine overflows across providers", () => {
+    const outputLimitRefusals = [
+      '400 {"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 177658 > 128000, which is the maximum allowed number of output tokens for claude-haiku-5-5"}}',
+      "400 invalid_request_error: max_tokens: 177658 > 128000, which is the maximum allowed number of output tokens for claude-haiku-5-5",
+      "400 invalid_request_error: Invalid 'max_output_tokens': integer above maximum value. Expected a value <= 128000, but got 177658 instead.",
+      "400 invalid_request_error: max_completion_tokens exceeds the maximum allowed value of 16384",
+      '400 {"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: Input should be less than or equal to 128000"}}',
+    ];
+    for (const sample of outputLimitRefusals) {
+      expect(isLikelyContextOverflowError(sample)).toBe(false);
+    }
+
+    const genuineOverflows = [
+      // Anthropic prompt too long
+      '400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 277403 tokens > 200000 maximum"}}',
+      // Anthropic input + max_tokens exceeding context window
+      '400 {"type":"error","error":{"type":"invalid_request_error","message":"input length and `max_tokens` exceed context limit: 195000 + 8192 > 200000, decrease input length or `max_tokens` and try again"}}',
+      // OpenAI Chat Completions input + completion exceeding context window
+      '400 {"error":{"message":"This model\'s maximum context length is 128000 tokens. However, you requested 135000 tokens (127000 in the messages, 8000 in the completion). Please reduce the length of the messages or completion.","type":"invalid_request_error"}}',
+      // OpenAI Responses / Codex
+      '400 {"error":{"message":"Your input exceeds the context window of this model. Please adjust your input and try again.","type":"invalid_request_error","code":"context_length_exceeded"}}',
+      // Google Gemini
+      '400 {"error":{"code":400,"message":"The input token count (1050000) exceeds the maximum number of tokens allowed (1048576).","status":"INVALID_ARGUMENT"}}',
+      // vLLM max_tokens + input exceeding context window
+      '400 {"error":{"message":"\'max_tokens\' or \'max_completion_tokens\' is too large: 50000. This model\'s maximum context length is 32768 tokens and your request has 10000 input tokens (50000 > 32768 - 10000).","type":"invalid_request_error"}}',
+    ];
+    for (const sample of genuineOverflows) {
+      expect(isLikelyContextOverflowError(sample)).toBe(true);
+    }
+  });
 });
 
 describe("extractObservedOverflowTokenCount", () => {

@@ -3,7 +3,7 @@ import { normalizeLegacyNodeCaps } from "../canon/legacy-names.js";
 import {
   createAsyncLock,
   pruneExpiredPending,
-  readJsonFile,
+  readJsonFileStrict,
   resolvePairingPaths,
   upsertPendingPairingRequest,
   writeJsonAtomic,
@@ -58,8 +58,8 @@ const withLock = createAsyncLock();
 async function loadState(baseDir?: string): Promise<NodePairingStateFile> {
   const { pendingPath, pairedPath } = resolvePairingPaths(baseDir, "nodes");
   const [pending, paired] = await Promise.all([
-    readJsonFile<Record<string, NodePairingPendingRequest>>(pendingPath),
-    readJsonFile<Record<string, NodePairingPairedNode>>(pairedPath),
+    readJsonFileStrict<Record<string, NodePairingPendingRequest>>(pendingPath),
+    readJsonFileStrict<Record<string, NodePairingPairedNode>>(pairedPath),
   ]);
   const state: NodePairingStateFile = {
     pendingById: pending ?? {},

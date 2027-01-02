@@ -21,6 +21,9 @@ import { shareWordsCard } from "./words-card.js";
 
 type Args = Record<string, unknown>;
 
+const UNCONFIRMED_NOTE =
+  "An unconfirmed send got no answer and may have arrived. Do not wait or send it again unless that member or your operator says it did not arrive.";
+
 function recipients(
   share: Parameters<typeof findMember>[0],
   to: unknown,
@@ -75,10 +78,13 @@ export async function shareSend(ctx: ShareToolContext, sessionKey: string, args:
       ...(typeof args.builtOn === "string" ? { builtOn: args.builtOn } : {}),
       chain: chain.chain,
     });
+    const hasUnconfirmed = result.ok && result.recipients.some((recipient) => recipient.outcome === "unconfirmed");
     return result.ok
       ? shareDone({
           ...result,
-          note: "Delivered as each recipient says: taken_up runs now, waiting waits for their operator. Do not wait or send again.",
+          note: hasUnconfirmed
+            ? `Delivered as each recipient says: taken_up runs now, waiting waits for their operator. ${UNCONFIRMED_NOTE}`
+            : "Delivered as each recipient says: taken_up runs now, waiting waits for their operator. Do not wait or send again.",
         })
       : shareServiceRefused(result);
   }
@@ -107,7 +113,8 @@ export async function shareSend(ctx: ShareToolContext, sessionKey: string, args:
     // The sending turn, its origin and the scheduled jobs it descends from (`agents/turn-origin.ts`).
     turn: ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? ctx.runId),
   });
-  return shareDoneWithCards(result, cards);
+  const hasUnconfirmed = result.recipients.some((recipient) => recipient.outcome === "unconfirmed");
+  return shareDoneWithCards(hasUnconfirmed ? { ...result, note: UNCONFIRMED_NOTE } : result, cards);
 }
 
 export async function shareFetch(ctx: ShareToolContext, sessionKey: string, args: Args) {

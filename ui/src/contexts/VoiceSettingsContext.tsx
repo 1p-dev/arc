@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { getVoiceModels, useVoiceModelsSnapshot, type VoiceModelCatalogue } from "@/gateway/voiceGatewayApi";
 import {
   DEFAULT_AUTO_SUBMIT_SENSITIVITY,
@@ -42,8 +42,9 @@ export interface VoiceSettings {
 }
 
 const STORAGE_KEY = "aa:voice-settings";
-// Marks an explicit user toggle of Auto send so a later default-on rollout
-// leaves deliberate choices alone (unread in this version).
+const AUTO_SUBMIT_MIGRATED_KEY = "aa:voice-settings:auto-submit-default-on";
+// Marks an explicit user toggle of Auto send so the one-time default-on
+// migration leaves deliberate choices alone.
 const AUTO_SUBMIT_CHOSEN_KEY = "aa:voice-settings:auto-submit-chosen";
 
 // Until the runtime's voice models are in hand, a fresh browser starts on
@@ -65,7 +66,7 @@ export const defaultVoiceSettings: VoiceSettings = {
   ttsInstructions: "",
   ttsSpeed: 1.0,
   composerMicMode: "dictate",
-  autoSubmitEnabled: false,
+  autoSubmitEnabled: true,
   autoSubmitSensitivity: DEFAULT_AUTO_SUBMIT_SENSITIVITY,
   continueListeningEnabled: false,
   pauseAfterHandsFreeTurns: false,
@@ -195,30 +196,58 @@ export function normaliseVoiceSettings(
   return patched;
 }
 
-function loadVoiceSettings(): VoiceSettings {
+function writeVoiceSettings(settings: VoiceSettings): string | null {
+  const serialized = JSON.stringify(settings);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!settings.autoSubmitEnabled) localStorage.setItem(AUTO_SUBMIT_MIGRATED_KEY, "1");
+    localStorage.setItem(STORAGE_KEY, serialized);
+    if (settings.autoSubmitEnabled) localStorage.setItem(AUTO_SUBMIT_MIGRATED_KEY, "1");
+    return serialized;
+  } catch {
+    // Keep the settings in memory when storage is read-only/full.
+    return null;
+  }
+}
+
+function loadVoiceSettings(): { settings: VoiceSettings; lastRaw: string | null } {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const settings = normaliseVoiceSettings({ ...defaultVoiceSettings, ...JSON.parse(raw) });
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-      } catch {
-        // Keep the loaded settings in memory when storage is read-only/full.
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const migrated = localStorage.getItem(AUTO_SUBMIT_MIGRATED_KEY) === "1";
+        const chosen = localStorage.getItem(AUTO_SUBMIT_CHOSEN_KEY) === "1";
+        const settings = normaliseVoiceSettings({
+          ...defaultVoiceSettings,
+          ...(parsed as Record<string, unknown>),
+          ...(migrated || chosen ? {} : { autoSubmitEnabled: true }),
+        } as VoiceSettings);
+        const written = !migrated || JSON.stringify(settings) !== raw ? writeVoiceSettings(settings) : raw;
+        return { settings, lastRaw: written ?? raw };
       }
-      return settings;
     }
   } catch {
     // Ignore corrupt data.
   }
-  return normaliseVoiceSettings({ ...defaultVoiceSettings });
+  return { settings: normaliseVoiceSettings({ ...defaultVoiceSettings }), lastRaw: raw };
 }
 
-function saveVoiceSettings(settings: VoiceSettings): void {
+function latestStoredBase(prev: VoiceSettings, lastRaw: string | null, storageArea?: Storage | null) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(normaliseVoiceSettings(settings)));
+    if (storageArea && storageArea !== localStorage) return { base: prev, raw: lastRaw, changed: false };
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw === lastRaw) return { base: prev, raw: lastRaw, changed: false };
+    if (raw === null) return { base: normaliseVoiceSettings({ ...defaultVoiceSettings }, null), raw: null, changed: true };
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const merged = { ...defaultVoiceSettings, ...(parsed as Record<string, unknown>) } as VoiceSettings;
+      return { base: normaliseVoiceSettings(merged, null), raw, changed: true };
+    }
   } catch {
-    // Keep the settings in memory when storage is read-only/full.
+    // Ignore unreadable or corrupt storage.
   }
+  return { base: prev, raw: lastRaw, changed: false };
 }
 
 interface VoiceSettingsContextValue {
@@ -231,37 +260,44 @@ interface VoiceSettingsContextValue {
 const VoiceSettingsContext = createContext<VoiceSettingsContextValue | null>(null);
 
 export function VoiceSettingsProvider({ children }: { children: ReactNode }) {
-  const [settings, setSettings] = useState<VoiceSettings>(loadVoiceSettings);
+  const stateRef = useRef({ settings: defaultVoiceSettings, lastRaw: null as string | null });
+  const [settings, setSettings] = useState<VoiceSettings>(() => (stateRef.current = loadVoiceSettings()).settings);
   const models = useVoiceModelsSnapshot();
+
+  const commit = useCallback((next: VoiceSettings, fallbackRaw: string | null, persist: boolean) => {
+    const changed = JSON.stringify(next) !== JSON.stringify(stateRef.current.settings);
+    stateRef.current = { settings: next, lastRaw: persist ? (writeVoiceSettings(next) ?? fallbackRaw) : fallbackRaw };
+    if (changed) setSettings(next);
+  }, []);
+
+  // Follow changes saved by another tab without writing back.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== STORAGE_KEY) return;
+      const latest = latestStoredBase(stateRef.current.settings, stateRef.current.lastRaw, event.storageArea);
+      if (latest.changed) commit(normaliseVoiceSettings(latest.base, getVoiceModels()), latest.raw, false);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [commit]);
 
   // When the runtime's voice models arrive (or change), bring the stored
   // models and voice into line with them.
   useEffect(() => {
     if (!models) return;
-    setSettings((prev) => {
-      const next = normaliseVoiceSettings(prev, models);
-      if (JSON.stringify(next) === JSON.stringify(prev)) return prev;
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Keep the settings in memory when storage is read-only/full.
-      }
-      return next;
-    });
-  }, [models]);
+    const latest = latestStoredBase(stateRef.current.settings, stateRef.current.lastRaw);
+    const next = normaliseVoiceSettings(latest.base, models);
+    const serialized = JSON.stringify(next);
+    commit(next, latest.raw, serialized !== JSON.stringify(latest.base) && serialized !== latest.raw);
+  }, [models, commit]);
 
   function replace(next: VoiceSettings) {
-    const merged = normaliseVoiceSettings({ ...defaultVoiceSettings, ...next });
-    setSettings(merged);
-    saveVoiceSettings(merged);
+    commit(normaliseVoiceSettings({ ...defaultVoiceSettings, ...next }), stateRef.current.lastRaw, true);
   }
 
   function update(patch: Partial<VoiceSettings>) {
-    setSettings((prev) => {
-      const next = normaliseVoiceSettings({ ...prev, ...patch });
-      saveVoiceSettings(next);
-      return next;
-    });
+    const latest = latestStoredBase(stateRef.current.settings, stateRef.current.lastRaw);
+    commit(normaliseVoiceSettings({ ...latest.base, ...patch }), latest.raw, true);
     if (typeof patch.autoSubmitEnabled === "boolean") {
       try {
         localStorage.setItem(AUTO_SUBMIT_CHOSEN_KEY, "1");
@@ -272,9 +308,7 @@ export function VoiceSettingsProvider({ children }: { children: ReactNode }) {
   }
 
   function reset() {
-    const next = normaliseVoiceSettings({ ...defaultVoiceSettings });
-    setSettings(next);
-    saveVoiceSettings(next);
+    commit(normaliseVoiceSettings({ ...defaultVoiceSettings }), stateRef.current.lastRaw, true);
   }
 
   return (

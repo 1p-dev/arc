@@ -152,6 +152,7 @@ vi.mock("@/contexts/SiteSettingsContext", () => ({
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => mocks.gateway,
   useGatewayStatus: () => ({ status: mocks.gateway.status, error: null }),
+  useFeatures: () => null,
 }));
 vi.mock("@/gateway/useOrchestrationEvents", () => ({
   useOrchestrationEvents: () => undefined,

@@ -53,8 +53,8 @@ import {
 } from "@/components/assistant-ui/thread/parsing";
 import { describeUiResponse } from "@/components/ui-cards/chat/answerSummary";
 import { readUiResponsePreview } from "@/components/ui-cards/chat/uiResponseEntry";
-import { ABORT_NOTICE_RE } from "@/lib/abort-notice";
 import { internalContextMarkerIndex } from "@/lib/internal-context-marker";
+import { unwrapInternalTaskCompletionEnvelope } from "@/lib/internal-task-completion";
 import { parseAssistantTaggedText, sanitizeAssistantText } from "@/lib/sanitize-text";
 
 /**
@@ -89,6 +89,30 @@ const NOTHING: ChatPreview = { text: "", source: "author" };
 
 // The session-delivery layer's local stamp, `[Sat 2026-05-23 09:56 GMT+2] `.
 const LEADING_STAMP_RE = /^\s*\[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]\n]*\][ \t]*/;
+// Runtime lateness banners (`queued-message-lateness.ts`, `timer-callback-lateness.ts`), matched by exact shape at the
+// start of the row; a standalone pasted banner with no message after it stays untouched, while a truncated mid-banner
+// head (no closing `]`) reads as nothing.
+const ISO_UTC_SOURCE = "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z";
+const AGE_LABEL_SOURCE = "\\d+ (?:s|min)|\\d+ h(?: \\d+ min)?";
+const DELAYED_QUEUED_BANNER_RE = new RegExp(
+  `^\\[Delayed queued message: sent ${ISO_UTC_SOURCE} \\((?:${AGE_LABEL_SOURCE}) ago\\); ` +
+    `(?:crossed|no) gateway restart(?:; superseded by ${ISO_UTC_SOURCE} message)?\\. ` +
+    `Verify it is still current before acting\\.\\](?:\\r?\\n)+`,
+);
+const CUT_DELAYED_QUEUED_BANNER_RE = new RegExp(`^\\[Delayed queued message: sent ${ISO_UTC_SOURCE}[^\\]\\n]*$`);
+const EARLIER_WAITING_START = "[Earlier message waiting: ";
+const EARLIER_WAITING_BANNER_RE = new RegExp(
+  `^\\[Earlier message waiting: (?:1 earlier message from this sender \\(sent ${ISO_UTC_SOURCE}\\) was still waiting when this one was passed on\\. If you haven't had it yet, it comes separately` +
+    `|\\d+ earlier messages from this sender \\(the oldest sent ${ISO_UTC_SOURCE}\\) were still waiting when this one was passed on\\. Any you haven't had yet come separately)\\.\\](?:\\r?\\n)+`,
+);
+const CUT_EARLIER_WAITING_BANNER_RE = /^\[Earlier message waiting: [^\]\n]*$/;
+const LATE_TIMER_BANNER_RE = new RegExp(
+  `^\\[Late timer callback: due at ${ISO_UTC_SOURCE}, delivered \\d+ min late\\.` +
+    `(?: The scheduler fired it \\d+ min late, at ${ISO_UTC_SOURCE}, and it then waited \\d+ min for this chat\\.` +
+    `| It fired on time and waited \\d+ min for this chat's turn to end\\.)?` +
+    `(?: The load governor had deferred it \\([^)\\r\\n]+\\)\\.)?\\](?:\\r?\\n)+`,
+);
+const CUT_LATE_TIMER_BANNER_RE = new RegExp(`^\\[Late timer callback: due at ${ISO_UTC_SOURCE}[^\\]\\n]*$`);
 // Any one bracketed stamp directly in front of a marker (the card parsers allow the same).
 const STAMP_BEFORE_MARKER_RE = /^\s*\[[^\]\n]*\][ \t]+(?=\[\[(?:oc|e):)/;
 const TEAM_CHAT_PREFIX_RE = /^\s*\[Team Chat Message\]\s*:\s*/i;
@@ -112,7 +136,9 @@ const JOB_COMPLETION_TITLE_RE = /\*\*Job complete:\s*(.*?)\*\*/;
 // `---` or `[Queue overflow]`, including previews cut at 75 chars by `toWireSessionRow` before any event body.
 const QUEUED_ANNOUNCE_BATCH_RE =
   /^\[Queued announce messages while agent was busy\][ \t]*\n+(?:---[ \t]*(?:\n|$)|\[Queue overflow\])/;
-const ABORT_NOTICES_RE = new RegExp(ABORT_NOTICE_RE.source, "g");
+// Complete `[Response interrupted ...]` notices, or one cut off at a preview truncation tail (`...` / `…`) before its closing `]`.
+// Stopping at `[` as well as `]` and `\n` keeps each scan inside one marker: linear.
+const ABORT_NOTICES_RE = /\[Response interrupted[^[\]\n]*(?:\]|(?:\.\.\.|…)$)/g;
 const BRIEF_DELIMITER = "--- BRIEF FOLLOWS ---";
 
 /** Control events with nothing for a person to read. */
@@ -354,6 +380,46 @@ export type ChatPreviewOptions = {
   cardAnswers?: boolean;
 };
 
+/**
+ * Strip a leading runtime lateness banner (`[Delayed queued message: ...]` or `[Late timer callback: ...]`) when
+ * followed by message text; a standalone pasted banner or mid-message quote stays untouched.
+ */
+export function stripRuntimeLatenessBannerForPreview(text: string): string {
+  if (text.startsWith(EARLIER_WAITING_START)) {
+    const match = EARLIER_WAITING_BANNER_RE.exec(text);
+    const rest = match ? text.slice(match[0].length) : "";
+    return rest.trim() ? stripRuntimeLatenessBannerForPreview(rest) : text;
+  }
+  if (text.startsWith("[Delayed queued message: sent ")) {
+    const match = DELAYED_QUEUED_BANNER_RE.exec(text);
+    if (match) {
+      const rest = text.slice(match[0].length);
+      if (rest.trim()) return rest;
+    }
+  } else if (text.startsWith("[Late timer callback: due at ")) {
+    const match = LATE_TIMER_BANNER_RE.exec(text);
+    if (match) {
+      const rest = text.slice(match[0].length);
+      if (rest.trim()) return rest;
+    }
+  }
+  return text;
+}
+
+function isCutRuntimeLatenessBanner(text: string): boolean {
+  if (text.startsWith(EARLIER_WAITING_START)) {
+    const match = EARLIER_WAITING_BANNER_RE.exec(text);
+    return match ? isCutRuntimeLatenessBanner(text.slice(match[0].length)) : CUT_EARLIER_WAITING_BANNER_RE.test(text);
+  }
+  if (text.startsWith("[Delayed queued message: sent ")) {
+    return CUT_DELAYED_QUEUED_BANNER_RE.test(text);
+  }
+  if (text.startsWith("[Late timer callback: due at ")) {
+    return CUT_LATE_TIMER_BANNER_RE.test(text);
+  }
+  return false;
+}
+
 /** Read one raw transcript line as a preview. */
 export function chatPreview(raw: string | null | undefined, options: ChatPreviewOptions = {}): ChatPreview {
   if (typeof raw !== "string" || !raw.trim()) return NOTHING;
@@ -375,6 +441,8 @@ function readPreview(raw: string, cardAnswers: boolean): ChatPreview {
   let source: ChatPreviewSource = "author";
 
   text = text.replace(LEADING_STAMP_RE, "");
+  if (isCutRuntimeLatenessBanner(text)) return NOTHING;
+  text = stripRuntimeLatenessBannerForPreview(text);
   if (TEAM_CHAT_PREFIX_RE.test(text)) {
     source = "teammate";
     text = text.replace(TEAM_CHAT_PREFIX_RE, "");
@@ -412,6 +480,8 @@ function readPreview(raw: string, cardAnswers: boolean): ChatPreview {
   if (QUEUED_ANNOUNCE_BATCH_RE.test(text)) {
     return preview("Subagent results arrived", "task");
   }
+  const completionEnvelope = unwrapInternalTaskCompletionEnvelope(text);
+  if (completionEnvelope) return internalCompletion(completionEnvelope.body);
   const internal = internalContextMarkerIndex(text);
   if (internal !== -1 && !text.slice(0, internal).trim()) return internalCompletion(text);
   if (text.startsWith(INTERNAL_EVENT_MARKER)) return internalCompletion(text);

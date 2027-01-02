@@ -5,16 +5,22 @@ import { HomeNoticesSlotContext } from "@/components/assistant-ui/thread/context
 import { PlatformUpgradeNotice } from "@/components/platform/PlatformUpgradeNotice";
 import { cn } from "@/lib/utils";
 import { DecisionModelNotice } from "./DecisionModelNotice";
+import { StarRequestNotice } from "./StarRequestNotice";
+import { UpdatesChoiceNotice } from "./UpdatesChoiceNotice";
 
 /**
  * The notices on the new-chat landing, most important first: a newer platform
- * version, then what the installation is missing. Each one decides for itself
- * whether it has anything to say and renders nothing otherwise, so adding a
- * notice is adding it here.
+ * version, the self-hosted updates choice, then what the installation is
+ * missing. Waiting self-hosted version and model-list updates go to the
+ * owner's Inbox instead. Each notice decides for itself whether it has
+ * anything to say and renders nothing otherwise, so adding a notice is adding
+ * it here.
  */
 const HOME_NOTICES: readonly { id: string; Notice: ComponentType }[] = [
   { id: "platform-upgrade", Notice: PlatformUpgradeNotice },
+  { id: "updates-choice", Notice: UpdatesChoiceNotice },
   { id: "decision-model", Notice: DecisionModelNotice },
+  { id: "star-request", Notice: StarRequestNotice },
 ];
 
 /**

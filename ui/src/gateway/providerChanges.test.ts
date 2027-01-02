@@ -25,6 +25,7 @@ describe("provider config-change refreshes", () => {
     "auth:providers.changed",
     "catalog:providers.connect",
     "catalog:providers.delete",
+    "catalog:router.signInCleared",
   ])("refreshes account and usage state for %s", (reason) => {
     refreshProvidersAfterConfigChange({ reasons: [reason] });
 
@@ -36,6 +37,7 @@ describe("provider config-change refreshes", () => {
     "catalog:providers.set",
     "catalog:providers.setAccountName",
     "catalog:providers.setEnabled",
+    "catalog:router.statusChanged",
   ])("uses only the cheap account refresh for %s", (reason) => {
     refreshProvidersAfterConfigChange({ reasons: [reason] });
 

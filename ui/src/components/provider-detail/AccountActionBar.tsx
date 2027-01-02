@@ -92,6 +92,12 @@ export interface AccountDetailActions {
   /** Player One Trial, managed centrally (T-1207): no reconnect, and a signed-out account checks its plan instead. */
   managedByPlayerOne?: boolean;
   onSignInAgain?: () => void;
+  /** Router-managed sign-in: opens Arc's router page instead of an API key form, naming the account to pick. */
+  routerSignIn?: {
+    href: string;
+    routerLabel: string;
+    accountName?: string;
+  };
   /** Cooldown clearing. */
   cooldownDescription?: string;
   clearingCooldown?: boolean;
@@ -161,19 +167,17 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
     actions.missingExtensionHint?.trim() || `${actions.providerName} extension is not installed.`;
 
   const notInArc = actions.notUsedInArc === true;
+  const canSignInAgain = Boolean(
+    !notInArc && !actions.operatorDisabled && !actions.suspendedByProvider && actions.signedOut,
+  );
+  const showRouterSignIn = Boolean(!extRetired && !extMissing && canSignInAgain && actions.routerSignIn);
   const hasLeftAction = extRetired
     ? false
     : extMissing
       ? !actions.isMachine
       : Boolean(actions.migratable && actions.onMigrate) ||
       Boolean(!notInArc && actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn) ||
-      Boolean(
-        !notInArc &&
-          !actions.operatorDisabled &&
-          !actions.suspendedByProvider &&
-          actions.signedOut &&
-          actions.onSignInAgain,
-      ) ||
+      Boolean(canSignInAgain && (actions.routerSignIn || actions.onSignInAgain)) ||
       Boolean(
         !notInArc &&
           !actions.isMachine &&
@@ -194,10 +198,18 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
 
   const suspended = !extRetired && Boolean(actions.suspendedByProvider) && !actions.providerSwitchedOff;
   const appealHref = vendorAppealHref(actions.suspendedByProvider);
+  const turnBackOnWarning =
+    !extRetired && !notInArc && actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn
+      ? [actions.switchOnBillLine, actions.switchOnEndsTrial ? SWITCH_ON_ENDS_TRIAL : undefined]
+          .filter(Boolean)
+          .join(" ") || undefined
+      : undefined;
   const hasNotices =
     extRetired ||
     extMissing ||
     suspended ||
+    showRouterSignIn ||
+    Boolean(turnBackOnWarning) ||
     Boolean(!extRetired && actions.providerSwitchedOff && actions.onTurnProviderOn) ||
     Boolean(!extRetired && actions.needsAddress && actions.onSetAddress) ||
     Boolean(!extRetired && actions.stepOffered && actions.onChooseUsedFor) ||
@@ -275,11 +287,18 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                   </button>
                 ) : null}
 
-                {!notInArc &&
-                !actions.operatorDisabled &&
-                !actions.suspendedByProvider &&
-                actions.signedOut &&
-                actions.onSignInAgain ? (
+                {canSignInAgain && actions.routerSignIn ? (
+                  <a
+                    href={actions.routerSignIn.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-router-sign-in-link={actions.profileId}
+                    className={cn(PILL_BASE, PILL_PRIMARY)}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Sign in in {actions.routerSignIn.routerLabel}
+                  </a>
+                ) : canSignInAgain && actions.onSignInAgain ? (
                   <button
                     type="button"
                     onClick={actions.onSignInAgain}
@@ -508,6 +527,22 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                 </NoticeText>
               ) : null}
               <NoticeText data-suspended-remove-hint>{vendorSuspensionRemoveSentence(actions.managedInLabel)}</NoticeText>
+            </Notice>
+          ) : null}
+
+          {showRouterSignIn && actions.routerSignIn ? (
+            <Notice tone="warning" compact data-router-sign-in-notice={actions.profileId}>
+              <NoticeText>
+                {actions.routerSignIn.accountName
+                  ? `Pick ${actions.routerSignIn.accountName} in ${actions.routerSignIn.routerLabel} to sign in again.`
+                  : `Sign in to this account in ${actions.routerSignIn.routerLabel}.`}
+              </NoticeText>
+            </Notice>
+          ) : null}
+
+          {turnBackOnWarning ? (
+            <Notice tone="warning" compact data-turn-back-on-warning={actions.profileId}>
+              <NoticeText>{turnBackOnWarning}</NoticeText>
             </Notice>
           ) : null}
 

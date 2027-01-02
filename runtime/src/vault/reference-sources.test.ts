@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeProvidersStore,
   FIND_PROVIDERS_BY_ROUTER_MANAGEMENT_KEY_SQL,
@@ -10,7 +11,9 @@ import {
   setProvidersDbPathForTests,
   upsertProvider,
 } from "../agents/providers/store.js";
+import { setVaultManagedOidcClientSecretId } from "../canon/platform-oidc-custody-state.js";
 import { ensureContextSourceStoreReady } from "../context-sources/service.js";
+import { resolvePlatformSessionsPath } from "../infra/platform-sessions.js";
 import {
   FIND_MEMORY_ACCOUNTS_BY_VAULT_ITEM_ID_SQL,
   findStoredMemoryAccountsByVaultItemId,
@@ -19,10 +22,22 @@ import {
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
-import { registerPlayerOneVaultReferenceSources } from "./reference-sources.js";
+import {
+  MANAGED_INFRASTRUCTURE_SOURCE_TYPE,
+  MANAGED_OIDC_CLIENT_SECRET_ENV_NAME,
+  PLATFORM_SIGN_IN_SESSION_SOURCE_TYPE,
+} from "./managed-items.js";
+import {
+  MANAGED_OIDC_CLIENT_SECRET_SOURCE_ID,
+  PLATFORM_OIDC_INTEGRATION_PRINCIPAL,
+  PLATFORM_SIGN_IN_SESSION_INTEGRATION_PRINCIPAL,
+  platformSessionVaultSourceId,
+} from "./platform-sign-in-custody.js";
+import { createPlayerOneVaultReferenceSource, registerPlayerOneVaultReferenceSources } from "./reference-sources.js";
 import {
   clearVaultItemReferenceSourcesForTests,
   listRegisteredVaultItemReferences,
+  registerVaultItemReferenceSource,
   VaultReferenceCheckError,
 } from "./references.js";
 import { VaultItemInUseError, VaultService } from "./service.js";
@@ -68,6 +83,7 @@ describe("registered vault reference sources (providers.db router keys and memor
   });
 
   afterEach(() => {
+    setVaultManagedOidcClientSecretId(null);
     clearVaultItemReferenceSourcesForTests();
     store.close();
     closeProvidersStore();
@@ -225,5 +241,161 @@ describe("registered vault reference sources (providers.db router keys and memor
 
     await expect(service.listItemReferences(operatorContext, item.id)).rejects.toBeInstanceOf(VaultReferenceCheckError);
     await expect(service.deleteItem(operatorContext, item.id)).rejects.toBeInstanceOf(VaultReferenceCheckError);
+  });
+
+  it("blocks unforced deletion of active managed OIDC client secret and live platform session items without leaking session digests", async () => {
+    const oidcItem = await service.createItem(operatorContext, {
+      metadata: {
+        kind: "secret-text",
+        exposure: "secure-only",
+        title: "Sign in with Player One client secret",
+        tags: ["managed", "infrastructure", "platform", "oidc"],
+        aliases: [MANAGED_OIDC_CLIENT_SECRET_ENV_NAME],
+        provenance: {
+          sourceType: MANAGED_INFRASTRUCTURE_SOURCE_TYPE,
+          sourceId: MANAGED_OIDC_CLIENT_SECRET_SOURCE_ID,
+          sourceName: MANAGED_OIDC_CLIENT_SECRET_ENV_NAME,
+          consumers: [PLATFORM_OIDC_INTEGRATION_PRINCIPAL],
+          importedAt: Date.now(),
+        },
+      },
+      material: Buffer.from("oidc-secret-ref-guard"), // secret-scan-ok: inert fixture
+      accessMode: "operator-managed",
+      initialAccess: "none",
+    });
+    setVaultManagedOidcClientSecretId(oidcItem.id, {
+      issuer: "https://auth.example.test/",
+      clientId: "app-1",
+    });
+
+    const sessionDigest = "secret-session-digest-abcdef123456";
+    const sessionItem = await service.createItem(operatorContext, {
+      metadata: {
+        kind: "oauth-bundle",
+        exposure: "secure-only",
+        title: "Platform sign-in session tokens",
+        tags: ["managed", "infrastructure", "platform", "oidc", "session"],
+        aliases: [],
+        provenance: {
+          sourceType: PLATFORM_SIGN_IN_SESSION_SOURCE_TYPE,
+          sourceId: platformSessionVaultSourceId(sessionDigest),
+          consumers: [PLATFORM_SIGN_IN_SESSION_INTEGRATION_PRINCIPAL],
+          importedAt: Date.now(),
+        },
+      },
+      material: Buffer.from(
+        JSON.stringify({ version: 1, sessionDigest, refreshToken: "rt", idToken: "id" }), // secret-scan-ok: inert fixture
+      ),
+      accessMode: "operator-managed",
+      initialAccess: "none",
+    });
+
+    clearVaultItemReferenceSourcesForTests();
+    registerVaultItemReferenceSource(
+      createPlayerOneVaultReferenceSource({
+        listFoldSources: () => [],
+        listFlowTriggers: async () => [],
+        readPlatformSessionsIndex: async () => ({
+          [sessionDigest]: {
+            user: { id: "u1", username: "u1", role: "admin", createdAt: new Date(0).toISOString() },
+            platform: {
+              tokenVaultRef: { source: "vault", provider: "player-one", id: sessionItem.id },
+              accessTokenExpiresAtMs: Date.now() + 60_000,
+              confirmedAtMs: Date.now(),
+              refusedAtMs: null,
+            },
+          },
+        }),
+      }),
+    );
+
+    const oidcRefs = await service.listItemReferences(operatorContext, oidcItem.id);
+    expect(oidcRefs).toEqual([
+      expect.objectContaining({
+        source: "platform-sign-in",
+        kind: "integration-link",
+        consumer: PLATFORM_OIDC_INTEGRATION_PRINCIPAL,
+      }),
+    ]);
+    await expect(service.deleteItem(operatorContext, oidcItem.id)).rejects.toBeInstanceOf(VaultItemInUseError);
+
+    const sessionRefs = await service.listItemReferences(operatorContext, sessionItem.id);
+    expect(sessionRefs).toEqual([
+      expect.objectContaining({
+        source: "platform-sessions",
+        kind: "native-ref",
+        consumer: PLATFORM_SIGN_IN_SESSION_INTEGRATION_PRINCIPAL,
+      }),
+    ]);
+    expect(JSON.stringify(sessionRefs)).not.toContain(sessionDigest);
+    await expect(service.deleteItem(operatorContext, sessionItem.id)).rejects.toBeInstanceOf(VaultItemInUseError);
+
+    await expect(service.deleteItem(operatorContext, sessionItem.id, { force: true })).resolves.toBeUndefined();
+    await expect(service.deleteItem(operatorContext, oidcItem.id, { force: true })).resolves.toBeUndefined();
+  });
+
+  it("fails closed when devices/platform-sessions.json cannot be read instead of reporting a platform session item unused", async () => {
+    const sessionDigest = "unreadable-session-digest-abcdef123456";
+    const sessionItem = await service.createItem(operatorContext, {
+      metadata: {
+        kind: "oauth-bundle",
+        exposure: "secure-only",
+        title: "Platform sign-in session tokens",
+        tags: ["managed", "infrastructure", "platform", "oidc", "session"],
+        aliases: [],
+        provenance: {
+          sourceType: PLATFORM_SIGN_IN_SESSION_SOURCE_TYPE,
+          sourceId: platformSessionVaultSourceId(sessionDigest),
+          consumers: [PLATFORM_SIGN_IN_SESSION_INTEGRATION_PRINCIPAL],
+          importedAt: Date.now(),
+        },
+      },
+      material: Buffer.from(
+        JSON.stringify({ version: 1, sessionDigest, refreshToken: "rt", idToken: "id" }), // secret-scan-ok: inert fixture
+      ),
+      accessMode: "operator-managed",
+      initialAccess: "none",
+    });
+
+    clearVaultItemReferenceSourcesForTests();
+    registerVaultItemReferenceSource(
+      createPlayerOneVaultReferenceSource({
+        listFoldSources: () => [],
+        listFlowTriggers: async () => [],
+      }),
+    );
+
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = root;
+    const sessionsPath = resolvePlatformSessionsPath();
+    const originalReadFile = fsPromises.readFile.bind(fsPromises);
+    const readSpy = vi.spyOn(fsPromises, "readFile").mockImplementation(((
+      filePath: Parameters<typeof fsPromises.readFile>[0],
+      options?: Parameters<typeof fsPromises.readFile>[1],
+    ) => {
+      if (typeof filePath === "string" && filePath === sessionsPath) {
+        const err = new Error(`EACCES: ${sessionsPath}`) as NodeJS.ErrnoException;
+        err.code = "EACCES";
+        err.path = sessionsPath;
+        return Promise.reject(err);
+      }
+      return originalReadFile(filePath, options);
+    }) as typeof fsPromises.readFile);
+
+    try {
+      await expect(service.listItemReferences(operatorContext, sessionItem.id)).rejects.toBeInstanceOf(
+        VaultReferenceCheckError,
+      );
+      await expect(service.deleteItem(operatorContext, sessionItem.id)).rejects.toBeInstanceOf(
+        VaultReferenceCheckError,
+      );
+    } finally {
+      readSpy.mockRestore();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+    }
   });
 });

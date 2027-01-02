@@ -159,6 +159,8 @@ describe("the agent tool door, as a harness's session MCP opens it", () => {
     expect(names(openAgentToolDoor({ cfg, sessionKey: HARNESS }))).not.toContain("oc_vault_manage");
     const named = openAgentToolDoor({ cfg, sessionKey: HARNESS, toolName: "oc_vault_manage" });
     expect(named.ok ? "" : named.error.type).toBe("vault_boundary");
+    const shortNamed = openAgentToolDoor({ cfg, sessionKey: HARNESS, toolName: "vault_manage" });
+    expect(shortNamed.ok ? "" : shortNamed.error.type).toBe("vault_boundary");
     // Refused before the tool set is built: a named boundary costs nothing.
     expect(built.contexts).toHaveLength(1);
   });

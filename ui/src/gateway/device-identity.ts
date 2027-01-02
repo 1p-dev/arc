@@ -205,6 +205,16 @@ export function loadDeviceToken(deviceId: string): string | null {
   return null;
 }
 
+/** The device this browser is now, or null when it has no identity: one was never made, or its device was removed. */
+export function storedDeviceId(): string | null {
+  try {
+    const { deviceId } = JSON.parse(localStorage.getItem(IDENTITY_STORAGE_KEY) ?? "{}") as Partial<StoredIdentity>;
+    return typeof deviceId === "string" && deviceId ? deviceId : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Synchronous check for whether this browser already holds a v1 device identity
  * and a matching per-device gateway token in localStorage. Used at module load

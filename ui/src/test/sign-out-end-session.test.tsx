@@ -64,16 +64,6 @@ vi.mock("@/gateway/device-identity", () => ({
   clearAllDeviceTokens: state.clearAllDeviceTokens, // secret-scan-ok: a mocked function, not a token
 }));
 
-// The card's own wiring is what this exercises, so the account panel is one
-// button that runs its Log out (account-panel.test.tsx has the real panel).
-vi.mock("@/components/sidebar/account-panel/AccountPanel", () => ({
-  AccountPanel: ({ onLogout }: { onLogout: () => void | Promise<void> }) => (
-    <button type="button" onClick={() => void onLogout()}>
-      Log out
-    </button>
-  ),
-}));
-
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -81,8 +71,17 @@ vi.mock("@/components/RowActionsMenu", () => ({
   RowActionsContextMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
   RowActionsDropdown: () => null,
 }));
+vi.mock("@/contexts/SiteSettingsContext", () => ({
+  useSiteSettings: () => ({ settings: { helpUrl: "https://help.example.test/" }, ready: true }),
+}));
+vi.mock("@/lib/sign-in-mode", () => ({
+  PLAYER_ONE_DASHBOARD_URL: "https://dashboard.1p.dev",
+  useSignInMode: () => null,
+}));
+vi.mock("next-themes", () => ({ useTheme: () => ({ theme: "light", setTheme: vi.fn() }) }));
 
-import { SidebarAccountSheet } from "@/components/sidebar/SidebarAccountSheet";
+import { AccountPanelFoot } from "@/components/sidebar/account-panel/AccountPanelFoot";
+import { logoutOperatorSession } from "@/components/sidebar/account-panel/logout-session";
 import { SetupForm, resetSignInMemoryForTests } from "@/components/setup/SetupForm";
 import { defaultConfig } from "@/gateway/settings";
 import { forgetEndSessionLeave } from "@/lib/platform-sign-in";
@@ -95,16 +94,11 @@ const SIGN_IN_BUTTON = "Sign in with Player One";
 
 function Card() {
   return (
-    <SidebarAccountSheet
+    <AccountPanelFoot
       drawer={false}
-      userAvatar={<span>AE</span>}
-      operatorName="Ada Example"
-      operatorCardPath="/manage/contacts"
-      gateway={state.gateway as never}
-      onOpen={() => undefined}
-    >
-      <button type="button">Ada Example</button>
-    </SidebarAccountSheet>
+      onClose={() => undefined}
+      onLogout={() => logoutOperatorSession(state.gateway as never)}
+    />
   );
 }
 

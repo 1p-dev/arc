@@ -148,7 +148,13 @@ describe("an unattended run whose first model fails", () => {
   }
 
   /** One run on the saved list, from the scheduler or a webhook; the tools it ran, and how it ended. */
-  async function run(from: "scheduler" | "webhook", fallbacks?: string[], model?: string, inChat?: string) {
+  async function run(
+    from: "scheduler" | "webhook",
+    fallbacks?: string[],
+    model?: string,
+    inChat?: string,
+    by: { mail?: "at-the-hook" | "by-its-body" } = {},
+  ) {
     runs += 1;
     const now = Date.now();
     const send = vi.fn();
@@ -183,6 +189,7 @@ describe("an unattended run whose first model fails", () => {
           origin: "operator",
           ...(fallbacks ? { fallbacks } : {}),
           ...(model ? { model } : {}),
+          ...(by.mail ? { externalContentSource: "gmail" as const } : {}),
         },
         delivery: { mode: "none" },
         state: {},
@@ -191,7 +198,12 @@ describe("an unattended run whose first model fails", () => {
       lane: "cron",
       sessionKey: inChat ?? (from === "webhook" ? `hook:${runs}` : `cron:job-${runs}`),
       ...(from === "webhook"
-        ? { messageOrigin: "hook" as const, inputProvenance: HOOK_STAMP, deliveryContract: "shared" as const }
+        ? {
+            messageOrigin: "hook" as const,
+            inputProvenance: HOOK_STAMP,
+            deliveryContract: "shared" as const,
+            ...(by.mail === "at-the-hook" ? { atGmailHook: true as const } : {}),
+          }
         : {}),
     });
     stop();
@@ -452,6 +464,80 @@ describe("an unattended run whose first model fails", () => {
         expect(requests).toEqual([]);
         expect(status).toBe("error");
         expect(error).toContain("is not used in Arc");
+      },
+      RUN_BUDGET_MS,
+    );
+  });
+
+  describe("on an account that is only when picked, named beside the model", () => {
+    const [NAMED_KEY, OTHER_KEY] = ["sk-ant-api03-in-pool", "sk-ant-api03-outside"]; // secret-scan-ok: inert fixture
+
+    /** The model with the kept account named, in a pool whose other account is on for Chat. */
+    async function keptAccountRef(): Promise<string> {
+      limited = new Set();
+      const store = modules.authStore.ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      const ids = Object.keys(store.profiles);
+      const named = ids.find((id) => id.includes("in-pool")) ?? "";
+      const other = ids.find((id) => id.includes("outside")) ?? "";
+      modules.authStore.saveAuthProfileStore({
+        ...store,
+        accountPlace: { [named]: "not_routable", [other]: "routable" },
+      });
+      modules.pools.writeAccountPool({
+        id: "default",
+        name: "Default",
+        isDefault: true,
+        strategy: { kind: "inherit" },
+        accountOrder: [other, named],
+      });
+      modules.router.flushRouterCaches();
+      return `${FIRST.ref}@${named}`;
+    }
+    const paidBy = () => new Set(requests.map((request) => request.credential));
+
+    it.each([
+      ["at-the-hook", true],
+      ["by-its-body", false],
+    ] as const)(
+      "runs mail on it when the Gmail hook's setting names it and the mail came in there: %s",
+      async (mail, picked) => {
+        const ref = await keptAccountRef();
+        const shared = cfg;
+        cfg = { ...shared, hooks: { ...shared.hooks, gmail: { model: ref } } };
+        try {
+          await run("webhook", undefined, undefined, undefined, { mail });
+        } finally {
+          cfg = shared;
+        }
+        expect(paidBy().has(NAMED_KEY)).toBe(picked);
+      },
+      RUN_BUDGET_MS,
+    );
+
+    it(
+      "pays for a fallback from the account that is on for Chat",
+      async () => {
+        const ref = await keptAccountRef();
+        limited = new Set([FIRST.id]);
+        refused = true;
+        const shared = cfg;
+        cfg = { ...shared, hooks: { ...shared.hooks, gmail: { model: ref } } };
+        try {
+          await run("webhook", [SECOND.ref], undefined, undefined, { mail: "at-the-hook" });
+        } finally {
+          cfg = shared;
+        }
+        expect(requests[0]).toMatchObject({ model: FIRST.id, credential: NAMED_KEY });
+        expect(requests.at(-1)).toMatchObject({ model: SECOND.id, credential: OTHER_KEY });
+      },
+      RUN_BUDGET_MS,
+    );
+
+    it.each(["scheduler", "webhook"] as const)(
+      "never uses it when a job or a webhook's request names it: %s",
+      async (from) => {
+        await run(from, [SECOND.ref], await keptAccountRef());
+        expect(paidBy()).not.toContain(NAMED_KEY);
       },
       RUN_BUDGET_MS,
     );

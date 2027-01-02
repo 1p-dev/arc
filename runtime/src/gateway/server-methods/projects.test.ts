@@ -355,23 +355,23 @@ describe("project gateway handlers", () => {
     ).toMatchObject({ ok: false, error: { message: "project_entity_membership_immutable" } });
   });
 
-  it("syncs explicit project.pin.set acts to apps.rail without pulling in pre-ribbon pins or new projects", async () => {
+  it("syncs explicit project.pin.set acts to apps.rail.zones without pulling in pre-ribbon pins or new projects", async () => {
     const pre = await call("project.create", { name: "Pre Ribbon" });
     const preId = (pre.payload as { project: { id: string } }).project.id;
-    // Simulates a pin stored before the ribbon existed (no apps.rail row).
+    // Simulates a pin stored before the ribbon existed (no apps.rail.zones row).
     setProjectPinned(preId, true);
 
     const fresh = await call("project.create", { name: "Newly Made" });
     const freshId = (fresh.payload as { project: { id: string } }).project.id;
     const rail = createAppsRail();
     expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
-    expect(rail.full().map((e) => e.ref)).toEqual(["chats", "inbox", "dashboard", "manage", "all"]);
+    expect(rail.full().map((e) => e.ref)).toEqual(["chats", "inbox", "dashboard"]);
 
-    // Unpinning a pre-ribbon pin on a new ribbon keeps apps.rail absent.
+    // Unpinning a pre-ribbon pin on a new ribbon keeps apps.rail.zones absent.
     expect(await call("project.pin.set", { projectId: preId, pinned: false })).toMatchObject({ ok: true });
     expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
 
-    // Explicitly pinning freshId puts only freshId on the ribbon and emits apps.changed.
+    // Explicitly pinning freshId puts only freshId on the top zone of the ribbon and emits apps.changed.
     setProjectPinned(preId, true);
     let appsEvents = 0;
     const off = onAppsChanged(() => {
@@ -380,15 +380,15 @@ describe("project gateway handlers", () => {
     try {
       expect(await call("project.pin.set", { projectId: freshId, pinned: true })).toMatchObject({ ok: true });
       expect(appsEvents).toBe(1);
-      expect(rail.full().map((e) => e.ref)).toEqual(["chats", "inbox", "dashboard", "manage", "all", freshId]);
+      expect(rail.full().map((e) => e.ref)).toEqual(["chats", "inbox", freshId, "dashboard"]);
       expect(rail.full().map((e) => e.ref)).not.toContain(preId);
 
       // Explicitly unpinning removes it from the ribbon too.
       expect(await call("project.pin.set", { projectId: freshId, pinned: false })).toMatchObject({ ok: true });
       expect(appsEvents).toBe(2);
-      expect(rail.full().map((e) => e.ref)).toEqual(["chats", "inbox", "dashboard", "manage", "all"]);
+      expect(rail.full().map((e) => e.ref)).toEqual(["chats", "inbox", "dashboard"]);
 
-      // An unreadable apps.rail row refuses and rolls back is_pinned instead of diverging or overwriting apps.rail.
+      // An unreadable apps.rail.zones row refuses and rolls back is_pinned instead of diverging or overwriting it.
       updateUiPref(APP_RAIL_PREFS_KEY, () => "broken");
       expect(await call("project.pin.set", { projectId: freshId, pinned: true })).toMatchObject({ ok: false });
       expect(listPinnedProjectIds()).not.toContain(freshId);

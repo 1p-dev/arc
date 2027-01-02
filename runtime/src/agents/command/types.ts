@@ -104,6 +104,11 @@ export type AgentCommandOpts = {
    * caller that sets this. A gateway's stdout is the tenant log, so ingress never prints (see delivery.ts).
    */
   printReply?: boolean;
+  /**
+   * The turn is the operator's own live voice call, so a pool that stops it is explained in full. Set by the gateway from
+   * its own record of the call and of the request, never from a request's fields.
+   */
+  callerReadsPoolRefusal?: boolean;
   timeout?: string;
   deliver?: boolean;
   /** Override delivery target (separate from session routing). */
@@ -156,6 +161,8 @@ export type AgentCommandOpts = {
   allowPassthroughSession?: boolean;
   /** In-process durable `session-input` queue dispatch marker. */
   sessionInputDispatch?: true;
+  /** In-process only. Opt in to stopping a CLI turn on a newer operator message; defaults to false. */
+  allowCliOperatorStop?: boolean;
   /** Group/spawn metadata for subagent policy inheritance and routing context. */
   groupId?: SpawnedRunMetadata["groupId"];
   groupChannel?: SpawnedRunMetadata["groupChannel"];

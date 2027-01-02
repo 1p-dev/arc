@@ -55,13 +55,14 @@ describe("Voice > You", () => {
 
   it("shows Auto send's pause only while Auto send is on, and keeps the choice", () => {
     renderYou();
-    expect(screen.queryByRole("group", { name: "Pause before sending" })).toBeNull();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Auto send" }));
-    expect(stored().autoSubmitEnabled).toBe(true);
+    expect(screen.getByRole("group", { name: "Pause before sending" })).toBeInTheDocument();
     expect(row("auto-send")).toHaveTextContent("Sends after 2 seconds of quiet.");
     fireEvent.click(screen.getByRole("radio", { name: "Patient" }));
     expect(stored().autoSubmitSensitivity).toBe("patient");
     expect(row("auto-send")).toHaveTextContent("Sends after 4 seconds of quiet.");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Auto send" }));
+    expect(stored().autoSubmitEnabled).toBe(false);
+    expect(screen.queryByRole("group", { name: "Pause before sending" })).toBeNull();
   });
 
   it("offers the pause after 3 turns only while Continue listening is on", () => {

@@ -38,6 +38,11 @@ vi.mock("../../runtime/src/agents/tools/site-admin.js", async (importOriginal) =
   },
 }));
 
+const trial = vi.hoisted(() => ({ only: false }));
+vi.mock("../../runtime/src/agents/providers/player-one-plan-news.js", () => ({
+  isOnFreeTrialOnly: () => trial.only,
+}));
+
 vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
   isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
@@ -74,6 +79,7 @@ import {
 import { resetOperatorTimeZoneForTests } from "../../runtime/src/infra/operator-time-zone.js";
 import { applySignUpWelcome } from "../../runtime/src/platform/sign-up-welcome.js";
 import { getLoadedSkills } from "../../runtime/src/sessions/session-skill-state.js";
+import { STARTER_CHATS_PREFS_KEY } from "../../runtime/src/ui-prefs/starter-chats.js";
 import { readUiPrefs, updateUiPref } from "../../runtime/src/ui-prefs/store.js";
 
 let ws: string;
@@ -515,6 +521,12 @@ describe("onboarding_complete pins the guide with the save", () => {
     expect(loaded()).toEqual(["first-run-guide"]);
   });
 
+  it.each([true, false])("says whether the free trial is their only AI: %s", async (only) => {
+    await seedChat();
+    trial.only = only;
+    expect(await finish()).toMatchObject({ ok: true, freeTrial: only });
+  });
+
   it("takes the pin off again when the save fails, and leaves BOOTSTRAP.md for the next try", async () => {
     await seedChat({ loadedSkills: ["projects"] });
     siteAdmin.fail = "config locked";
@@ -559,6 +571,7 @@ describe("onboarding_complete pins the guide with the save", () => {
     const out = payload(await t.execute("t", {}));
     expect(out).toMatchObject({ ok: true });
     expect(out).not.toHaveProperty("guidePinned");
+    expect(out).not.toHaveProperty("freeTrial");
     expect(loaded()).toEqual([]);
   });
 });
@@ -677,5 +690,51 @@ describe("onboarding_complete seeds modelNews.seenRevision on a fresh install", 
   it("shares the exact ui.prefs key with ui/src/lib/modelNews.ts", () => {
     const uiModelNews = fs.readFileSync(path.join(__dirname, "../../ui/src/lib/modelNews.ts"), "utf-8");
     expect(uiModelNews).toContain(`const SEEN_REVISION_KEY = "${MODEL_NEWS_SEEN_KEY}";`);
+  });
+});
+
+describe("onboarding_complete enables starter chats on a fresh install", () => {
+  const CHAT = "agent:main:aa:onboarding";
+
+  it("writes initial sidebar.starterChats when main finishes BOOTSTRAP.md", async () => {
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# first run");
+    const t = createOnboardingCompleteTool("main", CHAT, ws);
+    const out = payload(await t.execute("t", { operator: { language: "en" } }));
+    expect(out).toMatchObject({ ok: true, deleted: ["BOOTSTRAP.md"] });
+    expect(readUiPrefs()[STARTER_CHATS_PREFS_KEY]).toEqual({
+      v: 1,
+      enabled: true,
+      used: [],
+      dismissed: false,
+    });
+  });
+
+  it("rolls back sidebar.starterChats when the identity write fails, while preserving a pre-existing value", async () => {
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# first run");
+    siteAdmin.fail = "config locked";
+    const t = createOnboardingCompleteTool("main", CHAT, ws);
+    expect(payload(await t.execute("t", { name: "Nova", operator: { language: "en" } })).ok).toBe(false);
+    expect(readUiPrefs()[STARTER_CHATS_PREFS_KEY]).toBeUndefined();
+
+    const existing = { v: 1, enabled: true, used: ["check-email"], dismissed: false };
+    updateUiPref(STARTER_CHATS_PREFS_KEY, () => existing);
+    expect(payload(await t.execute("t", { name: "Nova", operator: { language: "en" } })).ok).toBe(false);
+    expect(readUiPrefs()[STARTER_CHATS_PREFS_KEY]).toEqual(existing);
+  });
+
+  it("does not enable starter chats without BOOTSTRAP.md, for non-main agents, or on hosted A2A turns", async () => {
+    const noDoc = createOnboardingCompleteTool("main", "agent:main:main", ws);
+    expect(payload(await noDoc.execute("t", {})).ok).toBe(true);
+    expect(readUiPrefs()[STARTER_CHATS_PREFS_KEY]).toBeUndefined();
+
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# non-main");
+    const nonMain = createOnboardingCompleteTool("helper", "agent:helper:aa:1", ws);
+    expect(payload(await nonMain.execute("t", { operator: { language: "en" } })).ok).toBe(true);
+    expect(readUiPrefs()[STARTER_CHATS_PREFS_KEY]).toBeUndefined();
+
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# hosted");
+    const hosted = createOnboardingCompleteTool("main", "agent:main:a2a:abc-123", ws);
+    expect(payload(await hosted.execute("t", {})).ok).toBe(true);
+    expect(readUiPrefs()[STARTER_CHATS_PREFS_KEY]).toBeUndefined();
   });
 });

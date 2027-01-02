@@ -27,6 +27,7 @@ import { useAuiState } from "@assistant-ui/store";
 import { ChevronDown, MessagesSquare } from "lucide-react";
 import { EasedChange } from "./EasedChange";
 import { CurrentReplyContext, LatestTodoCallsContext } from "@/components/assistant-ui/thread/contexts";
+import { useDrawnTodoCalls } from "@/components/chat-items/useDrawnTodoCalls";
 import { layoutRowOf, settledLog } from "@/components/assistant-ui/thread/thread-layout-rows";
 import { useHostedChat } from "@/components/chat/hosted-chat-context";
 import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
@@ -107,7 +108,9 @@ export function TeamChatRunsProvider({
   const messages = useAuiState((s) => s.thread.messages);
   const threadIsRunning = useAuiState((s) => s.thread.isRunning) === true;
   const currentReplyId = useContext(CurrentReplyContext);
-  const latestTodoCallKeys = useContext(LatestTodoCallsContext);
+  // The thread hands down the newest call of each list. The layout and the replies both draw by what is left of it once
+  // the lists shown outside the chat are taken out.
+  const latestTodoCallKeys = useDrawnTodoCalls();
   const offered = useMemo(() => applies && threadHasTeamChat(messages), [applies, messages]);
   const mode: TeamChatDisplayMode = applies ? chat.mode : "show";
   const [open, setOpen] = useState<ReadonlySet<string>>(NONE_OPEN);
@@ -137,7 +140,11 @@ export function TeamChatRunsProvider({
   useLayoutEffect(() => store.replace(views), [store, views]);
 
   const value = useMemo(() => ({ mode, offered, open, toggle, views: store }), [mode, offered, open, toggle, store]);
-  return <TeamChatRunsContext.Provider value={value}>{children}</TeamChatRunsContext.Provider>;
+  return (
+    <TeamChatRunsContext.Provider value={value}>
+      <LatestTodoCallsContext.Provider value={latestTodoCallKeys}>{children}</LatestTodoCallsContext.Provider>
+    </TeamChatRunsContext.Provider>
+  );
 }
 
 /** What a message between agents does as its run opens: a quick fade, off under `prefers-reduced-motion`. It fades out as the run folds (EasedChange). */

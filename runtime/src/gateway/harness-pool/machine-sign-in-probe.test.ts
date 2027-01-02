@@ -507,6 +507,7 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
         },
       }),
       onCompleted: vi.fn(),
+      recordSignIn: vi.fn(async () => undefined),
     };
 
     const [first, second] = await Promise.all([
@@ -531,6 +532,7 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
     let resolveExit!: (code: number | null) => void;
     const launches: AcpLaunch[] = [];
     const onCompleted = vi.fn();
+    const recordSignIn = vi.fn(async () => undefined);
 
     const makeChannel = (): AcpChannel => ({
       stdin: new WritableStream(),
@@ -561,6 +563,7 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
         },
       }),
       onCompleted,
+      recordSignIn,
     };
 
     const started = await startHarnessMachineSignInReauth(
@@ -596,6 +599,11 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
     resolveExit(0);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(isHarnessMachineReauthInProgress("antigravity", "node-win", "file")).toBe(false);
+    // Noted on its account before anything reads who it is now.
+    expect(recordSignIn).toHaveBeenCalledWith(
+      expect.objectContaining({ nodeId: "node-win", now: NOW, change: { kind: "signed-in-again" } }),
+    );
+    expect(recordSignIn.mock.invocationCallOrder[0]).toBeLessThan(onCompleted.mock.invocationCallOrder[0]);
     expect(onCompleted).toHaveBeenCalledWith({
       harness: "antigravity",
       machine: "dev-win",

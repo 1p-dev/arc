@@ -27,12 +27,19 @@ import {
   rotateDeviceToken,
   summarizeDeviceTokens,
 } from "../../infra/device-pairing.js";
+import {
+  normalizeDeviceSignInMethod,
+  resolveManualApprovalSignInMethod,
+  type DeviceSignInMethod,
+} from "../../infra/device-sign-in-method.js";
 import { disarmPhoneControlState, readPhoneControlPublicStatus } from "../../infra/phone-control-state.js";
 import { peekProcessPushService } from "../../push/process.js";
 import type { DevicePushStatus } from "../../push/service.js";
 import { normalizeDeviceAuthScopes } from "../../shared/device-auth.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { resolveMissingRequestedScope } from "../../shared/operator-scope-compat.js";
+import { connectionUser } from "../connection-user.js";
+import { recordDeviceAccessEnded } from "../device-access-endings.js";
 import { revokeAuthSessionForRemovedDevice, revokeCompanionKeysForRemovedDevice } from "../device-companion-keys.js";
 import { isDirectOperatorChatConnection } from "../operator-chat-connection.js";
 import {
@@ -90,6 +97,9 @@ function redactPairedDevice(
       deviceFamily: _deviceFamily,
       hardware: _hardware,
       machineId: _machineId,
+      clientVersion: _clientVersion,
+      surface: _surface,
+      signInMethod: _signInMethod,
       ...stableRest
     } = rest;
     return {
@@ -102,6 +112,7 @@ function redactPairedDevice(
   }
   return {
     ...rest,
+    signInMethod: normalizeDeviceSignInMethod(rest.signInMethod) ?? "unknown",
     tokens: summarizeDeviceTokens(tokens),
     reserved: false,
     ...live,
@@ -213,6 +224,16 @@ export const deviceHandlers: GatewayRequestHandlers = {
     }
     const { requestId, replace } = params as { requestId: string; replace?: boolean };
     const callerScopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
+    const reservedDeviceId = resolveReservedGatewayDeviceId();
+    const callerDeviceId = client?.connect?.device?.id?.trim();
+    let signInMethod: DeviceSignInMethod = "manual";
+    let signedInUserId: string | undefined;
+    if (callerDeviceId && !isReservedGatewayDevice(callerDeviceId, reservedDeviceId)) {
+      const approver = await getPairedDevice(callerDeviceId);
+      signInMethod = resolveManualApprovalSignInMethod(approver?.signInMethod);
+      const connUser = connectionUser(client);
+      signedInUserId = approver?.signedInUserId ?? (connUser && connUser.role !== "software" ? connUser.id : undefined);
+    }
     // A device connected right now is a second computer, not a reinstall's dead
     // key, so the row it holds is kept whoever says yes (Sidekick plan, decided
     // 2026-11-12). The operator's approval still revokes what it does retire.
@@ -220,6 +241,8 @@ export const deviceHandlers: GatewayRequestHandlers = {
       callerScopes,
       replace,
       connectedDeviceIds: context.listConnectedDeviceIds(),
+      signInMethod,
+      ...(signedInUserId ? { signedInUserId } : {}),
     });
     if (!approved) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown requestId"));
@@ -237,13 +260,14 @@ export const deviceHandlers: GatewayRequestHandlers = {
     // holding one of these is a browser tab or a session that must not be able
     // to hand itself a fresh connection under the old identity.
     for (const replacedDeviceId of approved.replaced) {
+      recordDeviceAccessEnded(replacedDeviceId);
+      context.closeDeviceConnections(replacedDeviceId, 1008, "device replaced");
       const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(replacedDeviceId);
       await revokeAuthSessionForRemovedDevice(replacedDeviceId);
       context.logGateway.info(
         `device pairing replaced device=${replacedDeviceId} by=${approved.device.deviceId} ` +
           `revoked=yes companionKeys=${companionKeysRemoved}`,
       );
-      context.closeDeviceConnections(replacedDeviceId, 1008, "device replaced");
     }
     context.broadcast(
       "device.pair.resolved",
@@ -322,12 +346,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId"));
       return;
     }
-    const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(removed.deviceId);
-    await revokeAuthSessionForRemovedDevice(removed.deviceId);
-    context.logGateway.info(
-      `device pairing removed device=${removed.deviceId} revoked=${revokes ? "yes" : "no"} ` +
-        `companionKeys=${companionKeysRemoved}`,
-    );
+    recordDeviceAccessEnded(removed.deviceId);
     // [patch:g1] Cut off the revoked device's live socket immediately, so it
     // cannot keep using an already-open connection until it reconnects.
     // A non-revoking removal is a clean-up rather than an eviction, so it gets
@@ -336,6 +355,12 @@ export const deviceHandlers: GatewayRequestHandlers = {
       removed.deviceId,
       revokes ? 1008 : 1000,
       revokes ? "device removed" : "device unpaired",
+    );
+    const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(removed.deviceId);
+    await revokeAuthSessionForRemovedDevice(removed.deviceId);
+    context.logGateway.info(
+      `device pairing removed device=${removed.deviceId} revoked=${revokes ? "yes" : "no"} ` +
+        `companionKeys=${companionKeysRemoved}`,
     );
     respond(true, { ...removed, revoked: revokes }, undefined);
   },
@@ -371,14 +396,15 @@ export const deviceHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId"));
       return;
     }
+    recordDeviceAccessEnded(removed.deviceId);
+    // 1000, not 1008: forgetting is a clean-up, and the companion reads the
+    // normal close as "forgotten, do not retry" rather than as an eviction.
+    context.closeDeviceConnections(removed.deviceId, 1000, "device unpaired");
     const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(removed.deviceId);
     await revokeAuthSessionForRemovedDevice(removed.deviceId);
     context.logGateway.info(
       `device pairing forgotten device=${removed.deviceId} revoked=no companionKeys=${companionKeysRemoved}`,
     );
-    // 1000, not 1008: forgetting is a clean-up, and the companion reads the
-    // normal close as "forgotten, do not retry" rather than as an eviction.
-    context.closeDeviceConnections(removed.deviceId, 1000, "device unpaired");
     respond(true, { ...removed, revoked: false }, undefined);
   },
   /**
@@ -407,6 +433,8 @@ export const deviceHandlers: GatewayRequestHandlers = {
       protectedDeviceIds: [resolveReservedGatewayDeviceId()],
     });
     for (const deviceId of forgotten) {
+      recordDeviceAccessEnded(deviceId);
+      context.closeDeviceConnections(deviceId, 1000, "device unpaired");
       const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(deviceId);
       await revokeAuthSessionForRemovedDevice(deviceId);
       context.logGateway.info(
@@ -566,13 +594,14 @@ export const deviceHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId/role"));
       return;
     }
+    recordDeviceAccessEnded(deviceId);
+    // [patch:g1] Cut off the revoked device's live socket immediately.
+    context.closeDeviceConnections(deviceId, 1008, "device token revoked");
     const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(deviceId);
     await revokeAuthSessionForRemovedDevice(deviceId);
     context.logGateway.info(
       `device token revoked device=${deviceId} role=${entry.role} companionKeys=${companionKeysRemoved}`,
     );
-    // [patch:g1] Cut off the revoked device's live socket immediately.
-    context.closeDeviceConnections(deviceId, 1008, "device token revoked");
     respond(true, { deviceId, role: entry.role, revokedAtMs: entry.revokedAtMs ?? Date.now() }, undefined);
   },
   "device.phoneControl.lock": async ({ respond, client }) => {

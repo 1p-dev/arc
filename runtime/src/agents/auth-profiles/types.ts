@@ -245,6 +245,8 @@ export type RemovedProfileTombstone = {
   accountId?: string;
   userId?: string;
   accountUserId?: string;
+  /** The organization the account paid through, where the provider names one (Claude). */
+  organizationId?: string;
   email?: string;
   removedAt: number;
 };

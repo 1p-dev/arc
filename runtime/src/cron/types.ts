@@ -298,6 +298,8 @@ export type CronJobState = {
    * in an error with it set is not run again.
    */
   actedAtMs?: number;
+  /** When boot skipped catch-up because chat recovery resumed this job's cut-off turn. */
+  resumedAtMs?: number;
   /** A one-time job stopped after a failed run that may already have done part of its work: not run again by itself. */
   stoppedAfterActing?: true;
   lastRunAtMs?: number;

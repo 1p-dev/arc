@@ -28,12 +28,14 @@ function sessionKeysFromPayload(payload: unknown): Set<string> {
 export function useActiveSessionKeys(enabled: boolean): {
   activeSessionKeys: Set<string>;
   loading: boolean;
+  checked: boolean;
   refresh: () => Promise<Set<string>>;
 } {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
   const [activeSessionKeys, setActiveSessionKeys] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
+  const [checked, setChecked] = useState(false);
   const sequenceRef = useRef(0);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -49,7 +51,7 @@ export function useActiveSessionKeys(enabled: boolean): {
         throw new Error(response.error?.message ?? "Running chats could not be checked.");
       }
       const keys = sessionKeysFromPayload(response.payload);
-      if (sequence === sequenceRef.current) setActiveSessionKeys(keys);
+      if (sequence === sequenceRef.current) { setActiveSessionKeys(keys); setChecked(true); }
       return keys;
     } finally {
       if (sequence === sequenceRef.current) setLoading(false);
@@ -69,6 +71,7 @@ export function useActiveSessionKeys(enabled: boolean): {
       sequenceRef.current += 1;
       setActiveSessionKeys(new Set());
       setLoading(false);
+      setChecked(false);
       return;
     }
     void refresh().catch(() => undefined);
@@ -111,5 +114,5 @@ export function useActiveSessionKeys(enabled: boolean): {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
   }, []);
 
-  return { activeSessionKeys, loading, refresh };
+  return { activeSessionKeys, loading, checked, refresh };
 }

@@ -2,6 +2,7 @@ package session
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -105,8 +106,33 @@ func TestSessionRevocationExpiryAndRequestLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = now.Add(2 * time.Minute)
-	if _, err := store.AcquireOpaque(secondCapability, 22001); !errors.Is(err, ErrInvalidSession) {
-		t.Fatalf("idle-expired session accepted: %v", err)
+	if _, err := store.AcquireOpaque(secondCapability, 22001); !errors.Is(err, ErrExpired) || errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("idle-expired session returned %v, want ErrExpired", err)
+	}
+	// Wrong UID still sees the generic invalid error, never whether another UID's capability expired.
+	if _, err := store.AcquireOpaque(secondCapability, 22002); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("wrong UID on expired capability returned %v, want ErrInvalidSession", err)
+	}
+
+	// Pruning before AcquireOpaque still reports ErrExpired to the owning UID.
+	third := registration(now)
+	third.Session.ID = "session-3"
+	thirdCapability := opaque.New([]byte("vault-session:third-capability"))
+	defer thirdCapability.Destroy()
+	if err := store.RegisterBroker(third, thirdCapability); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Minute)
+	if store.Count() != 0 {
+		t.Fatal("expired session was not pruned by Count")
+	}
+	if _, err := store.AcquireOpaque(thirdCapability, 22001); !errors.Is(err, ErrExpired) {
+		t.Fatalf("pruned expired session returned %v, want ErrExpired", err)
+	}
+	// Control-channel teardown clears expired records along with live sessions.
+	store.RevokeAll()
+	if _, err := store.AcquireOpaque(thirdCapability, 22001); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("post-RevokeAll capability returned %v, want ErrInvalidSession", err)
 	}
 }
 
@@ -175,5 +201,71 @@ func TestSessionAcceptsMinimalCommandReplacementPolicy(t *testing.T) {
 	defer otherCapability.Destroy()
 	if err := store.RegisterBroker(invalid, otherCapability); err == nil {
 		t.Fatal("command policy with HTTP fields was accepted")
+	}
+}
+
+func TestSessionExpiredRecordBoundEvictsOldestAndReRegisterClearsOrder(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0).UTC()
+	store := NewStore(Options{Now: func() time.Time { return now }})
+
+	expireOne := func(label string, capValue string) *opaque.Bytes {
+		t.Helper()
+		value := registration(now)
+		value.Session.ID = "session-" + label
+		capBytes := opaque.New([]byte(capValue))
+		if err := store.RegisterBroker(value, capBytes); err != nil {
+			t.Fatalf("register %s: %v", label, err)
+		}
+		now = now.Add(2 * time.Minute)
+		if store.Count() != 0 {
+			t.Fatalf("session %s was not pruned on expiry", label)
+		}
+		return capBytes
+	}
+
+	// Fill past maxExpiredRecords so the earliest entries are evicted FIFO.
+	caps := make([]*opaque.Bytes, 0, maxExpiredRecords+2)
+	defer func() {
+		for _, capBytes := range caps {
+			capBytes.Destroy()
+		}
+	}()
+	for index := 0; index < maxExpiredRecords+2; index++ {
+		caps = append(caps, expireOne(
+			fmt.Sprintf("bound-%04d", index),
+			fmt.Sprintf("vault-session:bound-capability-%04d", index),
+		))
+	}
+	for index := 0; index < 2; index++ {
+		if _, err := store.AcquireOpaque(caps[index], 22001); !errors.Is(err, ErrInvalidCapability) || errors.Is(err, ErrExpired) {
+			t.Fatalf("evicted capability %d returned %v, want ErrInvalidCapability", index, err)
+		}
+	}
+	for _, index := range []int{2, maxExpiredRecords + 1} {
+		if _, err := store.AcquireOpaque(caps[index], 22001); !errors.Is(err, ErrExpired) {
+			t.Fatalf("retained expired capability %d returned %v, want ErrExpired", index, err)
+		}
+	}
+
+	// Re-registering a previously expired capability (index 3, not at the front of the
+	// FIFO) must remove its old expiredOrder slot so a later eviction drops index 2
+	// rather than deleting the newly re-expired record early.
+	reused := caps[3]
+	reusedReg := registration(now)
+	reusedReg.Session.ID = "session-reused"
+	if err := store.RegisterBroker(reusedReg, reused); err != nil {
+		t.Fatalf("re-register: %v", err)
+	}
+	now = now.Add(2 * time.Minute)
+	if store.Count() != 0 {
+		t.Fatal("reused session was not pruned on expiry")
+	}
+	extra := expireOne("after-reuse", "vault-session:after-reuse-capability")
+	defer extra.Destroy()
+	if _, err := store.AcquireOpaque(reused, 22001); !errors.Is(err, ErrExpired) {
+		t.Fatalf("re-registered expired capability returned %v, want ErrExpired", err)
+	}
+	if _, err := store.AcquireOpaque(caps[2], 22001); !errors.Is(err, ErrInvalidCapability) || errors.Is(err, ErrExpired) {
+		t.Fatalf("evicted capability 2 returned %v, want ErrInvalidCapability", err)
 	}
 }

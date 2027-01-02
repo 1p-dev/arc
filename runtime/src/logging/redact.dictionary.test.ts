@@ -330,6 +330,9 @@ const STILL_REDACTED: Array<[input: string, expected: string]> = [
   ["password: theHunter2", "password: ***"], // secret-scan-ok: synthetic fixture
   // The default is masked inside the braces, so the text is still the same expression.
   ["${FOLD_TOKEN:-abc123def456ghi789}", "${FOLD_TOKEN:-abc123…i789}"], // secret-scan-ok: synthetic fixture
+  // Unopened/non-formatting emphasis marks stay masked.
+  ["**Note:** password:**", "**Note:** password:***"],
+  ["DB_PASSWORD=**", "DB_PASSWORD=***"],
 ];
 
 /** Forms whose value never shows, in part masks and in full ones. */
@@ -365,6 +368,87 @@ const NEVER_SHOWN: Array<[input: string, secret: string]> = [
   ['sessionKey="foo(bar)"', "foo(bar)"], // secret-scan-ok: synthetic fixture
   ['sessionKey="$my$secret"', "$my$secret"], // secret-scan-ok: synthetic fixture
   ['sessionKey="pass/word?secret|key"', "pass/word"], // secret-scan-ok: synthetic fixture
+  // Real keys straight after Markdown formatting marks or wrapped in emphasis stay masked.
+  [`**Stripe key:** ${TAGGED_SECRET}`, TAGGED_SECRET],
+  [`**Stripe key:** ${TAGGED_SECRET}${TAGGED_SECRET}`, TAGGED_SECRET],
+  [`*API key:* ${TAGGED_SECRET}`, TAGGED_SECRET],
+  [`__Stripe key:__ ${TAGGED_SECRET}`, TAGGED_SECRET],
+  [`_API token:_ ${TAGGED_SECRET}`, TAGGED_SECRET],
+  [`**DB password:** ${["hunt", "er2"].join("")}`, ["hunt", "er2"].join("")],
+  [`**Stripe key:** "${TAGGED_SECRET}"`, TAGGED_SECRET],
+  [`**Stripe key:** \`${TAGGED_SECRET}\``, TAGGED_SECRET],
+  [`**Stripe key:** **${TAGGED_SECRET}**`, TAGGED_SECRET],
+  [`you get a key: **${TAGGED_SECRET}**`, TAGGED_SECRET],
+  [`you get a key: **${TAGGED_SECRET} 5.6**`, TAGGED_SECRET],
+  [`password: **${["hunt", "er2"].join("")}**`, ["hunt", "er2"].join("")],
+  ["password: **the**", "the"],
+  // GitHub expression spoofs and secrets starting with `$(` stay masked.
+  [`GH_TOKEN: \${{secrets.GITHUB_TOKEN}}${TAGGED_SECRET}`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  [`GH_TOKEN: \${{secrets.GITHUB_TOKEN||${TAGGED_SECRET}}}`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  [`GH_TOKEN: \${{ secrets.GITHUB_TOKEN || '${TAGGED_SECRET}' }}`, "${{"], // secret-scan-ok: synthetic fixture
+  [`ADMIN_TOKEN=$(${["hunt", "er2"].join("")})`, ["hunt", "er2"].join("")],
+  [`DB_PASSWORD=$(${["hunt", "er2"].join("")} (note)`, ["hunt", "er2"].join("")],
+  [`DB_PASSWORD=$(${["secret", "pass"].join("")} (note)`, ["secret", "pass"].join("")],
+  [
+    `DB_PASSWORD=$(${["correct", "horse", "battery", "staple"].join("-")} (from vault)`,
+    ["correct", "horse", "battery", "staple"].join("-"),
+  ],
+  [`API_KEY=$(/${["k9m2", "xp7q", "l4vn", "8wr1"].join("")} (staging)`, ["k9m2", "xp7q", "l4vn", "8wr1"].join("")],
+  [`ADMIN_TOKEN=$(${TAGGED_SECRET} foo)`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  [`ADMIN_TOKEN="$(${["hunt", "er2"].join("")})"`, ["hunt", "er2"].join("")],
+  // Standalone or non-exempt words after "New password:" stay masked (plain and bold labels).
+  [`New password: ${["hunt", "er2"].join("")}`, ["hunt", "er2"].join("")],
+  [`**New password:** ${["hunt", "er2"].join("")}`, ["hunt", "er2"].join("")],
+  ["New password: The", "The"],
+  ["**New password:** The", "The"],
+  ["New password: The (rotate tomorrow)", "The"],
+  ["New password: The — change soon", "The"],
+  ["**New password:** Use (temporary)", "Use"],
+  ["New password: The\nNext line", "The"],
+  ["New password: THE user enters a new one", "THE"],
+  ["New password: TheHunter2 user", "TheHunter2"],
+  ["New password: The. Next sentence", "The"],
+  ['New password: "The" user', "The"],
+  ["New password: **The** user", "The"],
+  ["New password: `The` user", "The"],
+  ["New password=The user", "The"],
+  ["New password: Enter at least 8 characters", "Enter"],
+  ["**Then the new password:** made in the Vault, never shown", "made"],
+  [`New password: (${["hunt", "er2"].join("")})`, ["hunt", "er2"].join("")],
+  [`**New password:** (${["hunt", "er2"].join("")})`, ["hunt", "er2"].join("")],
+  ["New password: (test)", "test"],
+  ["New password: [default]", "default"],
+  ["New password: (none)", "none"],
+  ["New password: (optional", "optional"],
+  ['New password: "(optional)"', "optional"],
+  ["New password=(optional)", "optional"],
+  // Values that merely contain %s, non-flag values under NOPASSWD, and flag values under real password keys stay masked.
+  [`BREVO_API_KEY=%s${TAGGED_SECRET}`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  [`BREVO_API_KEY="%s${TAGGED_SECRET}"`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  [`BREVO_API_KEY=${TAGGED_SECRET}%s`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  [`BREVO_API_KEY=%20${TAGGED_SECRET}`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  ["BREVO_API_KEY=%s!", "%s!"],
+  [`BREVO_API_KEY=%s\\${TAGGED_SECRET}`, "%s"], // secret-scan-ok: synthetic fixture
+  [`BREVO_API_KEY=%s\\n${TAGGED_SECRET}`, "%s"], // secret-scan-ok: synthetic fixture
+  [`BREVO_API_KEY="%s"${TAGGED_SECRET}`, "%s"], // secret-scan-ok: synthetic fixture
+  [`SUDO_NOPASSWD="${["hunt", "er2"].join("")}"`, ["hunt", "er2"].join("")],
+  [`SUDO_NOPASSWD=${["hunt", "er2"].join("")}`, ["hunt", "er2"].join("")],
+  [`SUDO_NOPASSWD="yes-${TAGGED_SECRET}"`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  ['SUDO_NOPASSWD="yes!"', "yes!"],
+  [`SUDO_NOPASSWD="yes"${TAGGED_SECRET}`, "yes"], // secret-scan-ok: synthetic fixture
+  ['SUDO_NOPASSWD="2"', "2"],
+  ['SUDO_NOPASSWD="enabled"', "enabled"],
+  ['DB_PASSWORD="yes"', "yes"],
+  ['SUDO_PASSWORD="yes"', "yes"],
+  ['SUDO_PASSWORD="no"', "no"],
+  ['PASSWORD="1"', "1"],
+  ['PASSWD="0"', "0"],
+  ['PIANO_PASSWORD="yes"', "yes"],
+  ['NOPASSWD_SECRET="yes"', "yes"],
+  ['NO_PASSWORD_TOKEN="yes"', "yes"],
+  [`PASS: all five checks are green, API_KEY=${TAGGED_SECRET}`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
+  [`DB_PASS: ${["hunt", "er2"].join("")}`, ["hunt", "er2"].join("")],
+  [`DB_PASS=${TAGGED_SECRET}`, TAGGED_SECRET], // secret-scan-ok: synthetic fixture
 ];
 
 /** Ordinary text that must survive byte-identical: the dictionary is not a net. */
@@ -519,6 +603,51 @@ const UNTOUCHED = [
   "API key: <your key>, then restart",
   "password: <…, not shown>",
   "shell=${FOLD_TOKEN:-$SHELL_TOK_H}", // secret-scan-ok: a variable reference, not a value
+  "**Stripe key:** the test was not run, so the check stayed pending.",
+  "- **Only a router without 5.6, no paid key:** nothing saved, or a 5.5 picked",
+  "*API key:* not configured on this host",
+  "__Stripe key:__ not configured on this host",
+  "_API token:_ not configured on this host",
+  "**DB password:** the installer asks for it",
+  "you get a key: **Opus 5.6**",
+  "you get a key: **Opus**.",
+  "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}",
+  "New password: The user enters a new password",
+  "New password: Must be at least 12 characters",
+  "New password: Use a strong passphrase",
+  "New password: A minimum of 12 characters is required",
+  "New password: No, the old one stays active",
+  "**New password:** The user enters a new password",
+  "**New password:** Must be at least 12 characters",
+  "New password: (optional)",
+  "New password: [required]",
+  "New password: (Optional), leave blank to keep current",
+  "**New password:** (optional)",
+  "**New password:** [required]",
+  // Exact %s placeholders and quoted yes/no/true/false/0/1 values under "no password" flag names stay intact.
+  "BREVO_API_KEY=%s",
+  'BREVO_API_KEY="%s"',
+  "BREVO_API_KEY='%s'",
+  String.raw`printf 'BREVO_API_KEY=%s\n' "$BREVO_API_KEY"`,
+  String.raw`printf 'BREVO_API_KEY="%s"\n' "$BREVO_API_KEY"`,
+  String.raw`printf "BREVO_API_KEY='%s'\n" "$BREVO_API_KEY"`,
+  String.raw`printf 'DB_PASSWORD=%s\r\n' "$DB_PASSWORD"`,
+  'SUDO_NOPASSWD="yes"',
+  'SUDO_NOPASSWD="no"',
+  "SUDO_NOPASSWD='yes'",
+  "SUDO_NOPASSWD='no'",
+  "SUDO_NOPASSWD=yes",
+  "SUDO_NOPASSWD=no",
+  'SUDO_NOPASSWD="true"',
+  'SUDO_NOPASSWD="false"',
+  'SUDO_NOPASSWD="0"',
+  'SUDO_NOPASSWD="1"',
+  'SUDO_NOPASSWD="YES"',
+  'NO_PASSWORD="yes"',
+  'SUDO_NO_PASSWORD="1"',
+  'sudo_nopasswd: "no"',
+  'Environment="SUDO_NOPASSWD=yes"',
+  "PASS: all five checks are green",
 ];
 
 describe("the redaction dictionary", () => {

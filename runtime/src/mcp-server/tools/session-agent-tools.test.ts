@@ -358,6 +358,19 @@ describe("a call to one of them", () => {
       message: "The key is [masked].",
       sessionKey: "agent:main:main",
     });
+
+    // A link stays whole, also one that carries a token: only the exact stored value is hidden.
+    const link = `https://app.example.test/callback?token=${"z9Y8x7".repeat(6)}&state=${"aB3dE5gH7".repeat(5)}`;
+    await callTool(
+      tools,
+      "teammate",
+      { message: `Open ${link}, not ${STORED}.`, sessionKey: "agent:main:main" },
+      actor,
+    );
+    expect(execute).toHaveBeenLastCalledWith(expect.any(String), {
+      message: `Open ${link}, not [masked].`,
+      sessionKey: "agent:main:main",
+    });
   });
 
   it("is checked against the tool's own schema before it runs", async () => {
@@ -499,7 +512,7 @@ describe("a call to one of them", () => {
     expect(calls[0].runId).toBeUndefined();
   });
 
-  it("returns the full usable URL to a coding harness calling run_notice over MCP while scrubbing later prose", async () => {
+  it("gives a coding harness calling run_notice over MCP the file's path, never the URL, and scrubs the URL from later prose", async () => {
     const syntheticToken = "rn_HarnessMcpSynth01234567"; // secret-scan-ok: synthetic fixture
     const syntheticUrl = `https://arc.example.com/webhooks/${syntheticToken}`;
     const actor = actorFor(operatorTurn);
@@ -510,13 +523,15 @@ describe("a call to one of them", () => {
         publicBaseUrl: () => "https://arc.example.com",
         create: (input) =>
           ({ ...(input as object), id: "whk_mcp", name: syntheticToken }) as unknown as WebhookEndpoint,
+        writeUrlFile: (id) => `/state/run-notices/${id}.url`,
+        revoke: () => {},
       },
     ) as unknown as AnyAgentTool;
 
     const tools = buildSessionAgentTools(actor, RESERVED, depsWith([runNotice]).deps);
     const result = await callTool(tools, RUN_NOTICE_TOOL_NAME, { expires_minutes: 30 }, actor);
 
-    // The harness itself must receive the full usable callback URL so it can pass it to the runner.
+    // The harness gets the path to hand its run, and never the URL.
     if ("refusedArguments" in result) {
       throw new Error(`unexpected refusedArguments: ${result.refusedArguments}`);
     }
@@ -524,12 +539,12 @@ describe("a call to one of them", () => {
     const validated = CallToolResultSchema.parse(result);
     const first = validated.content.find((part) => part.type === "text");
     const text = first?.type === "text" ? first.text : "";
-    expect(text).toContain(syntheticUrl);
-    expect(JSON.parse(text)).toMatchObject({ status: "ok", url: syntheticUrl });
-    expect(validated.structuredContent).toMatchObject({ status: "ok", url: syntheticUrl });
+    expect(text).not.toContain(syntheticToken);
+    expect(JSON.parse(text)).toMatchObject({ status: "ok", path: "/state/run-notices/whk_mcp.url" });
+    expect(validated.structuredContent).not.toHaveProperty("url");
     expect(Object.getOwnPropertySymbols(validated.structuredContent ?? {})).toEqual([]);
 
-    // Afterwards, harness transcript/prose scrubbing knows the minted URL and redacts it.
+    // Should it read the file anyway, harness transcript/prose scrubbing knows the minted URL and redacts it.
     const secrets = await harnessSecretValues(HARNESS, { stored: async () => [] });
     expect(secrets).toContain(syntheticUrl);
     const scrubbed = scrubHarnessText(`RUN_ON_NOTIFY_URL=${syntheticUrl} bash scripts/runners/run-on.sh`, secrets);

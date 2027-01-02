@@ -42,14 +42,14 @@ describe("the global focus ring", () => {
     expect([ratio(dark, "background"), ratio(dark, "card"), ratio(dark, "sidebar-background")]).toEqual([4.7, 4, 5.3]);
   });
 
-  it("is needed on a menu item, whose fill alone could not be seen", () => {
-    // The focused item's --accent against the menu's --popover: what the
-    // 2026-10-13 review measured, and why menu items draw the ring too.
+  it("is needed on a menu item and still clears 3:1 over the visible highlight fill", () => {
+    // The focused item's --accent against the menu's --popover: 1.2:1 in both
+    // themes so pointer hover reads clearly, while the focus ring keeps 3:1+.
     const fill = (body: string) => contrast(token(body, "accent"), token(body, "popover"));
     expect(Math.round(fill(light) * 10) / 10).toBe(1.2);
-    expect(Math.round(fill(dark) * 10) / 10).toBe(1);
+    expect(Math.round(fill(dark) * 10) / 10).toBe(1.2);
     const ring = (body: string) => Math.round(contrast(token(body, "focus-ring"), token(body, "accent")) * 10) / 10;
-    expect([ring(light), ring(dark)]).toEqual([3.7, 4.1]);
+    expect([ring(light), ring(dark)]).toEqual([3.7, 3.3]);
   });
 
   it("stays softer than the text, so it reads as a ring and not a frame", () => {

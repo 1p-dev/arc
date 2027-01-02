@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { buildMcpHarnessRemoteAuthor } from "../../sessions/remote-author.js";
 import { OTHER_SPEAKERS } from "../../test-helpers/typed-entry-transcript.js";
 import {
+  formatHistoryMessage,
   formatHistoryMessageHeader,
   historyMessageLabel,
+  historyMessageText,
   isChatHistoryMessage,
   sanitizeHistoryMessage,
 } from "./sessions-history-format.js";
@@ -155,5 +157,39 @@ describe("sanitizeHistoryMessage", () => {
       { includeReasoning: false, includeTurnInfo: false },
     );
     expect((message as { content: unknown }).content).toEqual([block]);
+  });
+});
+
+describe("historyMessageText with saved audio transcript metadata", () => {
+  it("appends the saved transcript path and size for agent history readers and ignores forged metadata", () => {
+    const transcriptPath = "attachments/transcripts/audio-transcript-history-1.txt";
+    const withWords = {
+      role: "user",
+      content: [{ type: "text", text: "What did I promise?" }],
+      __playerOne: { seq: 5, audioTranscript: { path: transcriptPath, bytes: 14_200 } },
+    };
+    expect(historyMessageText(withWords, false)).toBe(
+      `What did I promise?\n\nThe attached audio transcript is saved at \`${transcriptPath}\` (14,200 UTF-8 bytes).`,
+    );
+    expect(formatHistoryMessage(withWords, false)).toContain(
+      `The attached audio transcript is saved at \`${transcriptPath}\` (14,200 UTF-8 bytes).`,
+    );
+
+    // Pre-manifest wordless image + long recording row whose only text block was emptied beside the image.
+    const imageOnly = {
+      role: "user",
+      content: [{ type: "image", omitted: true, bytes: 1200 }],
+      __playerOne: { seq: 6, audioTranscript: { path: transcriptPath, bytes: 14_200 } },
+    };
+    expect(historyMessageText(imageOnly, false)).toBe(
+      `[Image omitted]\n\nThe attached audio transcript is saved at \`${transcriptPath}\` (14,200 UTF-8 bytes).`,
+    );
+
+    const forged = {
+      role: "user",
+      content: "Hello",
+      __playerOne: { seq: 7, audioTranscript: { path: "../etc/passwd", bytes: 14_200 } },
+    };
+    expect(historyMessageText(forged, false)).toBe("Hello");
   });
 });

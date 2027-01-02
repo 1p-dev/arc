@@ -1,18 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { Type } from "typebox";
+import { describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
+import { detectToolFailure } from "./memory/turn-failures.js";
+import { toToolDefinitions } from "./pi-tool-definition-adapter.js";
+import { isToolResultError } from "./pi-tool-result-error.js";
 import { isToolAllowed, resolveSandboxToolPolicyForAgent } from "./sandbox/tool-policy.js";
 import type { SandboxToolPolicy } from "./sandbox/types.js";
 import { isToolAllowedByPolicyName } from "./tool-policy-match.js";
+import { applyToolPolicyPipeline } from "./tool-policy-pipeline.js";
 import { TOOL_POLICY_CONFORMANCE } from "./tool-policy.conformance.js";
 import {
   applyOwnerOnlyToolPolicy,
   expandToolGroups,
+  isOwnerOnlyTool,
   isOwnerOnlyToolName,
   normalizeToolName,
   resolveToolProfilePolicy,
   TOOL_GROUPS,
+  wrapOwnerOnlyToolRefusal,
 } from "./tool-policy.js";
 import type { AnyAgentTool } from "./tools/common.js";
+import { isThrownPlatformRefusal, PlatformRefusalError } from "./tools/tool-refusal.js";
 
 function createOwnerPolicyTools() {
   return [
@@ -128,6 +136,94 @@ describe("tool-policy", () => {
 
     expect(applyOwnerOnlyToolPolicy(tools, false).map((tool) => tool.name)).toEqual(["read"]);
     expect(applyOwnerOnlyToolPolicy(tools, true).map((tool) => tool.name)).toEqual(["read", "nodes"]);
+  });
+
+  it("wraps owner-only tools (flag, name-list, oc_ spelling, plugin) into coded owner_only refusing stubs without fault nudges", async () => {
+    const cases: Array<{ name: string; ownerOnly?: boolean }> = [
+      { name: "oc_cron", ownerOnly: true },
+      { name: "whatsapp_login" },
+      { name: "nodes" },
+      { name: "oc_sessions_delete" },
+      { name: "custom_plugin_owner_tool", ownerOnly: true },
+    ];
+    for (const entry of cases) {
+      const realExecute = vi.fn(async () => ({ content: [{ type: "text" as const, text: "ran" }], details: {} }));
+      const realPrepare = vi.fn((args: unknown) => args);
+      const parameters = Type.Object({ action: Type.Optional(Type.String()) });
+      const tool: AnyAgentTool = {
+        name: entry.name,
+        label: entry.name,
+        description: `${entry.name} desc`,
+        parameters,
+        prepareArguments: realPrepare,
+        ...(entry.ownerOnly ? { ownerOnly: true } : {}),
+        execute: realExecute,
+      };
+
+      expect(isOwnerOnlyTool(tool)).toBe(true);
+      const stub = wrapOwnerOnlyToolRefusal(tool);
+      expect(stub.name).toBe(tool.name);
+      expect(stub.description).toBe(tool.description);
+      expect(JSON.stringify(stub.parameters)).toBe(JSON.stringify(parameters));
+      expect(stub.prepareArguments).toBeUndefined();
+
+      let thrown: unknown;
+      try {
+        await stub.execute("call-direct", { action: "list" });
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(PlatformRefusalError);
+      expect(isThrownPlatformRefusal(thrown)).toBe(true);
+      expect((thrown as PlatformRefusalError).code).toBe("owner_only");
+      expect((thrown as Error).message).toBe("Tool restricted to owner senders.");
+      expect(realExecute).not.toHaveBeenCalled();
+      expect(realPrepare).not.toHaveBeenCalled();
+
+      // Through the real tool-definition boundary: coded owner_only once, marked refusal, no fault nudge.
+      const [definition] = toToolDefinitions([stub]);
+      const result = await definition.execute("call-boundary", { action: "list" }, undefined, undefined, {} as never);
+      const details = (result.details ?? {}) as Record<string, unknown>;
+      const text = JSON.stringify(result.content ?? []);
+      expect(details.code).toBe("owner_only");
+      expect(details.error).toBe("Tool restricted to owner senders.");
+      expect(details.refusal).toBe(true);
+      expect(text.split("owner_only")).toHaveLength(2);
+      expect(
+        detectToolFailure({
+          toolName: entry.name,
+          isError: isToolResultError(result),
+          result: result.content,
+          details,
+        })?.exploratory,
+      ).toBe(true);
+      expect(
+        detectToolFailure({
+          toolName: entry.name,
+          error: typeof details.error === "string" ? details.error : undefined,
+          result,
+          details,
+        })?.exploratory,
+      ).toBe(true);
+      expect(realExecute).not.toHaveBeenCalled();
+    }
+
+    // Policy pipeline parity for plugin owner-only stubs: denied plugin owner-only tool is dropped.
+    const pluginTool: AnyAgentTool = {
+      name: "plugin_admin_denied",
+      label: "plugin_admin_denied",
+      description: "plugin admin tool",
+      ownerOnly: true,
+      parameters: Type.Object({}),
+      execute: vi.fn(async () => ({ content: [], details: {} })),
+    };
+    const kept = applyToolPolicyPipeline({
+      tools: [wrapOwnerOnlyToolRefusal(pluginTool)],
+      toolMeta: () => ({ pluginId: "test-plugin" }),
+      warn: () => {},
+      steps: [{ policy: { deny: ["plugin_admin_denied"] }, label: "agent tools.deny" }],
+    });
+    expect(kept).toEqual([]);
   });
 });
 

@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
+import { hasVaultManagedOidcClientSecretFor } from "../canon/platform-oidc-custody-state.js";
 import {
   hashSessionToken,
   loadAuthSessions,
@@ -36,6 +37,7 @@ import {
   type DeviceCodeRedeemResult,
 } from "../infra/device-code.js";
 import { isDeviceRevoked } from "../infra/device-pairing.js";
+import type { DeviceSignInMethod } from "../infra/device-sign-in-method.js";
 import {
   loadPlatformSessions,
   savePlatformSessions,
@@ -46,9 +48,11 @@ import {
   type PlatformSessionTokens,
   type PlatformSessionUser,
 } from "../infra/platform-sessions.js";
+import { markStartupDegraded } from "../infra/startup-degraded.js";
 import { logInfo, logWarn } from "../logger.js";
 import { PAIRING_SETUP_BOOTSTRAP_PROFILE } from "../shared/device-bootstrap-profile.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { readManagedOidcClientSecretStatus } from "../vault/platform-sign-in-custody.js";
 import { registerMaintenanceJob } from "./maintenance-scheduler.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { PUBLIC_GATEWAY_URL_ENV_NAMES, PUBLIC_URL_ENV_NAMES, readConfiguredPublicUrl } from "./public-url.js";
@@ -195,6 +199,8 @@ export type PlayerOneAuthCompanionKeyHolder = {
   user: PlayerOneAuthUser;
   deviceId: string;
   boundDeviceId?: string;
+  /** How the sign-in behind this renewal key took place (`"unknown"` for keys issued before provenance was recorded). */
+  signInMethod: DeviceSignInMethod;
   /** When the key was presented, for the token minted on it (`issueBootstrapToken`). */
   presentedAtMs: number;
 };
@@ -313,15 +319,22 @@ export type PlatformSessionEndedEvent = {
 
 export type PlatformSessionEndedListener = (event: PlatformSessionEndedEvent) => void | Promise<void>;
 
-/** A sign-in ended on purpose: the person signed out, their password changed, or their account was removed. */
+/** A sign-in ended on purpose: the person signed out, signed out other devices, changed their password, or their account was removed. */
 export type DeviceAccessEndedEvent = {
   userId: string;
-  reason: "signed_out" | "password_changed" | "user_deleted";
+  reason: "signed_out" | "signed_out_other_devices" | "password_changed" | "user_deleted";
   /** The devices the ended sessions and renewal keys named. A pairing record may name more (`signedInUserId`). */
   deviceIds: string[];
-  /** The browser a person changed their own password in, which stays signed in. */
+  /** The browser the person kept signed in (password change or signing out other devices). */
   keptDeviceId: string | null;
+  /**
+   * True when a password instance has at most one user with no held or carried
+   * roster records, so unnamed pairings cannot belong to another user.
+   */
+  singleUser?: boolean;
 };
+
+export type SignOutOtherDevicesResult = "ok" | "invalid_session" | "incomplete";
 
 export type DeviceAccessEndedListener = (event: DeviceAccessEndedEvent) => void | Promise<void>;
 
@@ -343,6 +356,8 @@ export type PlayerOneAuthBootstrapIssuer = (params: {
   deviceId?: string;
   /** The person signing in. */
   userId?: string;
+  /** How the sign-in that minted this bootstrap token took place. */
+  signInMethod?: DeviceSignInMethod;
 }) => Promise<{ token: string; expiresAtMs: number } | string | null | undefined>;
 
 /**
@@ -361,6 +376,8 @@ export type PlayerOneAuthDeviceCodeRequest = {
   ownOrigin: string | null;
   /** A QR code for a phone: it signs in only after the person approves the phone that scanned it. */
   approveAfterClaim?: boolean;
+  /** True when the browser extension takes the code in the approval page via `postMessage`. */
+  takenInPage?: boolean;
 };
 
 export type PlayerOneAuthServiceOptions = {
@@ -422,6 +439,15 @@ export interface PlayerOneAuthService {
   onPlatformSessionEnded(listener: PlatformSessionEndedListener): () => void;
   /** Ends this session and the access of the browser it belongs to; resolves once the listeners below are done. */
   signOut(token: string): Promise<void>;
+  /**
+   * Ends every other session, all companion renewal keys, all pending device
+   * codes and bootstrap tokens, and rotates device tokens for every other
+   * device belonging to this session's user while keeping this session and its
+   * bound device signed in. Returns `"invalid_session"` if the token is no
+   * longer valid, `"incomplete"` if session persistence or any device access
+   * ending failed, and `"ok"` otherwise.
+   */
+  signOutOtherDevices(token: string): Promise<SignOutOtherDevicesResult>;
   /**
    * Called when a sign-in ends on purpose: sign-out, a changed password, a removed user. Never for a session that ran
    * out its 24 hours. The gateway ends the devices' own access (`device-access-endings.ts`). Returns the unsubscribe.
@@ -517,6 +543,13 @@ export interface PlayerOneAuthService {
   whenUsersPersisted(): Promise<boolean>;
 
   /**
+   * Retry platform session store restoration or legacy plaintext migration
+   * after the Vault unlocks. Safe to call repeatedly; no-op when nothing is
+   * held or pending.
+   */
+  retryPlatformSessionCustodyOnVaultUnlock(): Promise<void>;
+
+  /**
    * `deviceId` binds the token to that device: no other device identity can pair with it. `person` is who signs in with
    * it, and null comes back when they are gone or their sign-ins ended at or after `grantedAtMs`, the moment the
    * authority behind this token (a sign-in code, a renewal key) was given or shown.
@@ -524,7 +557,7 @@ export interface PlayerOneAuthService {
   issueBootstrapToken(
     role?: GatewayRole,
     deviceId?: string,
-    person?: { userId: string; grantedAtMs?: number },
+    person?: { userId: string; grantedAtMs?: number; signInMethod?: DeviceSignInMethod },
   ): Promise<string | null>;
 
   issueDeviceCode(request: PlayerOneAuthDeviceCodeRequest): Promise<string | null>;
@@ -556,6 +589,8 @@ export interface PlayerOneAuthService {
     userId: string;
     deviceId: string;
     deviceBound?: boolean;
+    /** How the sign-in that minted this renewal key took place. */
+    signInMethod?: DeviceSignInMethod;
     /** As for `issueBootstrapToken`. */
     grantedAtMs?: number;
   }): Promise<string | null>;
@@ -767,11 +802,12 @@ export function playerOneOidcLoginUrl(redirectUri: string): string {
  * slash included, because discovery is `<issuer>.well-known/...` and the auth
  * server compares the string.
  */
-export function resolvePlayerOneOidcConfig(env: NodeJS.ProcessEnv = process.env): PlayerOneOidcConfig | null {
+function resolvePlayerOneOidcBaseConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): Omit<PlayerOneOidcConfig, "clientSecret"> | null {
   const issuer = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_ISSUER_ENV])?.trim();
   const clientId = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_CLIENT_ID_ENV])?.trim();
-  const clientSecret = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_CLIENT_SECRET_ENV]); // secret-scan-ok: env lookup
-  if (!issuer || !clientId || !clientSecret?.trim() || !parseHttpUrl(issuer)) {
+  if (!issuer || !clientId || !parseHttpUrl(issuer)) {
     return null;
   }
   const explicitRedirects = readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_REDIRECT_URI_ENV])?.trim();
@@ -793,10 +829,93 @@ export function resolvePlayerOneOidcConfig(env: NodeJS.ProcessEnv = process.env)
   return {
     issuer,
     clientId,
-    clientSecret, // secret-scan-ok: runtime config
     redirectUris,
     scopes,
   };
+}
+
+export function resolvePlayerOneOidcConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  options?: { clientSecret?: string | null },
+): PlayerOneOidcConfig | null {
+  const clientSecret =
+    options?.clientSecret !== undefined
+      ? (options.clientSecret ?? undefined)
+      : readFirstEnvironmentValue(env, [PLAYER_ONE_OIDC_CLIENT_SECRET_ENV]); // secret-scan-ok: env lookup
+  if (!clientSecret?.trim()) {
+    return null;
+  }
+  const base = resolvePlayerOneOidcBaseConfig(env);
+  if (!base) {
+    return null;
+  }
+  return {
+    ...base,
+    clientSecret, // secret-scan-ok: runtime config
+  };
+}
+
+/**
+ * Resolve Sign in with Player One configuration using the environment first
+ * and falling back to the Vault-managed client secret when `PLAYER_ONE_OIDC_ISSUER`
+ * and `PLAYER_ONE_OIDC_CLIENT_ID` are set.
+ *
+ * When the non-secret OIDC configuration is valid and the Vault is locked or
+ * unreadable, returns a configured entry with an empty `clientSecret` so
+ * platform sign-in stays enabled and degraded rather than falling back to
+ * local password login.
+ */
+export async function resolvePlayerOneOidcConfigWithVault(
+  env: NodeJS.ProcessEnv = process.env,
+  options?: { useVault?: boolean; readClientSecret?: () => Promise<string | null> },
+): Promise<PlayerOneOidcConfig | null> {
+  const fromEnv = resolvePlayerOneOidcConfig(env);
+  if (fromEnv) {
+    return fromEnv;
+  }
+  const base = resolvePlayerOneOidcBaseConfig(env);
+  if (!base) {
+    return null;
+  }
+  const rawSecret = env[PLAYER_ONE_OIDC_CLIENT_SECRET_ENV]; // secret-scan-ok: env lookup
+  const secretExplicitlyUnset = rawSecret !== undefined && rawSecret.trim().length === 0;
+  const useVault =
+    options?.useVault ??
+    (!secretExplicitlyUnset && (env === process.env || hasVaultManagedOidcClientSecretFor(base.issuer, base.clientId)));
+  if (!useVault) {
+    return null;
+  }
+  if (options?.readClientSecret) {
+    try {
+      const vaultSecret = (await options.readClientSecret())?.trim();
+      if (!vaultSecret) {
+        return null;
+      }
+      return {
+        ...base,
+        clientSecret: vaultSecret, // secret-scan-ok: runtime config
+      };
+    } catch {
+      return {
+        ...base,
+        clientSecret: "", // secret-scan-ok: deferred until vault unlocks
+      };
+    }
+  }
+  const lookup = await readManagedOidcClientSecretStatus(undefined, { issuer: base.issuer, clientId: base.clientId });
+  if (lookup.status === "available") {
+    return {
+      ...base,
+      clientSecret: lookup.secret, // secret-scan-ok: runtime config
+    };
+  }
+  if (lookup.status === "vault-unavailable") {
+    return {
+      ...base,
+      clientSecret: "", // secret-scan-ok: deferred until vault unlocks
+    };
+  }
+  return null;
 }
 
 function readFirstEnvironmentValue(env: NodeJS.ProcessEnv, names: readonly string[]): string | undefined {
@@ -1097,6 +1216,17 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
    * password-only installation never grows an empty file.
    */
   private platformStoreInUse = false;
+  /**
+   * The platform session store (or Vault backing it) could not be read at boot.
+   * Persisted session stores and Vault items are held intact instead of being
+   * overwritten until recovery succeeds after Vault unlocks.
+   */
+  private platformSessionStoreHeld = false;
+  private platformSessionStoreHeldWarned = false;
+  /** Legacy plaintext platform session tokens still need to be written into Vault custody. */
+  private platformSessionMigrationPending = false;
+  /** Platform session Vault sync/pruning failed (for example while Vault was locked) and should retry on unlock. */
+  private platformSessionPrunePending = false;
   private platformOutageLogged = false;
   private readonly platformSessionEndedListeners = new Set<PlatformSessionEndedListener>();
   private readonly deviceAccessEndedListeners = new Set<DeviceAccessEndedListener>();
@@ -1151,7 +1281,10 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       typeof options.tokenLifetimeMs === "number" && options.tokenLifetimeMs > 0
         ? options.tokenLifetimeMs
         : PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS;
-    const platformSignIn = options.platformSignIn ?? environment.oidc !== null;
+    const platformSignIn =
+      options.platformSignIn ??
+      (environment.oidc !== null ||
+        (options.env === undefined && (await resolvePlayerOneOidcConfigWithVault(process.env)) !== null));
     const service = new InMemoryPlayerOneAuthService({
       gatewayUrl: gatewayUrl.trim(),
       tokenLifetimeMs,
@@ -1368,6 +1501,23 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     }
   }
 
+  async signOutOtherDevices(token: string): Promise<SignOutOtherDevicesResult> {
+    const record = this.validTokenRecord(hashSessionToken(token));
+    if (!record) {
+      return "invalid_session";
+    }
+    this.endUserSignIns(record.user.id, "signed_out_other_devices", token);
+    if (this.sessionStoreBroken) {
+      this.persistSessions();
+    }
+    await this.whenSessionsPersisted();
+    const ended = await this.whenAccessEnded(record.user.id);
+    if (this.sessionStoreBroken || this.platformSessionStoreHeld || !ended) {
+      return "incomplete";
+    }
+    return "ok";
+  }
+
   async whenAccessEnded(userId: string): Promise<boolean> {
     return (await this.userSignInEndings.get(userId)?.done) ?? true;
   }
@@ -1376,7 +1526,11 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
    * End everything a user is signed in with. The moment is noted and each sweep takes its place in its store's queue
    * before anything is awaited, so a token asked for on an earlier authority is either swept or refused.
    */
-  private endUserSignIns(userId: string, reason: "password_changed" | "user_deleted", keepSession?: string): void {
+  private endUserSignIns(
+    userId: string,
+    reason: "signed_out_other_devices" | "password_changed" | "user_deleted",
+    keepSession?: string,
+  ): void {
     const keptDigest = keepSession ? hashSessionToken(keepSession) : null;
     const keptRecord = keptDigest ? this.tokens.get(keptDigest) : undefined;
     const kept = keptRecord?.user.id === userId ? keptRecord : undefined;
@@ -1396,10 +1550,11 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       }
     }
     const baseDir = this.deviceBootstrapBaseDir;
+    const renewalKeepDeviceId = reason === "signed_out_other_devices" ? null : keptDeviceId;
     const sweeps = Promise.allSettled([
       removeDeviceCodesForUser({ userId, baseDir, now: this.now }),
       revokeDeviceBootstrapTokensForUser(userId, baseDir),
-      revokeCompanionKeysForUser({ userId, keepDeviceId: keptDeviceId, baseDir }).then((held) => {
+      revokeCompanionKeysForUser({ userId, keepDeviceId: renewalKeepDeviceId, baseDir }).then((held) => {
         for (const deviceId of held) {
           deviceIds.add(deviceId);
         }
@@ -1410,7 +1565,14 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       for (const result of failed) {
         logWarn(`player-one-auth: ending user ${userId}'s sign-ins failed: ${describeError(result.reason)}`);
       }
-      const told = await this.tellDeviceAccessEnded({ userId, reason, deviceIds: [...deviceIds], keptDeviceId });
+      const told = await this.tellDeviceAccessEnded({
+        userId,
+        reason,
+        deviceIds: [...deviceIds],
+        keptDeviceId,
+        singleUser:
+          !this.platformSignIn && this.users.size <= 1 && !this.rosterStoreHeld && this.carriedRecords.length === 0,
+      });
       return told && failed.length === 0;
     };
     this.userSignInEndings.set(userId, { atMs: this.now(), done: finish() });
@@ -1645,11 +1807,26 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   }
 
   async isDeviceRevoked(deviceId: string): Promise<boolean> {
-    try {
-      return await isDeviceRevoked(deviceId, this.deviceBootstrapBaseDir);
-    } catch {
-      return false;
-    }
+    return await isDeviceRevoked(deviceId, this.deviceBootstrapBaseDir);
+  }
+
+  private bootDeviceRevokedChecker(): (deviceId: string) => Promise<boolean> {
+    let failed = false;
+    return async (deviceId) => {
+      if (failed) {
+        return true;
+      }
+      try {
+        return await this.isDeviceRevoked(deviceId);
+      } catch (error) {
+        failed = true;
+        logWarn(`player-one-auth: devices/revoked.json could not be read: ${describeError(error)}`);
+        if (!this.deviceBootstrapBaseDir) {
+          markStartupDegraded({ code: "CREDENTIAL_UNRESOLVED", message: "devices/revoked.json could not be read" });
+        }
+        return true;
+      }
+    };
   }
 
   getDeviceIdForToken(token: string): string | null {
@@ -1796,7 +1973,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
   async issueBootstrapToken(
     role: GatewayRole = DEFAULT_PLAYER_ONE_AUTH_BOOTSTRAP_ROLE,
     deviceId?: string,
-    person?: { userId: string; grantedAtMs?: number },
+    person?: { userId: string; grantedAtMs?: number; signInMethod?: DeviceSignInMethod },
   ): Promise<string | null> {
     const profile = PLAYER_ONE_AUTH_BOOTSTRAP_PROFILES[role];
     if (!profile || (person && !this.signInStands(person.userId, person.grantedAtMs))) {
@@ -1809,6 +1986,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         scopes: profile.scopes,
         ...(deviceId ? { deviceId } : {}),
         ...(person ? { userId: person.userId } : {}),
+        ...(person?.signInMethod ? { signInMethod: person.signInMethod } : {}),
       });
       const token = typeof issued === "string" ? issued : issued?.token;
       return typeof token === "string" && token.trim().length > 0 ? token : null;
@@ -1890,6 +2068,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     userId: string;
     deviceId: string;
     deviceBound?: boolean;
+    signInMethod?: DeviceSignInMethod;
     grantedAtMs?: number;
   }): Promise<string | null> {
     const user = this.users.get(params.userId);
@@ -1902,6 +2081,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         userId: user.id,
         deviceId,
         ...(params.deviceBound ? { deviceBound: true } : {}),
+        ...(params.signInMethod ? { signInMethod: params.signInMethod } : {}),
         baseDir: this.deviceBootstrapBaseDir,
         now: this.now,
       });
@@ -1928,6 +2108,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         user: publicUser(user),
         deviceId: found.deviceId,
         ...(found.deviceBound ? { boundDeviceId: found.deviceId } : {}),
+        signInMethod: found.signInMethod ?? "unknown",
         presentedAtMs,
       };
     } catch {
@@ -2219,24 +2400,37 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     }
     // The platform half, read before the sessions are honored: a platform
     // user's roster entry is rebuilt from it, so the loop below finds the user
-    // a platform-backed session names. Unreadable means no platform sessions,
-    // which the loop then refuses one by one.
-    let platformLoaded: LoadedPlatformSessions = { sessions: {}, dropped: false };
+    // a platform-backed session names. When the platform session store or its
+    // backing Vault is unavailable, hold the persisted session files intact
+    // rather than wiping active sessions on disk.
+    let platformLoaded: LoadedPlatformSessions = { sessions: {}, dropped: false, migratedLegacy: false };
+    let platformLoadFailed = false;
     let refused = loaded.dropped;
     try {
       platformLoaded = await loadPlatformSessions(this.deviceBootstrapBaseDir);
     } catch (error) {
-      logWarn(`player-one-auth: platform session store could not be read: ${describeError(error)}`);
+      platformLoadFailed = true;
+      this.platformSessionStoreHeld = true;
+      logWarn(
+        `player-one-auth: platform session store could not be read, holding persisted sessions intact until recovery: ${describeError(error)}`,
+      );
+      if (!this.deviceBootstrapBaseDir) {
+        markStartupDegraded({
+          code: "CREDENTIAL_UNRESOLVED",
+          message: "Platform sign-in session store could not be read while Vault is unavailable",
+        });
+      }
     }
     const platformSessions: PlatformSessionStateFile = platformLoaded.sessions;
-    refused ||= platformLoaded.dropped;
+    refused ||= platformLoaded.dropped || platformLoaded.migratedLegacy;
     // The file is in use from here on when it held anything, well formed or
     // not: a file of nothing but malformed records is rewritten empty by the
     // write below, rather than left holding whatever token-shaped text it had.
-    if (Object.keys(platformSessions).length > 0 || platformLoaded.dropped) {
+    if (Object.keys(platformSessions).length > 0 || platformLoaded.dropped || platformLoaded.migratedLegacy) {
       this.platformStoreInUse = true;
     }
     const platformDigestsKept = new Set<string>();
+    const checkRevoked = this.bootDeviceRevokedChecker();
 
     for (const [digest, record] of Object.entries(loaded.sessions)) {
       const platformRecord = platformSessions[digest];
@@ -2245,7 +2439,9 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       }
       const user = this.users.get(record.userId);
       if (!user) {
-        refused = true;
+        if (!platformLoadFailed) {
+          refused = true;
+        }
         continue;
       }
       // A platform-backed session is only as good as its platform half. One
@@ -2253,7 +2449,9 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       // rule while the gateway was down is refused outright.
       const platform = platformRecord && platformRecord.user.id === record.userId ? platformRecord.platform : null;
       if (user.password === null && !platform) {
-        refused = true;
+        if (!platformLoadFailed) {
+          refused = true;
+        }
         continue;
       }
       // A platform half never stands on a password account: the same rule
@@ -2272,7 +2470,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         continue;
       }
       if (record.deviceId) {
-        if (await this.isDeviceRevoked(record.deviceId)) {
+        if (await checkRevoked(record.deviceId)) {
           refused = true;
           continue;
         }
@@ -2313,12 +2511,130 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       }
     }
 
-    // Only when this process honours less than the file holds. A boot that
-    // agrees with the store leaves it alone; one that refused something writes
-    // back what it kept, so the refusal is durable rather than repeated at
-    // every start.
+    if (platformLoadFailed) {
+      return;
+    }
+
+    if (platformLoaded.migratedLegacy) {
+      this.platformSessionMigrationPending = true;
+    }
+
+    // Only when this process honours less than the file holds, or when legacy
+    // plaintext platform session records were migrated into Vault custody.
     if (refused) {
       this.persistSessions();
+      if (platformLoaded.migratedLegacy) {
+        await this.whenSessionsPersisted();
+        if (this.platformSessionMigrationPending) {
+          logWarn(
+            "player-one-auth: legacy platform session migration into Vault could not complete at boot and will retry when Vault unlocks",
+          );
+          if (!this.deviceBootstrapBaseDir) {
+            markStartupDegraded({
+              code: "CREDENTIAL_UNRESOLVED",
+              message: "Platform sign-in session token migration into Vault deferred while Vault is unavailable",
+            });
+          }
+        }
+      }
+    }
+  }
+
+  async retryPlatformSessionCustodyOnVaultUnlock(): Promise<void> {
+    if (this.platformSessionStoreHeld) {
+      const nowMs = this.now();
+      let loaded: { sessions: AuthSessionStateFile; dropped: boolean };
+      let platformLoaded: LoadedPlatformSessions;
+      try {
+        loaded = await loadAuthSessions(this.deviceBootstrapBaseDir, nowMs);
+        platformLoaded = await loadPlatformSessions(this.deviceBootstrapBaseDir);
+      } catch (error) {
+        logWarn(`player-one-auth: platform session store recovery after Vault unlock failed: ${describeError(error)}`);
+        return;
+      }
+      const platformSessions = platformLoaded.sessions;
+      if (Object.keys(platformSessions).length > 0 || platformLoaded.dropped || platformLoaded.migratedLegacy) {
+        this.platformStoreInUse = true;
+      }
+      let needsPersist =
+        loaded.dropped || platformLoaded.dropped || platformLoaded.migratedLegacy || this.tokens.size > 0;
+      const platformDigestsKept = new Set<string>();
+      const checkRevoked = this.bootDeviceRevokedChecker();
+      for (const [digest, record] of Object.entries(loaded.sessions)) {
+        if (this.tokens.has(digest)) {
+          if (this.tokens.get(digest)?.platform) {
+            platformDigestsKept.add(digest);
+          }
+          continue;
+        }
+        if (this.userSignInEndings.has(record.userId)) {
+          needsPersist = true;
+          continue;
+        }
+        const platformRecord = platformSessions[digest];
+        if (!platformRecord || platformRecord.user.id !== record.userId) {
+          needsPersist = true;
+          continue;
+        }
+        if (!this.users.has(record.userId)) {
+          this.rosterPlatformUser(platformRecord.user);
+        }
+        const user = this.users.get(record.userId);
+        if (!user || user.password !== null) {
+          needsPersist = true;
+          continue;
+        }
+        if (nowMs > platformRecord.platform.confirmedAtMs + PLAYER_ONE_PLATFORM_SESSION_GRACE_MS) {
+          needsPersist = true;
+          continue;
+        }
+        if (record.deviceId) {
+          if (await checkRevoked(record.deviceId)) {
+            needsPersist = true;
+            continue;
+          }
+          const heldDigest = this.deviceTokens.get(record.deviceId);
+          const held = heldDigest ? this.tokens.get(heldDigest) : undefined;
+          if (held && held.expiresAtMs >= record.expiresAtMs) {
+            needsPersist = true;
+            continue;
+          }
+          if (heldDigest) {
+            this.tokens.delete(heldDigest);
+            platformDigestsKept.delete(heldDigest);
+            needsPersist = true;
+          }
+          this.deviceTokens.set(record.deviceId, digest);
+        }
+        this.tokens.set(digest, {
+          user,
+          expiresAtMs: record.expiresAtMs,
+          deviceId: record.deviceId,
+          platform: platformRecord.platform,
+        });
+        platformDigestsKept.add(digest);
+      }
+      for (const digest of Object.keys(platformSessions)) {
+        if (!platformDigestsKept.has(digest)) {
+          needsPersist = true;
+          break;
+        }
+      }
+      this.platformSessionStoreHeld = false;
+      this.platformSessionStoreHeldWarned = false;
+      if (platformLoaded.migratedLegacy) {
+        this.platformSessionMigrationPending = true;
+      }
+      if (needsPersist) {
+        this.persistSessions();
+        await this.whenSessionsPersisted();
+      }
+      return;
+    }
+
+    if (this.platformSessionMigrationPending || this.platformSessionPrunePending) {
+      this.persistSessions();
+      await this.whenSessionsPersisted();
     }
   }
 
@@ -2352,11 +2668,27 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         if (rosterSnapshot) {
           await this.writeRoster(rosterSnapshot);
         }
+        if (this.platformSessionStoreHeld) {
+          if (!this.platformSessionStoreHeldWarned) {
+            this.platformSessionStoreHeldWarned = true;
+            logWarn(
+              "player-one-auth: persisted sessions are held intact while the platform session store is unavailable",
+            );
+          }
+          return;
+        }
         await saveAuthSessions(snapshot, this.deviceBootstrapBaseDir);
         // Same chain, written after the mirror: a session the mirror does not
         // hold has no platform half to be found at the next boot.
         if (platformSnapshot) {
-          await savePlatformSessions(platformSnapshot, this.deviceBootstrapBaseDir);
+          try {
+            await savePlatformSessions(platformSnapshot, this.deviceBootstrapBaseDir);
+            this.platformSessionMigrationPending = false;
+            this.platformSessionPrunePending = false;
+          } catch (error) {
+            this.platformSessionPrunePending = true;
+            throw error;
+          }
         }
         this.sessionStoreBroken = false;
       })

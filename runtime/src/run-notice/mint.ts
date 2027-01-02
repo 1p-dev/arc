@@ -55,7 +55,7 @@ export function sessionNoticeTarget(endpoint: Pick<WebhookEndpoint, "kind" | "ta
  */
 export function sessionNoticeProvenance(
   endpoint: Pick<WebhookEndpoint, "kind" | "target">,
-): { originRecorded: boolean; origin?: MessageOrigin } & ScheduledJobsStamp {
+): { originRecorded: boolean; origin?: MessageOrigin; ownerAuthorityWithheld?: true } & ScheduledJobsStamp {
   if (endpoint.kind !== SESSION_NOTICE_KIND || !endpoint.target) {
     return { originRecorded: false };
   }
@@ -65,6 +65,7 @@ export function sessionNoticeProvenance(
   return {
     originRecorded,
     ...(origin ? { origin } : {}),
+    ...(endpoint.target.ownerAuthorityWithheld === true ? { ownerAuthorityWithheld: true as const } : {}),
     ...jobs,
   };
 }
@@ -76,6 +77,7 @@ export function mintRunNoticeUrl(
     minutes?: number;
     originRecorded?: boolean;
     origin?: MessageOrigin;
+    ownerAuthorityWithheld?: true;
     scheduledJobs?: readonly string[];
     scheduledJobMakers?: ScheduledJobMakers;
   },
@@ -105,6 +107,7 @@ export function mintRunNoticeUrl(
       sessionKey: params.sessionKey,
       ...(params.originRecorded ? { originRecorded: true } : {}),
       ...(params.origin ? { origin: params.origin } : {}),
+      ...(params.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
       ...(params.scheduledJobs?.length ? { scheduledJobs: [...params.scheduledJobs] } : {}),
       ...(params.scheduledJobMakers ? { scheduledJobMakers: params.scheduledJobMakers } : {}),
     },

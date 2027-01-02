@@ -354,7 +354,9 @@ fold_expected_env_names() {
 }
 
 EFFECTIVE_HTTP_PORT="${ENV_HTTP_PORT:-${HTTP_PORT:-8080}}"
-BASE_URL="${1:-${BASE_URL:-http://localhost:${EFFECTIVE_HTTP_PORT}}}"
+SMOKE_HOST="localhost"
+[[ "${ARC_IN_CONTAINER:-0}" == "1" ]] && SMOKE_HOST="host.docker.internal"
+BASE_URL="${1:-${BASE_URL:-http://${SMOKE_HOST}:${EFFECTIVE_HTTP_PORT}}}"
 BASE_URL="${BASE_URL%/}"
 TIMEOUT_S="${SMOKE_TIMEOUT_S:-180}"
 CHECK_DOCKER="${SMOKE_CHECK_DOCKER:-1}"
@@ -469,7 +471,7 @@ function unquote(v,   n, i, ch, nx, hex, out) {
       else if (nx == "b" || nx == "f") continue
       else if (nx == "u" && i + 4 < n) {
         hex = substr(v, i + 1, 4)
-        if (hex ~ /^[0-9a-fA-F]{4}$/) {
+        if (hex ~ /^[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]$/) {
           i += 4
           if (hex ~ /^00[01][0-9a-fA-F]$/ || hex ~ /^007[fF]$/) continue
           out = out "\\u" hex
@@ -629,8 +631,10 @@ for route in "/api/auth/status" "/mcp"; do
 done
 
 # 4. Verify Traefik's insecure dashboard is not exposed on port 8081 by default.
-if curl -sS --max-time 2 "http://127.0.0.1:8081/api/rawdata" >/dev/null 2>&1; then
-  fail "Traefik insecure dashboard appears reachable on 127.0.0.1:8081"
+DASH_HOST="127.0.0.1"
+[[ "${ARC_IN_CONTAINER:-0}" == "1" ]] && DASH_HOST="host.docker.internal"
+if curl -sS --max-time 2 "http://${DASH_HOST}:8081/api/rawdata" >/dev/null 2>&1; then
+  fail "Traefik insecure dashboard appears reachable on ${DASH_HOST}:8081"
 else
   ok "Traefik insecure dashboard is not exposed on 8081"
 fi
@@ -740,6 +744,24 @@ if [[ "$CHECK_DOCKER" == "1" ]]; then
           ok "Voice bot reachable through proxy at /voice-bot/health (HTTP 200)"
         else
           fail "Voice bot /voice-bot/health returned HTTP $vb_code"
+        fi
+      fi
+
+      # Warn when an existing voice-bot container is stopped or not on ARC_VERSION.
+      vb_custom_img="${PLAYER_ONE_VOICE_BOT_IMAGE:-$(read_env_value "$SCRIPT_DIR/.env" "PLAYER_ONE_VOICE_BOT_IMAGE" 2>/dev/null || true)}"
+      vb_cid=""
+      [[ -n "$vb_custom_img" ]] || vb_cid="$(run_compose -f "$SCRIPT_DIR/docker-compose.yml" --profile voice-bot ps -a -q voice-bot 2>/dev/null | head -n 1 || true)"
+      if [[ -n "$vb_cid" ]]; then
+        vb_info="$(run_docker inspect -f '{{.State.Status}} {{.Config.Image}}' "$vb_cid" 2>/dev/null || true)"
+        read -r vb_status vb_image <<< "$vb_info"
+        vb_img="${vb_image%%@*}"
+        arc_ver="$(read_env_value "$SCRIPT_DIR/.env" "ARC_VERSION" 2>/dev/null || true)"
+        arc_ver="${arc_ver#v}"
+        vb_fix="Run 'docker compose --profile voice-bot pull voice-bot' then 'docker compose --profile voice-bot up -d voice-bot'."
+        if [[ -n "$vb_status" && "$vb_status" != "running" ]]; then
+          warn "Voice bot container is ${vb_status}. ${vb_fix}"
+        elif [[ -n "$vb_status" && -n "$arc_ver" && "$vb_img" != *:"$arc_ver" && "$vb_img" != *:v"$arc_ver" ]]; then
+          warn "Voice bot runs ${vb_image:-unknown} instead of ARC_VERSION (${arc_ver}). ${vb_fix}"
         fi
       fi
 

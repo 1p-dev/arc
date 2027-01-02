@@ -44,8 +44,8 @@ import { buildSystemEntryMessage } from "../sessions/system-entry.js";
  * identifiers (`sanitizeToolCallInputs`). Its input goes in its arguments and
  * what it reported is its result, as the harness gave them (capped, secret
  * bounded: `acp/harness-client/events.ts`). Everything the harness wrote is
- * masked of every stored secret and the session's own credentials, then of
- * secret shapes, and only then capped (`storedSecrets`,
+ * masked of the exact values of every stored secret and the session's own
+ * credentials, and only then capped (`storedSecrets`,
  * `agents/tool-result-mask/harness-text.ts`) before it is written or sent: a
  * step's title, input and result, and its reply and thinking, which stream
  * with a tail held back so a value split across chunks never goes out
@@ -70,7 +70,7 @@ export type AcpTurnTranscriptSink = {
   subagentSessionKey?: (childSessionId: string) => string | undefined;
   /**
    * The exact values masked out of the steps' titles, inputs and results (`agents/tool-result-mask/harness-secrets.ts`),
-   * read at each step; known secret shapes are masked whatever it gives.
+   * read at each step. Nothing else is masked.
    */
   storedSecrets?: () => readonly string[];
   /**
@@ -297,7 +297,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       return;
     }
     // The input often comes with the call and the output with its end; either may come in any update.
-    // Masked, exact values first and then shapes, and only then capped (`harness-text.ts`).
+    // Masked of exact stored values, and only then capped (`harness-text.ts`).
     if (event.input) {
       tool.input = scrubAndCapHarnessStepInput(event.input, values(), HARNESS_STEP_INPUT_MAX_CHARS);
     }

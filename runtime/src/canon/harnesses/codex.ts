@@ -86,6 +86,7 @@ export const CODEX_HARNESS = {
   home: ".codex",
   login: { kind: "canonical-oauth", stateFolder: "codex", credentialFile: "auth.json" },
   provider: "openai-codex",
+  fallbackProvider: "openai",
   routingProfile: "codex",
   // No `sessionId`: held to its account by its key alone (Frank, 24 Nov 2026, 00:28). Its thread id
   // (`prompt_cache_key`, `session-id`) holds across a resume, compaction and `spawn_agent`, but each title call is a new

@@ -66,11 +66,16 @@ describe("a phone signed in to the platform", () => {
     const chatWs = await socket();
     const chat = await connectPhone(chatWs, "platform-phone", { platformToken: "token-1" });
     expect(chat.ok, chat.error?.message).toBe(true);
-    const hello = chat.payload as { auth?: { deviceToken?: string }; features: { methods: string[] } };
+    const hello = chat.payload as {
+      auth?: { deviceToken?: string };
+      features: { methods: string[]; capabilities?: string[] };
+    };
     // An operator token for the HTTP routes the phone uses; it opens no connection here (below).
     const operatorToken = hello.auth?.deviceToken; // secret-scan-ok: read off the test's own hello
     expect(operatorToken).toBeTruthy();
     expect(hello.features.methods).toContain("auth.renew");
+    expect(hello.features.capabilities).toContain("workspace.files.upload.baseHash");
+    expect(hello.features.capabilities).toContain("chat.avatar.initials");
 
     const node = await connectPhone(await socket(), "platform-phone", { platformToken: "token-1" }, "node");
     expect(node.ok, node.error?.message).toBe(true);
@@ -81,6 +86,7 @@ describe("a phone signed in to the platform", () => {
       .toEqual({ deviceId: "platform-device-1", subject: "person-1" });
     const record = await getPairedDevice(deviceId);
     expect(record?.roles?.toSorted()).toEqual(["node", "operator"]);
+    expect(record?.signInMethod).toBe("platform-token");
     // The person, the way the web sign-in keys them: on `sub`, with the role from `app_role`.
     expect(peekProcessPlayerOneAuthService()?.getUser("person-1")).toMatchObject({
       id: "person-1",

@@ -142,6 +142,7 @@ export type SearchQueryResult = {
   estimatedTotalHits?: number;
   offset?: number;
   limit?: number;
+  partial?: boolean;
 };
 
 type PendingSessionReindex = {
@@ -849,7 +850,7 @@ export function clearLastGoodSearchIndexerStatusForTests(): void {
   lastGoodStatusSlot().value = null;
 }
 
-export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResult> {
+export async function getSearchIndexerStatus(options?: { signal?: AbortSignal }): Promise<SearchIndexerStatusResult> {
   const config = resolveConfig();
   if (!config.url) {
     return {
@@ -867,6 +868,7 @@ export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResul
       config.apiKey,
       "GET",
       READ_REQUEST_TIMEOUT_MS,
+      options?.signal,
     );
     const reading: SearchIndexerStatusResult = {
       configured: true,
@@ -883,6 +885,9 @@ export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResul
     lastGoodStatusSlot().value = reading.ok ? { reading, at: Date.now() } : null;
     return reading;
   } catch (error) {
+    if (options?.signal?.aborted) {
+      return { configured: true, ok: false, url: config.url, error: "aborted", probe: "error" };
+    }
     const message = error instanceof Error ? error.message : String(error);
     if (!message.startsWith("search_indexer_timeout:")) {
       // A refusal, a reset, a bad address: the indexer itself answered, so it is
@@ -947,8 +952,8 @@ export async function triggerSearchIndexerFullReindex(): Promise<SearchIndexerRe
   };
 }
 
-/** Gate options for querySearchIndex: timeoutMs (post-admission deadline) + admitWithinMs (queue-wait bound). */
-export type SearchIndexGateOptions = GateRunOptions;
+/** Gate options for querySearchIndex: timeoutMs (post-admission deadline), admitWithinMs (queue-wait bound), and acceptPartial (opt in to first-pass hits when pass 2 timed out). */
+export type SearchIndexGateOptions = GateRunOptions & { acceptPartial?: boolean };
 
 export async function querySearchIndex(
   params: SearchQueryParams,
@@ -1021,6 +1026,9 @@ export async function querySearchIndex(
     }
     return await requestJson<SearchQueryResult>(endpoint, undefined, config.apiKey, "GET", transportMs, signal);
   });
+  if (payload?.partial === true && !opts?.acceptPartial) {
+    throw new Error('search_indexer_http_504:{"ok":false,"error":"search_timeout"}');
+  }
   return {
     hits: Array.isArray(payload?.hits) ? payload.hits : [],
     ...(Array.isArray(payload?.vectorHits) ? { vectorHits: payload.vectorHits } : {}),
@@ -1029,6 +1037,7 @@ export async function querySearchIndex(
     estimatedTotalHits: typeof payload?.estimatedTotalHits === "number" ? payload.estimatedTotalHits : undefined,
     offset: typeof payload?.offset === "number" ? payload.offset : undefined,
     limit: typeof payload?.limit === "number" ? payload.limit : undefined,
+    ...(payload?.partial === true ? { partial: true } : {}),
   };
 }
 

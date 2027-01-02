@@ -14,12 +14,14 @@ import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
+import { readFileCached } from "../../infra/file-cache.js";
 import type { SidekickLineEntry } from "../../infra/sidekick-session-lines.js";
 import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safeguard.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { buildOpenTabsContext } from "../../panels/context.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { buildComponentVersionsSection } from "../../platform/component-versions.js";
+import { ONBOARDING_SESSION_KEY } from "../../platform/onboarding-constants.js";
 import { renderHostRuleBlocks } from "../../plugins/operator-extensions/host-rules.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import type { PlayerOnePluginApi, PluginHookBeforePromptBuildResult } from "../../plugins/types.js";
@@ -56,10 +58,13 @@ import { buildFlowEditorDirective, isFlowEditorSession } from "../session-direct
 import { buildForgeSessionDirective, isForgeSession } from "../session-directives/forge.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
 import { buildTrustedContactContext } from "../team-chat/trusted-contact.js";
+import { readSettingsUnreadableWarning } from "../tools/policy/allowlist.js";
 import { consumeNotFoundWarning } from "../tools/policy/failure-loop-tracker.js";
+import { operatorLastGoodAllowlistOptions } from "../tools/policy/operator-last-good-turn.js";
 import { resolveToolVisibility } from "../tools/policy/turn-visibility.js";
 import { isOrchestrationAgent } from "../tools/registry/tool-schemas.js";
 import { readHeldRunTurnUseContext, readRunTurnOrigin } from "../turn-origin.js";
+import { WORKSPACE_BOOTSTRAP_FILENAME } from "../workspace-bootstrap-file.js";
 import { buildBootstrapBlock } from "./bootstrap-section.js";
 import { DISK_SAFEGUARD_SKILL, buildDiskSafeguardDirective } from "./disk-safeguard-section.js";
 // Moved out of `plugin/src/hooks/prompt-builder.ts` by plugin-migration chunk 22, body verbatim:
@@ -81,6 +86,7 @@ import { buildJobContext } from "./job-context.js";
 import { renderLegacyPreloadDirective } from "./legacy-preload-directive.js";
 import { buildOnboardingGreetingPrompt, isOnboardingGreetingPromptTurn } from "./onboarding-greeting-prompt.js";
 import {
+  buildOperatorNotificationModeLine,
   buildOperatorPromptBlock,
   buildOperatorTimeZoneLine,
   isUnconfirmedPinHoldingSession,
@@ -266,6 +272,14 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     });
 
     const sandboxed = isAgentJailed(agentId, { sessionKey });
+    const allowlistTurn =
+      ctx.senderIsOwner === true && typeof ctx.runId === "string"
+        ? { sessionKey, senderIsOwner: true, runId: ctx.runId }
+        : undefined;
+    const settingsUnreadableWarning = readSettingsUnreadableWarning(
+      agentId,
+      operatorLastGoodAllowlistOptions(agentId, allowlistTurn),
+    );
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
     // Large attachments: if a big/archive upload recently landed in this
@@ -464,7 +478,9 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       // cached base (#867; the tail's rule is spelled out below). So do the
       // open operator questions, which come and go with each question, and
       // the open todo count, which moves as items close.
-      const rulesTail = [openTodosLine, diskSafeguardDirective, diskSafeguardSkillPrompt].filter(Boolean).join("\n\n");
+      const rulesTail = [settingsUnreadableWarning, openTodosLine, diskSafeguardDirective, diskSafeguardSkillPrompt]
+        .filter(Boolean)
+        .join("\n\n");
       const quotedTail = [openOperatorQuestionsSection, heldOperatorQuestionsSection].filter(Boolean).join("\n\n");
       return {
         systemPrompt: joinPromptSections([hostRulesRun, updateGateDirective, customBase]),
@@ -531,7 +547,14 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // session map but have no observable effect until the patch ships.
     // Jailed agents have no tools_load, so hinting discoverable tools at them
     // is noise -- pass isSandbox so the sandbox branch (hinted: []) applies.
-    const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, sandboxed);
+    const toolsVisibility = resolveToolVisibility(
+      promptConfig,
+      agentId,
+      sessionKey,
+      sandboxed,
+      runtimeConfig,
+      allowlistTurn,
+    );
 
     // The Sidekick lines this chat has not been told yet: written into its
     // transcript ahead of the turn by the runner, only for a chat the
@@ -639,13 +662,26 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       promptBlocks.operatorCard && !holdingPinUnconfirmed
         ? buildOperatorPromptBlock(operatorFactsWithheld ? "name-only" : "notes")
         : "";
+    // The operator's notification mode changes between turns (switches and timed
+    // expiry), so it rides the change-only model tail rather than `operatorBlock`,
+    // under the exact same readers (`withholdsOperatorFacts`, `operatorCard`).
+    const operatorNotificationModeLine =
+      promptBlocks.operatorCard && !holdingPinUnconfirmed ? buildOperatorNotificationModeLine(operatorFactsTurn) : "";
+
+    // Until first-run setup is saved, both names can change between turns, so they ride
+    // the tail and the cached prompt stays; once BOOTSTRAP.md is gone they stand in the prompt again.
+    const firstRunIdentityOnTail =
+      sessionKey === ONBOARDING_SESSION_KEY &&
+      isDefaultAgent &&
+      !sandboxed &&
+      (await readFileCached(nodePath.join(workspaceDir, WORKSPACE_BOOTSTRAP_FILENAME))) !== null;
 
     const tBootstrap = Date.now();
     const bootstrapBlock = await buildBootstrapBlock({
       promptConfig,
       workspaceDir,
       rendersHierarchy,
-      operatorBlock,
+      operatorBlock: firstRunIdentityOnTail ? "" : operatorBlock,
       omitMemoryFile: memoryNotesWithheld,
       // Never for a sandboxed agent, another agent that has a BOOTSTRAP.md, or
       // a turn somebody other than the operator started: `onboarding_complete`
@@ -682,6 +718,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       agentId: agentEntry?.id ?? agentId,
       card: readAgentCardName(agentEntry?.id ?? agentId),
     });
+    const runtimeNameField = `name=\`${runtimeFooterAgentName(agentFriendlyName)}\``;
     const runtimeFooter = (() => {
       // `promptSource` is the coarse bucket (webchat / voice / subagent / channel / unknown).
       // `channel` is the specific transport when we can derive it (telegram, slack,
@@ -689,7 +726,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       const channel = gatewayChannel ?? promptSource;
       // No host time zone here: the host's zone is where the machine runs, not
       // where the operator is. The operator's zone line follows, when known.
-      const footer = `## Runtime\nname=\`${runtimeFooterAgentName(agentFriendlyName)}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${promptSource}\` | channel=\`${channel}\``;
+      const footer = `## Runtime\n${firstRunIdentityOnTail ? "" : `${runtimeNameField} | `}agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${promptSource}\` | channel=\`${channel}\``;
       return operatorTimeZoneLine ? `${footer}\n${operatorTimeZoneLine}` : footer;
     })();
 
@@ -779,6 +816,8 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
         openTabsContext,
         sharedContext,
         jobContextText,
+        firstRunIdentityOnTail ? operatorBlock : "",
+        firstRunIdentityOnTail ? `## Runtime\n${runtimeNameField}` : "",
         // The interrupts last. UPLOADED_FILES tells the agent to load the
         // attachment skill: force-loading it moved the cached prompt.
         pendingFlowAsksSection,
@@ -789,8 +828,10 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
         .filter(Boolean)
         .join("\n\n");
       const rules = [
+        settingsUnreadableWarning,
         componentVersionsSection,
         conversationModeContext,
+        operatorNotificationModeLine,
         hostedTurnContext,
         openTodosLine,
         // The disk safeguard's directive and the skill it names, and the

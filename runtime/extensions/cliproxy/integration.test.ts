@@ -184,7 +184,7 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
       expectedKey: "cpa-key-remote", // secret-scan-ok: test fixture
       enableGeminiV1Beta: false,
       models: [
-        { id: "claude-sonnet-5-5", owned_by: "anthropic" },
+        { id: "claude-sonnet-5-6", owned_by: "anthropic" },
         { id: "gemini-4-neon", owned_by: "google" },
       ],
     });
@@ -337,7 +337,7 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
     expect(getDiscoveredModelMetadata("cliproxy", "local-llama-8b")?.mappingStatus).toBe("unmapped");
 
     // Server B dropped /v1beta -> Gemini degrades cleanly to openai-completions on Server B's origin.
-    expect(modelsB.find((m) => m.id === "claude-sonnet-5-5")).toMatchObject({
+    expect(modelsB.find((m) => m.id === "claude-sonnet-5-6")).toMatchObject({
       api: "anthropic-messages",
       baseUrl: serverB.baseUrl,
     });
@@ -345,15 +345,15 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
       api: "openai-completions",
       baseUrl: `${serverB.baseUrl}/v1`,
     });
-    expect(getDiscoveredModelMetadata("cliproxy-remote", "claude-sonnet-5-5")?.costMode).toBe("canonical");
-    expect(getDiscoveredModelMetadata("cliproxy-remote", "claude-sonnet-5-5")?.costUnknown).toBe(false);
+    expect(getDiscoveredModelMetadata("cliproxy-remote", "claude-sonnet-5-6")?.costMode).toBe("canonical");
+    expect(getDiscoveredModelMetadata("cliproxy-remote", "claude-sonnet-5-6")?.costUnknown).toBe(false);
 
     // 3. Canonical prompt cache controls work on real upstream provider models.
     expect(appliesAnthropicNativeCacheControl("anthropic", "claude-opus-5-5")).toBe(true);
     expect(
       resolvePromptCacheLifetime({
         provider: "anthropic",
-        modelId: "claude-sonnet-5-5",
+        modelId: "claude-sonnet-5-6",
         api: "anthropic-messages",
         requestParams: { cacheRetention: "long" },
       }),
@@ -407,14 +407,14 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
       anthropicAgent,
       {},
       "cliproxy-remote",
-      "claude-sonnet-5-5",
+      "claude-sonnet-5-6",
       undefined,
       undefined,
       "agent-1",
     );
     anthropicAgent.streamFn(
       {
-        id: "claude-sonnet-5-5",
+        id: "claude-sonnet-5-6",
         api: "anthropic-messages",
         provider: "cliproxy-remote",
         baseUrl: serverB.baseUrl,

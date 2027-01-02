@@ -520,6 +520,11 @@ describe("the refresh on the maintenance scheduler", () => {
   });
 
   it("joins a check already running instead of starting a second, and holds the queue until it ends", async () => {
+    site.publish(sourcesAt(bundledCatalogue().revision));
+    await expect(checkForCatalogueUpdate(deps(), log)).resolves.toEqual({
+      outcome: "unchanged",
+      revision: bundledCatalogue().revision,
+    });
     const requests: string[] = [];
     let answer = () => {};
     const slow: typeof fetch = async (input) => {

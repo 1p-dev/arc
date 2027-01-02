@@ -19,6 +19,9 @@ describe("isRuntimeLocationEnvVarName", () => {
     "PLAYER_ONE_TTS_PREFS",
     "PLAYER_ONE_UPDATE_PACKAGE_SPEC",
     "PLAYER_ONE_LOAD_SHELL_ENV",
+    // Kept to the host.
+    "PLAYER_ONE_SOFTWARE_ACCESS",
+    "player_one_software_access",
     "BUN_INSTALL",
     "CLOUDSDK_PYTHON",
     "PLAYER_ONE_SOME_FUTURE_LAUNCHER",

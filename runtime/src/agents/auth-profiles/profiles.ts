@@ -1,5 +1,6 @@
 import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
+import type { ProviderAccountIdentity } from "../../canon/profile-identity.js";
 import { type Deadline, deadlineSignal } from "../../infra/timeout.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
@@ -15,10 +16,11 @@ import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.
 import type { RemovedAccountCause } from "../routing/removed-accounts.js";
 import type { YesSource } from "./account-yes.js";
 import {
+  accountOrganizationId,
   chooseOAuthProfileId,
   isRouterOwnedProfile,
   readStoredAccounts,
-  type OAuthAccountIdentity,
+  removedProfileTombstone,
   type StoredProviderAccount,
 } from "./accounts.js";
 import { isVirtualOrRouterDerivedProfile, virtualAccountProfilesOf } from "./adapter-sync.js";
@@ -350,14 +352,16 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
 }): Promise<UpsertOAuthAccountProfileResult> {
   const runtimeCredential = resolveInlineOAuthCredential(params.credential);
   const accountUpdate = accountUpdateForOAuthCredential(params.credential, params.account);
-  const identity: OAuthAccountIdentity | undefined = accountUpdate
+  const identity: ProviderAccountIdentity | undefined = accountUpdate
     ? {
         email: accountUpdate.email,
         accountId: accountUpdate.accountId,
         userId: accountUpdate.userId,
         accountUserId: accountUpdate.accountUserId,
+        organizationId: accountOrganizationId(accountUpdate),
       }
     : undefined;
+  const { readRemovedAccounts } = await import("../routing/removed-accounts.js");
   let selectedProfileId: string | undefined;
   let persistedCredential: OAuthCredential | undefined;
   let created = false;
@@ -371,6 +375,7 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
         account: identity,
         preferredProfileId: params.preferredProfileId,
         store,
+        removedProfileIds: new Set(readRemovedAccounts().keys()),
       });
       if (isRouterOwnedProfile(store, selectedProfileId)) {
         // chooseOAuthProfileId never picks one; refuse rather than overwrite a router's account.
@@ -1404,19 +1409,9 @@ export async function deleteAuthProfile(params: {
       }
       derivedRemoved = derived;
       if (credential.type === "oauth") {
-        const account = readStoredAccounts(store)[params.profileId];
-        const rawAccountId = (credential as { accountId?: unknown }).accountId;
-        const accountId = account?.accountId ?? (typeof rawAccountId === "string" ? rawAccountId : undefined);
-        const email = account?.email ?? credential.email;
         store.externalCliRemoved = {
           ...store.externalCliRemoved,
-          [params.profileId]: {
-            ...(accountId ? { accountId } : {}),
-            ...(account?.userId ? { userId: account.userId } : {}),
-            ...(account?.accountUserId ? { accountUserId: account.accountUserId } : {}),
-            ...(email ? { email } : {}),
-            removedAt: Date.now(),
-          },
+          [params.profileId]: removedProfileTombstone(store, params.profileId),
         };
       }
       deleted = {
@@ -1605,19 +1600,9 @@ export async function deleteAuthProfilesForProvider(params: {
           // Record the removal so the external CLI sync cannot resurrect the
           // same account from the host CLI's login (see externalCliRemoved).
           if (cred.type === "oauth") {
-            const accounts = readStoredAccounts(store)[profileId];
-            const credAccountId = (cred as { accountId?: unknown }).accountId;
-            const accountId = accounts?.accountId ?? (typeof credAccountId === "string" ? credAccountId : undefined);
-            const email = accounts?.email ?? cred.email;
             store.externalCliRemoved = {
               ...store.externalCliRemoved,
-              [profileId]: {
-                ...(accountId ? { accountId } : {}),
-                ...(accounts?.userId ? { userId: accounts.userId } : {}),
-                ...(accounts?.accountUserId ? { accountUserId: accounts.accountUserId } : {}),
-                ...(email ? { email } : {}),
-                removedAt: Date.now(),
-              },
+              [profileId]: removedProfileTombstone(store, profileId),
             };
           }
           if (derivedBefore.has(profileId)) {

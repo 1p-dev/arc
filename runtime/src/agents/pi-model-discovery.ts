@@ -272,11 +272,12 @@ export function resolveCuratedProviderGates(agentDir: string): {
 } {
   try {
     const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
-    const credentials = resolvePiCredentialMapFromStore(store); // secret-scan-ok: a typed runtime value, not a literal
+    // Connected, also while the router its accounts are behind is off: its models stay known, so a pick on one is kept.
+    const credentials = resolvePiCredentialMapFromStore(store, Date.now(), { keepSwitchedOffRouters: true }); // secret-scan-ok: a typed runtime value, not a literal
     // The models an account is served, where its provider says so per account (GitHub Copilot's plan).
     const servedModelsOf = (provider: string) =>
       isGitHubCopilotProvider(provider) ? copilotServedModels(store) : undefined;
-    const cloudOllamaCredential = credentials["cloud-ollama"]; // secret-scan-ok: credential object read, not a literal secret
+    const cloudOllamaCredential = resolvePiCredentialMapFromStore(store)["cloud-ollama"]; // secret-scan-ok: credential object read, not a literal secret
     const cloudOllamaKey = cloudOllamaCredential?.type === "api_key" ? cloudOllamaCredential.key.trim() : "";
     return {
       registerGoogle: Boolean(credentials.google) && isProviderExtensionInstalled("google"),

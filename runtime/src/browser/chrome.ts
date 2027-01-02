@@ -629,8 +629,10 @@ export async function launchPlayerOneChrome(
 
   // Wait for CDP to come up.
   let readyDeadline = Date.now() + CHROME_LAUNCH_READY_WINDOW_MS;
+  let answeredInLoop = false;
   while (Date.now() < readyDeadline) {
     if (await isChromeReachable(profile.cdpUrl)) {
+      answeredInLoop = true;
       break;
     }
     const scopeSpawnError = launched.scopeUnit ? launched.readSpawnError() : null;
@@ -662,7 +664,8 @@ export async function launchPlayerOneChrome(
 
   const { proc, diagnostics, scopeUnit } = launched;
 
-  if (!(await isChromeReachable(profile.cdpUrl))) {
+  // Only a loop that ran out of time is a failure; a browser that answered is not asked again.
+  if (!answeredInLoop) {
     // Read before the stop below changes the answer.
     const startupFailure = describeChromeStartupFailure({ proc, userDataDir, readyStartedAt });
     log.warn(`evt=browser.launch-failed profile="${profile.name}" port=${profile.cdpPort} ${startupFailure}`);

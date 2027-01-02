@@ -203,6 +203,7 @@ export async function dispatchRegistryEndpoint(
           sessionKey: noticeSession,
           result: read.result,
           ...(prov.originRecorded ? { originRecorded: true, ...narrowed } : {}),
+          ...(prov.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
         }),
       );
     } catch (err) {

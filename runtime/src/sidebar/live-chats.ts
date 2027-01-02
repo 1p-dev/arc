@@ -20,7 +20,7 @@ import { normalizeSessionKey } from "../sessions/session-key-utils.js";
  */
 export function listChatsAtWork(db: DatabaseSync = getPlayerOneDb(), nowMs: number = Date.now()): string[] {
   const acp = getAcpSessionManager();
-  // Messages kept back until an account's limit resets; delivered ones leave this table.
+  // Messages kept back until an account's limit resets or an outage ends (0 = no known reset).
   const parked = db
     .prepare(
       `SELECT DISTINCT session_key AS key

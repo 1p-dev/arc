@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../policy/local-resource-principal.js")>()),
   isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
+  isAgentJailedByItsOwnBlock: (agentId: string | null | undefined) => agentId === "jailbot",
 }));
 vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../a2a/conversation/hosted-turn.js")>()),
@@ -18,6 +19,7 @@ vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
     sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
 }));
 
+import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
@@ -39,13 +41,18 @@ import {
   isContactsChat,
   registerChannelChatOwnerCheck,
 } from "../tools/policy/inside-session.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 import { installAgentBootstrapHook } from "./bootstrap-hook.js";
 import { buildBootstrapBlock } from "./bootstrap-section.js";
 import {
+  buildOperatorNotificationModeLine,
   buildOperatorPromptBlock,
   buildOperatorTimeZoneLine,
+  isOpenChannelDm,
+  isOutsideOwnerViewTurn,
   isUnconfirmedPinHoldingSession,
   memoryNotesWithheldLine,
+  OPERATOR_NOTIFICATION_MODE_NONE,
   operatorLanguageForTurn,
   operatorTimeZoneForTurn,
   withholdsMemoryNotes,
@@ -68,9 +75,11 @@ beforeEach(() => {
   resetOperatorCardFactsForTests();
   resetOperatorChannelTargetCheckForTests();
   resetOperatorTimeZoneForTests();
+  resetRunTurnOriginsForTest();
 });
 
 afterEach(() => {
+  resetRunTurnOriginsForTest();
   resetOperatorCardFactsForTests();
   resetOperatorChannelTargetCheckForTests();
   resetOperatorTimeZoneForTests();
@@ -137,26 +146,155 @@ describe("buildOperatorPromptBlock", () => {
     expect(buildOperatorPromptBlock("name-only")).toBe("");
   });
 
-  it("includes one static Notification mode line in notes scope and withholds it from name-only scope (A7, N-09)", () => {
+  it("leaves Notification mode out of the cached operator prompt block so mode changes do not rewrite the system prompt", () => {
     registerOperatorCardFacts(() => ({
-      name: "Frank",
-      timezone: "Europe/Malta",
+      name: "Alex",
+      agentNotes: "- Keep answers short.",
+      timezone: "Europe/Berlin",
       language: "en",
       activeMode: {
         name: "Sleep",
-        setBy: "Mai",
+        setBy: "Assistant",
         endsAt: "2026-12-02T07:00:00.000Z",
       },
     }));
-    const notes = buildOperatorPromptBlock("notes");
-    expect(notes).toContain("Notification mode: Sleep (set by Mai, until 08:00).");
-    expect(buildOperatorPromptBlock("name-only")).toBe("## Operator\n\nThe operator of this instance is Frank.");
+    const sleepNotes = buildOperatorPromptBlock("notes");
+    expect(sleepNotes).toContain("Keep answers short.");
+    expect(sleepNotes).not.toContain("Notification mode:");
+    expect(buildOperatorPromptBlock("name-only")).toBe("## Operator\n\nThe operator of this instance is Alex.");
 
     registerOperatorCardFacts(() => ({
-      name: "Frank",
+      name: "Alex",
+      agentNotes: "- Keep answers short.",
+      timezone: "Europe/Berlin",
+      language: "en",
       activeMode: { name: "Current", setBy: "Existing routing" },
     }));
-    expect(buildOperatorPromptBlock("notes")).toContain("Notification mode: Current (set by Existing routing).");
+    expect(buildOperatorPromptBlock("notes")).toBe(sleepNotes);
+  });
+});
+
+describe("buildOperatorNotificationModeLine", () => {
+  it("renders nothing before the gateway registered the card", () => {
+    expect(buildOperatorNotificationModeLine({ agentId: "main", sessionKey: "agent:main:main" })).toBe("");
+  });
+
+  it("renders the exact active Notification mode line and says none when no mode is in force", () => {
+    const ownerTurn = { agentId: "main", sessionKey: "agent:main:main" };
+    registerOperatorCardFacts(() => ({
+      name: "Alex",
+      timezone: "Europe/Berlin",
+      language: "en",
+      activeMode: {
+        name: "Sleep",
+        setBy: "Assistant",
+        endsAt: "2026-12-02T07:00:00.000Z",
+      },
+    }));
+    expect(buildOperatorNotificationModeLine(ownerTurn)).toBe(
+      "Notification mode: Sleep (set by Assistant, until 08:00).",
+    );
+
+    registerOperatorCardFacts(() => ({
+      name: "Alex",
+      activeMode: { name: "Current", setBy: "Existing routing" },
+    }));
+    expect(buildOperatorNotificationModeLine(ownerTurn)).toBe("Notification mode: Current (set by Existing routing).");
+
+    registerOperatorCardFacts(() => ({ name: "Alex", activeMode: null }));
+    expect(buildOperatorNotificationModeLine(ownerTurn)).toBe(OPERATOR_NOTIFICATION_MODE_NONE);
+    expect(OPERATOR_NOTIFICATION_MODE_NONE).toBe("Notification mode: none.");
+
+    // Failed or omitted mode read (`activeMode: undefined`) emits no line rather than claiming none.
+    registerOperatorCardFacts(() => ({ name: "Alex" }));
+    expect(buildOperatorNotificationModeLine(ownerTurn)).toBe("");
+  });
+
+  it("withholds the mode line from every outsider kind under withholdsOperatorFacts and keeps it for owner turns", () => {
+    registerChannelChatOwnerCheck(
+      (chat) =>
+        (chat.channel === "telegram" && chat.peerId === "owner-tg") ||
+        (chat.channel === "whatsapp" && chat.peerId === "+15550000001"),
+    );
+    registerOperatorCardFacts(() => ({
+      name: "Alex",
+      timezone: "Europe/Berlin",
+      activeMode: { name: "Sleep", setBy: "Assistant", endsAt: "2026-12-02T07:00:00.000Z" },
+    }));
+
+    const outsiders = [
+      { label: "sandboxed agent", params: { agentId: "jailbot", sessionKey: "agent:jailbot:aa:k" } },
+      { label: "hosted A2A chat", params: { agentId: "main", sessionKey: "agent:main:a2a:abc123" } },
+      { label: "Telegram group", params: { agentId: "main", sessionKey: "agent:main:telegram:group:-100123456" } },
+      {
+        label: "WhatsApp group",
+        params: { agentId: "main", sessionKey: "agent:main:whatsapp:group:120363012345@g.us" },
+      },
+      { label: "Slack channel", params: { agentId: "main", sessionKey: "agent:main:slack:channel:C012345" } },
+      {
+        label: "Telegram contact DM",
+        params: { agentId: "main", sessionKey: "agent:main:telegram:direct:stranger-99" },
+      },
+      {
+        label: "WhatsApp contact DM",
+        params: { agentId: "main", sessionKey: "agent:main:whatsapp:direct:+15550009999" },
+      },
+      {
+        label: "email DM",
+        params: { agentId: "main", sessionKey: "agent:main:email:direct:owner@example.com" },
+      },
+      {
+        label: "voice-call extension guest",
+        params: { agentId: "main", sessionKey: "agent:main:voice:call:call-123" },
+      },
+      {
+        label: "unprefixed voice-call guest",
+        params: { agentId: "main", sessionKey: "voice:15550001111" },
+      },
+      {
+        label: "non-owner telephony per-caller",
+        params: { agentId: "main", sessionKey: "agent:main:telephony:line-1:direct:+15550001111" },
+      },
+      {
+        label: "non-owner voice caller on main",
+        params: { agentId: "main", sessionKey: "agent:main:main", telephonyTurn: true, senderIsOwner: false },
+      },
+    ];
+    for (const { label, params } of outsiders) {
+      expect(buildOperatorNotificationModeLine(params), label).toBe("");
+    }
+
+    const holdingKey = "agent:main:voice:call-hold-mode-1";
+    startVoiceSession({
+      agentId: "main",
+      sessionKey: holdingKey,
+      callId: "call-hold-mode-1",
+      transport: "telephony",
+      startedByOrigin: "phone",
+      metadata: {
+        lineId: "line_mode_1",
+        direction: "inbound",
+        from: "+447400123456",
+        provider: "vapi",
+        ownerNumber: true,
+        holdingTargetSessionKey: "agent:main:main",
+      },
+    });
+    try {
+      expect(buildOperatorNotificationModeLine({ agentId: "main", sessionKey: holdingKey })).toBe("");
+    } finally {
+      endVoiceSession({ sessionKey: holdingKey });
+    }
+
+    for (const ownerTurn of [
+      { agentId: "main", sessionKey: "agent:main:main" },
+      { agentId: "main", sessionKey: "agent:main:telegram:direct:owner-tg" },
+      { agentId: "main", sessionKey: "agent:main:main", telephonyTurn: true, senderIsOwner: true },
+    ]) {
+      expect(buildOperatorNotificationModeLine(ownerTurn), JSON.stringify(ownerTurn)).toBe(
+        "Notification mode: Sleep (set by Assistant, until 08:00).",
+      );
+    }
   });
 });
 
@@ -797,5 +935,676 @@ describe("which chats an agent's memory notes go into", () => {
       prev = next;
     }
     expect(withholdsMemoryNotes({ agentId: "main", sessionKey: prev })).toBe(true);
+  });
+});
+
+describe("the card's notes follow the chat a helper was started from", () => {
+  const OWN = "agent:main:main";
+  const OWN_DM = "agent:main:telegram:direct:owner-tg";
+  const CONTACT_DM = "agent:main:telegram:direct:guest-7";
+  const GROUP = "agent:main:telegram:group:-100123456";
+  const HOSTED = "agent:main:a2a:abc123";
+  const OWN_PHONE = "agent:main:telephony:line-1:direct:+15550000001";
+  const CRON = "agent:main:cron:job-1";
+  const HOOK = "agent:main:hook:build-1";
+
+  const seed = (sessionKey: string, entry: Partial<SessionEntry>) =>
+    SessionStore.upsert(resolveStorePath(undefined, { agentId: "main" }), sessionKey, {
+      sessionId: sessionKey,
+      updatedAt: 1,
+      ...entry,
+    } as SessionEntry);
+
+  beforeEach(() => {
+    setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+    forgetRootSessionKeys();
+    registerChannelChatOwnerCheck((chat) => chat.channel === "telegram" && chat.peerId === "owner-tg");
+    registerOperatorCardFacts(() => ({
+      name: "Ada Example",
+      agentNotes: "- Prefers short answers.",
+      timezone: "Europe/Berlin",
+      language: "mt",
+    }));
+  });
+
+  afterEach(() => {
+    closeSessionsDb();
+    setSessionsDbPathForTests(null);
+    forgetRootSessionKeys();
+  });
+
+  const blockFor = (params: { agentId?: string; sessionKey?: string; senderIsOwner?: boolean }) =>
+    buildOperatorPromptBlock(withholdsOperatorFacts(params) ? "name-only" : "notes");
+
+  it("gives name only to helpers of another instance's chat, a contact's chat, a group, and helpers of such helpers", async () => {
+    const cases: Array<[string, string, Partial<SessionEntry>]> = [
+      ["helper of another instance's chat (unstamped)", "agent:main:subagent:from-hosted", { spawnedBy: HOSTED }],
+      [
+        "helper of another instance's chat (stamped)",
+        "agent:main:subagent:from-hosted-origin",
+        { messageOrigin: "remote" },
+      ],
+      ["helper of a contact's chat (unstamped)", "agent:main:subagent:from-contact", { spawnedBy: CONTACT_DM }],
+      [
+        "helper of a contact's chat (stamped)",
+        "agent:main:subagent:from-contact-stamped",
+        { spawnedBy: CONTACT_DM, messageOrigin: "direct" },
+      ],
+      ["teammate chat of a contact's chat", "agent:main:aa:teammate-from-contact", { spawnedBy: CONTACT_DM }],
+      [
+        "detached teammate chat of a contact's chat",
+        "agent:main:aa:detached-from-contact",
+        { spawnedBy: CONTACT_DM, reportsTo: "!top" },
+      ],
+      [
+        "detached teammate chat with remote origin only",
+        "agent:main:aa:detached-origin-only",
+        { reportsTo: "!top", messageOrigin: "remote" },
+      ],
+      [
+        "origin-only teammate chat with direct origin",
+        "agent:main:aa:teammate-origin-only",
+        { messageOrigin: "direct" },
+      ],
+      [
+        "helper under detached origin-only teammate chat",
+        "agent:main:subagent:under-detached-origin-only",
+        { spawnedBy: "agent:main:aa:detached-origin-only" },
+      ],
+      [
+        "helper of a voice-call extension guest",
+        "agent:main:subagent:from-voice-guest",
+        { spawnedBy: "agent:main:voice:call:call-123" },
+      ],
+      [
+        "reparented helper of a contact's chat",
+        "agent:main:subagent:reparented-from-contact",
+        { spawnedBy: CONTACT_DM, reportsTo: OWN },
+      ],
+      ["helper of a group (unstamped)", "agent:main:subagent:from-group", { spawnedBy: GROUP }],
+      ["helper of a group (stamped)", "agent:main:subagent:from-group-origin", { messageOrigin: "group" }],
+      ["teammate chat of a group", "agent:main:aa:teammate-from-group", { spawnedBy: GROUP }],
+      [
+        "helper of a helper of another instance's chat",
+        "agent:main:subagent:nested-hosted",
+        { spawnedBy: "agent:main:subagent:from-hosted" },
+      ],
+      [
+        "helper of a helper of a contact's chat",
+        "agent:main:subagent:nested-contact",
+        { spawnedBy: "agent:main:subagent:from-contact" },
+      ],
+      [
+        "helper of a helper of a group",
+        "agent:main:subagent:nested-group",
+        { spawnedBy: "agent:main:subagent:from-group" },
+      ],
+      [
+        "helper of an origin-only helper",
+        "agent:main:subagent:nested-remote-origin",
+        { spawnedBy: "agent:main:subagent:from-hosted-origin" },
+      ],
+    ];
+    for (const [, key, entry] of cases) {
+      await seed(key, entry);
+    }
+    for (const [label, sessionKey] of cases) {
+      const turn = { agentId: "main", sessionKey };
+      expect(withholdsOperatorFacts(turn), label).toBe(true);
+      expect(blockFor(turn), label).toBe("## Operator\n\nThe operator of this instance is Ada Example.");
+      expect(operatorTimeZoneForTurn(turn), label).toBeUndefined();
+      expect(operatorLanguageForTurn(turn), label).toBeUndefined();
+    }
+  });
+
+  it("keeps the card's notes for helpers of the operator's own chat, own Telegram chat stamped direct, own phone call, scheduled job, and webhook", async () => {
+    await seed(OWN, { messageOrigin: "operator" });
+    await seed(OWN_DM, { messageOrigin: "direct" });
+    await seed(OWN_PHONE, { messageOrigin: "phone" });
+    await seed(CRON, { messageOrigin: "cron" });
+    await seed(HOOK, { messageOrigin: "hook" });
+
+    const kept: Array<[string, string, Partial<SessionEntry> | undefined]> = [
+      ["operator's own Telegram chat stamped direct", OWN_DM, undefined],
+      [
+        "helper of operator's own chat (stamped)",
+        "agent:main:subagent:from-own",
+        { spawnedBy: OWN, messageOrigin: "operator" },
+      ],
+      ["helper of operator's own chat (unstamped)", "agent:main:subagent:from-own-unstamped", { spawnedBy: OWN }],
+      [
+        "helper of operator's own Telegram chat stamped direct",
+        "agent:main:subagent:from-own-dm",
+        { spawnedBy: OWN_DM },
+      ],
+      [
+        "helper of operator's own phone call on main",
+        "agent:main:subagent:from-own-phone-main",
+        { spawnedBy: OWN, messageOrigin: "phone" },
+      ],
+      [
+        "helper of operator's own phone call on telephony chat",
+        "agent:main:subagent:from-own-phone-telephony",
+        { spawnedBy: OWN_PHONE, messageOrigin: "phone" },
+      ],
+      ["scheduled job itself", CRON, undefined],
+      [
+        "helper of operator's scheduled job (operator)",
+        "agent:main:subagent:from-cron-op",
+        { spawnedBy: CRON, messageOrigin: "operator" },
+      ],
+      [
+        "helper of operator's scheduled job (cron)",
+        "agent:main:subagent:from-cron-cron",
+        { spawnedBy: CRON, messageOrigin: "cron" },
+      ],
+      [
+        "helper of operator's scheduled job (unstamped)",
+        "agent:main:subagent:from-cron-unstamped",
+        { spawnedBy: CRON },
+      ],
+      ["webhook chat itself", HOOK, undefined],
+      ["helper of webhook chat (hook)", "agent:main:subagent:from-hook", { spawnedBy: HOOK, messageOrigin: "hook" }],
+      ["helper of webhook chat (unstamped)", "agent:main:subagent:from-hook-unstamped", { spawnedBy: HOOK }],
+    ];
+    for (const [, key, entry] of kept) {
+      if (entry) {
+        await seed(key, entry);
+      }
+    }
+    for (const [label, sessionKey] of kept) {
+      const turn = { agentId: "main", sessionKey };
+      expect(withholdsOperatorFacts(turn), label).toBe(false);
+      expect(blockFor(turn), label).toContain("Prefers short answers.");
+      expect(operatorTimeZoneForTurn(turn), label).toBe("Europe/Berlin");
+      expect(operatorLanguageForTurn(turn), label).toBe("mt");
+    }
+  });
+
+  it("gives the same answer for an operator's turn and a teammate's turn in the same chat", async () => {
+    const ownHelper = "agent:main:subagent:stable-own";
+    const groupHelper = "agent:main:subagent:stable-group";
+    await seed(ownHelper, { spawnedBy: OWN, messageOrigin: "operator" });
+    await seed(groupHelper, { spawnedBy: GROUP, messageOrigin: "group" });
+
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: ownHelper, senderIsOwner: true })).toBe(false);
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: ownHelper, senderIsOwner: false })).toBe(false);
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: groupHelper, senderIsOwner: true })).toBe(true);
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: groupHelper, senderIsOwner: false })).toBe(true);
+  });
+
+  it("fails closed on cycles, chains past MAX_LINEAGE_DEPTH, and unreadable ancestor checks", async () => {
+    const cycleA = "agent:main:subagent:facts-cycle-a";
+    const cycleB = "agent:main:subagent:facts-cycle-b";
+    await seed(cycleA, { spawnedBy: cycleB });
+    await seed(cycleB, { spawnedBy: cycleA });
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: cycleA })).toBe(true);
+
+    let prev = OWN;
+    for (let i = 1; i <= 10; i += 1) {
+      const next = `agent:main:subagent:facts-deep-${i}`;
+      await seed(next, { spawnedBy: prev });
+      prev = next;
+    }
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: prev })).toBe(true);
+
+    const dmHelper = "agent:main:subagent:facts-dm-check-throws";
+    await seed(dmHelper, { spawnedBy: OWN_DM });
+    try {
+      registerChannelChatOwnerCheck(() => {
+        throw new Error("store unavailable");
+      });
+      expect(withholdsOperatorFacts({ agentId: "main", sessionKey: dmHelper })).toBe(true);
+    } finally {
+      registerChannelChatOwnerCheck((chat) => chat.channel === "telegram" && chat.peerId === "owner-tg");
+    }
+
+    // Helper of an unconfirmed phone-PIN holding chat stays withheld until the PIN is confirmed.
+    const holdingKey = "agent:main:voice:call-hold-helper-1";
+    const holdingHelper = "agent:main:subagent:from-holding-chat";
+    await seed(holdingHelper, { spawnedBy: holdingKey });
+    startVoiceSession({
+      agentId: "main",
+      sessionKey: holdingKey,
+      callId: "call-hold-helper-1",
+      transport: "telephony",
+      startedByOrigin: "phone",
+      metadata: {
+        lineId: "line_helper_1",
+        direction: "inbound",
+        from: "+447400123456",
+        provider: "vapi",
+        ownerNumber: true,
+        holdingTargetSessionKey: OWN,
+      },
+    });
+    try {
+      expect(withholdsOperatorFacts({ agentId: "main", sessionKey: holdingHelper })).toBe(true);
+      updateVoiceSessionMetadata(holdingKey, { ownerAuthority: true });
+      expect(withholdsOperatorFacts({ agentId: "main", sessionKey: holdingHelper })).toBe(false);
+    } finally {
+      endVoiceSession({ sessionKey: holdingKey });
+    }
+  });
+
+  it("preserves allowChannelDm on a thread's parent DM without extending it to helpers of a contact DM", async () => {
+    const parentDm = "agent:main:telegram:default:direct:user-1";
+    const threadDm = `${parentDm}:thread:t-4`;
+    const contactHelper = "agent:main:subagent:from-user-1";
+    await seed(parentDm, { messageOrigin: "direct" });
+    await seed(threadDm, { parentSessionKey: parentDm, messageOrigin: "direct" });
+    await seed(contactHelper, { spawnedBy: parentDm });
+
+    const closedCfg = { channels: { telegram: { dmPolicy: "pairing" } } } as PlayerOneConfig;
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: closedCfg,
+        agentId: "main",
+        sessionKey: threadDm,
+        senderIsOwner: false,
+        sandboxed: false,
+      }),
+    ).toBe(false);
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: threadDm, allowChannelDm: true })).toBe(false);
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: contactHelper, allowChannelDm: true })).toBe(true);
+  });
+});
+
+describe("isOpenChannelDm", () => {
+  it("keeps closed pairing and allowlist configs closed, and flags open or wildcard configs", () => {
+    expect(isOpenChannelDm({} as PlayerOneConfig, { channel: "telegram", accountId: "default", peerId: "1" })).toBe(
+      false,
+    );
+    expect(
+      isOpenChannelDm({ channels: { telegram: { dmPolicy: "pairing", allowFrom: ["123"] } } } as PlayerOneConfig, {
+        channel: "telegram",
+        accountId: "default",
+        peerId: "123",
+      }),
+    ).toBe(false);
+    expect(isOpenChannelDm(undefined, { channel: "telegram", accountId: "default", peerId: "1" })).toBe(true);
+    expect(
+      isOpenChannelDm({ channels: { telegram: { dmPolicy: "open" } } } as PlayerOneConfig, {
+        channel: "telegram",
+        accountId: "default",
+        peerId: "1",
+      }),
+    ).toBe(true);
+    expect(
+      isOpenChannelDm({ channels: { telegram: { allowFrom: ["*"] } } } as PlayerOneConfig, {
+        channel: "telegram",
+        accountId: "default",
+        peerId: "1",
+      }),
+    ).toBe(true);
+    expect(
+      isOpenChannelDm({ channels: { discord: { dm: { policy: "open" } } } } as PlayerOneConfig, {
+        channel: "discord",
+        accountId: "default",
+        peerId: "1",
+      }),
+    ).toBe(true);
+    expect(
+      isOpenChannelDm({ channels: { slack: { dm: { allowFrom: ["*"] } } } } as PlayerOneConfig, {
+        channel: "slack",
+        accountId: "default",
+        peerId: "1",
+      }),
+    ).toBe(true);
+  });
+
+  it("handles Telegram direct/topic rules, mixed top-level and legacy overrides, Google Chat defaults, and unscoped accounts", () => {
+    // Per-account closed override under open top-level stays closed when it overrides dmPolicy.
+    expect(
+      isOpenChannelDm(
+        {
+          channels: {
+            telegram: { dmPolicy: "open", accounts: { closedBot: { dmPolicy: "pairing" } } },
+          },
+        } as PlayerOneConfig,
+        { channel: "telegram", accountId: "closedBot", peerId: "1" },
+      ),
+    ).toBe(false);
+
+    // Telegram direct wildcard, peer-specific, and topic wildcard rules.
+    expect(
+      isOpenChannelDm(
+        { channels: { telegram: { dmPolicy: "pairing", direct: { "*": { dmPolicy: "open" } } } } } as PlayerOneConfig,
+        { channel: "telegram", accountId: "default", peerId: "42" },
+      ),
+    ).toBe(true);
+    expect(
+      isOpenChannelDm(
+        {
+          channels: { telegram: { dmPolicy: "pairing", direct: { "42": { topics: { "7": { allowFrom: ["*"] } } } } } },
+        } as PlayerOneConfig,
+        { channel: "telegram", accountId: "default", peerId: "42:topic:7" },
+      ),
+    ).toBe(true);
+
+    // Mixed merge precedence: top-level dmPolicy: "open" wins over account legacy dm.policy: "pairing".
+    expect(
+      isOpenChannelDm(
+        {
+          channels: {
+            discord: { dmPolicy: "open", accounts: { bot1: { dm: { policy: "pairing" } } } },
+          },
+        } as PlayerOneConfig,
+        { channel: "discord", accountId: "bot1", peerId: "1" },
+      ),
+    ).toBe(true);
+    expect(
+      isOpenChannelDm(
+        {
+          channels: {
+            matrix: { dmPolicy: "pairing", accounts: { bot1: { dm: { policy: "open" } } } },
+          },
+        } as PlayerOneConfig,
+        { channel: "matrix", accountId: "bot1", peerId: "1" },
+      ),
+    ).toBe(true);
+
+    // Google Chat named accounts inherit accounts.default when dm is omitted.
+    expect(
+      isOpenChannelDm(
+        {
+          channels: {
+            googlechat: { accounts: { default: { dm: { policy: "open" } }, support: {} } },
+          },
+        } as PlayerOneConfig,
+        { channel: "googlechat", accountId: "support", peerId: "1" },
+      ),
+    ).toBe(true);
+
+    // Unscoped legacy key checks every sibling account even when default is closed.
+    expect(
+      isOpenChannelDm(
+        {
+          channels: {
+            telegram: {
+              defaultAccount: "default",
+              accounts: { default: { dmPolicy: "pairing" }, pub: { dmPolicy: "open" } },
+            },
+          },
+        } as PlayerOneConfig,
+        { channel: "telegram", peerId: "1" },
+      ),
+    ).toBe(true);
+
+    // Partial account-level direct overrides still fall back to channel-level direct wildcard.
+    expect(
+      isOpenChannelDm(
+        {
+          channels: {
+            telegram: {
+              dmPolicy: "pairing",
+              direct: { "*": { dmPolicy: "open" } },
+              accounts: { bot1: { direct: { "99": { dmPolicy: "pairing" } } } },
+            },
+          },
+        } as PlayerOneConfig,
+        { channel: "telegram", accountId: "bot1", peerId: "42" },
+      ),
+    ).toBe(true);
+
+    // Unscoped key with an absent defaultAccount still checks channel-level open policy.
+    expect(
+      isOpenChannelDm(
+        {
+          channels: {
+            telegram: {
+              dmPolicy: "open",
+              defaultAccount: "missing",
+              accounts: { other: { dmPolicy: "pairing" } },
+            },
+          },
+        } as PlayerOneConfig,
+        { channel: "telegram", peerId: "1" },
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("isOutsideOwnerViewTurn", () => {
+  it("keeps owner view on web app, named-owner direct chats (incl. sandboxed), scheduled jobs, trusted sandboxed agents, and closed unowned local DMs", () => {
+    const closedCfg = { channels: { telegram: { dmPolicy: "pairing" } } } as PlayerOneConfig;
+    const namedOwnerCfg = {
+      commands: { ownerAllowFrom: ["telegram:owner-1"] },
+      channels: { telegram: { dmPolicy: "open" } },
+    } as PlayerOneConfig;
+
+    // Web app turn (including sandboxed trusted agent).
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: closedCfg,
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        senderIsOwner: true,
+        sandboxed: true,
+      }),
+    ).toBe(false);
+
+    // Named-owner direct chat (plain and thread) stays kept even when sandboxed or on open DM.
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: namedOwnerCfg,
+        agentId: "main",
+        sessionKey: "agent:main:telegram:default:direct:owner-1",
+        senderIsOwner: true,
+        sandboxed: true,
+      }),
+    ).toBe(false);
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: namedOwnerCfg,
+        agentId: "main",
+        sessionKey: "agent:main:telegram:default:direct:owner-1:thread:t-4",
+        senderIsOwner: true,
+        sandboxed: true,
+      }),
+    ).toBe(false);
+
+    // Scheduled jobs (active owner run and offline/legacy cron compaction).
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: closedCfg,
+        agentId: "main",
+        sessionKey: "agent:main:cron:daily",
+        senderIsOwner: true,
+        sandboxed: true,
+      }),
+    ).toBe(false);
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: closedCfg,
+        agentId: "main",
+        sessionKey: "agent:main:cron:daily",
+        sessionOrigin: "cron",
+      }),
+    ).toBe(false);
+
+    // Closed unowned local channel DM (non-sandboxed) keeps owner view.
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: closedCfg,
+        agentId: "main",
+        sessionKey: "agent:main:telegram:default:direct:user-1",
+        senderIsOwner: false,
+        sandboxed: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("marks groups, open-DM unowned chats, sandboxed unowned DMs, jailed/hosted/software chats, and non-owners when ownerAllowFrom is set as outside", () => {
+    const openCfg = { channels: { telegram: { dmPolicy: "open" } } } as PlayerOneConfig;
+    const closedCfg = { channels: { telegram: { dmPolicy: "pairing" } } } as PlayerOneConfig;
+    const namedOwnerCfg = { commands: { ownerAllowFrom: ["telegram:owner-1"] } } as PlayerOneConfig;
+
+    // Group chat hides even when owner posts.
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: namedOwnerCfg,
+        agentId: "main",
+        sessionKey: "agent:main:telegram:group:g-1",
+        senderIsOwner: true,
+      }),
+    ).toBe(true);
+
+    // Open-DM unowned channel (active turn and offline compaction).
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: openCfg,
+        agentId: "main",
+        sessionKey: "agent:main:telegram:default:direct:visitor-1",
+        senderIsOwner: false,
+      }),
+    ).toBe(true);
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: openCfg,
+        agentId: "main",
+        sessionKey: "agent:main:telegram:default:direct:visitor-1",
+      }),
+    ).toBe(true);
+
+    // Sandboxed unowned DM.
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: closedCfg,
+        agentId: "main",
+        sessionKey: "agent:main:telegram:default:direct:visitor-1",
+        senderIsOwner: false,
+        sandboxed: true,
+      }),
+    ).toBe(true);
+
+    // Channel-only user when ownerAllowFrom is configured.
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: namedOwnerCfg,
+        agentId: "main",
+        sessionKey: "agent:main:telegram:default:direct:other-1",
+        senderIsOwner: false,
+      }),
+    ).toBe(true);
+
+    // Jailed agent, hosted A2A, and software caller.
+    expect(isOutsideOwnerViewTurn({ cfg: closedCfg, agentId: "jailbot", sessionKey: "agent:jailbot:main" })).toBe(true);
+    expect(isOutsideOwnerViewTurn({ cfg: closedCfg, agentId: "main", sessionKey: "agent:main:a2a:peer-1" })).toBe(true);
+    expect(isOutsideOwnerViewTurn({ cfg: closedCfg, agentId: "main", sessionKey: "agent:main:software:app-1" })).toBe(
+      true,
+    );
+
+    // Turnless compaction on a named-owner direct chat keeps owner view even on an open-DM channel,
+    // while a non-owner DM on the same open-DM channel stays outside.
+    registerChannelChatOwnerCheck((chat) => chat.channel === "telegram" && chat.peerId === "owner-1");
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: {
+          commands: { ownerAllowFrom: ["telegram:owner-1"] },
+          channels: { telegram: { dmPolicy: "open" } },
+        } as PlayerOneConfig,
+        agentId: "main",
+        sessionKey: "agent:main:telegram:default:direct:owner-1",
+        sessionOrigin: "operator",
+      }),
+    ).toBe(false);
+    expect(
+      isOutsideOwnerViewTurn({
+        cfg: {
+          commands: { ownerAllowFrom: ["telegram:owner-1"] },
+          channels: { telegram: { dmPolicy: "open" } },
+        } as PlayerOneConfig,
+        agentId: "main",
+        sessionKey: "agent:main:telegram:default:direct:visitor-1",
+        sessionOrigin: "contact",
+      }),
+    ).toBe(true);
+  });
+
+  it("keeps contact DMs and unproven or authority-withheld held turns outside when senderIsOwner is omitted", () => {
+    registerChannelChatOwnerCheck((chat) => chat.channel === "telegram" && chat.peerId === "owner-1");
+    const openNamedOwnerCfg = {
+      commands: { ownerAllowFrom: ["telegram:owner-1"] },
+      channels: { telegram: { dmPolicy: "open" } },
+    } as PlayerOneConfig;
+    const closedNamedOwnerCfg = {
+      commands: { ownerAllowFrom: ["telegram:owner-1"] },
+      channels: { telegram: { dmPolicy: "pairing" } },
+    } as PlayerOneConfig;
+
+    const releaseRefused = holdRunTurnOrigin("run-contact-refused", {
+      origin: "operator",
+      passedOn: false,
+      sessionRefused: true,
+    });
+    const releaseDoorDefaultRefused = holdRunTurnOrigin("run-contact-door-default-refused", {
+      origin: "operator",
+      passedOn: false,
+      doorDefault: true,
+      sessionRefused: true,
+    });
+    const releaseDoorDefault = holdRunTurnOrigin("run-door-default", {
+      origin: "operator",
+      passedOn: false,
+      doorDefault: true,
+    });
+    const releaseAuthorityWithheld = holdRunTurnOrigin("run-authority-withheld", {
+      origin: "operator",
+      passedOn: false,
+      ownerAuthorityWithheld: true,
+    });
+
+    try {
+      for (const cfg of [closedNamedOwnerCfg, openNamedOwnerCfg]) {
+        expect(
+          isOutsideOwnerViewTurn({
+            cfg,
+            agentId: "main",
+            sessionKey: "agent:main:telegram:default:direct:visitor-1",
+            runId: "run-contact-refused",
+          }),
+        ).toBe(true);
+        expect(
+          isOutsideOwnerViewTurn({
+            cfg,
+            agentId: "main",
+            sessionKey: "agent:main:telegram:default:direct:visitor-1",
+            runId: "run-contact-door-default-refused",
+          }),
+        ).toBe(true);
+        // Named-owner DM still keeps owner view when sessionRefused is set without doorDefault/ownerAuthorityWithheld.
+        expect(
+          isOutsideOwnerViewTurn({
+            cfg,
+            agentId: "main",
+            sessionKey: "agent:main:telegram:default:direct:owner-1",
+            runId: "run-contact-refused",
+          }),
+        ).toBe(false);
+      }
+
+      expect(
+        isOutsideOwnerViewTurn({
+          cfg: closedNamedOwnerCfg,
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          runId: "run-door-default",
+        }),
+      ).toBe(true);
+      expect(
+        isOutsideOwnerViewTurn({
+          cfg: closedNamedOwnerCfg,
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          runId: "run-authority-withheld",
+        }),
+      ).toBe(true);
+    } finally {
+      releaseRefused();
+      releaseDoorDefaultRefused();
+      releaseDoorDefault();
+      releaseAuthorityWithheld();
+    }
   });
 });

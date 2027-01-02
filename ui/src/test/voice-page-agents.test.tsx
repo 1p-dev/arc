@@ -223,6 +223,197 @@ describe("Voice > Agents", () => {
     expect(row("set-by-asking")).toBeNull();
   });
 
+  it("says no call would start, and names no provider for one, when no voice account is connected", async () => {
+    const off = (provider: string) => ({ provider, connected: false, reason: "not-connected", message: "Not connected." });
+    connect(off("elevenlabs"), off("openai"));
+    renderAt("/admin/voice?agent=desk");
+    await waitFor(() => expect(row("calls")).toHaveTextContent("A call would not start: no voice account is connected."));
+    // The row also holds the fixed words of its choices ("The agent itself listens ..."): no provider is named as the one that listens or speaks.
+    for (const named of ["ElevenLabs listens", "OpenAI listens", "answers with its own model", "live model listens and answers"]) {
+      expect(row("calls")).not.toHaveTextContent(named);
+    }
+    expect(row("voice")).not.toHaveTextContent("Used for its spoken replies and calls.");
+    expect(row("voice")).not.toHaveTextContent("Its calls speak with");
+    // Its own voice is on ElevenLabs: that sentence stands alone, with nothing before it.
+    expect(row("voice")).toHaveTextContent("It can’t speak with this voice until ElevenLabs is connected, under Accounts & Pools.");
+    expect(row("voice")).not.toHaveTextContent("Used for");
+    expect(row("voice")).not.toHaveTextContent("Female");
+    expect(screen.getByRole("button", { name: "Change Front Desk’s voice" })).toBeInTheDocument();
+  });
+
+  it("says an agent that comes with Arc can't speak with its voice until its provider is connected, and keeps today's words once connected", async () => {
+    const off = (provider: string, reason = "not-connected") => ({
+      provider,
+      connected: false,
+      reason,
+      message: "Not connected.",
+    });
+    state.agents = [
+      { id: "coordinator", name: "Coordinator", executionKind: "embedded", sessions: { count: 0 } },
+      ...state.agents,
+    ];
+    state.configs.coordinator = { ttsVoiceId: "onwK4e9ZLuTAKqWW03F9", ttsVoiceName: "Daniel" };
+    state.routes.coordinator = {
+      speech: { provider: "microsoft", decidedBy: "list" },
+      call: {},
+      answers: {
+        call: {
+          steps: [
+            { step: "listening", provider: "openai", decidedBy: "list" },
+            { step: "speaking", provider: "elevenlabs", voice: "onwK4e9ZLuTAKqWW03F9", decidedBy: "agent" },
+          ],
+        },
+        "spoken-reply": { steps: [{ step: "speaking", provider: "microsoft", decidedBy: "list" }] },
+        "audio-say": {
+          steps: [],
+          refusal: { code: "provider_not_connected", message: "No voice provider is connected." },
+        },
+        transcription: { steps: [{ step: "listening", decidedBy: "list" }] },
+      },
+    };
+    state.routes.books = {
+      speech: { provider: "microsoft", decidedBy: "list" },
+      call: {},
+      answers: {
+        call: {
+          steps: [
+            { step: "listening", provider: "openai", decidedBy: "list" },
+            { step: "speaking", provider: "openai", decidedBy: "list" },
+          ],
+        },
+        "spoken-reply": { steps: [{ step: "speaking", provider: "microsoft", decidedBy: "list" }] },
+        "audio-say": {
+          steps: [],
+          refusal: { code: "provider_not_connected", message: "No voice provider is connected." },
+        },
+        transcription: { steps: [{ step: "listening", decidedBy: "list" }] },
+      },
+    };
+
+    connect(off("elevenlabs"), off("openai"));
+    renderAt("/admin/voice?agent=coordinator");
+    await waitFor(() =>
+      expect(row("voice")).toHaveTextContent(
+        "It can’t speak with this voice until ElevenLabs is connected, under Accounts & Pools.",
+      ),
+    );
+    expect(row("voice")).toHaveTextContent("Daniel");
+    expect(row("voice")).not.toHaveTextContent("Used for");
+    expect(row("voice")).not.toHaveTextContent("audio files");
+    cleanup();
+
+    // Unusable: account exists but cannot serve now.
+    connect(off("elevenlabs", "switched-off"), off("openai"));
+    renderAt("/admin/voice?agent=coordinator");
+    await waitFor(() => expect(row("voice")).toHaveTextContent("It can’t speak with this voice right now."));
+    expect(row("voice")).not.toHaveTextContent("Used for");
+    cleanup();
+
+    // Twin with one difference: ElevenLabs connected keeps today's words.
+    connect("elevenlabs", off("openai"));
+    renderAt("/admin/voice?agent=coordinator");
+    await waitFor(() =>
+      expect(row("voice")).toHaveTextContent("Used for its spoken replies. Its calls speak with ElevenLabs."),
+    );
+    expect(row("voice")).not.toHaveTextContent("It can’t speak with this voice");
+    cleanup();
+
+    // Standard voice keeps its no-account refusal wording when no voice account is connected.
+    connect(off("elevenlabs"), off("openai"));
+    renderAt("/admin/voice?agent=books");
+    await waitFor(() =>
+      expect(row("voice")).toHaveTextContent(
+        "Microsoft now. Used for its spoken replies. It can’t make audio files until ElevenLabs or OpenAI is connected, under Accounts & Pools.",
+      ),
+    );
+    cleanup();
+
+    // Fast call running: the call's speaking step names the realtime provider, not the own voice's, so today's words stay.
+    state.routes.coordinator = {
+      speech: { provider: "microsoft", decidedBy: "list" },
+      call: { realtime: { provider: "openai", voice: "marin" } },
+      answers: {
+        call: {
+          mode: "realtime",
+          steps: [
+            { step: "conversing", provider: "openai", voice: "marin", decidedBy: "agent" },
+            { step: "listening", provider: "openai", decidedBy: "agent" },
+            { step: "speaking", provider: "openai", voice: "marin", decidedBy: "agent" },
+          ],
+        },
+        "spoken-reply": { steps: [{ step: "speaking", provider: "microsoft", decidedBy: "list" }] },
+        transcription: { steps: [{ step: "listening", provider: "openai", decidedBy: "list" }] },
+      },
+    };
+    connect("openai", off("elevenlabs"));
+    renderAt("/admin/voice?agent=coordinator");
+    await waitFor(() => expect(row("voice")).toHaveTextContent("Used for its spoken replies."));
+    expect(row("voice")).not.toHaveTextContent("It can’t speak with this voice");
+  });
+
+  it("drops call-mode and call-model claims on the Agents pane when no voice account can serve, and keeps them once one is connected", async () => {
+    const off = (provider: string, reason = "not-connected") => ({
+      provider,
+      connected: false,
+      reason,
+      message: "Not connected.",
+    });
+    state.configs.desk = {
+      ttsProvider: "elevenlabs",
+      ttsVoiceId: "willow",
+      ttsVoiceName: "Willow",
+      ttsModel: "eleven_v3",
+    };
+    state.routes.desk = {
+      speech: { provider: "elevenlabs", voice: "willow", decidedBy: "agent" },
+      call: {},
+      answers: {
+        call: {
+          steps: [
+            { step: "listening", provider: "openai", decidedBy: "list" },
+            { step: "speaking", provider: "elevenlabs", model: "eleven_flash_v2_5", voice: "willow", decidedBy: "agent" },
+          ],
+        },
+        "spoken-reply": { steps: [{ step: "speaking", provider: "elevenlabs", voice: "willow", decidedBy: "agent" }] },
+        transcription: { steps: [{ step: "listening", decidedBy: "list" }] },
+      },
+    };
+    state.purposes = { ...fixtureModelPurposes(), callMode: "realtime" };
+
+    // Unconnected: Same as other agents says only "Set in Services.", no fastCallProblem, no "(its calls speak with ...)".
+    connect(off("elevenlabs"), off("openai"));
+    renderAt("/admin/voice?agent=desk");
+    await waitFor(() => expect(row("calls")).toHaveTextContent("A call would not start: no voice account is connected."));
+    expect(row("calls")).toHaveTextContent("Set in Services.");
+    expect(row("calls")).not.toHaveTextContent("A fast call now.");
+    expect(row("calls")).not.toHaveTextContent("A standard call now.");
+    expect(document.querySelector("[data-fast-call-problem]")).toBeNull();
+    expect(row("set-by-asking")).toHaveTextContent("eleven_v3");
+    expect(row("set-by-asking")).not.toHaveTextContent("its calls speak with");
+    cleanup();
+
+    // Unusable: accounts exist but none can serve.
+    connect(off("elevenlabs", "switched-off"), off("openai"));
+    renderAt("/admin/voice?agent=desk");
+    await waitFor(() =>
+      expect(row("calls")).toHaveTextContent("A call would not start: no voice account can be used right now."),
+    );
+    expect(row("calls")).toHaveTextContent("Set in Services.");
+    expect(row("calls")).not.toHaveTextContent("A fast call now.");
+    expect(document.querySelector("[data-fast-call-problem]")).toBeNull();
+    expect(row("set-by-asking")).not.toHaveTextContent("its calls speak with");
+    cleanup();
+
+    // Twin with one difference: ElevenLabs connected (no realtime provider) keeps today's words for all three.
+    connect("elevenlabs", off("openai"));
+    renderAt("/admin/voice?agent=desk");
+    await waitFor(() => expect(row("calls")).toHaveTextContent("A fast call now. Set in Services."));
+    expect(document.querySelector("[data-fast-call-problem]")).toHaveTextContent(
+      "No live model can serve now, so its calls are standard ones until one can.",
+    );
+    expect(row("set-by-asking")).toHaveTextContent("eleven_v3 (its calls speak with eleven_flash_v2_5)");
+  });
+
   it("names what the standard voice is now", async () => {
     renderAt("/admin/voice?agent=books");
     await waitFor(() => expect(row("voice")).toHaveTextContent("Clementine on ElevenLabs now."));

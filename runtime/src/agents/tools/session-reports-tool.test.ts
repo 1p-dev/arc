@@ -26,12 +26,13 @@ function report(operationId: string, text: string) {
   };
 }
 
-function reportsTool(reports: unknown[]) {
+function reportsTool(reports: unknown[], sandboxed = false) {
   const gatewayCall = vi.fn(async () => ({ reports, eventuallyConsistent: true }));
   return {
     gatewayCall,
     tool: createSessionReportsTool({
-      agentSessionKey: "agent:ops:subagent:abc",
+      agentSessionKey: sandboxed ? "agent:ops:main" : "agent:ops:subagent:abc",
+      sandboxed,
       config: {} as PlayerOneConfig,
       callGateway: gatewayCall as never,
     }),
@@ -75,14 +76,22 @@ describe("session_reports", () => {
     });
   });
 
-  it("redacts credentials and enforces its independent byte cap", async () => {
+  it("gives a report as it was written", async () => {
+    const text = "The deploy used OPENAI_API_KEY=sk-1234567890abcdef"; // secret-scan-ok: redaction fixture
+    const inside = parseResult(
+      (await reportsTool([report("operation-1", text)]).tool.execute("call-4", { sessionKey: "main" })) as never,
+    );
+    expect(inside).toMatchObject({ truncated: false, reports: [{ report: text }] });
+  });
+
+  it("hides credentials from a sandboxed reader and enforces its independent byte cap", async () => {
     const reports = Array.from({ length: 4 }, (_, index) =>
       report(
         `operation-${index}`,
         `${"x".repeat(60_000)} OPENAI_API_KEY=sk-1234567890abcdef`, // secret-scan-ok: redaction fixture
       ),
     );
-    const { tool } = reportsTool(reports);
+    const { tool } = reportsTool(reports, true);
     const result = await tool.execute("call-3", { sessionKey: "main" });
     const payload = parseResult(result as never);
     expect(payload.bytes).toBeLessThanOrEqual(96 * 1024);

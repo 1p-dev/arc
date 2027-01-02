@@ -78,6 +78,7 @@ vi.mock("./model-auth.js", async (importOriginal) => ({
 
 vi.mock("./pi-embedded-runner/runs.js", () => ({
   getActiveEmbeddedRunSnapshot: (...args: unknown[]) => getActiveEmbeddedRunSnapshotMock(...args),
+  getActiveEmbeddedRunPassiveWriter: () => undefined,
 }));
 
 vi.mock("./auth-profiles/session-override.js", () => ({
@@ -1679,5 +1680,98 @@ describe("runBtwSideQuestion", () => {
       runId: "voice-run-owner-1",
     });
     expect(ownerPhoneSent).toContain("Work Account");
+  });
+
+  it("keeps model-fallback and account-pools notices for owner and closed-DM /btw, and omits them on open-DM and group /btw", async () => {
+    const modelFallback = {
+      role: "user" as const,
+      content: "[system] Fallback notice: primary-acct-42",
+      timestamp: 2,
+      playerOneSystem: { type: "model-fallback", severity: "warn" },
+    };
+    const poolNotice = {
+      role: "user" as const,
+      content: "[system] Pool notice: billing-pool-99",
+      timestamp: 3,
+      playerOneSystem: { type: "system-notice", severity: "info", data: { source: "account-pools", event: "moved" } },
+    };
+    const checkpointNotice = {
+      role: "user" as const,
+      content: "[system] Checkpoint ok",
+      timestamp: 4,
+      playerOneSystem: { type: "system-notice", severity: "info", data: { source: "session-checkpoint" } },
+    };
+    const seed = [
+      { role: "user" as const, content: "Hello", timestamp: 1 },
+      modelFallback,
+      poolNotice,
+      checkpointNotice,
+      { role: "assistant" as const, content: [{ type: "text" as const, text: "Hi" }], timestamp: 5 },
+    ];
+
+    const ask = async (params: { cfg: Record<string, unknown>; sessionKey: string; senderIsOwner?: boolean }) => {
+      streamSimpleMock.mockClear();
+      getActiveEmbeddedRunSnapshotMock.mockReturnValue({ transcriptLeafId: "leaf-1", messages: seed });
+      streamSimpleMock.mockReturnValue(makeAsyncEvents([{ type: "text_delta", delta: "Side answer." }]));
+      await runBtwSideQuestion({
+        cfg: params.cfg as never,
+        agentDir: "/tmp/agent",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        question: "Status?",
+        sessionKey: params.sessionKey,
+        sessionEntry: createSessionEntry(),
+        resolvedReasoningLevel: "off",
+        opts: {},
+        isNewSession: false,
+        ...(params.senderIsOwner !== undefined ? { senderIsOwner: params.senderIsOwner } : {}),
+      });
+      const [, context] = streamSimpleMock.mock.calls[0] ?? [];
+      return JSON.stringify(context);
+    };
+
+    // Owner webchat, named-owner sandboxed DM, cron, and closed unowned local DM keep both notices.
+    for (const kept of [
+      {
+        cfg: { agents: { defaults: { sandbox: { mode: "all" } } } },
+        sessionKey: "agent:main:main",
+        senderIsOwner: true,
+      },
+      {
+        cfg: {
+          commands: { ownerAllowFrom: ["telegram:owner-1"] },
+          channels: { telegram: { dmPolicy: "open" } },
+          agents: { defaults: { sandbox: { mode: "all" } } },
+        },
+        sessionKey: "agent:main:telegram:default:direct:owner-1",
+        senderIsOwner: true,
+      },
+      { cfg: {}, sessionKey: "agent:main:cron:daily", senderIsOwner: true },
+      {
+        cfg: { channels: { telegram: { dmPolicy: "pairing" } } },
+        sessionKey: "agent:main:telegram:default:direct:user-1",
+        senderIsOwner: false,
+      },
+    ]) {
+      const sent = await ask(kept);
+      expect(sent).toContain("primary-acct-42");
+      expect(sent).toContain("billing-pool-99");
+      expect(sent).toContain("Checkpoint ok");
+    }
+
+    // Group chat and open-DM unowned channel omit both notices while keeping checkpoint notices.
+    for (const omitted of [
+      { cfg: {}, sessionKey: "agent:main:telegram:group:g-1", senderIsOwner: true },
+      {
+        cfg: { channels: { telegram: { dmPolicy: "open" } } },
+        sessionKey: "agent:main:telegram:default:direct:visitor-1",
+        senderIsOwner: false,
+      },
+    ]) {
+      const sent = await ask(omitted);
+      expect(sent).not.toContain("primary-acct-42");
+      expect(sent).not.toContain("billing-pool-99");
+      expect(sent).toContain("Checkpoint ok");
+    }
   });
 });

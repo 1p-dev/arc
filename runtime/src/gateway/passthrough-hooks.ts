@@ -10,7 +10,7 @@
  * has no core-side typed-hook registration -- chunk 22 owns that design, and
  * deletes the call.
  */
-import { notifySiteAssist } from "../channels/operator/registry.js";
+import { isOperatorNoticeCoolingDown, notifySiteAssist } from "../channels/operator/registry.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
@@ -77,6 +77,9 @@ export function installPassthroughHook(api: PlayerOnePluginApi): void {
     }
 
     try {
+      if (isOperatorNoticeCoolingDown(PASSTHROUGH_MODEL_ALERT_DEDUPE_KEY)) {
+        return;
+      }
       await notifySiteAssist({
         message: PASSTHROUGH_MODEL_ALERT_MESSAGE,
         prompt: PASSTHROUGH_MODEL_ALERT_PROMPT,

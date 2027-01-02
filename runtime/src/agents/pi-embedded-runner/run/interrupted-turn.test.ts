@@ -9,6 +9,7 @@ import { APPENDED_WITHOUT_RUN_FIELD } from "../../../sessions/appended-without-r
 import { SCHEDULED_TASK_POST_FIELD } from "../../../sessions/scheduled-task-post.js";
 import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
 import { REMOTE_LIVE_VOICE_FIELD } from "../../../voice/remote-live-voice.js";
+import { validateAnthropicTurns } from "../../pi-embedded-helpers/turns.js";
 import { makeAgentAssistantMessage } from "../../test-helpers/agent-message-fixtures.js";
 import { closeInterruptedTurnIfNeeded, shouldCloseInterruptedTurnForAttempt } from "./interrupted-turn.js";
 
@@ -409,6 +410,148 @@ describe("the closer says when the response was interrupted", () => {
     reopened.appendMessage({ role: "user", content: "do the real task", timestamp: 4 });
     expect(closeInterruptedTurnIfNeeded(reopened, { now: NEXT_RUN_AT })).toBe(true);
     expect(leafText(reopened).startsWith(CLOSER_HEAD)).toBe(true);
+  });
+});
+
+/**
+ * A user message as the gateway's failure path or the runner writes it: the request's key as `idempotencyKey`
+ * (`persistFailedUserTurn`) or as the client message id (`applyClientMessageIdToUserMessage`, which a chat window's
+ * send always sets to the same key).
+ */
+function appendKeyedUser(
+  sm: SessionManager,
+  text: string,
+  timestamp: number,
+  ids: { idempotencyKey?: string; clientMessageId?: string },
+) {
+  sm.appendMessage({ role: "user", content: text, timestamp, ...ids } as unknown as Parameters<
+    SessionManager["appendMessage"]
+  >[0]);
+}
+
+/**
+ * The card a refused message gets, as the gateway writes it (`chat-request-failure.ts`): an error-typed system row whose
+ * `data.runId` is the request's key and whose `noAnswer` says whether anything may have run. `undefined`: a card that
+ * doesn't say.
+ */
+function appendRefusalCard(sm: SessionManager, mayHaveActed: boolean | undefined, timestamp: number, runId?: string) {
+  sm.appendMessage(
+    buildSystemEntryMessage({
+      type: "auth",
+      text: "No model is picked for this chat.",
+      severity: "error",
+      now: timestamp,
+      data: {
+        ...(runId ? { runId } : {}),
+        modelFailure: {
+          reason: "no_usable_account",
+          noAnswer: { accounts: [], ...(mayHaveActed === undefined ? {} : { mayHaveActed }) },
+        },
+      },
+    }) as unknown as Parameters<SessionManager["appendMessage"]>[0],
+  );
+}
+
+describe("a message refused with a card that says nothing ran", () => {
+  async function refusedSession(mayHaveActed: boolean | undefined) {
+    const sm = await createCompletedTurnSession();
+    appendKeyedUser(sm, "refused one", 3, { idempotencyKey: "run-1" });
+    appendRefusalCard(sm, mayHaveActed, 4, "run-1");
+    return sm;
+  }
+
+  it("is not a dangling turn: no closer is written for the message its card answered", async () => {
+    const sm = await refusedSession(false);
+    const leafBefore = sm.getLeafId();
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(false);
+    expect(sm.getLeafId()).toBe(leafBefore);
+  });
+
+  it("is matched by the client message id alone, as a chat window's own row carries it", async () => {
+    const sm = await createCompletedTurnSession();
+    appendKeyedUser(sm, "refused one", 3, { clientMessageId: "run-1" });
+    appendRefusalCard(sm, false, 4, "run-1");
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(false);
+  });
+
+  it("is closed as before when the card says it may have acted, or says nothing of it", async () => {
+    for (const mayHaveActed of [true, undefined]) {
+      const sm = await refusedSession(mayHaveActed);
+      expect(closeInterruptedTurnIfNeeded(sm)).toBe(true);
+      expect(leafText(sm).startsWith(CLOSER_HEAD)).toBe(true);
+    }
+  });
+
+  it("is closed as before when there is no card at all", async () => {
+    const sm = await createCompletedTurnSession();
+    appendKeyedUser(sm, "refused one", 3, { idempotencyKey: "run-1" });
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(true);
+  });
+
+  it("answers only the message that carries its key: an interrupted one further back still gets its closer", async () => {
+    const sm = await createCompletedTurnSession();
+    appendKeyedUser(sm, "interrupted one", 3, { idempotencyKey: "run-0" });
+    appendKeyedUser(sm, "refused one", 4, { idempotencyKey: "run-1" });
+    appendRefusalCard(sm, false, 5, "run-1");
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(true);
+    expect(leafText(sm).startsWith(CLOSER_HEAD)).toBe(true);
+  });
+
+  it("passes nobody's message when the card stands alone: a timer's turn was refused after an interrupted message", async () => {
+    const sm = await createCompletedTurnSession();
+    appendKeyedUser(sm, "interrupted one", 3, { idempotencyKey: "run-0" });
+    appendRefusalCard(sm, false, 4, "run-timer");
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(true);
+    expect(leafText(sm).startsWith(CLOSER_HEAD)).toBe(true);
+  });
+
+  it("is closed as before when the card has no key, or the message has no id", async () => {
+    const keyless = await createCompletedTurnSession();
+    appendKeyedUser(keyless, "refused one", 3, { idempotencyKey: "run-1" });
+    appendRefusalCard(keyless, false, 4);
+    expect(closeInterruptedTurnIfNeeded(keyless)).toBe(true);
+
+    const idless = await createCompletedTurnSession();
+    idless.appendMessage({ role: "user", content: "refused one", timestamp: 3 });
+    appendRefusalCard(idless, false, 4, "run-1");
+    expect(closeInterruptedTurnIfNeeded(idless)).toBe(true);
+  });
+
+  it("passes two refusals in a row: neither message is a dangling turn", async () => {
+    const sm = await refusedSession(false);
+    appendKeyedUser(sm, "refused two", 5, { idempotencyKey: "run-2" });
+    appendRefusalCard(sm, false, 6, "run-2");
+    const leafBefore = sm.getLeafId();
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(false);
+    expect(sm.getLeafId()).toBe(leafBefore);
+  });
+
+  it("keeps today's closer when a restart entry stands after the refusal", async () => {
+    const sm = await refusedSession(false);
+    appendSystemEntryMessage(sm, "The gateway restarted.", 5);
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(true);
+    expect(leafText(sm).startsWith(CLOSER_HEAD)).toBe(true);
+  });
+
+  it("leaves the model the refused message in a valid role order once the next message comes", async () => {
+    const sm = await refusedSession(false);
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(false);
+    sm.appendMessage({ role: "user", content: "second try", timestamp: 6 });
+
+    const turns = validateAnthropicTurns(sm.buildSessionContext().messages) as Array<{
+      role?: string;
+      content?: unknown;
+    }>;
+    expect(turns.map((turn) => turn.role)).toEqual(["user", "assistant", "user"]);
+    expect(JSON.stringify(turns[2]?.content)).toContain("refused one");
+    expect(JSON.stringify(turns[2]?.content)).toContain("second try");
   });
 });
 

@@ -1445,3 +1445,59 @@ describe("clearExpiredCooldowns — usageCooldownUntil", () => {
     expect(stats?.errorCount).toBe(4);
   });
 });
+
+describe("a router key's pause after its whole allowance was used up", () => {
+  const ID = "cliproxy:default";
+  const MINUTE_MS = 60_000;
+  const paused = (minutesAgo: number, reason = "plan-limit"): ProfileUsageStats => ({
+    usageCooldownUntil: Date.now() + 20 * 24 * 60 * MINUTE_MS,
+    usageCooldownReason: reason,
+    lastFailureAt: Date.now() - minutesAgo * MINUTE_MS,
+  });
+  const keyOf = (provider: string) => ({ type: "api_key" as const, provider, key: "sk-fixture" }); // secret-scan-ok: inert fixture
+  const behindRouter = {
+    ...keyOf("anthropic"),
+    accountKind: "api" as const,
+    servedModels: ["claude-sonnet-5-6"],
+    servedKinds: ["chat" as const],
+    display: {},
+    via: {
+      adapter: "cliproxy",
+      connectionProfileId: ID,
+      prefix: "a1",
+      ref: "8640a1b2c3d4e5f6",
+      label: "CLIProxyAPI",
+    },
+  };
+
+  it.each<[string, string, AuthProfileStore["profiles"][string], ProfileUsageStats, boolean]>([
+    ["over after an hour", ID, keyOf("cliproxy"), paused(61), true],
+    ["kept within the hour", ID, keyOf("cliproxy"), paused(58), false],
+    ["kept for an account behind a router", "anthropic:via:cliproxy:a1", behindRouter, paused(61), false],
+    ["kept for a Player One key", "player-one-provider:default", keyOf("player-one-provider"), paused(61), false],
+    ["kept when a usage reading set it", "kimi:default", keyOf("kimi"), paused(61, "weekly-limit"), false],
+  ])("is %s", (_name, id, credential, stats, over) => {
+    const store: AuthProfileStore = { version: 1, profiles: { [id]: credential }, usageStats: { [id]: stats } };
+    expect(clearExpiredCooldowns(store)).toBe(over);
+    expect(isProfileInCooldown(store, id)).toBe(!over);
+  });
+
+  it.each([
+    ["stays when a reply comes within the hour, asked for before the refusal", 58, true],
+    ["ends when a reply comes after the hour", 61, false],
+  ])("on disk %s", async (_name, minutesAgo, stays) => {
+    const stats = paused(minutesAgo);
+    const disk: AuthProfileStore = {
+      version: 1,
+      profiles: { [ID]: keyOf("cliproxy") },
+      usageStats: { [ID]: stats },
+    };
+    storeMocks.updateAuthProfileStoreWithLock.mockImplementation(
+      async ({ updater }: { updater: (store: AuthProfileStore) => boolean }) => (updater(disk) ? disk : null),
+    );
+    await markAuthProfileUsed({ store: structuredClone(disk), profileId: ID, provider: "cliproxy" });
+    expect(disk.usageStats?.[ID]?.lastUsed).toBeDefined();
+    expect(disk.usageStats?.[ID]?.usageCooldownUntil).toBe(stays ? stats.usageCooldownUntil : undefined);
+    expect(disk.usageStats?.[ID]?.usageCooldownReason).toBe(stays ? "plan-limit" : undefined);
+  });
+});

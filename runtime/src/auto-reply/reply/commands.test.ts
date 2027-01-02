@@ -1892,7 +1892,7 @@ describe("/models command", () => {
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("Providers:");
     expect(result.reply?.text).toContain("anthropic");
-    expect(result.reply?.text).toContain("Use: /models <provider>");
+    expect(result.reply?.text).toContain("Use: `/models <provider>`");
   });
 
   it("rejects unauthorized /models commands", async () => {
@@ -1933,7 +1933,7 @@ describe("/models command", () => {
           "Models (anthropic",
           "page 1/",
           "anthropic/claude-opus-4-5",
-          "Switch: /model <provider/model>",
+          "Switch: `/model <provider/model>`",
           "All: /models anthropic all",
         ],
         excludes: [],

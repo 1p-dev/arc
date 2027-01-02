@@ -10,6 +10,7 @@ export type SignInMode = "password" | "platform";
 export const PLAYER_ONE_DASHBOARD_URL = "https://dashboard.1p.dev";
 
 let signInModeLoad: Promise<SignInMode> | null = null;
+let resolvedSignInMode: SignInMode | null = null;
 
 /**
  * How this installation signs people in, read once per page from the public
@@ -20,15 +21,20 @@ export function loadSignInMode(): Promise<SignInMode> {
   signInModeLoad ??= createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => "")
     .gatewayStatus()
     .then((status) => {
-      if (!status.signIn) signInModeLoad = null;
-      return usesPlatformSignIn(status.signIn) ? "platform" : "password";
+      if (!status.signIn) {
+        signInModeLoad = null;
+        return "password";
+      }
+      const mode: SignInMode = usesPlatformSignIn(status.signIn) ? "platform" : "password";
+      resolvedSignInMode = mode;
+      return mode;
     });
   return signInModeLoad;
 }
 
 /** The sign-in mode, read when the component mounts; null until it is known. */
 export function useSignInMode(): SignInMode | null {
-  const [mode, setMode] = useState<SignInMode | null>(null);
+  const [mode, setMode] = useState<SignInMode | null>(resolvedSignInMode);
   useEffect(() => {
     let live = true;
     void loadSignInMode().then((loaded) => {
@@ -44,4 +50,5 @@ export function useSignInMode(): SignInMode | null {
 /** Test seam: forget the sign-in mode read for this page. */
 export function resetSignInModeForTests(): void {
   signInModeLoad = null;
+  resolvedSignInMode = null;
 }

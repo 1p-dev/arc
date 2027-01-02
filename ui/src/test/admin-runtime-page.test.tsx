@@ -23,6 +23,7 @@ vi.mock("@/gateway/hooks", () => ({
   useGateway: () => gateway,
   useGatewayStatus: () => ({ status: "connected", error: null }),
   useServerInfo: () => ({ version: "4.0.30", host: "mai", connId: "c1" }),
+  useFeatures: () => null,
 }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [{ id: "eira" }, { id: "bay" }] }));
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));

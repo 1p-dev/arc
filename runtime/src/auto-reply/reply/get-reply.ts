@@ -6,6 +6,7 @@ import {
   resolveAgentSkillsFilter,
 } from "../../agents/agent-scope.js";
 import type { ModelRef } from "../../agents/model-selection.js";
+import { waitForProviderList } from "../../agents/providers/discovery-cache.js";
 import { sessionRowAccountInput } from "../../agents/routing/chat-context.js";
 import { resolveNamedModel, routeAsksMoreThanAccountOffers } from "../../agents/routing/router.js";
 import { sessionRowRoutingPoolInput } from "../../agents/routing/session-pool-rule.js";
@@ -102,6 +103,8 @@ async function applyMediaUnderstandingIfNeeded(params: {
   if (!hasInboundMedia(params.ctx)) {
     return false;
   }
+  // Whether the active model sees pictures is read from the catalogue, which needs its provider's list.
+  await waitForProviderList(params.activeModel.provider);
   const { applyMediaUnderstanding } = await import("../../media-understanding/apply.runtime.js");
   await applyMediaUnderstanding(params);
   return true;

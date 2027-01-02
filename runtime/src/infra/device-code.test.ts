@@ -529,3 +529,159 @@ describe("a phone's QR code waits for the person to approve the phone that scann
     expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({ state: "gone" });
   });
 });
+
+describe("device code delivery and sign-in method", () => {
+  const OWN = "https://instance.example";
+  const OWN_PAGE = `${OWN}/connect-device`;
+  const EXTENSION_ADDRESS = "https://nkjfmhcjdnbakpgkhlmldcgkhbanjfpo.chromiumapp.org/";
+
+  it("records codeDelivery and signInMethod for each sign-in flow", async () => {
+    const extensionPage = await issue({
+      platform: "browser",
+      redirectUri: OWN_PAGE,
+      ownOrigin: OWN,
+      takenInPage: true,
+    });
+    expect(extensionPage.codeDelivery).toBe("page");
+    expect(extensionPage.signInMethod).toBe("extension-page");
+
+    const extensionAddress = await issue({
+      platform: "browser",
+      redirectUri: OWN_PAGE,
+      ownOrigin: OWN,
+    });
+    expect(extensionAddress.codeDelivery).toBe("redirect");
+    expect(extensionAddress.signInMethod).toBe("extension-address");
+
+    const extensionFalse = await issue({
+      platform: "browser",
+      redirectUri: OWN_PAGE,
+      ownOrigin: OWN,
+      takenInPage: false,
+    });
+    expect(extensionFalse.codeDelivery).toBe("redirect");
+    expect(extensionFalse.signInMethod).toBe("extension-address");
+
+    const loopback = await issue({
+      platform: "windows",
+      redirectUri: "http://127.0.0.1:53125/callback",
+      ownOrigin: OWN,
+    });
+    expect(loopback.codeDelivery).toBeUndefined();
+    expect(loopback.signInMethod).toBe("loopback");
+
+    const terminal = await issue({
+      platform: "linux",
+      redirectUri: OWN_PAGE,
+      ownOrigin: OWN,
+    });
+    expect(terminal.signInMethod).toBe("terminal-code");
+
+    const legacyExt = await issue({
+      platform: "browser",
+      redirectUri: EXTENSION_ADDRESS,
+      ownOrigin: OWN,
+    });
+    expect(legacyExt.signInMethod).toBe("terminal-code");
+
+    const phoneApp = await issue({
+      platform: "ios",
+      redirectUri: DEVICE_CODE_APP_LINK_REDIRECT,
+      ownOrigin: OWN,
+    });
+    expect(phoneApp.signInMethod).toBe("phone-app");
+
+    const phoneQr = await issue({
+      platform: "android",
+      redirectUri: DEVICE_CODE_APP_LINK_REDIRECT,
+      ownOrigin: OWN,
+      approveAfterClaim: true,
+    });
+    expect(phoneQr.signInMethod).toBe("phone-qr");
+
+    // Stored records preserve codeDelivery and signInMethod across reload.
+    const redeemed = await redeemDeviceCode({ baseDir, now, code: extensionPage.code, codeVerifier: VERIFIER });
+    expect(redeemed.ok && redeemed.record.codeDelivery).toBe("page");
+    expect(redeemed.ok && redeemed.record.signInMethod).toBe("extension-page");
+  });
+
+  it("refuses takenInPage when non-boolean or outside browser self-return requests", async () => {
+    await expect(
+      issue({
+        platform: "browser",
+        redirectUri: OWN_PAGE,
+        ownOrigin: OWN,
+        takenInPage: "yes" as unknown as boolean,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      issue({
+        platform: "windows",
+        redirectUri: "http://127.0.0.1:53125/callback",
+        ownOrigin: OWN,
+        takenInPage: true,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      issue({
+        platform: "windows",
+        redirectUri: "http://127.0.0.1:53125/callback",
+        ownOrigin: OWN,
+        takenInPage: false,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      issue({
+        platform: "ios",
+        redirectUri: DEVICE_CODE_APP_LINK_REDIRECT,
+        ownOrigin: OWN,
+        takenInPage: true,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      issue({
+        platform: "browser",
+        redirectUri: EXTENSION_ADDRESS,
+        ownOrigin: OWN,
+        takenInPage: true,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      issue({
+        platform: "browser",
+        redirectUri: OWN_PAGE,
+        ownOrigin: null,
+        takenInPage: true,
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("leaves signInMethod undefined when reading an older record without one", async () => {
+    const file = path.join(baseDir, "devices", "device-codes.json");
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        legacyCode: {
+          code: "legacyCode",
+          ts: clock,
+          userId: "seed-user",
+          state: "state-nonce-value",
+          challenge: deriveCodeChallenge(VERIFIER),
+          redirectUri: OWN_PAGE,
+          deviceName: "Browser",
+          platform: "browser",
+          grant: ["node", "operator", "renewal-key"],
+          createdAt: new Date(clock).toISOString(),
+          attempts: 0,
+        },
+      }),
+    );
+    const redeemed = await redeemDeviceCode({ baseDir, now, code: "legacyCode", codeVerifier: VERIFIER });
+    expect(redeemed.ok).toBe(true);
+    if (redeemed.ok) {
+      expect(redeemed.record.signInMethod).toBeUndefined();
+      expect(redeemed.record.codeDelivery).toBeUndefined();
+    }
+  });
+});

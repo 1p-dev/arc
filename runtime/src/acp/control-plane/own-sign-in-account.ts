@@ -38,6 +38,8 @@ export type OwnSignInAccountFacts = {
   };
   /** The harness's stored settings can't be read, so whether the sign-in was taken out of its list is unknown. */
   settingsFault?: HarnessSettingsFaultWords;
+  /** A status read had to say who is signed in there now, for a chat under way, and gave no answer. */
+  signInUnread?: true;
   /** Taken out of the harness's own list (Admin, Harnesses), also when Arc has no account for it. */
   takenOut?: true;
   /** The account, when the store holds one for that computer. */
@@ -51,10 +53,23 @@ export type OwnSignInAccountFacts = {
     expectedEmail?: string;
     /** A probe saw another account signed in there than the anchor, and the operator has not confirmed it. */
     identityDrift?: { seen: string };
-    /** Restored here, and the start's own probe could not read who is signed in there now. */
+    /** Restored here or signed in again, and the start's own probe could not read who is signed in there now. */
     identityRecheckFailed?: boolean;
+    /** When another account was last seen there, or may have come unseen (`accountMovedAt`), epoch ms. */
+    movedAt?: number;
   };
 };
+
+/** A chat under way on the sign-in, for its resume's check. */
+export type OwnSignInChat = {
+  /** When it started; unknown for one started before that was recorded. */
+  startedAt?: number;
+};
+
+/** Whether the chat started before `at`: one that doesn't say when is taken as older. */
+export function chatStartedBefore(chat: OwnSignInChat, at: number): boolean {
+  return chat.startedAt === undefined || chat.startedAt <= at;
+}
 
 /** What a turn that is not the operator's own is told when the account signed in changed: no address, no id. */
 export const IDENTITY_CHANGED_FOR_OTHERS = "The account signed in there changed. The operator must confirm it.";
@@ -77,23 +92,34 @@ export function ownSignInAccountRefusal(params: {
   now: number;
   resuming?: boolean;
   startedAs?: string;
+  /** The chat, when it has run there before: with no `startedAs`, it is refused once another account came since. */
+  chat?: OwnSignInChat;
   /**
    * The turn is the operator's own: only then does an identity refusal name the addresses, and any refusal the name of
    * the sign-in. Anyone else (another agent's turn, work passed on) is told only that the account changed and the
    * operator must confirm it.
    */
   forOperator?: boolean;
+  /** Called with the failover code when the matched refusal is a retryable model/account outage. */
+  onFailoverReason?: (reason: string) => void;
 }): string | undefined {
-  const { harness, facts, now } = params;
+  const { harness, facts, now, onFailoverReason } = params;
   const account = facts.account;
   if (facts.settingsFault) {
+    onFailoverReason?.("unknown");
     const { why, fix } = facts.settingsFault;
     return `${harness} was not started: ${why}, so Arc can't tell whether this sign-in was taken out of its account list. ${fix}`;
   }
   const which = (params.forOperator && facts.namedSignIn) || `on ${facts.computerName}`;
   const its = `its ${facts.accountWords} ${which}`;
   if (facts.takenOut) {
+    onFailoverReason?.("no_usable_account");
     return `${harness} was not started: ${its} was taken out of ${harness}'s account list (Admin, Harnesses). To use it, ask your assistant to put it back in that list.`;
+  }
+  if (facts.signInUnread) {
+    onFailoverReason?.("unknown");
+    const detail = params.forOperator ? ` ${its} was signed in again, and the computer did not say as whom.` : "";
+    return `${harness} was not resumed: Arc couldn't check which account is signed in there now.${detail} Try again in a moment. If it keeps failing, start a new session.`;
   }
   if (account) {
     if (account.identityDrift && !params.forOperator) {
@@ -103,10 +129,12 @@ export function ownSignInAccountRefusal(params: {
       return `${harness} was not started: ${its} is expected to be ${account.expectedEmail ?? "the account it was set up with"}, but ${account.identityDrift.seen} is signed in there now. Arc gives no access to a different account without the operator: they confirm the account now signed in on Accounts & Pools (or sign the expected one in again there).`;
     }
     if (account.identityRecheckFailed && !params.forOperator) {
+      onFailoverReason?.("unknown");
       return `${harness} was not started: Arc couldn't check this account's sign-in. Try again in a moment.`;
     }
     if (account.identityRecheckFailed) {
-      return `${harness} was not started: Arc couldn't check this account's sign-in (${its} was restored from a backup, and the computer did not say who is signed in there now). Try again in a moment; if it keeps failing, check the computer is online and signed in.`;
+      onFailoverReason?.("unknown");
+      return `${harness} was not started: Arc couldn't check this account's sign-in (${its} was restored from a backup or signed in again, and the computer did not say who is signed in there now). Try again in a moment; if it keeps failing, check the computer is online and signed in.`;
     }
     if (
       params.resuming &&
@@ -119,18 +147,30 @@ export function ownSignInAccountRefusal(params: {
       }
       return `${harness} was not resumed: this chat was started on ${params.startedAs}, and ${its} is now ${account.expectedEmail}. A chat never moves to another account: start a new session to work on it.`;
     }
+    if (
+      params.chat &&
+      !params.startedAs &&
+      account.movedAt !== undefined &&
+      chatStartedBefore(params.chat, account.movedAt)
+    ) {
+      return `${harness} was not resumed: another account may have been signed in there since this chat started, and the chat has no record of the one it ran on. A chat never moves to another account: start a new session.`;
+    }
     if (account.parked) {
+      onFailoverReason?.("no_usable_account");
       return `${harness} was not started: ${its} is turned off on Accounts & Pools. Turn it back on there to use it.`;
     }
     if (account.status === "expired") {
+      onFailoverReason?.("auth");
       const signIn = facts.expiredRefusalPrefix?.replace(/\s+of$/u, "") ?? "the sign-in";
       return `${harness} was not started: ${signIn} ${which} has expired. On Accounts & Pools, press Sign in again beside it.`;
     }
     if (!params.resuming && account.restingUntil !== undefined && account.restingUntil > now) {
+      onFailoverReason?.("rate_limit");
       return `${harness} was not started: ${its} is at its limit until ${new Date(account.restingUntil).toISOString()}, as Accounts & Pools shows. It can run again after that time.`;
     }
   }
   if (facts.quotaHold?.message && !params.resuming) {
+    onFailoverReason?.("rate_limit");
     return (params.forOperator && facts.quotaHold.namedMessage) || facts.quotaHold.message;
   }
   return undefined;

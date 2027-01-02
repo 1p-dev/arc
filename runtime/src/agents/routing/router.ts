@@ -7,6 +7,7 @@ import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { POOL_HARNESS_NOT_ALLOWED_FIX, poolHarnessNotAllowed } from "../../canon/harnesses/pool-not-allowed.js";
 import { MODEL_ACCOUNT_REFUSAL_TTL_MS } from "../../canon/model-account-refusal.js";
 import { rowDropReason } from "../../canon/model-routability.js";
+import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
 import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
 import { isLiveDiscoveredChatProvider } from "../../canon/routing-kinds.js";
 import { blendedPricePerMillion } from "../../catalog/catalogue-format.js";
@@ -1938,9 +1939,11 @@ export function resolveProviderConnectivity(cfg: PlayerOneConfig): {
   const ids = [
     ...(isTestHarnessProviderEnabled() ? [TEST_HARNESS_PROVIDER_ID] : []),
     ...Object.entries(cfg.models?.providers ?? {})
-      .filter(([id]) => isConnectedConfigProvider(id) && notDisabled(id))
+      .filter(([id]) => isConnectedConfigProvider(id) && !isPlayerOnePlanProvider(id) && notDisabled(id))
       .map(([id]) => id),
-    ...storeProviders.filter((provider) => provider.enabled).map((provider) => provider.id),
+    ...storeProviders
+      .filter((provider) => provider.enabled && !isPlayerOnePlanProvider(provider.id))
+      .map((provider) => provider.id),
     // The credential store's own accounts: the connection, whether or not the
     // config still registers them (auth-profiles/stored-providers.ts). Stale
     // `cfg.auth.profiles` metadata in 1p.json holds no credential and must not
@@ -2660,6 +2663,9 @@ export function poolRefusalMessageForAudience(reason: string, outside: boolean):
  * policy: outside a hard fence only.
  */
 export function keylessProviderInPool(providerId: string, pool: AccountPool | undefined): boolean {
+  if (isPlayerOnePlanProvider(providerId)) {
+    return false;
+  }
   if (!pool) {
     return true;
   }
@@ -2689,7 +2695,7 @@ function providerServesChatInPool(
   // through the active pool's own list, Default's included.
   const payerFallback = !isHardPoolFenceId(pool?.id);
   if (!store?.profiles) {
-    return payerFallback && isProviderExtensionAvailableForRouter(providerId);
+    return payerFallback && !isPlayerOnePlanProvider(providerId) && isProviderExtensionAvailableForRouter(providerId);
   }
   const normalizedTarget = normalizeProviderIdForAuth(providerId);
   const matchingIds: string[] = [];

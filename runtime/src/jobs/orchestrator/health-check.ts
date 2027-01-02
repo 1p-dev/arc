@@ -35,6 +35,7 @@ import {
   setNeedsResume,
   syncJobSnapshot,
 } from "./attention.js";
+import { withdrawJobInboxEntrySafely } from "./job-inbox-entry.js";
 import { withJobLock } from "./job-mutex.js";
 import { detectLiveWork, listLiveWorkerRuns } from "./live-work.js";
 import { hasProgressAfter, resumeTriggerStillApplies } from "./reconciliation.js";
@@ -283,7 +284,7 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       // Re-read under the same per-job lock those tools use before committing
       // a terminal transition, otherwise a stale whole-row save can erase a
       // newly raised review or an answered review's resume request.
-      await withJobLock(job.id, async () => {
+      const completed = await withJobLock(job.id, async () => {
         const currentJob = await getJob(job.id);
         if (!currentJob || currentJob.status !== "active") {
           return;
@@ -307,7 +308,11 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
         await saveJob(currentJob);
         syncJobSnapshot(job, currentJob);
         log.info({ evt: "job-auto-completed", job: job.id }, "all runs done");
+        return true;
       });
+      if (completed) {
+        await withdrawJobInboxEntrySafely(job.id, "job_completed");
+      }
       return;
     }
     if (term.allTerminal && term.hasFailures) {
@@ -335,7 +340,7 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       const parkedAt = job.orchestrator?.needsOperatorAt ?? nowIso;
       const warnNow = job.orchestrator?.dirtyTerminalWarnedAt !== parkedAt;
       if (firstDetection) {
-        await alertOperator(job, trayMsg);
+        await alertOperator(job, trayMsg, { waitsOnOperator: true });
       }
       let bubbled = false;
       if (!job.orchestrator?.operatorBubbleAt) {
@@ -370,7 +375,9 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
           dirtyTerminalWarnedAt,
         };
         job.updatedAt = nowIso;
-        await saveJob(job);
+        if ((await saveJob(job)) === false) {
+          return;
+        }
       }
       if (warnNow) {
         log.warn({ evt: "job-dirty-terminal", job: job.id }, reason);

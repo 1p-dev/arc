@@ -91,6 +91,8 @@ export type ConnectionMemoryRecord = {
   slug?: string;
   /** Its memory space ref (`memory-space-registry/ref.ts`), the name every output gives it; absent when it has none here. */
   ref?: string;
+  /** The repository indexed by a repository space, when known. */
+  repository?: { owner: string; repo: string; branch?: string };
   name: string;
   description: string | null;
   spaceKind: "agent" | "shared";
@@ -1024,10 +1026,14 @@ export function createContextConnectionsService(
     ]);
 
     const sourceById = new Map(sources.map((source) => [source.id, source]));
+    const memoryBySourceId = new Map<string, ConnectionMemoryRecord>();
     const resourcesBySource = new Map<string, ContextPreviewResource[]>();
     for (const memory of memories) {
       if (!memory.sourceId) {
         continue;
+      }
+      if (!memoryBySourceId.has(memory.sourceId)) {
+        memoryBySourceId.set(memory.sourceId, memory);
       }
       const resources = resourcesBySource.get(memory.sourceId) ?? [];
       resources.push({ entityType: "memory", entityId: memory.id });
@@ -1042,13 +1048,37 @@ export function createContextConnectionsService(
       resourcesBySource.set(workspace.sourceId, resources);
     }
 
-    const toPreviewItem = (sourceId: string, resolution: ContextSourceResolution): ContextPreviewSourceItem => {
+    const formatMemoryPreviewName = (memory: ConnectionMemoryRecord): string => {
+      const repoSlug = memory.repository ? `${memory.repository.owner}/${memory.repository.repo}` : null;
+      if (repoSlug && !memory.name.includes(repoSlug)) {
+        return `${memory.name} (${repoSlug})`;
+      }
+      return memory.name;
+    };
+
+    const describePreviewSource = (sourceId: string): { name: string; description: string | null } => {
       const source = sourceById.get(sourceId);
+      const memory = memoryBySourceId.get(sourceId);
+      if (memory && (memory.kind === "connected" || memory.kind === "repository")) {
+        const memoryName = formatMemoryPreviewName(memory).trim();
+        return {
+          name: memoryName || source?.name || sourceId,
+          description: memory.description ?? source?.description ?? null,
+        };
+      }
+      return {
+        name: source?.name ?? memory?.name ?? sourceId,
+        description: source?.description ?? memory?.description ?? null,
+      };
+    };
+
+    const toPreviewItem = (sourceId: string, resolution: ContextSourceResolution): ContextPreviewSourceItem => {
+      const { name, description } = describePreviewSource(sourceId);
       const provenance = resolution.provenance[sourceId];
       return {
         sourceId,
-        name: source?.name ?? sourceId,
-        description: source?.description ?? null,
+        name,
+        description,
         via: provenance.via,
         projectRelation: provenance.projectRelation,
         ...(provenance.fromProjectId ? { fromProjectId: provenance.fromProjectId } : {}),
@@ -1074,11 +1104,11 @@ export function createContextConnectionsService(
       .filter((sourceId) => !automaticIds.has(sourceId))
       .map((sourceId) => toPreviewItem(sourceId, explicitResolution));
     const unavailable: ContextPreviewUnavailableItem[] = explicitResolution.rejected.map((rejection) => {
-      const source = sourceById.get(rejection.sourceId);
+      const { name, description } = describePreviewSource(rejection.sourceId);
       return {
         sourceId: rejection.sourceId,
-        name: source?.name ?? rejection.sourceId,
-        description: source?.description ?? null,
+        name,
+        description,
         resources: resourcesBySource.get(rejection.sourceId) ?? [],
         via:
           resourcesBySource.get(rejection.sourceId)?.[0]?.entityType === "memory"
@@ -1092,11 +1122,11 @@ export function createContextConnectionsService(
       };
     });
     for (const sourceId of outsideSandboxIds) {
-      const source = sourceById.get(sourceId);
+      const { name, description } = describePreviewSource(sourceId);
       unavailable.push({
         sourceId,
-        name: source?.name ?? sourceId,
-        description: source?.description ?? null,
+        name,
+        description,
         resources: resourcesBySource.get(sourceId) ?? [],
         via: automaticResolution.provenance[sourceId]?.via ?? "project_connection",
         projectRelation: automaticResolution.provenance[sourceId]?.projectRelation ?? null,
@@ -1107,11 +1137,11 @@ export function createContextConnectionsService(
       });
     }
     for (const sourceId of trimmedSourceIds) {
-      const source = sourceById.get(sourceId);
+      const { name, description } = describePreviewSource(sourceId);
       unavailable.push({
         sourceId,
-        name: source?.name ?? sourceId,
-        description: source?.description ?? null,
+        name,
+        description,
         resources: resourcesBySource.get(sourceId) ?? [],
         via: automaticResolution.provenance[sourceId]?.via ?? "project_connection",
         projectRelation: automaticResolution.provenance[sourceId]?.projectRelation ?? null,
@@ -1130,7 +1160,7 @@ export function createContextConnectionsService(
       const relation = linkMembership(memoryLinksById.get(memory.id)).membership;
       unavailable.push({
         sourceId: null,
-        name: memory.name,
+        name: formatMemoryPreviewName(memory),
         description: memory.description,
         resources: [{ entityType: "memory", entityId: memory.id }],
         via: "memory",

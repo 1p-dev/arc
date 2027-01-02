@@ -647,6 +647,7 @@ describe("records-read reader and journalReader", () => {
     journalReader: (ctx: { gw: () => { request: (m: string, p: Record<string, unknown>) => Promise<unknown> }; chat: () => string }, isShown: () => boolean, onRead: () => void) => ReaderHandle;
     SLOW_MS: number;
     REREAD_MS: number;
+    WAIT_MAX_MS: number;
   };
 
   let readApi: RecordsReadApi;
@@ -699,15 +700,94 @@ describe("records-read reader and journalReader", () => {
     expect(gw.request).toHaveBeenCalledTimes(3);
     expect(r.state().items?.map((d) => d.title)).toEqual(["New arc item"]);
 
-    // On failure with a queued forced read, does not immediately loop.
+    // On a real failure with a queued forced read, does not immediately loop.
     r.forArc("agent:main:third");
     r.read(true);
     r.read(true);
     expect(gw.request).toHaveBeenCalledTimes(4);
-    queue.shift()!({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    queue.shift()!({ ok: false, error: { code: "connection_lost", message: "Connection closed" } });
     await flush();
     expect(gw.request).toHaveBeenCalledTimes(4);
     expect(r.state().phase).toBe("unavailable");
+  });
+
+  it("keeps waiting on timeout until an answer arrives, shows refusals at once, stops after WAIT_MAX_MS, and stops when hidden", async () => {
+    expect(readApi.WAIT_MAX_MS).toBe(300_000);
+    const queue: Array<(res: unknown) => void> = [];
+    const gw = { request: vi.fn(() => new Promise((resolve) => queue.push(resolve))) };
+    let shown = true;
+    const r = readApi.reader({ gw: () => gw, chat: () => LEAD }, "decision", () => shown, vi.fn(), { page: 24 });
+    r.forArc(LEAD);
+    r.read(true);
+    expect(r.state()).toEqual({ phase: "reading", slow: false });
+    vi.advanceTimersByTime(6_000);
+    expect(r.state()).toEqual({ phase: "reading", slow: true });
+
+    // First read times out at 30 s: keeps saying slow reading and asks again; second read answers and shows the list.
+    vi.advanceTimersByTime(24_000);
+    queue.shift()!({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    await flush();
+    expect(gw.request).toHaveBeenCalledTimes(2);
+    expect(r.state()).toEqual({ phase: "reading", slow: true });
+    queue.shift()!(ok([item("D-1111aaaa", "Arrived on retry", "decided")]));
+    await flush();
+    expect(r.state().phase).toBe("ok");
+    expect(r.state().items?.map((d) => d.title)).toEqual(["Arrived on retry"]);
+
+    // A refusal shows at once without retrying.
+    r.forArc("agent:main:refused");
+    r.read(true);
+    expect(gw.request).toHaveBeenCalledTimes(3);
+    queue.shift()!({ ok: true, payload: { ok: false, code: "no_record_repo", message: "none" } });
+    await flush();
+    expect(gw.request).toHaveBeenCalledTimes(3);
+    expect(r.state()).toEqual({ phase: "refused", code: "no_record_repo" });
+
+    // Repeated 30 s timeouts stop once WAIT_MAX_MS (5 minutes) is reached.
+    r.forArc("agent:main:limit");
+    r.read(true);
+    for (let i = 1; i <= 10; i += 1) {
+      vi.advanceTimersByTime(30_000);
+      queue.shift()!({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+      await flush();
+    }
+    expect(gw.request).toHaveBeenCalledTimes(13);
+    expect(r.state()).toEqual({ phase: "unavailable", code: "timeout" });
+
+    // Leaving the page (isShown() false) stops retrying on timeout, resets to initial/held state with at=0, and read(false) asks again on return.
+    r.forArc("agent:main:hidden");
+    r.read(true);
+    expect(gw.request).toHaveBeenCalledTimes(14);
+    shown = false;
+    vi.advanceTimersByTime(30_000);
+    queue.shift()!({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    await flush();
+    expect(gw.request).toHaveBeenCalledTimes(14);
+    expect(r.state()).toEqual({ phase: "none" });
+    shown = true;
+    r.read(false);
+    expect(gw.request).toHaveBeenCalledTimes(15);
+    expect(r.state()).toEqual({ phase: "reading", slow: false });
+    queue.shift()!(ok([item("D-2222bbbb", "Kept while hidden", "decided")]));
+    await flush();
+    expect(r.state().phase).toBe("ok");
+
+    // Re-read timeout while hidden keeps the held list (not "unavailable") and lets read(false) ask again within a minute.
+    vi.advanceTimersByTime(60_000);
+    r.read(false);
+    expect(gw.request).toHaveBeenCalledTimes(16);
+    shown = false;
+    vi.advanceTimersByTime(30_000);
+    queue.shift()!({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    await flush();
+    expect(gw.request).toHaveBeenCalledTimes(16);
+    expect(r.state().phase).toBe("ok");
+    expect(r.state().items?.map((d) => d.title)).toEqual(["Kept while hidden"]);
+    shown = true;
+    r.read(false);
+    expect(gw.request).toHaveBeenCalledTimes(17);
+    expect(r.state().phase).toBe("ok");
+    expect(r.state().items?.map((d) => d.title)).toEqual(["Kept while hidden"]);
   });
 
   it("gives journalReader the same slow-read, answer-in-hand and no-timeout-loop behaviour", async () => {
@@ -775,10 +855,10 @@ describe("records-read reader and journalReader", () => {
     await flush();
     expect(r.state().phase).toBe("ok");
 
-    // 60 s re-read times out: keeps items in hand alongside phase "unavailable".
+    // 60 s re-read fails: keeps items in hand alongside phase "unavailable".
     vi.advanceTimersByTime(60_000);
     r.read(false);
-    queue.shift()!({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    queue.shift()!({ ok: false, error: { code: "connection_lost", message: "Connection closed" } });
     await flush();
     expect(r.state().phase).toBe("unavailable");
     expect(r.state().items?.map((d) => d.title)).toEqual(["Kept decision"]);
@@ -797,7 +877,7 @@ describe("records-read reader and journalReader", () => {
     repo = "example-org/company-records";
     r.reset();
     r.read(true);
-    queue.shift()!({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    queue.shift()!({ ok: false, error: { code: "connection_lost", message: "Connection closed" } });
     await flush();
     expect(r.state().phase).toBe("unavailable");
     expect(r.state().items).toBeUndefined();

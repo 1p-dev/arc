@@ -38,12 +38,23 @@ function toImageDataUrl(img: ImageGenerationSourceImage): string {
   return `data:${img.mimeType};base64,${img.buffer.toString("base64")}`;
 }
 
+// Where base64 ends: one character outside it is looked for, as a pattern with a minimum of one can overflow the stack.
+const NOT_BASE64 = /[^A-Za-z0-9+/=]/g;
+function endOfBase64(text: string, start: number): number {
+  NOT_BASE64.lastIndex = start;
+  return NOT_BASE64.exec(text)?.index ?? text.length;
+}
+
 function dataUrlToAsset(dataUrl: string, index: number): GeneratedImageAsset | null {
-  const match = /^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl.trim());
-  if (!match) return null;
-  const mimeType = match[1] || "image/png";
+  const text = dataUrl.trim();
+  const semicolon = text.indexOf(";");
+  if (!text.startsWith("data:") || semicolon <= "data:".length) return null;
+  if (!text.startsWith(";base64,", semicolon)) return null;
+  const body = text.slice(semicolon + ";base64,".length);
+  if (!body || endOfBase64(body, 0) < body.length) return null;
+  const mimeType = text.slice("data:".length, semicolon);
   return {
-    buffer: Buffer.from(match[2], "base64"),
+    buffer: Buffer.from(body, "base64"),
     mimeType,
     fileName: `image-${index + 1}.${extFromMime(mimeType)}`,
   };
@@ -75,8 +86,10 @@ function extractOpenRouterImages(body: unknown): GeneratedImageAsset[] {
 
     const content = message.content;
     if (typeof content === "string") {
-      for (const m of content.matchAll(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g)) {
-        pushDataUrl(m[0]);
+      const head = /data:image\/[^;]+;base64,/g;
+      for (let found = head.exec(content); found; found = head.exec(content)) {
+        head.lastIndex = endOfBase64(content, head.lastIndex);
+        pushDataUrl(content.slice(found.index, head.lastIndex));
       }
     } else if (Array.isArray(content)) {
       for (const part of content) {

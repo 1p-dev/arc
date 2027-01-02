@@ -79,6 +79,7 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/agents/auth-profiles/place-moving-session.test.ts": ["anthropic-subscription"],
   "src/agents/auth-profiles/place-session-account.pool-placement.test.ts": ["anthropic-subscription"],
   "src/agents/auth-profiles/placement-reading.test.ts": ["anthropic-subscription"],
+  "src/agents/auth-profiles/placer.soonest-refill.test.ts": ["anthropic-subscription"],
   "src/agents/auth-profiles/plan-own-stop.test.ts": ["anthropic-subscription"],
   "src/agents/auth-profiles/provider-refresh.test.ts": ["anthropic-subscription"],
   "src/agents/auth-profiles/session-override.test.ts": ["anthropic-subscription"],
@@ -90,6 +91,7 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/agents/model-catalog.per-key-live.test.ts": ["player-one-provider"],
   "src/agents/model-fallback.player-one-plan-used-up.test.ts": ["player-one-provider"],
   "src/agents/pi-embedded-runner.auth-profile-live-update.test.ts": ["anthropic-subscription"],
+  "src/agents/pi-embedded-runner.router-key-pause.test.ts": ["player-one-provider"],
   "src/agents/pi-embedded-runner.trial-cooldown-probe.test.ts": ["player-one-trial"],
   "src/agents/pi-embedded-runner/anthropic-message-cache-prefix.test.ts": ["anthropic-subscription"],
   "src/agents/pi-embedded-runner/deferred-universe-claude-signin.real-pi.test.ts": ["anthropic-subscription"],
@@ -109,6 +111,11 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/agents/providers/player-one-plan-models.test.ts": ["player-one-provider", "player-one-trial"],
   "src/agents/providers/served-model-capture.test.ts": ["player-one-provider"],
   "src/agents/routing/router.removed-account.test.ts": ["anthropic-subscription"],
+  "src/agents/routing/router.removed-trial.test.ts": [
+    "anthropic-subscription",
+    "player-one-provider",
+    "player-one-trial",
+  ],
   "src/agents/routing/router.stored-accounts.test.ts": ["anthropic-subscription"],
   "src/auto-reply/account-label-pool.test.ts": ["anthropic-subscription"],
   "src/auto-reply/reply.block-streaming.test.ts": ["anthropic-subscription"],
@@ -132,6 +139,11 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/gateway/harness-pool/session-target-pool-order.test.ts": ["anthropic-subscription"],
   "src/gateway/harness-pool/two-projects-isolation.test.ts": ["anthropic-subscription"],
   "src/gateway/harness-pool/unread-agent-row.test.ts": ["anthropic-subscription"],
+  "src/gateway/paused-account-usage-recheck.test.ts": [
+    "anthropic-subscription",
+    "player-one-provider",
+    "player-one-trial",
+  ],
   "src/gateway/protocol-proxy-account-walk.pool.test.ts": ["anthropic-subscription"],
   "src/gateway/protocol-proxy-anthropic-strict.retention.test.ts": ["anthropic-subscription"],
   "src/gateway/protocol-proxy-anthropic-strict.sign-in-walk.test.ts": ["anthropic-subscription"],
@@ -148,6 +160,7 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/plugins/contracts/player-one-provider-usage.contract.test.ts": ["player-one-provider"],
   "src/plugins/managed-accounts.test.ts": ["player-one-trial"],
   "src/plugins/provider-extension-splits.test.ts": ["anthropic-subscription"],
+  "src/web-search/player-one-trial-search.test.ts": ["player-one-provider", "player-one-trial"],
 };
 
 /**

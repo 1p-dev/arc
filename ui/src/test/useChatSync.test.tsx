@@ -6123,6 +6123,289 @@ describe("useChatSync", () => {
     ]);
   });
 
+  it("keeps hasMoreOlder false when a sessionPending new chat receives its first push at seq > 1", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.messagesOpenSessionPending = true;
+    gateway.backwardHasMoreFromListedRows = true;
+    const sessionKey = "agent:test:aa:pending-open-seq-4";
+    const observedHasMore: boolean[] = [];
+
+    const { result } = renderHook(
+      () => {
+        const sync = useChatSync(sessionKey, { agentId: "test" });
+        observedHasMore.push(sync.hasMoreOlder);
+        return sync;
+      },
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    expect(result.current.hasMoreOlder).toBe(false);
+
+    // Seqs 1-3 are suppressed session-open markers; the first visible row is seq 4.
+    const firstRow = {
+      role: "user",
+      content: "Create a website for me",
+      timestamp: Date.now(),
+      __playerOne: { id: "new-u-4", seq: 4 },
+    };
+    gateway.historyPayload = { messages: [firstRow], status: null, activeRunId: null };
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "new-u-4",
+        messageSeq: 4,
+        message: firstRow,
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.messages.some((m) => m.messageId === "new-u-4")).toBe(true);
+    });
+    expect(result.current.hasMoreOlder).toBe(false);
+    expect(observedHasMore.every((v) => v === false)).toBe(true);
+
+    let loaded = -1;
+    await act(async () => {
+      loaded = await result.current.loadOlder();
+    });
+    expect(loaded).toBe(0);
+    expect(olderPageCalls(gateway)).toHaveLength(0);
+  });
+
+  it("keeps hasMoreOlder false when a seq > 1 push races ahead of the initial empty open", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.backwardHasMoreFromListedRows = true;
+    gateway.historyPayload = { messages: [], status: null, activeRunId: null };
+    const openGate = deferred();
+    gateway.messagesOpenGate = openGate.promise;
+    const sessionKey = "agent:test:aa:push-before-open-seq-4";
+    const observedHasMore: boolean[] = [];
+
+    const { result } = renderHook(
+      () => {
+        const sync = useChatSync(sessionKey, { agentId: "test" });
+        observedHasMore.push(sync.hasMoreOlder);
+        return sync;
+      },
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "race-u-4",
+        messageSeq: 4,
+        message: {
+          role: "user",
+          content: "Draft a launch checklist",
+          timestamp: Date.now(),
+          __playerOne: { id: "race-u-4", seq: 4 },
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(result.current.messages.some((m) => m.messageId === "race-u-4")).toBe(true);
+    });
+    expect(result.current.hasMoreOlder).toBe(false);
+
+    await act(async () => {
+      openGate.resolve();
+    });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    expect(result.current.hasMoreOlder).toBe(false);
+    expect(observedHasMore.every((v) => v === false)).toBe(true);
+  });
+
+  it("keeps hasMoreOlder false when a chat opens empty with hasMore false and then receives a push at seq > 1", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.backwardHasMoreFromListedRows = true;
+    gateway.historyPayload = { messages: [], status: null, activeRunId: null };
+    const sessionKey = "agent:test:aa:empty-hasmore-false-seq-4";
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "after-markers-4",
+        messageSeq: 4,
+        message: {
+          role: "user",
+          content: "First visible message",
+          timestamp: Date.now(),
+          __playerOne: { id: "after-markers-4", seq: 4 },
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(result.current.messages.some((m) => m.messageId === "after-markers-4")).toBe(true);
+    });
+    expect(result.current.hasMoreOlder).toBe(false);
+    expect(olderPageCalls(gateway)).toHaveLength(0);
+  });
+
+  it("flips hasMoreOlder true when pending-open recovery loads an existing long chat", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.messagesOpenSessionPending = true;
+    gateway.backwardHasMoreFromListedRows = true;
+    const sessionKey = "agent:test:aa:pending-open-recovers-long";
+    const fullHistory = historyRows("long-rec", 200);
+    gateway.historyPayload = { messages: fullHistory, status: null, activeRunId: null };
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    expect(result.current.hasMoreOlder).toBe(false);
+
+    // Pushed row triggers pending-open-recovery reset fetch, which returns a
+    // tail page with hasMore: true.
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "long-rec-201",
+        messageSeq: 201,
+        message: {
+          role: "assistant",
+          content: "Live row after pending open",
+          timestamp: Date.now(),
+          __playerOne: { id: "long-rec-201", seq: 201 },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.hasMoreOlder).toBe(true);
+    });
+  });
+
+  it("keeps hasMoreOlder false on revisit when leaving a new chat mid-first-reply before pushed rows retire", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.messagesOpenSessionPending = true;
+    gateway.backwardHasMoreFromListedRows = true;
+    const sessionKey = "agent:test:aa:revisit-mid-first-reply";
+
+    // Gate pending-open-recovery so the pushed seq-4 copy is still unretired when the user leaves.
+    const recoveryGate = deferred();
+    gateway.historyPageGatesBySession.set(sessionKey, recoveryGate.promise);
+    const firstRow = {
+      role: "user",
+      content: "Create a website for me",
+      timestamp: Date.now(),
+      __playerOne: { id: "revisit-u-4", seq: 4 },
+    };
+    gateway.historyPayload = { messages: [firstRow], status: null, activeRunId: null };
+
+    const first = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(first.result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "revisit-u-4",
+        messageSeq: 4,
+        message: firstRow,
+      });
+    });
+    await waitFor(() => {
+      expect(first.result.current.messages.some((m) => m.messageId === "revisit-u-4")).toBe(true);
+    });
+    expect(first.result.current.hasMoreOlder).toBe(false);
+
+    // Leave while the first reply is still running: unmount stores the revisit seed.
+    first.unmount();
+
+    // Return within two minutes: seed paints on frame 1 with coveredSeqs intact.
+    gateway.messagesOpenSessionPending = false;
+    gateway.historyPageGatesBySession.delete(sessionKey);
+    const observedHasMore: boolean[] = [];
+    const second = renderHook(
+      () => {
+        const sync = useChatSync(sessionKey, { agentId: "test" });
+        observedHasMore.push(sync.hasMoreOlder);
+        return sync;
+      },
+      { wrapper: createWrapper(gateway) },
+    );
+
+    expect(second.result.current.messages.some((m) => m.messageId === "revisit-u-4")).toBe(true);
+    expect(second.result.current.hasMoreOlder).toBe(false);
+    await waitFor(() => expect(second.result.current.isLoadingHistory).toBe(false));
+    expect(second.result.current.hasMoreOlder).toBe(false);
+    expect(observedHasMore.every((v) => v === false)).toBe(true);
+    expect(olderPageCalls(gateway)).toHaveLength(0);
+    recoveryGate.resolve();
+  });
+
+  it("does not cover evicted rows when pushes race a full sync at the tail window limit", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.backwardHasMoreFromListedRows = true;
+    const sessionKey = "agent:test:aa:full-sync-evicts-oldest";
+    // 175 rows (HISTORY_FETCH_LIMIT) starting at seq 4 with hasMore: false.
+    const pageRows = Array.from({ length: 175 }, (_, i) => ({
+      role: i % 2 === 0 ? "user" : "assistant",
+      content: `row ${i + 4}`,
+      timestamp: Date.now() - (180 - i) * 1000,
+      __playerOne: { id: `evict-${i + 4}`, seq: i + 4 },
+    }));
+    gateway.historyPayload = { messages: pageRows, status: null, activeRunId: null };
+    const openGate = deferred();
+    gateway.messagesOpenGate = openGate.promise;
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    // Two concurrent pushes arrive while open is in flight, pushing total rows past 175.
+    act(() => {
+      for (const seq of [179, 180]) {
+        gateway.emit("session.message", {
+          sessionKey,
+          messageId: `evict-${seq}`,
+          messageSeq: seq,
+          message: {
+            role: seq % 2 === 0 ? "assistant" : "user",
+            content: `row ${seq}`,
+            timestamp: Date.now(),
+            __playerOne: { id: `evict-${seq}`, seq },
+          },
+        });
+      }
+    });
+
+    await act(async () => {
+      openGate.resolve();
+    });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    // Oldest rows (seq 4, 5) were evicted by the 175-row cap, so seq 6 is now
+    // first and older renderable history DOES exist below it.
+    expect(result.current.messages[0]?.messageId).toBe("evict-6");
+    expect(result.current.hasMoreOlder).toBe(true);
+
+    await act(async () => {
+      await result.current.loadOlder();
+    });
+    expect(olderPageCalls(gateway)).toEqual([
+      ["chat.history.page", expect.objectContaining({ before: 6 })],
+    ]);
+  });
+
   it("keeps the terminal sync promise pending until a third queued repair drains", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:three-job-drain";
@@ -7839,5 +8122,52 @@ describe("useChatSync keeps the chat's model settings live", () => {
       expect(gateway.request.mock.calls.filter(([method]) => method === "chat.activity").length).toBeGreaterThan(0),
     );
     expect(result.current.sessionModelFallback).toEqual(notice);
+  });
+});
+
+describe("useChatSync in a window that shows one item of the chat", () => {
+  const sessionKey = "agent:test:aa:item-window";
+  const calls = (gateway: MockGatewayClient, method: string) => gateway.request.mock.calls.filter(([name]) => name === method).map(([, params]) => params);
+  const mountWindow = (gateway: MockGatewayClient) => {
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    return renderHook(() => useChatSync(sessionKey, { agentId: "test", itemWindow: true }), { wrapper: createWrapper(gateway) });
+  };
+
+  it("never opens the chat, which would count as reading it: it subscribes with its mark, also after a lost connection", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.historyPayload = { messages: [{ role: "assistant", content: "Two of five are done.", __playerOne: { id: "a-1", seq: 1 } }], status: null, activeRunId: null };
+    const { result } = mountWindow(gateway);
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    expect(JSON.stringify(result.current.messages)).toContain("Two of five are done.");
+    expect(calls(gateway, "sessions.messages.subscribe")).toEqual([{ key: sessionKey, itemWindow: true }]);
+
+    act(() => {
+      gateway.emitStatus("disconnected");
+      gateway.emitStatus("connected");
+    });
+    await waitFor(() => expect(calls(gateway, "sessions.messages.subscribe")).toHaveLength(2));
+    expect(calls(gateway, "sessions.messages.subscribe")[1]).toEqual({ key: sessionKey, itemWindow: true });
+    expect(calls(gateway, "sessions.messages.open")).toEqual([]);
+  });
+
+  it("subscribes without the mark where an older runtime refuses it, and only for that refusal", async () => {
+    const refusing = (message: string) => {
+      const gateway = new MockGatewayClient();
+      const answer = gateway.request.getMockImplementation()!;
+      gateway.request.mockImplementation(async (method: string, params: Record<string, unknown>) =>
+        method === "sessions.messages.subscribe" && params.itemWindow ? { ok: false, error: { code: "INVALID_REQUEST", message } } : answer(method, params),
+      );
+      return gateway;
+    };
+    const older = refusing("invalid sessions.messages.subscribe params: at root: unexpected property 'itemWindow'");
+    const first = mountWindow(older);
+    await waitFor(() => expect(first.result.current.isLoadingHistory).toBe(false));
+    expect(calls(older, "sessions.messages.subscribe")).toEqual([{ key: sessionKey, itemWindow: true }, { key: sessionKey }]);
+    expect(calls(older, "sessions.messages.open")).toEqual([]);
+
+    const other = refusing("invalid sessions.messages.subscribe params: at /key: must NOT have fewer than 1 characters");
+    const second = mountWindow(other);
+    await waitFor(() => expect(second.result.current.isLoadingHistory).toBe(false));
+    expect(calls(other, "sessions.messages.subscribe")).toEqual([{ key: sessionKey, itemWindow: true }]);
   });
 });

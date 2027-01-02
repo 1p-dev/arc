@@ -72,6 +72,8 @@ const HOST_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([
   "PLAYER_ONE_CACHE_TRACE",
   // Which operator extensions the gateway must load (plugins/operator-extensions).
   REQUIRED_EXTENSIONS_ENV,
+  // Kept to the host.
+  "PLAYER_ONE_SOFTWARE_ACCESS",
   // The home the config home hangs off, and its fallbacks.
   "HOME",
   "USERPROFILE",

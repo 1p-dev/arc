@@ -370,7 +370,7 @@ export function useModelEffortState(
   const [fbProvider, fbModelId] = splitModelRef(fallbackNotice?.active ?? null);
   const fallbackLookup = useSingleModelLookup(fbProvider, fbModelId, chatPoolId);
   const tempFallbackNotice = ctx?.temporaryFallback?.active ? ctx.temporaryFallback : null;
-  const [tempFbProvider, tempFbModelId] = splitModelRef(tempFallbackNotice?.fallbackModel ?? null);
+  const [tempFbProvider, tempFbModelId] = splitModelRef(tempFallbackNotice?.fallbackModel || null);
   const tempFallbackLookup = useSingleModelLookup(tempFbProvider, tempFbModelId, chatPoolId);
   const repinRaw = ctx?.repinNotice ?? null;
   const [repinOldProvider, repinOldId] = splitModelRef(repinRaw?.oldModel ?? null);
@@ -551,14 +551,23 @@ export function useModelEffortState(
         tempFallbackNotice.pinnedModel === effectiveModel
           ? label
           : formatModelRefLabel(tempFallbackNotice.pinnedModel),
-      fallbackLabel: tempFallbackLookup.model
-        ? sanitizeUiModelLabel(displayModelName(tempFallbackLookup.model))
-        : formatModelRefLabel(tempFallbackNotice.fallbackModel),
+      fallbackLabel: !tempFallbackNotice.fallbackModel
+        ? ""
+        : tempFallbackLookup.model
+          ? sanitizeUiModelLabel(displayModelName(tempFallbackLookup.model))
+          : formatModelRefLabel(tempFallbackNotice.fallbackModel),
     };
   }, [effectiveModel, label, tempFallbackLookup.model, tempFallbackNotice]);
 
   const repinNotice = useMemo(() => {
     if (!repinRaw) return null;
+    if (
+      repinNewProvider?.toLowerCase() === "player-one-trial" &&
+      repinNewLookup.settled &&
+      (!repinNewLookup.model || repinNewLookup.model.verdict?.reason === "not_connected")
+    ) {
+      return null;
+    }
     return {
       ...repinRaw,
       oldLabel: repinOldLookup.model
@@ -568,7 +577,7 @@ export function useModelEffortState(
         ? sanitizeUiModelLabel(displayModelName(repinNewLookup.model))
         : formatModelRefLabel(repinRaw.newModel),
     };
-  }, [repinNewLookup.model, repinOldLookup.model, repinRaw]);
+  }, [repinNewLookup.model, repinNewLookup.settled, repinNewProvider, repinOldLookup.model, repinRaw]);
 
   if (!ctx) return null;
   const onSignIn = isNewChat && onAntigravitySignIn(ctx.agentId, ctx.runOn);
@@ -643,6 +652,8 @@ export function useModelEffortState(
   const runsAt = stagedRunOn ?? ctx.runOn;
   const chatFast =
     ctx.activeFast === true && (!isNewChat || !runsAt || runsAt === "auto" || runsAt === "arc");
+  const gonePin = tempFallbackNotice?.pinGone === true;
+  const effortText = autoModel || onSignIn || gonePin ? null : triggerEffortText(spec, level);
   return {
     effectiveModel,
     activeModel,
@@ -658,7 +669,7 @@ export function useModelEffortState(
     spec,
     shape,
     level,
-    effortText: autoModel || onSignIn ? null : triggerEffortText(spec, level),
+    effortText,
     routeLevel: effectiveModel ? routeLevelFor(effectiveModel) : null,
     modelUnnamed: onSignIn && activeModel === null,
     fast: !autoModel && chatFast && spec?.toggles?.fast === true,
@@ -667,17 +678,19 @@ export function useModelEffortState(
     fallback,
     temporaryFallback,
     routeDecision:
-      !autoModel && ctx.routeDecision && ctx.routeDecision.source !== "auto" ? ctx.routeDecision : null,
+      !autoModel && effectiveModel && ctx.routeDecision && ctx.routeDecision.source !== "auto"
+        ? ctx.routeDecision
+        : null,
     repinNotice,
     dismissRepinNotice: () => ctx.dismissRepinNotice?.(),
     modelRefusal: ctx.modelRefusal ?? null,
     dismissModelRefusal: () => ctx.dismissModelRefusal?.(),
     // Another harness runs on a pool of its own, which this chat's route doesn't know.
-    ...(place === "other" || onSignIn
+    ...(place === "other" || onSignIn || (!fallback && !effectiveModel)
       ? {}
       : servedBillingField(
-          fallback ? fallbackLookup.model : lookup.model,
-          servedAccountBilling(fallback ? fbProvider : provider, fallback ? fbModelId : modelId, ctx.accountBilling),
+          fallback ? fallbackLookup.model : gonePin ? tempFallbackLookup.model : lookup.model,
+          servedAccountBilling(fallback ? fbProvider : gonePin ? tempFbProvider : provider, fallback ? fbModelId : gonePin ? tempFbModelId : modelId, ctx.accountBilling),
         )),
     routeLevelFor,
     levelOn,
@@ -710,12 +723,14 @@ export function useModelEffortState(
     routeIsAutoPick: place !== "other" && ctx.routeIsAutoPick === true && isNewChat,
     routeAsksAuto: place !== "other" && ctx.routeIsAutoPick === true,
     pickAuto: () => ctx.selectAuto?.(),
-    chosenBy: chosenByFor({
-      autoModel,
-      activeModel,
-      session: ctx.sessionChosenBy ?? null,
-      routed: ctx.routedChosenBy ?? null,
-    }),
+    chosenBy: effectiveModel
+      ? chosenByFor({
+          autoModel,
+          activeModel,
+          session: ctx.sessionChosenBy ?? null,
+          routed: ctx.routedChosenBy ?? null,
+        })
+      : null,
   };
 }
 

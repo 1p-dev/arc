@@ -1,5 +1,17 @@
-import { execFileSync } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -440,4 +452,380 @@ describe("one-line installer, upgrade, and restore scripts", () => {
     });
     expect(out).toContain("0 failed");
   }, 200_000);
+});
+
+const hasPwsh = spawnSync("pwsh", ["--version"], { encoding: "utf8" }).status === 0;
+
+describe("Windows Docker Desktop launcher and helper image", () => {
+  it("ships the digest-pinned helper Dockerfile and thin Windows .cmd starters without task IDs", () => {
+    const requiredFiles = [
+      "deploy/Dockerfile.installer",
+      "deploy/install.ps1",
+      "deploy/upgrade.cmd",
+      "deploy/restore.cmd",
+      "deploy/smoke-check.cmd",
+    ];
+    for (const rel of requiredFiles) {
+      expect(existsSync(path.join(repoRoot, rel)), rel).toBe(true);
+      const text = read(rel);
+      expect(text, rel).not.toMatch(/\b[TD]-\d{4}\b|\bT-31f364023e09\b|\bA-1125\b/u);
+    }
+
+    const dockerfile = read("deploy/Dockerfile.installer");
+    expect(dockerfile).toMatch(/^FROM docker:28\.5-cli@sha256:[0-9a-f]{64}$/mu);
+    expect(dockerfile).toContain("apk add --no-cache");
+    for (const pkg of ["bash", "curl", "gzip", "jq", "openssl", "tar"]) {
+      expect(dockerfile, `Dockerfile.installer installs ${pkg}`).toContain(pkg);
+    }
+    expect(dockerfile).toContain('DOCKER_TLS_CERTDIR=""');
+    expect(dockerfile).toContain('TAR_OPTIONS="--no-same-owner"');
+    expect(dockerfile).toContain("COPY install.sh /opt/arc/install.sh");
+    expect(dockerfile).toContain("WORKDIR /arc");
+    expect(dockerfile).toContain("ENTRYPOINT []");
+
+    for (const action of ["upgrade", "restore", "smoke-check"] as const) {
+      const cmd = read(`deploy/${action}.cmd`);
+      const lines = cmd.replace(/\r?\n$/u, "").split(/\r?\n/u);
+      expect(
+        lines,
+        `deploy/${action}.cmd must be exactly one line so self-replacement is safe`,
+      ).toHaveLength(1);
+      expect(lines[0]).toBe(
+        `@powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" -ArcAction ${action} %* & call exit /b %%ERRORLEVEL%%`,
+      );
+    }
+
+    // README.md and deploy/README.md do not reference install.ps1.
+    expect(read("README.md")).not.toContain("install.ps1");
+    expect(read("deploy/README.md")).not.toContain("install.ps1");
+  });
+
+  it("never puts && in any text or command for Windows", () => {
+    for (const rel of [
+      "deploy/install.ps1",
+      "deploy/upgrade.cmd",
+      "deploy/restore.cmd",
+      "deploy/smoke-check.cmd",
+    ]) {
+      expect(read(rel), `${rel} must work in PowerShell 5.1 (no &&)`).not.toContain("&&");
+    }
+
+    const installSh = read("deploy/install.sh");
+    const containerBlocks = [
+      ...installSh.matchAll(
+        /if \[\[ "\$\{ARC_IN_CONTAINER:-0\}" == "1" \]\]; then([\s\S]*?)(?:else|fi)/gu,
+      ),
+    ];
+    expect(containerBlocks.length).toBeGreaterThanOrEqual(3);
+    for (const match of containerBlocks) {
+      const block = match[1] ?? "";
+      expect(block, "ARC_IN_CONTAINER block must not contain &&").not.toContain("&&");
+    }
+    expect(installSh).toContain("%%USERPROFILE%%\\\\.wslconfig");
+    expect(installSh).toContain("wsl --shutdown");
+  });
+
+  it("enforces local-only Docker, digest-pinned helper image, pre-run folder ACL lock, and safe iex handling in install.ps1", () => {
+    const ps1 = read("deploy/install.ps1");
+
+    // Positional binding is disabled so positional args (version, backup folder) land in $PassArgs.
+    expect(ps1).toMatch(/\[CmdletBinding\(PositionalBinding = \$false\)\]\r?\nparam\(/u);
+
+    // Helper image is pinned by SHA-256 digest on GHCR and always runs ephemerally with --rm.
+    expect(ps1).toContain(
+      "^ghcr\\.io/1p-dev/arc/installer@sha256:[0-9a-f]{64}$",
+    );
+    expect(ps1).toContain("'run', '--rm'");
+    expect(ps1).not.toMatch(/['"]-d['"]|['"]--detach['"]/u);
+    expect(ps1).toContain("'/var/run/docker.sock:/var/run/docker.sock'");
+    expect(ps1).toContain('"${installDir}:/arc"');
+    expect(ps1).toContain("'ARC_IN_CONTAINER=1'");
+    expect(ps1).not.toContain("SMOKE_IN_CONTAINER");
+
+    // Local npipe:// endpoint check runs before docker info and never prints the endpoint.
+    const npipeIdx = ps1.indexOf("(?i)^npipe://");
+    const infoIdx = ps1.indexOf("Run-Tool 'docker' @('info'");
+    expect(npipeIdx).toBeGreaterThan(-1);
+    expect(infoIdx).toBeGreaterThan(npipeIdx);
+    expect(ps1).not.toContain("endpoint ($endpoint)");
+    expect(ps1).toContain("--allow-remote-docker");
+    expect(ps1).toContain("--backup-dir");
+    expect(ps1).toContain("Pass -ArcDir instead of --dir on Windows.");
+    expect(ps1).toContain("^([A-Za-z]:|[/\\\\])|(^|[/\\\\])\\.\\.($|[/\\\\])");
+
+    // Install folder ACL lock runs before docker run, only for created/empty folders, and fails closed.
+    // Non-empty folders are accepted as Arc installs only when versions.env contains ARC_VERSION=.
+    const icaclsIdx = ps1.indexOf("Run-Tool 'icacls.exe'");
+    const dockerRunIdx = ps1.indexOf("& docker @dockerArgs");
+    expect(icaclsIdx).toBeGreaterThan(-1);
+    expect(dockerRunIdx).toBeGreaterThan(icaclsIdx);
+    expect(ps1).toContain("Join-Path $dir 'versions.env'");
+    expect(ps1).toContain("(?m)^ARC_VERSION=");
+    expect(ps1).toContain("Choose an empty folder.");
+    expect(ps1).toContain("'/inheritance:r'");
+    expect(ps1).toContain('"*${userSid}:(OI)(CI)F"');
+    expect(ps1).toContain("'*S-1-5-18:(OI)(CI)F'");
+    expect(ps1).toContain("Stopping before writing secrets.");
+
+    // Windows localhost health check reads HTTP_PORT from .env.
+    expect(ps1).toContain("http://localhost:${port}/health");
+
+    // Safe iex structure: Set-StrictMode and $ErrorActionPreference live only inside Invoke-ArcWindows,
+    // Invoke-ArcWindows is not captured into a variable, and exit is only called when $PSCommandPath is set.
+    const fnStart = ps1.indexOf("function Invoke-ArcWindows([ref]$ExitCode) {");
+    const runnerStart = ps1.indexOf("\n$arcExit = 0\n");
+    expect(fnStart).toBeGreaterThan(-1);
+    expect(runnerStart).toBeGreaterThan(fnStart);
+    const outerText = `${ps1.slice(0, fnStart)}\n${ps1.slice(runnerStart)}`;
+    const innerText = ps1.slice(fnStart, runnerStart);
+
+    expect(innerText).toContain("Set-StrictMode -Version Latest");
+    expect(innerText).toContain("$ErrorActionPreference = 'Stop'");
+    expect(innerText).not.toMatch(/^\s*exit\b/mu);
+    expect(outerText).not.toContain("Set-StrictMode");
+    expect(outerText).not.toContain("ErrorActionPreference");
+    expect(outerText).not.toMatch(/=\s*Invoke-ArcWindows/u);
+    expect(outerText).toContain("Invoke-ArcWindows ([ref]$arcExit)");
+    expect(outerText).toContain("[Console]::Error.WriteLine($_.Exception.Message)");
+    const exitLines = [...ps1.matchAll(/^\s*exit\b.*$/gmu)];
+    expect(exitLines).toHaveLength(1);
+    expect(outerText).toMatch(/if \(\$PSCommandPath\) \{\r?\n\s*exit \$arcExit\r?\n\}/u);
+  });
+
+  it.runIf(hasPwsh)(
+    "keeps the PowerShell session open after a failure under iex and exits non-zero when run as a file",
+    () => {
+      const ps1Path = path.join(repoRoot, "deploy/install.ps1");
+      const iexRes = spawnSync(
+        "pwsh",
+        [
+          "-NoProfile",
+          "-Command",
+          "$ErrorActionPreference = 'Continue'; Set-StrictMode -Off; Invoke-Expression (Get-Content -Raw -LiteralPath $env:ARC_TEST_PS1); $null = $arcUnsetProbeVar; Write-Output ('SESSION_OPEN:' + $ErrorActionPreference)",
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            ARC_TEST_PS1: ps1Path,
+            DOCKER_HOST: "tcp://127.0.0.1:2375",
+          },
+          timeout: 30_000,
+        },
+      );
+      expect(iexRes.status, iexRes.stderr).toBe(0);
+      expect(iexRes.stdout).toContain("SESSION_OPEN:Continue");
+      expect(iexRes.stderr).toMatch(
+        /Refusing helper image|Docker Desktop is not installed|Refusing non-local Docker endpoint/u,
+      );
+
+      const fileRes = spawnSync(
+        "pwsh",
+        ["-NoProfile", "-File", ps1Path, "-ArcHelperImage", "invalid:tag"],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            DOCKER_HOST: "tcp://127.0.0.1:2375",
+          },
+          timeout: 30_000,
+        },
+      );
+      expect(fileRes.status).toBe(1);
+      expect(fileRes.stderr).toContain("Refusing helper image 'invalid:tag'");
+
+      // Exercise positional argument routing (PositionalBinding = $false) and Arc folder detection
+      // using a stubbed docker binary with no real Docker daemon.
+      const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "arc-ps1-test-"));
+      try {
+        const stubBin = path.join(tmpRoot, "bin");
+        const arcDir = path.join(tmpRoot, "arc-dir");
+        const foreignDir = path.join(tmpRoot, "foreign-dir");
+        const partialArcDir = path.join(tmpRoot, "partial-arc-dir");
+        const dockerLog = path.join(tmpRoot, "docker.log");
+        mkdirSync(stubBin, { recursive: true });
+        mkdirSync(arcDir, { recursive: true });
+        mkdirSync(foreignDir, { recursive: true });
+        mkdirSync(partialArcDir, { recursive: true });
+
+        const stubDocker = path.join(stubBin, "docker");
+        writeFileSync(
+          stubDocker,
+          [
+            "#!/usr/bin/env bash",
+            'case "${1:-}" in',
+            '  info) echo "linux"; exit 0 ;;',
+            "  compose) exit 0 ;;",
+            "  run)",
+            '    : > "${ARC_TEST_DOCKER_LOG:?}"',
+            '    for a in "$@"; do printf \'%s\\n\' "$a" >> "${ARC_TEST_DOCKER_LOG}"; done',
+            "    exit 0",
+            "    ;;",
+            "esac",
+            "exit 0",
+            "",
+          ].join("\n"),
+        );
+        chmodSync(stubDocker, 0o755);
+
+        const copiedPs1 = path.join(arcDir, "install.ps1");
+        writeFileSync(copiedPs1, read("deploy/install.ps1"));
+        writeFileSync(path.join(arcDir, ".env"), "HTTP_PORT=8080\n");
+        writeFileSync(path.join(arcDir, "versions.env"), "ARC_VERSION=4.1.0\n");
+        writeFileSync(path.join(foreignDir, ".env"), "OTHER=1\n");
+        writeFileSync(path.join(foreignDir, "docker-compose.yml"), "services: {}\n");
+        writeFileSync(path.join(foreignDir, "versions.env"), "OTHER_VERSION=1.0\n");
+        writeFileSync(path.join(partialArcDir, "versions.env"), "ARC_VERSION=4.1.0\n");
+
+        const helperImg = `ghcr.io/1p-dev/arc/installer@sha256:${"0".repeat(64)}`;
+        const stubEnv = {
+          ...process.env,
+          PATH: `${stubBin}${path.delimiter}${process.env.PATH ?? ""}`,
+          DOCKER_HOST: "npipe:////./pipe/docker_engine",
+          ARC_TEST_DOCKER_LOG: dockerLog,
+        };
+        const resolvedArcDir = realpathSync(arcDir);
+        const resolvedPartialDir = realpathSync(partialArcDir);
+
+        // 1. Printed upgrade command with version (no -ArcDir passed, matching upgrade.cmd v4.2.3).
+        const upgRes = spawnSync(
+          "pwsh",
+          [
+            "-NoProfile",
+            "-File",
+            copiedPs1,
+            "-ArcAction",
+            "upgrade",
+            "-ArcHelperImage",
+            helperImg,
+            "v4.2.3",
+            "--skip-smoke",
+          ],
+          { encoding: "utf8", env: stubEnv, timeout: 30_000 },
+        );
+        expect(upgRes.status, upgRes.stderr).toBe(0);
+        const upgArgs = readFileSync(dockerLog, "utf8").trim().split("\n");
+        expect(upgArgs).toContain(`${resolvedArcDir}:/arc`);
+        expect(upgArgs.slice(-6)).toEqual([
+          "bash",
+          "/arc/upgrade.sh",
+          "--dir",
+          "/arc",
+          "v4.2.3",
+          "--skip-smoke",
+        ]);
+
+        // 2. Restore with folder (no -ArcDir passed, matching restore.cmd backups\2026-12-31).
+        const resRes = spawnSync(
+          "pwsh",
+          [
+            "-NoProfile",
+            "-File",
+            copiedPs1,
+            "-ArcAction",
+            "restore",
+            "-ArcHelperImage",
+            helperImg,
+            "backups\\2026-12-31",
+            "--skip-smoke",
+          ],
+          { encoding: "utf8", env: stubEnv, timeout: 30_000 },
+        );
+        expect(resRes.status, resRes.stderr).toBe(0);
+        const resArgs = readFileSync(dockerLog, "utf8").trim().split("\n");
+        expect(resArgs).toContain(`${resolvedArcDir}:/arc`);
+        expect(resArgs.slice(-6)).toEqual([
+          "bash",
+          "/arc/restore.sh",
+          "--dir",
+          "/arc",
+          "backups/2026-12-31",
+          "--skip-smoke",
+        ]);
+
+        // 3. Upgrade with --restore <folder> (no -ArcDir passed, matching upgrade.cmd --restore backups\2026-12-31).
+        const upgResRes = spawnSync(
+          "pwsh",
+          [
+            "-NoProfile",
+            "-File",
+            copiedPs1,
+            "-ArcAction",
+            "upgrade",
+            "-ArcHelperImage",
+            helperImg,
+            "--restore",
+            "backups\\2026-12-31",
+            "--skip-smoke",
+          ],
+          { encoding: "utf8", env: stubEnv, timeout: 30_000 },
+        );
+        expect(upgResRes.status, upgResRes.stderr).toBe(0);
+        const upgResArgs = readFileSync(dockerLog, "utf8").trim().split("\n");
+        expect(upgResArgs).toContain(`${resolvedArcDir}:/arc`);
+        expect(upgResArgs.slice(-7)).toEqual([
+          "bash",
+          "/arc/upgrade.sh",
+          "--dir",
+          "/arc",
+          "--restore",
+          "backups/2026-12-31",
+          "--skip-smoke",
+        ]);
+
+        // 4. Foreign folder holding .env, docker-compose.yml, and a non-Arc versions.env is refused.
+        writeFileSync(dockerLog, "");
+        const foreignRes = spawnSync(
+          "pwsh",
+          [
+            "-NoProfile",
+            "-File",
+            ps1Path,
+            "-ArcAction",
+            "install",
+            "-ArcDir",
+            foreignDir,
+            "-ArcHelperImage",
+            helperImg,
+            "--dry-run",
+          ],
+          { encoding: "utf8", env: stubEnv, timeout: 30_000 },
+        );
+        expect(foreignRes.status).toBe(1);
+        expect(foreignRes.stderr).toContain("Choose an empty folder.");
+        expect(readFileSync(dockerLog, "utf8")).toBe("");
+
+        // 5. Half-finished Arc folder (versions.env with ARC_VERSION=, no .env yet) is allowed to continue.
+        const partialRes = spawnSync(
+          "pwsh",
+          [
+            "-NoProfile",
+            "-File",
+            ps1Path,
+            "-ArcAction",
+            "install",
+            "-ArcDir",
+            partialArcDir,
+            "-ArcHelperImage",
+            helperImg,
+            "--dry-run",
+          ],
+          { encoding: "utf8", env: stubEnv, timeout: 30_000 },
+        );
+        expect(partialRes.status, partialRes.stderr).toBe(0);
+        const partialArgs = readFileSync(dockerLog, "utf8").trim().split("\n");
+        expect(partialArgs).toContain(`${resolvedPartialDir}:/arc`);
+        expect(partialArgs.slice(-5)).toEqual([
+          "bash",
+          "/opt/arc/install.sh",
+          "--dir",
+          "/arc",
+          "--dry-run",
+        ]);
+      } finally {
+        rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
 });

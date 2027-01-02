@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import FormFlow from "./FormFlow";
+import { SecretsRefusedContext, VaultAgainContext } from "./form-context-b";
 import { host } from "./test-host-b";
 import VaultField from "./VaultField";
 
@@ -129,5 +130,33 @@ describe("VaultField", () => {
     const input = screen.getByLabelText("Key");
     expect(input).toHaveAttribute("autocomplete", "off");
     expect(input).toHaveAttribute("data-1p-ignore", "true");
+  });
+
+  it("in a secrets-refused chat, an optional field named in vaultAgain does not block submit while a required field still does", () => {
+    const optionalHost = host("f1");
+    render(
+      <SecretsRefusedContext.Provider value>
+        <VaultAgainContext.Provider value={{ at: "1:1", names: ["k"] }}>
+          <FormFlow {...optionalHost} action={{ event: { name: "connect" } }} submitLabel="Send optional">
+            <VaultField {...host("k1")} vaultName="k" label="Optional key" />
+          </FormFlow>
+        </VaultAgainContext.Provider>
+      </SecretsRefusedContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send optional" }));
+    expect(optionalHost.onAction).toHaveBeenCalledTimes(1);
+
+    const requiredHost = host("f2");
+    render(
+      <SecretsRefusedContext.Provider value>
+        <VaultAgainContext.Provider value={{ at: "1:1", names: ["k"] }}>
+          <FormFlow {...requiredHost} action={{ event: { name: "connect" } }} submitLabel="Send required">
+            <VaultField {...host("k2")} vaultName="k" label="Required key" required />
+          </FormFlow>
+        </VaultAgainContext.Provider>
+      </SecretsRefusedContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send required" }));
+    expect(requiredHost.onAction).not.toHaveBeenCalled();
   });
 });

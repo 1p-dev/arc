@@ -126,13 +126,10 @@ describe("a router on Flat rate or Free with one model on Pay per use", () => {
     });
   });
 
-  it("names none while the model waits for a yes, or the operator blocked it", async () => {
+  it("names it whatever the account's yes was given to, and not once the operator blocked it", async () => {
     await withStateDirEnv("used-for-bills-", async () => {
       saveAuthProfileStore(router("in_your_plan"));
-      expect(await rowOf(ROUTER)).toMatchObject({ routable: true });
-      expect(await rowOf(ROUTER)).not.toHaveProperty("billingModels");
-
-      saveAuthProfileStore(router("pay_per_use"));
+      expect(await rowOf(ROUTER)).toMatchObject({ routable: true, billingModels: ["Paid-Y"] });
       setModelSwitch("chat", "my-router/paid-y", "never");
       expect(await rowOf(ROUTER)).not.toHaveProperty("billingModels");
     });
@@ -143,9 +140,7 @@ describe("a router on Flat rate or Free with one model on Pay per use", () => {
       const soon = Date.now() + 3_600_000;
       saveAuthProfileStore({ ...router("pay_per_use"), usageStats: { [ROUTER]: { cooldownUntil: soon } } });
       expect(await rowOf(ROUTER)).toMatchObject({ billingModels: ["Paid-Y"] });
-      // A rest doesn't make one that waits for a yes, or that the operator blocked, a model Arc uses.
-      saveAuthProfileStore({ ...router("in_your_plan"), usageStats: { [ROUTER]: { cooldownUntil: soon } } });
-      expect(await rowOf(ROUTER)).not.toHaveProperty("billingModels");
+      // A rest doesn't make one that the operator blocked a model Arc uses.
       setModelSwitch("chat", "my-router/paid-y", "never");
       saveAuthProfileStore({ ...router("pay_per_use"), usageStats: { [ROUTER]: { cooldownUntil: soon } } });
       expect(await rowOf(ROUTER)).not.toHaveProperty("billingModels");
@@ -269,6 +264,8 @@ describe("an account a coding harness pays with from its own list", () => {
   const KEY = "openai:key";
   const ROUTER = "my-router:default";
   const COPY = "anthropic:via:my-router:a1";
+  /** Off for Chat, a plan account counts only where an agent's chats reach it: on, in any pool that has it. */
+  const ALL_OFF = { [KEY]: "not_routable", [ROUTER]: "not_routable", [COPY]: "not_routable" } as const;
 
   function accounts(extra: Partial<AuthProfileStore> = {}): void {
     saveAuthProfileStore({
@@ -385,7 +382,7 @@ describe("an account a coding harness pays with from its own list", () => {
 
   it("follows the pool, and the models, of each agent on the harness", async () => {
     await withStateDirEnv("used-for-bills-", async () => {
-      accounts(perUse());
+      accounts({ ...perUse(), accountPlace: ALL_OFF });
       pool("default", []);
       pool("work", [COPY]);
       expect(await rowOf(COPY)).not.toHaveProperty("harnessBills");
@@ -401,7 +398,7 @@ describe("an account a coding harness pays with from its own list", () => {
 
   it("follows the pool of an ordinary agent, and of another harness's agent, whose chat runs on the harness", async () => {
     await withStateDirEnv("used-for-bills-", async () => {
-      accounts(perUse());
+      accounts({ ...perUse(), accountPlace: ALL_OFF });
       pool("default", []);
       pool("work", [COPY]);
       writeAgentPool("writer", "work");

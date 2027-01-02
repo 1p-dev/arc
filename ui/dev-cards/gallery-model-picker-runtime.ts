@@ -66,6 +66,7 @@ export const UNKNOWN_ONLY_MODELS = [
 export const FELL_BACK_MODELS = [
   row("anthropic", "claude-sonnet-5-5", "Claude Sonnet 5.5", { tagline: "Fast and strong for everyday agent work", billing: "in_your_plan" }),
   row("player-one-provider", "claude-sonnet-5-5", "Claude Sonnet 5.5", { tagline: "Claude Sonnet 5.5 through Player One Provider", billing: "pay_per_use" }),
+  row("player-one-provider", "gemini-3-1-pro-customtools", "Gemini 3.1 Pro (Custom Tools)", { tagline: "A long name, through Player One Provider", billing: "pay_per_use" }),
 ];
 
 /**
@@ -493,6 +494,8 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
         entry: p && m ? { providerOverride: p, modelOverride: m } : {},
       });
     }
+    // `?call=1`: voice is on, so the composer has its call button, as a real chat on a phone does.
+    if (method === "voice.config.get" && query.get("call") === "1") return reply(method, { config: {}, voiceEnabled: true });
     if (method === "pools.list" && poolsMode) {
       return reply(method, {
         defaultPoolId: "default",

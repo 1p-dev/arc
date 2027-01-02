@@ -33,5 +33,6 @@ export function resumeHeldError(error: unknown): AcpRuntimeError {
     cause: error,
     ...(refused?.limitText ? { limitText: refused.limitText } : {}),
     ...(refused?.knownRefusal ? { knownRefusal: true as const } : {}),
+    ...(refused?.failoverReason ? { failoverReason: refused.failoverReason } : {}),
   });
 }

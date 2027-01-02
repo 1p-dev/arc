@@ -1,14 +1,11 @@
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
+import { playerOnePlanIdInUse } from "../agents/providers/player-one-plan-in-use.js";
 import { connectionProviderName } from "../agents/providers/provider-access-message.js";
-import {
-  providerAccessStatus,
-  type ProviderAccessReason,
-  type ProviderAccessUse,
-  rowUse,
-} from "../agents/providers/provider-access.js";
+import { providerAccessStatus, type ProviderAccessReason, rowUse } from "../agents/providers/provider-access.js";
 import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import { describeKindPoolRefusal } from "../agents/routing/kind-pool-refusal.js";
 import { describeKindDrop, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
+import { isPlayerOneTrialProvider } from "../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import type { PluginWebSearchProviderEntry, WebSearchProviderToolDefinition } from "../plugins/types.js";
@@ -18,6 +15,7 @@ import { resolveRuntimeWebSearchProviders } from "../plugins/web-search-provider
 import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
 import { resolveWebToolConnection } from "./connection.js";
+import { withPlayerOneTrialSearch } from "./player-one-trial-search.js";
 import { type WebSearchKindSources, webSearchKindOrder } from "./search-kind.js";
 
 type WebSearchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
@@ -75,10 +73,9 @@ export function webSearchProviderAccess(
 }
 
 export function listWebSearchProviders(params?: { config?: PlayerOneConfig }): PluginWebSearchProviderEntry[] {
-  return resolveRuntimeWebSearchProviders({
-    config: params?.config,
-    bundledAllowlistCompat: true,
-  });
+  return withPlayerOneTrialSearch(
+    resolveRuntimeWebSearchProviders({ config: params?.config, bundledAllowlistCompat: true }),
+  );
 }
 
 /**
@@ -157,6 +154,21 @@ export function resolveWebSearchProviderId(params: {
   return providers[0]?.id ?? "";
 }
 
+/** The search providers whose account serves search and no chat (held to the catalogue by a test). */
+const SEARCH_ONLY_PROVIDERS = "Brave, Firecrawl, Exa or Tavily";
+
+/** What a failed search says when the operator has no search provider of their own, with how the agent passes it on. */
+const SEARCH_DOWN_MESSAGE =
+  `Web search isn't working right now. You can try again in a little while, or connect a search service of your own: ${SEARCH_ONLY_PROVIDERS}, under Admin > Accounts & Pools.` +
+  " (For the assistant: tell the person this once in a chat, not after every failed search. Your own words are fine if both ways out are in them. Where links work, link [Accounts & Pools](/admin/accounts).)";
+
+/** Whether `provider` is one the operator connected, able to serve now or not. */
+function isOwnSearchProvider(provider: PluginWebSearchProviderEntry, config?: PlayerOneConfig): boolean {
+  const access = webSearchProviderAccess(provider, config);
+  const absent = !access.usable && (access.reason === "not-connected" || access.reason === "needs-api-key");
+  return provider.connection !== undefined && !isPlayerOneTrialProvider(provider.connection) && !absent;
+}
+
 /**
  * The note a keyless search's answer carries when it answered because no
  * search provider that needs a connection could, so the agent can tell the
@@ -168,10 +180,49 @@ function noConnectedSearchProviderNotice(providers: PluginWebSearchProviderEntry
       providers.flatMap((provider) => (provider.connection ? [connectionProviderName(provider.connection)] : [])),
     ),
   ];
-  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : (names[0] ?? "");
+  const every = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : (names[0] ?? "");
+  // On a trial, only those whose account can't serve chat: connecting one that can would end the trial.
+  const list = playerOnePlanIdInUse() === undefined ? every : SEARCH_ONLY_PROVIDERS;
   return list
     ? `No search provider is connected, so this search ran on ${used}, which needs no key. Connecting ${list} on the Accounts page (Admin → Accounts & Pools) gives web search a provider of its own.`
     : `No search provider is connected, so this search ran on ${used}, which needs no key.`;
+}
+
+type DroppableSearchFilter = "country" | "language";
+
+const DROPPABLE_FILTERS: readonly DroppableSearchFilter[] = ["country", "language"];
+const TIME_FILTERS = ["freshness", "date_after", "date_before"] as const;
+const RATE_LIMIT_REASON = /\b429\b|rate[- ]?limit|too many requests/i;
+
+function hasFilter(args: Record<string, unknown>, name: string): boolean {
+  return typeof args[name] === "string" && args[name].trim().length > 0;
+}
+
+/** Filters a failover provider cannot apply, from its schema or an `unsupported_*` refusal. */
+function unsupportedFailoverFilters(
+  args: Record<string, unknown>,
+  definition: WebSearchProviderToolDefinition,
+  result?: Record<string, unknown>,
+): { droppable: DroppableSearchFilter[]; timeReason?: string } {
+  if (result) {
+    if (result.error === "unsupported_freshness" || result.error === "unsupported_date_filter") {
+      const msg = typeof result.message === "string" ? result.message.trim() : "";
+      return { droppable: [], timeReason: msg || String(result.error) };
+    }
+    return {
+      droppable: DROPPABLE_FILTERS.filter((name) => result.error === `unsupported_${name}` && hasFilter(args, name)),
+    };
+  }
+  const props = (definition.parameters as { properties?: unknown } | undefined)?.properties;
+  if (!props || typeof props !== "object" || Array.isArray(props)) {
+    return { droppable: [] };
+  }
+  const missingTime = TIME_FILTERS.find((name) => hasFilter(args, name) && !(name in props));
+  if (missingTime) {
+    const label = missingTime === "freshness" ? "freshness" : "date";
+    return { droppable: [], timeReason: `${label} filtering is not supported` };
+  }
+  return { droppable: DROPPABLE_FILTERS.filter((name) => hasFilter(args, name) && !(name in props)) };
 }
 
 /**
@@ -179,11 +230,20 @@ function noConnectedSearchProviderNotice(providers: PluginWebSearchProviderEntry
  * accounts this turn may not use (T-1207) is told by the seam's own sentence, worded for the turn (the reason only for
  * an outsider, the account and its switch for the operator), never as "not connected".
  */
-function failoverNotice(failed: readonly SearchFailure[], used: string): string {
+function failoverNotice(
+  failed: readonly SearchFailure[],
+  used: string,
+  droppedFilters: readonly DroppableSearchFilter[] = [],
+): string {
   const refused = [...new Set(failed.flatMap((entry) => (entry.sentence ? [entry.sentence] : [])))];
   const others = failed.filter((entry) => !entry.sentence);
   const named = others.map((entry) => `${entry.label} (${entry.reason})`).join(", ");
-  const tail = `this answer is from ${used}, the next provider in the Web Search list.`;
+  const plural = droppedFilters.length > 1;
+  const dropped =
+    droppedFilters.length > 0
+      ? ` The ${droppedFilters.join(" and ")} ${plural ? "filters were" : "filter was"} dropped because ${used} does not support ${plural ? "them" : "it"}.`
+      : "";
+  const tail = `this answer is from ${used}, the next provider in the Web Search list.${dropped}`;
   if (refused.length === 0) {
     return `Web search could not use ${named}, so ${tail}`;
   }
@@ -256,8 +316,8 @@ function failureReasonOf(result: Record<string, unknown>): string | undefined {
 }
 
 type SearchAttempt =
-  | { ok: true; result: Record<string, unknown> }
-  | { ok: false; reason: string; thrown?: unknown; result?: Record<string, unknown> };
+  | { ok: true; result: Record<string, unknown>; dropped?: DroppableSearchFilter[] }
+  | { ok: false; reason: string; thrown?: unknown; result?: Record<string, unknown>; skippedForTimeFilter?: boolean };
 
 /**
  * One provider's try: its connection step in front (the key and endpoint come
@@ -275,27 +335,66 @@ async function attemptSearch(params: {
   onPurpose: boolean;
   /** The operator allowed its row, which the list chose: a key kept out of web search serves it only if it cannot bill. */
   allowed?: boolean;
+  /** True when an earlier provider failed and failover reached this one. */
+  failover?: boolean;
 }): Promise<SearchAttempt> {
-  const { provider, definition, config, args } = params;
-  try {
-    if (!provider.connection) {
-      return { ok: true, result: await definition.execute(args) };
+  const { provider, definition, config, failover } = params;
+  let args = params.args;
+  const dropped: DroppableSearchFilter[] = [];
+  const strip = (names: readonly DroppableSearchFilter[]) => {
+    args = { ...args };
+    for (const name of names) {
+      delete args[name];
+      if (!dropped.includes(name)) {
+        dropped.push(name);
+      }
     }
+  };
+  if (failover) {
+    const check = unsupportedFailoverFilters(args, definition);
+    if (check.timeReason) {
+      return { ok: false, reason: check.timeReason, skippedForTimeFilter: true };
+    }
+    if (check.droppable.length > 0) {
+      strip(check.droppable);
+    }
+  }
+  try {
     // The account is chosen for web search: a key kept out of it never serves a provider the list chose by itself.
-    const use: ProviderAccessUse = rowUse("web-search", { named: params.onPurpose, allowed: params.allowed });
-    const resolved = await resolveWebToolConnection({
-      tool: `web_search (${provider.id})`,
-      provider: provider.connection,
-      config,
-      use,
-    });
-    if (!resolved.ok) {
+    const resolved = provider.connection
+      ? await resolveWebToolConnection({
+          tool: `web_search (${provider.id})`,
+          provider: provider.connection,
+          config,
+          use: rowUse("web-search", { named: params.onPurpose, allowed: params.allowed }),
+        })
+      : undefined;
+    if (resolved && !resolved.ok) {
       return { ok: false, reason: resolved.reason, result: resolved.result };
     }
-    const result = await definition.execute(args, resolved.connection);
-    const reason = failureReasonOf(result);
-    return reason ? { ok: false, reason, result } : { ok: true, result };
+    for (let step = 0; step <= DROPPABLE_FILTERS.length; step += 1) {
+      const result = resolved?.ok
+        ? await definition.execute(args, resolved.connection)
+        : await definition.execute(args);
+      const reason = failureReasonOf(result);
+      if (reason) {
+        return { ok: false, reason, result };
+      }
+      const check = failover ? unsupportedFailoverFilters(args, definition, result) : undefined;
+      if (check?.timeReason) {
+        return { ok: false, reason: check.timeReason, result, skippedForTimeFilter: true };
+      }
+      if (check && check.droppable.length > 0) {
+        strip(check.droppable);
+        continue;
+      }
+      return dropped.length > 0 ? { ok: true, result, dropped } : { ok: true, result };
+    }
+    return { ok: false, reason: "unsupported search filter" };
   } catch (thrown) {
+    if (thrown instanceof Error && thrown.name === "ToolInputError") {
+      throw thrown; // The call's own mistake, which the agent corrects by its words: no other provider is tried.
+    }
     return { ok: false, reason: thrown instanceof Error ? thrown.message : String(thrown), thrown };
   }
 }
@@ -333,6 +432,7 @@ function withFailover(params: {
     execute: async (args) => {
       const failed: SearchFailure[] = [];
       let first: SearchAttempt | undefined;
+      let skippedForTimeFilter = false;
       for (const entry of candidates) {
         const definition = (entry.definition ??= create(entry.provider) ?? undefined);
         const attempt: SearchAttempt = definition
@@ -343,17 +443,24 @@ function withFailover(params: {
               args,
               onPurpose: entry.onPurpose,
               allowed: entry.allowed,
+              failover: !entry.onPurpose && failed.length > 0,
             })
           : { ok: false, reason: "it has no search tool here" };
         if (attempt.ok) {
           const keyless = !entry.provider.connection;
           const passed = params.order ? passedOverAhead(params.order, entry.provider.id, params.providers, config) : [];
           if (passed.length > 0 || failed.length > 0) {
-            return { ...attempt.result, notice: failoverNotice([...passed, ...failed], entry.provider.label) };
+            return {
+              ...attempt.result,
+              notice: failoverNotice([...passed, ...failed], entry.provider.label, attempt.dropped),
+            };
           }
           return keyless && !params.keylessIsChosen
             ? { ...attempt.result, notice: noConnectedSearchProviderNotice(params.providers, entry.provider.label) }
             : attempt.result;
+        }
+        if (attempt.skippedForTimeFilter) {
+          skippedForTimeFilter = true;
         }
         first ??= attempt;
         const sentence =
@@ -365,6 +472,27 @@ function withFailover(params: {
             ? attempt.result.message
             : undefined;
         failed.push({ label: entry.provider.label, reason: attempt.reason, ...(sentence ? { sentence } : {}) });
+      }
+      if (skippedForTimeFilter) {
+        const limited = [...new Set(failed.filter((e) => RATE_LIMIT_REASON.test(e.reason)).map((e) => e.label))];
+        if (limited.length > 0) {
+          const timeFilter = hasFilter(args, "freshness")
+            ? hasFilter(args, "date_after") || hasFilter(args, "date_before")
+              ? "freshness or date filtering"
+              : "freshness filtering"
+            : "date filtering";
+          const names = limited.length > 1 ? `${limited.slice(0, -1).join(", ")} and ${limited.at(-1)}` : limited[0];
+          const plural = limited.length > 1;
+          const cause = first && !first.ok && first.thrown !== undefined ? { cause: first.thrown } : undefined;
+          throw new Error(
+            `${names} ${plural ? "are" : "is"} at ${plural ? "their" : "its"} rate limit, and no other search provider in the list could search with ${timeFilter}. Try again shortly.`,
+            cause,
+          );
+        }
+      }
+      const connected = params.providers.some((entry) => isOwnSearchProvider(entry, config));
+      if (params.order && !skippedForTimeFilter && !connected) {
+        throw new Error(SEARCH_DOWN_MESSAGE, first && !first.ok ? { cause: first.thrown } : undefined);
       }
       if (first && !first.ok) {
         if (first.thrown !== undefined) {
@@ -387,7 +515,7 @@ export function resolveWebSearchDefinition(
     return null;
   }
 
-  const providers = sortWebSearchProvidersForAutoDetect(
+  const loaded = (
     options?.preferRuntimeProviders
       ? resolveRuntimeWebSearchProviders({
           config: options?.config,
@@ -396,8 +524,9 @@ export function resolveWebSearchDefinition(
       : resolveBundledPluginWebSearchProviders({
           config: options?.config,
           bundledAllowlistCompat: true,
-        }),
+        })
   ).filter(Boolean);
+  const providers = sortWebSearchProvidersForAutoDetect(withPlayerOneTrialSearch(loaded));
   if (providers.length === 0) {
     return null;
   }

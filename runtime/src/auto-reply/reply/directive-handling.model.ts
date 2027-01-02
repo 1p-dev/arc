@@ -266,7 +266,7 @@ export async function maybeHandleModelDirectiveInfo(params: {
           activeRuntimeLine,
           "",
           "Tap below to browse models, or use:",
-          "/model <provider/model> to switch",
+          "`/model <provider/model>` to switch",
           "/model status for details",
         ]
           .filter(Boolean)
@@ -280,8 +280,8 @@ export async function maybeHandleModelDirectiveInfo(params: {
         `Current: ${current}${modelRefs.activeDiffers ? " (selected)" : ""}`,
         activeRuntimeLine,
         "",
-        "Switch: /model <provider/model>",
-        "Browse: /models (providers) or /models <provider> (models)",
+        "Switch: `/model <provider/model>`",
+        "Browse: `/models` (providers) or `/models <provider>` (models)",
         "More: /model status",
       ]
         .filter(Boolean)

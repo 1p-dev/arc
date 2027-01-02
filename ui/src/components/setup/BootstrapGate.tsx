@@ -1,7 +1,7 @@
-import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Suspense, useCallback, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useInRouterContext, useLocation } from "react-router-dom";
-import { AlertTriangle, Loader2, Plug2, Radio, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AlertTriangle, Loader2, Radio, RefreshCw } from "lucide-react";
+import { AddAiAccountButton } from "@/components/add-account/AddAccountFromChat";
 import {
   Dialog,
   DialogContent,
@@ -11,9 +11,12 @@ import {
 } from "@/components/ui/dialog";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
-import { useReadiness } from "@/components/setup/OnboardingGate";
+import { isRouterPanelPath, useReadiness } from "@/components/setup/OnboardingGate";
 import { BootstrapOnboardedContext } from "@/contexts/BootstrapOnboardedContext";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
+import { parseTerminalModelFailure } from "@/lib/llm-error-classifier";
+import { mapRawChatMessages, type RawChatMessage } from "@/lib/message-converter";
+import { isCalmFreeTrialFailure } from "@/lib/no-answer/older";
 import { safeAppPath } from "@/lib/safe-app-path";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { browserLanguage } from "@/components/BrowserLanguageHint";
@@ -85,12 +88,26 @@ export function isBootstrapBypassPath(pathname: string): boolean {
     normalized === "/admin/vault" ||
     normalized.startsWith("/admin/vault/") ||
     normalized === "/admin/backups" ||
-    normalized.startsWith("/admin/backups/")
+    normalized.startsWith("/admin/backups/") ||
+    isRouterPanelPath(normalized)
   );
 }
 
 const DEFAULT_KICKOFF_FAILED_ERROR =
   "The welcome greeting could not start. Check your provider settings or try again.";
+
+const STOP_RE =
+  /^(?:onboarding-kickoff|gateway-restart|abort|tool-guard|disk-safeguard|session-input-failed)$/;
+const ERR_RE =
+  /^(?:api-error|rate-limit|usage-limit|overloaded|billing|auth|timeout|context-overflow|transport|run-incomplete)$/;
+const isTerminalSys = (m: RawChatMessage) =>
+  Boolean(m.system && (STOP_RE.test(m.system.type) || ERR_RE.test(m.system.type)));
+function latestKickoffIsCalmTrial(messages: readonly RawChatMessage[], runId?: string): boolean {
+  const sys = [...messages].reverse().find(isTerminalSys)?.system;
+  if (!sys || !ERR_RE.test(sys.type) || sys.data?.startRefused === true) return false;
+  if (runId !== undefined && sys.data?.runId !== runId) return false;
+  return isCalmFreeTrialFailure(parseTerminalModelFailure(sys.data?.modelFailure));
+}
 
 export function BootstrapGate({ children }: { children: ReactNode }) {
   const inRouter = useInRouterContext();
@@ -241,9 +258,6 @@ function BootstrapGateInner({ children, pathname }: { children: ReactNode; pathn
 
 /** Test route: renders the bootstrap chat inside the existing router (no gate check). */
 export function TestBootstrapChat() {
-  const [showModal, setShowModal] = useState(false);
-  const providersButtonRef = useRef<HTMLButtonElement>(null);
-
   return (
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
       <Suspense fallback={null}>
@@ -258,13 +272,7 @@ export function TestBootstrapChat() {
           hideTranscriptScrollbar
           hideSpeakBack
           hideVoiceCall
-          topRight={(
-            <BootstrapProvidersButton
-              buttonRef={providersButtonRef}
-              expanded={showModal}
-              onClick={() => setShowModal(true)}
-            />
-          )}
+          topRight={<AddAiAccountButton />}
           welcomeMessage={
             <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
               <h2 className="text-lg font-semibold text-foreground">
@@ -277,38 +285,7 @@ export function TestBootstrapChat() {
           }
         />
       </Suspense>
-      <ProviderFixModal
-        open={showModal}
-        onOpenChange={setShowModal}
-        returnFocusRef={providersButtonRef}
-      />
     </div>
-  );
-}
-
-function BootstrapProvidersButton({
-  buttonRef,
-  expanded,
-  onClick,
-}: {
-  buttonRef: RefObject<HTMLButtonElement>;
-  expanded: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      ref={buttonRef}
-      type="button"
-      variant="outline"
-      size="sm"
-      className="pointer-events-auto h-8 gap-1.5 bg-background/95 px-3 text-xs shadow-sm backdrop-blur"
-      aria-haspopup="dialog"
-      aria-expanded={expanded}
-      onClick={onClick}
-    >
-      <Plug2 className="h-3.5 w-3.5" aria-hidden="true" />
-      Providers
-    </Button>
   );
 }
 
@@ -327,7 +304,6 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
   const { status } = useGatewayStatus();
   const sawDisconnect = useRef(false);
   const transitioned = useRef(false);
-  const providersButtonRef = useRef<HTMLButtonElement>(null);
   const [providerError, setProviderError] = useState<string | null>(null);
   const [waitingForRoute, setWaitingForRoute] = useState(false);
   const [waitingExhausted, setWaitingExhausted] = useState(false);
@@ -432,7 +408,17 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
           setWaitingForRoute(false);
           setWaitingExhausted(false);
           if (payload?.ensured === false && payload.reason === "failed") {
-            setProviderError((current) => current ?? DEFAULT_KICKOFF_FAILED_ERROR);
+            const fail = () => {
+              if (cancelled || myRun !== runId) return;
+              setProviderError((c) => c ?? DEFAULT_KICKOFF_FAILED_ERROR);
+            };
+            void gw
+              .request("chat.history", { sessionKey: ONBOARDING_SESSION_KEY, limit: 20 })
+              .then((res) => {
+                const msgs = res.ok ? (res.payload as { messages?: unknown[] })?.messages : null;
+                const rows = Array.isArray(msgs) ? (msgs as Record<string, unknown>[]) : null;
+                if (!rows || !latestKickoffIsCalmTrial(mapRawChatMessages(rows))) fail();
+              }, fail);
           }
         })
         .catch(() => {
@@ -485,6 +471,22 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
     startKickoffRef.current?.(true);
   }, []);
 
+  const handleAccountsLinkClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      if (showModal || event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target =
+        event.target instanceof Element ? event.target : ((event.target as Node | null)?.parentElement ?? null);
+      const link = target?.closest("a[href]") as HTMLAnchorElement | null;
+      if (!link || (link.target && link.target !== "_self")) return;
+      const path = safeAppPath(link.getAttribute("href"))?.split(/[?#]/, 1)[0]?.replace(/\/+$/, "");
+      if (path !== "/admin/accounts") return;
+      event.preventDefault();
+      setShowModal(true);
+    },
+    [showModal],
+  );
+
   // Hand off into the full app exactly once, on the onboarding session's own
   // (fixed, known) URL. No reload: the providers + live connection above the
   // gate are reused; handleOnboarded sets the URL and flips the gate so the app
@@ -502,7 +504,12 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
   // is fixed and known, so the UI can always land it.
   const handleRunComplete = useCallback((info: RunCompleteInfo) => {
     if (!info.success) {
-      if (info.error) setProviderError(info.error);
+      const calm =
+        info.modelFailure !== undefined
+          ? isCalmFreeTrialFailure(parseTerminalModelFailure(info.modelFailure))
+          : latestKickoffIsCalmTrial(info.messages, info.runId);
+      if (calm) setProviderError(null);
+      else if (info.error) setProviderError(info.error);
       return;
     }
     setWaitingForRoute(false);
@@ -545,7 +552,7 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
     //
     // If the app's router ever moves below this gate again, 42feaffd4's
     // original crash returns instead -- that is the pairing the tests hold.
-    <div className="fixed inset-0 bg-background z-50 flex flex-col">
+    <div className="fixed inset-0 bg-background z-50 flex flex-col" onClickCapture={handleAccountsLinkClick}>
       {providerError && (
         <BootstrapErrorBanner
           error={providerError}
@@ -565,13 +572,7 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
           hideTranscriptScrollbar
           hideSpeakBack
           hideVoiceCall
-          topRight={(
-            <BootstrapProvidersButton
-              buttonRef={providersButtonRef}
-              expanded={showModal}
-              onClick={() => setShowModal(true)}
-            />
-          )}
+          topRight={<AddAiAccountButton />}
           onRunComplete={handleRunComplete}
           welcomeMessage={
             <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
@@ -621,7 +622,6 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
         open={showModal}
         recoveryMode={Boolean(providerError)}
         onOpenChange={setShowModal}
-        returnFocusRef={providersButtonRef}
       />
     </div>
   );
@@ -689,22 +689,16 @@ function BootstrapErrorBanner({
 function ProviderFixModal({
   open,
   onOpenChange,
-  returnFocusRef,
   recoveryMode = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  returnFocusRef: RefObject<HTMLButtonElement>;
   recoveryMode?: boolean;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="flex max-h-[calc(100vh-4rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          returnFocusRef.current?.focus();
-        }}
       >
         <DialogHeader className="shrink-0 border-b border-border px-6 pb-4 pt-5 pr-12">
           <DialogTitle className="text-base">

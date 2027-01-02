@@ -59,6 +59,11 @@ describe("readHostMessage", () => {
 
   it("takes a seed and a sign out from the parent extension", () => {
     expect(readHostMessage({ source: parent, origin, data: seed }, parent)).toEqual(seed);
+    expect(readHostMessage({ source: parent, origin, data: { ...seed, refresh: true } }, parent)).toEqual({
+      ...seed,
+      refresh: true,
+    });
+    expect(readHostMessage({ source: parent, origin, data: { ...seed, refresh: "yes" } }, parent)).toBeNull();
     expect(readHostMessage({ source: parent, origin, data: { type: SIDEKICK_FRAME_SIGN_OUT } }, parent)).toEqual({
       type: SIDEKICK_FRAME_SIGN_OUT,
     });
@@ -153,5 +158,35 @@ describe("seededGatewayConfig", () => {
         ["instance.example.com", "gw.instance.example.com"],
       ),
     ).toBeNull();
+  });
+
+  it("clears any stored shared or session token when refresh is true, while keeping them otherwise", () => {
+    const withCreds = {
+      ...current,
+      token: "old-shared",
+      sidecarToken: "old-session",
+      sidecarIssuedAtMs: 1_000,
+      sidecarExpiresAtMs: 2_000,
+    };
+    const refreshed = seededGatewayConfig(
+      withCreds,
+      { type: SIDEKICK_FRAME_SIGN_IN, url: "wss://instance.example.com/ws", bootstrapToken: "fresh-boot", refresh: true },
+      ["instance.example.com"],
+    );
+    expect(refreshed?.token).toBe("");
+    expect(refreshed?.sidecarToken).toBe("");
+    expect(refreshed?.sidecarIssuedAtMs).toBeUndefined();
+    expect(refreshed?.sidecarExpiresAtMs).toBeUndefined();
+    expect(refreshed?.bootstrapToken).toBe("fresh-boot");
+
+    const plain = seededGatewayConfig(
+      withCreds,
+      { type: SIDEKICK_FRAME_SIGN_IN, url: "wss://instance.example.com/ws", bootstrapToken: "fresh-boot" },
+      ["instance.example.com"],
+    );
+    expect(plain?.token).toBe("old-shared");
+    expect(plain?.sidecarToken).toBe("old-session");
+    expect(plain?.sidecarIssuedAtMs).toBe(1_000);
+    expect(plain?.sidecarExpiresAtMs).toBe(2_000);
   });
 });

@@ -14,6 +14,7 @@ export default defineSingleProviderPluginEntry({
   description: "Bundled Kimi Open Platform provider plugin",
   provider: {
     label: "Kimi API",
+    familyHarnesses: ["kimi"],
     docsPath: "/providers/moonshot",
     auth: [
       {

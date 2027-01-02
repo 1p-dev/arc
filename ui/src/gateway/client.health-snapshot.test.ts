@@ -17,6 +17,7 @@ vi.mock("./device-identity", () => ({
   clearDeviceTokenStore: vi.fn(),
   clearAllDeviceTokens: vi.fn(),
   clearDeviceIdentity: vi.fn(),
+  storedDeviceId: vi.fn(() => "dev-1"),
 }));
 
 class FakeSocket {

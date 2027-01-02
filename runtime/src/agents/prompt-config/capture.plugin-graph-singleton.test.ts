@@ -43,6 +43,7 @@ type PluginSdkCapture = typeof import("./capture.js");
 
 const POOL_SYMBOL = Symbol.for("player-one.prompt-capture.interned-system-prompts.v1");
 const SWITCH_SYMBOL = Symbol.for("player-one.prompt-capture.switch.v1");
+const WRITE_QUEUES_SYMBOL = Symbol.for("player-one.prompt-capture.write-queues.v1");
 let pluginGraph: PluginSdkCapture;
 let stateDir: string;
 const savedEnv = new Map<string, string | undefined>();
@@ -215,5 +216,10 @@ describe("the capture store across the plugin loader's second graph", () => {
     expect(pool).toBeInstanceOf(Map);
     expect(pool.get("pool-a")).toBe("gateway prompt");
     expect(pool.get("pool-b")).toBe("plugin prompt");
+  });
+
+  it("holds ONE write-queue map across both graphs, under the well-known symbol", () => {
+    const queues = (globalThis as Record<PropertyKey, unknown>)[WRITE_QUEUES_SYMBOL];
+    expect(queues).toBeInstanceOf(Map);
   });
 });

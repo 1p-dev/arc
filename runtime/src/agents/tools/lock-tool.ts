@@ -130,8 +130,17 @@ function entryForModel(entry: LockBoardEntry, ownKey: string): Record<string, un
     ...(entry.arcTeam ? { division: entry.arcTeam } : {}),
     reason: entry.reason,
     ...(entry.task ? { task: entry.task } : {}),
+    ...(entry.passedOver
+      ? {
+          passedOver: entry.passedOver,
+          ...(entry.passedOverAt ? { passedOverAt: new Date(entry.passedOverAt).toISOString() } : {}),
+        }
+      : {}),
+    ...(entry.startBy !== undefined ? { turnNotStarted: true, startsWithinMinutes: minutesLeft(entry.startBy) } : {}),
     ...(entry.state === "held"
-      ? { expiresInMinutes: minutesLeft(entry.expiresAt) }
+      ? entry.startBy === undefined
+        ? { expiresInMinutes: minutesLeft(entry.expiresAt) }
+        : {}
       : { position: entry.position, stopsWaitingInMinutes: minutesLeft(entry.expiresAt) }),
   };
 }

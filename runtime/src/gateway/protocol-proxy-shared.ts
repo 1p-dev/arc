@@ -16,11 +16,13 @@ import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import { curatedRequestShape, curatedSupportsForcedToolChoice } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
+import { redactSensitiveText } from "../logging/redact.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { estimateBase64DecodedBytes } from "../media/base64.js";
+import { estimateBase64DecodedBytes, hasBase64CharsOnly } from "../media/base64.js";
 import { DEFAULT_INPUT_IMAGE_MAX_BYTES, DEFAULT_INPUT_IMAGE_MIMES } from "../media/input-files.js";
 import { CLAUDE_SIGN_IN_REFUSED, isClaudeSignInRefusal } from "./claude-sign-in-refusal.js";
 import { recordClientUsage } from "./client-usage-store.js";
+import { KEPT_FOR_PICK_API_KEY } from "./harness-pool/only-when-picked-text.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
 import {
@@ -308,7 +310,7 @@ export function samplingParamRefused(
 }
 
 export function validateBase64(data: string, label: string): void {
-  if (!data || data.length % 4 === 1 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) {
+  if (!data || data.length % 4 === 1 || !hasBase64CharsOnly(data)) {
     throw new ProtocolRequestError(400, `${label} must contain valid base64 data.`);
   }
 }
@@ -476,6 +478,27 @@ export function summariseRequestPrompt(context: Context, apiKey: ProxyUsageKey |
  * Accounting is best-effort by design. This endpoint's job is inference, so a
  * metering fault degrades the numbers and never the request.
  */
+export type ProxyEndpointRefusal = { ts: number; message: string };
+
+const MAX_ENDPOINT_REFUSALS = 512;
+const MAX_ENDPOINT_REFUSAL_CHARS = 500;
+const endpointRefusalByKey = new Map<string, ProxyEndpointRefusal>();
+
+export function readProxyEndpointRefusal(
+  keyId: string,
+  sinceMs: number,
+  opts?: { clear?: true },
+): ProxyEndpointRefusal | undefined {
+  const recorded = endpointRefusalByKey.get(keyId);
+  if (!recorded || recorded.ts < sinceMs) {
+    return undefined;
+  }
+  if (opts?.clear) {
+    endpointRefusalByKey.delete(keyId);
+  }
+  return recorded;
+}
+
 export function recordProxyCall(params: {
   apiKey: ProxyUsageKey | undefined;
   resolved: ProtocolProxyModel | undefined;
@@ -486,8 +509,27 @@ export function recordProxyCall(params: {
   prompt?: PromptSummary;
   /** What is known of a failed call: the upstream status and where it went, or the error that stopped it. */
   failure?: ProxyCallFailure;
+  now?: number;
 }): void {
+  const recordedAt = params.now ?? Date.now();
   const key = params.apiKey;
+  if (key) {
+    if (params.outcome === "error" && params.failure?.error instanceof ProtocolRequestError) {
+      const redacted = redactSensitiveText(params.failure.error.message, { mode: "tools" }).trim();
+      const message = redacted.slice(0, MAX_ENDPOINT_REFUSAL_CHARS).trim();
+      endpointRefusalByKey.delete(key.id);
+      if (message) {
+        endpointRefusalByKey.set(key.id, { ts: recordedAt, message });
+        const oldest =
+          endpointRefusalByKey.size > MAX_ENDPOINT_REFUSALS ? endpointRefusalByKey.keys().next().value : undefined;
+        if (oldest !== undefined) {
+          endpointRefusalByKey.delete(oldest);
+        }
+      }
+    } else if (params.outcome === "ok" || params.resolved) {
+      endpointRefusalByKey.delete(key.id);
+    }
+  }
   if (!key || !params.resolved) {
     return;
   }
@@ -515,7 +557,8 @@ export function recordProxyCall(params: {
       model: params.resolved.id,
       outcome: params.outcome,
       streaming: params.streaming,
-      durationMs: Date.now() - params.startedAt,
+      durationMs: recordedAt - params.startedAt,
+      now: recordedAt,
       prompt: params.prompt,
       tokens: {
         input: usage?.input ?? 0,
@@ -782,12 +825,19 @@ export async function resolveRequestModel(
     throw new ProtocolRequestError(400, "Model must be an exact qualified provider/model id.");
   }
   refuseSwitchedOffProvider({ provider: named.provider, modelId: named.model });
+  const refused = { keptForPick: false };
   const resolved = await resolveProtocolProxyModel({
     requested,
     cfg,
     ...(preferredProfile ? { preferredProfile } : {}),
     caller,
+    onKeptForPick: () => {
+      refused.keptForPick = true;
+    },
   });
+  if (!resolved && refused.keptForPick && !caller.harness) {
+    throw new ProtocolRequestError(403, KEPT_FOR_PICK_API_KEY);
+  }
   if (!resolved) {
     throw new ProtocolRequestError(404, "Requested model is unavailable.");
   }

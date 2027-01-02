@@ -166,16 +166,16 @@ describe("the turn a queued composer message starts", () => {
     const { run, turn, refused } = await queuedTurn(browserClient());
     expect(turn).toMatchObject({ origin: "operator", passedOn: false });
     expect(refused).toEqual([]);
-    // Its origin only: the turn is no owner turn, and the chat gains no owner stamp from it.
-    expect(run.senderIsOwner).toBe(false);
+    // Primary owner's queued message carries queued-owner authority for this turn without stamping the chat.
+    expect(run).toMatchObject({ senderIsOwner: true, ownerAuthoritySource: "queued-owner", primaryOperatorTurn: true });
     expect(loadSessionEntry(HELPER).entry?.ownerAuthority).toBeUndefined();
   });
 
-  it("keeps the owner rights a chat with the owner stamp already gives it", async () => {
+  it("uses queued-owner authority when the primary owner's message waits on a chat with the owner stamp", async () => {
     await patchHelper({ ownerAuthority: true });
     const { run, turn } = await queuedTurn(browserClient());
     expect(turn.origin).toBe("operator");
-    expect(run).toMatchObject({ senderIsOwner: true, ownerAuthoritySource: "session-stamp" });
+    expect(run).toMatchObject({ senderIsOwner: true, ownerAuthoritySource: "queued-owner", primaryOperatorTurn: true });
   });
 
   it("keeps a write-only connection non-owner and stamped api even when the chat carries the owner stamp", async () => {

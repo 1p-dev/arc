@@ -392,16 +392,24 @@ describe("the Inbox page side by side", () => {
     expect(panelRow).not.toHaveClass("flex-wrap");
   });
 
-  it("clears the floating status corner on the single-column page entry bar, not in the panel", async () => {
+  it("starts the single-column Inbox page under the status corner row (md:pt-14) so its bar keeps no right corner clearance, and starts the framed split entry at pt-6", async () => {
     view.width = 1000;
     const singlePage = render(<App path="/inbox/newer" />);
     await waitFor(() => expect(entry()).not.toBeNull());
+    expect(page()).toHaveClass("md:pt-14");
     const pageRow = document.querySelector("[data-inbox-top-bar-row]");
     expect(pageRow).toHaveAttribute("data-inbox-top-bar-row", "wrap");
-    expect(pageRow).toHaveClass("sm:pr-[calc(var(--shell-corner-w,0px)+0.75rem)]");
+    expect(pageRow).not.toHaveClass("sm:pr-[calc(var(--shell-corner-w,0px)+0.75rem)]");
     singlePage.unmount();
 
     view.width = 1440;
+    const splitPage = render(<App path="/inbox/newer" />);
+    await waitFor(() => expect(entry()).not.toBeNull());
+    expect(page()).not.toHaveClass("md:pt-14");
+    const entryPane = document.querySelector<HTMLElement>("[data-inbox-entry-pane]")!;
+    expect(entryPane.querySelector(".pt-6")).not.toBeNull();
+    splitPage.unmount();
+
     render(<App path="/somewhere" />);
     press(document.querySelector<HTMLElement>("[data-inbox-tray]")!);
     const panel = await waitFor(() => {
@@ -479,13 +487,15 @@ describe("the Inbox page in the page frame", () => {
     expect(page()).toHaveAttribute("data-inbox-page", "split");
   });
 
-  it("hides the list from the one icon, and the entry stays as it is", async () => {
+  it("hides the list from the one icon, and the entry stays as it is while clearing the icon", async () => {
     render(<FramedApp path="/inbox/newer" />);
     await waitFor(() => expect(entry()).not.toBeNull());
     const shown = entry();
+    expect(listPane()!.querySelector("[data-inbox-top-bar-row]")).toHaveAttribute("data-clears-sidebar-icon");
     press(screen.getByRole("button", { name: "Hide sidebar" }));
     expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
     expect(page()).toHaveAttribute("data-inbox-page", "split");
+    expect(page()!.querySelector("[data-inbox-entry-pane]")).toHaveAttribute("data-clears-sidebar-icon");
     expect(entry()).toBe(shown);
     expect(screen.queryByRole("button", { name: "Back to the Inbox" })).toBeNull();
   });
@@ -541,7 +551,7 @@ describe("the Inbox page in the page frame", () => {
     expect(page()).toHaveAttribute("data-inbox-page", "single");
     expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
     expect(page()!.contains(row("newer"))).toBe(true);
-    expect(document.querySelector("[data-sidebar-toggle]")).toBeDisabled();
+    expect(document.querySelector("[data-sidebar-toggle]")).toBeNull();
   });
 });
 

@@ -436,7 +436,7 @@ describe("applyManagerRuntimeControls Claude Code effort from profile chain entr
       providers: {
         "1p-provider": {
           api: "anthropic-messages",
-          models: [{ id: "claude-sonnet-5-5" }, { id: "claude-opus-5-6" }],
+          models: [{ id: "claude-sonnet-5-6" }, { id: "claude-opus-5-6" }],
         },
       },
     },
@@ -529,17 +529,17 @@ describe("applyManagerRuntimeControls Claude Code effort from profile chain entr
 
   it("sends the level from a fallback chain entry on Claude Code even though Claude has no harness effort default", async () => {
     const sent = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "claude-code",
-      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5[high]"],
+      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-6[high]"],
     });
     expect(sent.find((entry) => entry.key === "model")).toBeUndefined();
     expect(sent.find((entry) => entry.key === "thought_level")?.value).toBe("high");
 
     // Bound thinking from served-models.ts reaches the session directly even without re-reading the profile.
     const fromBound = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "claude-code",
       thinking: "high",
@@ -559,23 +559,23 @@ describe("applyManagerRuntimeControls Claude Code effort from profile chain entr
 
   it("reads the level from a custom routing profile fallback entry and never leaks the built-in harness rule", async () => {
     const sent = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "custom-claude",
-      ruleChain: ["1p-provider/claude-sonnet-5-5[low]"],
+      ruleChain: ["1p-provider/claude-sonnet-5-6[low]"],
       customProfiles: {
-        "custom-claude": { models: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5[high]"] },
+        "custom-claude": { models: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-6[high]"] },
       },
     });
     expect(sent.find((entry) => entry.key === "thought_level")?.value).toBe("high");
 
     const noLevel = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "custom-plain",
-      ruleChain: ["1p-provider/claude-sonnet-5-5[low]"],
+      ruleChain: ["1p-provider/claude-sonnet-5-6[low]"],
       customProfiles: {
-        "custom-plain": { models: ["1p-provider/claude-sonnet-5-5"] },
+        "custom-plain": { models: ["1p-provider/claude-sonnet-5-6"] },
       },
     });
     expect(noLevel.find((entry) => entry.key === "thought_level")).toBeUndefined();
@@ -583,30 +583,30 @@ describe("applyManagerRuntimeControls Claude Code effort from profile chain entr
 
   it("sends no effort on Claude Code when the winning chain entry has no level", async () => {
     const sent = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "claude-code",
-      ruleChain: ["anthropic/claude-opus-5-5[high]", "1p-provider/claude-sonnet-5-5"],
+      ruleChain: ["anthropic/claude-opus-5-5[high]", "1p-provider/claude-sonnet-5-6"],
     });
     expect(sent.find((entry) => entry.key === "thought_level")).toBeUndefined();
   });
 
   it("lets an explicit session effort win, and falls back to the routed entry level when a stale stored effort is dropped", async () => {
     const explicit = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "claude-code",
-      ruleChain: ["1p-provider/claude-sonnet-5-5[high]"],
+      ruleChain: ["1p-provider/claude-sonnet-5-6[high]"],
       meta: { runtimeOptions: { backendExtras: { thought_level: "low" } } },
       offeredEfforts: async () => ["low", "medium", "high", "xhigh", "max"],
     });
     expect(explicit.find((entry) => entry.key === "thought_level")?.value).toBe("low");
 
     const dropped = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "claude-code",
-      ruleChain: ["1p-provider/claude-sonnet-5-5[high]"],
+      ruleChain: ["1p-provider/claude-sonnet-5-6[high]"],
       meta: { runtimeOptions: { backendExtras: { thought_level: "ultra" } } },
       offeredEfforts: async () => ["low", "medium", "high", "xhigh", "max"],
     });
@@ -616,7 +616,7 @@ describe("applyManagerRuntimeControls Claude Code effort from profile chain entr
   it("enforces precedence: user pick > landed profile [level] > agent harness.effort > harness default", async () => {
     const { chooseHarnessChatSettings, writeHarnessChatModel } =
       await import("../../agents/harness-chat-model/write.js");
-    const ref = "1p-provider/claude-sonnet-5-5";
+    const ref = "1p-provider/claude-sonnet-5-6";
     const models = {
       agentId: "claude",
       harness: "claude",
@@ -637,10 +637,10 @@ describe("applyManagerRuntimeControls Claude Code effort from profile chain entr
       effortFromAgentDefault: true,
     });
     const turn1 = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "claude-code",
-      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5[high]"],
+      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-6[high]"],
       meta: seededMeta,
     });
     expect(turn1.find((entry) => entry.key === "thought_level")?.value).toBe("high");
@@ -655,20 +655,20 @@ describe("applyManagerRuntimeControls Claude Code effort from profile chain entr
     expect(pickedLow).toMatchObject({ kind: "applied", effort: "low", effortChanged: true });
     expect(entry.acp?.effortFromAgentDefault).toBeUndefined();
     const turn2 = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "claude-code",
-      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5[high]"],
+      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-6[high]"],
       meta: entry.acp,
     });
     expect(turn2.find((entry) => entry.key === "thought_level")?.value).toBe("low");
 
     // 3. No [level] on the landed entry: seeded agent harness.effort=medium wins over harness default.
     const noSuffix = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "claude-code",
-      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5"],
+      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-6"],
       meta: seededMeta,
     });
     expect(noSuffix.find((entry) => entry.key === "thought_level")?.value).toBe("medium");
@@ -676,18 +676,18 @@ describe("applyManagerRuntimeControls Claude Code effort from profile chain entr
 
   it("does not send a level outside Claude Code's effort option and skips routed effort if backend omits thought_level", async () => {
     const adaptive = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "claude-code",
-      ruleChain: ["1p-provider/claude-sonnet-5-5[adaptive]"],
+      ruleChain: ["1p-provider/claude-sonnet-5-6[adaptive]"],
     });
     expect(adaptive.find((entry) => entry.key === "thought_level")).toBeUndefined();
 
     const unadvertised = await applyClaudeRouted({
-      main: "claude-sonnet-5-5",
+      main: "claude-sonnet-5-6",
       provider: "1p-provider",
       profile: "claude-code",
-      ruleChain: ["1p-provider/claude-sonnet-5-5[high]"],
+      ruleChain: ["1p-provider/claude-sonnet-5-6[high]"],
       configOptionKeys: ["model"],
     });
     expect(unadvertised.find((entry) => entry.key === "thought_level")).toBeUndefined();

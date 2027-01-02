@@ -4,7 +4,14 @@ import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
 import { clearApnsRegistration } from "./push-apns.js";
 import { isPushAppId, isPushKind, type PushAppId, type PushKind } from "./push-apps.js";
-import { removeVoipTokensForDevices, removeVoipTokensOfOtherUsers } from "./push-voip-tokens.js";
+import {
+  type PushVoipToken,
+  registerVoipToken,
+  type RegisterVoipTokenParams,
+  removeVoipTokensForDevices,
+  removeVoipTokensOfOtherUsers,
+  voipRefKeyOf,
+} from "./push-voip-tokens.js";
 
 /**
  * The phone apps' notification tokens, one file beside the pairing records.
@@ -334,6 +341,9 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
       refKey:
         all.find(sameSlot)?.refKey ??
         activityRefKey(store.liveActivities, deviceId, params.kind, params.appId) ??
+        (params.kind === "fcm"
+          ? undefined
+          : await voipRefKeyOf({ deviceId, appId: params.appId, baseDir: params.baseDir })) ??
         newRefKey(),
       ...(platformDeviceId ? { platformDeviceId } : {}),
       createdAtMs: previous?.createdAtMs ?? now,
@@ -342,6 +352,28 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
     const kept = all.filter((row) => !sameSlot(row) && !sameToken(row));
     await persistPushStore({ ...store, registrations: [...kept, next] }, params.baseDir);
     return next;
+  });
+}
+
+/**
+ * Bind a VoIP token whose app asked for a key (`callKey`) and keeps it. The key is the phone's one key, worked out
+ * under this file's lock and then written to the VoIP file: the phone's own registration's, else an activity's, else
+ * the VoIP row's own, else a new one. Always this file's lock first, then the VoIP file's; a registration of the
+ * phone's own token at the same moment reads the same key, whichever of the two comes first.
+ */
+export async function registerVoipTokenWithRefKey(params: RegisterVoipTokenParams): Promise<PushVoipToken> {
+  const deviceId = params.deviceId.trim();
+  return await withLock(async () => {
+    const store = await loadPushStore(params.baseDir);
+    const own = store.registrations.find(
+      (row) => row.deviceId === deviceId && row.appId === params.appId && row.kind !== "fcm",
+    );
+    const refKey =
+      own?.refKey ??
+      activityRefKey(store.liveActivities, deviceId, params.kind, params.appId) ??
+      (await voipRefKeyOf({ deviceId, appId: params.appId, baseDir: params.baseDir })) ??
+      newRefKey();
+    return await registerVoipToken({ ...params, refKey });
   });
 }
 

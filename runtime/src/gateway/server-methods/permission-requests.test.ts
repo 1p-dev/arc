@@ -12,6 +12,7 @@ import {
   PermissionRequestStaleError,
   raisePermissionRequest,
   resetPermissionRequestsForTests,
+  withdrawPermissionRequest,
 } from "../../permission-requests/registry.js";
 import { isAdminOnlyMethod } from "../method-scopes.js";
 import { createPermissionRequestHandlers } from "./permission-requests.js";
@@ -338,5 +339,27 @@ describe("permission.request.*", () => {
     const resolved = await call("permission.request.resolve", { id: record.id, decision: "approve" }, APP_CLIENT);
     expect(resolved?.ok).toBe(true);
     expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters withdrawn requests through permission.request.list", async () => {
+    const raised = await raisePermissionRequest({
+      requesterId: "main",
+      targetId: "helper",
+      change: { kind: "mode", mode: "everything" },
+      reason: "r",
+      sessionKey: "agent:main:main",
+    });
+    if (!raised.ok) {
+      throw new Error(raised.reason);
+    }
+    await withdrawPermissionRequest({ id: raised.record.id, requesterId: "main", sessionKey: "agent:main:main" });
+
+    const pending = await call("permission.request.list", { status: "pending" });
+    expect(((pending?.payload ?? {}) as { requests?: Array<{ id: string }> }).requests).toEqual([]);
+
+    const withdrawn = await call("permission.request.list", { status: "withdrawn" });
+    expect(((withdrawn?.payload ?? {}) as { requests?: Array<{ id: string }> }).requests?.map((r) => r.id)).toEqual([
+      raised.record.id,
+    ]);
   });
 });

@@ -34,6 +34,7 @@ import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-sea
 import { currentTurnUseScope, runInTurnUseScope, runOutsideAnyTurn } from "../../agents/turn-use-scope.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
+import { isPlayerOneTrialProvider } from "../../canon/player-one-plans.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { RoutingKind } from "../../canon/routing-kinds.js";
 import {
@@ -1312,6 +1313,7 @@ function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayloa
       }
       const base = entry("web-search", connection, usable, {
         ...(plugin.id === connection ? {} : { settingId: plugin.id }),
+        ...(isPlayerOneTrialProvider(connection) ? { label: plugin.label } : {}),
         ...kind,
       });
       const scoped = search?.[plugin.id] as { model?: unknown } | undefined;

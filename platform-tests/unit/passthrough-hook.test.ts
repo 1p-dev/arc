@@ -7,6 +7,7 @@ const notifySiteAssist = vi.hoisted(() => vi.fn());
 // real notification would be minted against a real database.
 vi.mock("../../runtime/src/channels/operator/registry.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
+  isOperatorNoticeCoolingDown: () => false,
   notifySiteAssist,
 }));
 

@@ -59,12 +59,20 @@ vi.mock("@/lib/platform-sign-in", async (importOriginal) => ({
 import ConnectDevice from "@/pages/ConnectDevice";
 import { SIDEKICK_EXTENSION_ORIGINS } from "@/lib/sidekick-frame";
 import {
+  SIDEKICK_SIGN_IN_ACK_TIMEOUT_MS,
+  SIDEKICK_SIGN_IN_CODE,
+  SIDEKICK_SIGN_IN_HERE,
+  SIDEKICK_SIGN_IN_READY,
+  SIDEKICK_SIGN_IN_TAKEN,
+  SIDEKICK_SIGN_IN_WAIT_MS,
   buildDeviceRedirect,
   parseDeviceConnectQuery,
   parseDeviceRedirect,
+  parseInPageCodeMessage,
   parseLoopbackRedirect,
   platformLabel,
   parseSelfReturnRedirect,
+  readInPageExtensionMessage,
   showsCodeToPerson,
   sidekickSignInLink,
 } from "@/lib/device-connect";
@@ -120,6 +128,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
 });
 
@@ -326,9 +335,11 @@ describe("the consent page", () => {
     expect(screen.getByRole("heading", { name: "Connect Sidekick on Ana's iPhone?" })).toBeInTheDocument();
     expect(screen.getByText(/signs the Sidekick app on this phone in to this instance/i)).toBeInTheDocument();
     expect(screen.queryByText(/reach this computer/i)).toBeNull();
-    expect(screen.queryByText(/Approve only if you just started this in Sidekick yourself/i)).toBeNull();
-    expect(screen.queryByText(/Never send anyone the address of this page\./i)).toBeNull();
+    expect(screen.getByText(/Approve only if you just started this in Sidekick yourself\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Never send anyone the address of this page\./i)).toBeInTheDocument();
     expect(screen.getByText("iPhone")).toBeInTheDocument();
+    // No wait on phone requests: Approve is enabled immediately.
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(state.navigate).toHaveBeenCalledTimes(1));
     const target = String(state.navigate.mock.calls[0]?.[0]);
@@ -450,14 +461,15 @@ describe("the consent page", () => {
     }
   });
 
-  it("keeps the computer's words for a computer, whatever the extension is shown", () => {
+  it("keeps the computer's words for a computer with the warning copy and no wait", () => {
     renderPage(connectQuery());
 
     expect(screen.getByRole("heading", { name: "Connect Sidekick on Frank's PC?" })).toBeInTheDocument();
     expect(screen.getByText(/reach this computer/i)).toBeInTheDocument();
     expect(screen.queryByText(/^Extension /)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Approve only if you just started this in Sidekick yourself/i)).toBeNull();
-    expect(screen.queryByText(/Never send anyone the address of this page\./i)).toBeNull();
+    expect(screen.getByText(/Approve only if you just started this in Sidekick yourself\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Never send anyone the address of this page\./i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
   });
 
   it("refuses a request whose redirect is not this computer, and offers no Approve", () => {
@@ -662,17 +674,315 @@ describe("a computer that asks to come back to this page", () => {
     });
   });
 
-  it("leaves the extension's sign-in on this page exactly as it was", async () => {
+  it("falls back to address-bar delivery after the wait when no extension script answers", async () => {
+    vi.useFakeTimers();
     state.origin = own;
     state.createDeviceCode.mockResolvedValue({ code: "one-time-code" });
     renderPage(extensionQuery({ redirect_uri: `${own}/connect-device` }));
 
+    expect(screen.getByRole("button", { name: /Checking for Sidekick/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+      vi.advanceTimersByTime(SIDEKICK_SIGN_IN_WAIT_MS);
     });
 
+    const approveButton = screen.getByRole("button", { name: "Approve" });
+    expect(approveButton).toBeEnabled();
+
+    await act(async () => {
+      fireEvent.click(approveButton);
+    });
+
+    expect(state.createDeviceCode).toHaveBeenCalledWith({
+      state: STATE,
+      codeChallenge: CHALLENGE,
+      redirectUri: `${own}/connect-device`,
+      deviceName: "Brave on Windows",
+      platform: "browser",
+    });
     expect(state.navigate).toHaveBeenCalledWith(`${own}/connect-device?code=one-time-code&state=${STATE}`);
     expect(screen.queryByRole("heading", { name: "Your sign-in code" })).toBeNull();
+  });
+});
+
+describe("in-page extension sign-in handshake", () => {
+  function selfReturnExtensionQuery(overrides: Record<string, string> = {}) {
+    return extensionQuery({
+      redirect_uri: `${window.location.origin}/connect-device`,
+      ...overrides,
+    });
+  }
+
+  function sendFromExtension(data: unknown, overrides: { source?: unknown; origin?: string } = {}) {
+    const event = new MessageEvent("message", {
+      data,
+      origin: overrides.origin ?? window.location.origin,
+      source: (overrides.source === undefined ? window : overrides.source) as MessageEventSource | null,
+    });
+    window.dispatchEvent(event);
+  }
+
+  it("posts ready once on mount, does not loop on here, delivers code in-page, and shows completion on taken", async () => {
+    vi.useFakeTimers();
+    const postSpy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+    state.createDeviceCode.mockResolvedValue({ code: "in-page-code" });
+
+    try {
+      renderPage(selfReturnExtensionQuery());
+
+      // Ready posted once on mount with exact origin.
+      expect(postSpy).toHaveBeenCalledTimes(1);
+      expect(postSpy).toHaveBeenCalledWith(
+        { type: SIDEKICK_SIGN_IN_READY, v: 1, state: STATE },
+        window.location.origin,
+      );
+      expect(screen.getByRole("button", { name: /Checking for Sidekick/ })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+      expect(screen.getByText(/Never send anyone the address of this page\./)).toBeInTheDocument();
+
+      // Pre-send `taken` is ignored completely.
+      await act(async () => {
+        sendFromExtension({ type: SIDEKICK_SIGN_IN_TAKEN, v: 1, state: STATE });
+      });
+      expect(screen.queryByRole("heading", { name: "Sidekick is signing in" })).toBeNull();
+
+      // Extension answers `here`: Approve enables immediately and page NEVER replies with another `ready`.
+      await act(async () => {
+        sendFromExtension({ type: SIDEKICK_SIGN_IN_HERE, v: 1, state: STATE });
+        sendFromExtension({ type: SIDEKICK_SIGN_IN_HERE, v: 1, state: STATE });
+      });
+      expect(postSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+      expect(screen.getByText(/Approve only if you just started this in Sidekick yourself\./)).toBeInTheDocument();
+      expect(screen.queryByText(/Never send anyone the address of this page\./)).toBeNull();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      });
+
+      expect(state.createDeviceCode).toHaveBeenCalledWith({
+        state: STATE,
+        codeChallenge: CHALLENGE,
+        redirectUri: `${window.location.origin}/connect-device`,
+        deviceName: "Brave on Windows",
+        platform: "browser",
+        takenInPage: true,
+      });
+      expect(state.navigate).not.toHaveBeenCalled();
+      expect(postSpy).toHaveBeenLastCalledWith(
+        { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE, code: "in-page-code" },
+        window.location.origin,
+      );
+
+      await act(async () => {
+        sendFromExtension({ type: SIDEKICK_SIGN_IN_TAKEN, v: 1, state: STATE });
+      });
+      expect(screen.getByRole("heading", { name: "Sidekick is signing in" })).toBeInTheDocument();
+      expect(screen.getByText("Sidekick is signing in. You can close this tab.")).toBeInTheDocument();
+      expect(state.navigate).not.toHaveBeenCalled();
+    } finally {
+      postSpy.mockRestore();
+    }
+  });
+
+  it("switches to in-page delivery if a late here arrives after the 3 s wait expires", async () => {
+    vi.useFakeTimers();
+    const postSpy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+    state.createDeviceCode.mockResolvedValue({ code: "late-code" });
+
+    try {
+      renderPage(selfReturnExtensionQuery());
+      await act(async () => {
+        vi.advanceTimersByTime(SIDEKICK_SIGN_IN_WAIT_MS);
+      });
+      expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+
+      // Late `here` arrives after the wait timer already elapsed.
+      await act(async () => {
+        sendFromExtension({ type: SIDEKICK_SIGN_IN_HERE, v: 1, state: STATE });
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      });
+      expect(state.createDeviceCode).toHaveBeenCalledWith(expect.objectContaining({ takenInPage: true }));
+      expect(state.navigate).not.toHaveBeenCalled();
+      expect(postSpy).toHaveBeenLastCalledWith(
+        { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE, code: "late-code" },
+        window.location.origin,
+      );
+    } finally {
+      postSpy.mockRestore();
+    }
+  });
+
+  it("shows an error after 10 s without taken and never falls back to URL navigation or showing the code", async () => {
+    vi.useFakeTimers();
+    const postSpy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+    state.createDeviceCode.mockResolvedValue({ code: "never-in-url" });
+
+    try {
+      renderPage(selfReturnExtensionQuery());
+      await act(async () => {
+        sendFromExtension({ type: SIDEKICK_SIGN_IN_HERE, v: 1, state: STATE });
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      });
+      expect(postSpy).toHaveBeenLastCalledWith(
+        { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE, code: "never-in-url" },
+        window.location.origin,
+      );
+
+      await act(async () => {
+        vi.advanceTimersByTime(SIDEKICK_SIGN_IN_ACK_TIMEOUT_MS);
+      });
+      expect(screen.getByText("This sign-in did not finish. Start again from Sidekick.")).toBeInTheDocument();
+      expect(screen.queryByText(/never-in-url/)).toBeNull();
+      expect(state.navigate).not.toHaveBeenCalled();
+    } finally {
+      postSpy.mockRestore();
+    }
+  });
+
+  it("cancels immediately when the extension is present without waiting 10 s or minting a code", async () => {
+    vi.useFakeTimers();
+    const postSpy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+
+    try {
+      renderPage(selfReturnExtensionQuery());
+      await act(async () => {
+        sendFromExtension({ type: SIDEKICK_SIGN_IN_HERE, v: 1, state: STATE });
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      });
+
+      expect(state.createDeviceCode).not.toHaveBeenCalled();
+      expect(state.navigate).not.toHaveBeenCalled();
+      expect(postSpy).toHaveBeenLastCalledWith(
+        { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE, error: "access_denied" },
+        window.location.origin,
+      );
+      expect(
+        screen.getByText(
+          "This sign in was not finished. Nothing was granted. Open the Sidekick panel and sign in again when you are ready.",
+        ),
+      ).toBeInTheDocument();
+    } finally {
+      postSpy.mockRestore();
+    }
+  });
+
+  it("allows Cancel immediately during the 3 s wait", async () => {
+    vi.useFakeTimers();
+    renderPage(selfReturnExtensionQuery());
+    expect(screen.getByRole("button", { name: /Checking for Sidekick/ })).toBeDisabled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+    expect(state.createDeviceCode).not.toHaveBeenCalled();
+    expect(state.navigate).toHaveBeenCalledWith(
+      `${window.location.origin}/connect-device?error=access_denied&state=${STATE}`,
+    );
+  });
+
+  it("does not latch takenInPage: false on 401 retry before inline sign-in succeeds", async () => {
+    vi.useFakeTimers();
+    const postSpy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+    state.createDeviceCode
+      .mockRejectedValueOnce(new Error("401 Unauthorized"))
+      .mockResolvedValueOnce({ code: "after-relogin-code" });
+    state.login.mockImplementation(async () => {
+      state.sessionToken = "fresh-session";
+      return { token: "fresh-session", bootstrapToken: "b", gatewayUrl: "wss://x/ws" };
+    });
+
+    try {
+      renderPage(selfReturnExtensionQuery());
+      await act(async () => {
+        vi.advanceTimersByTime(SIDEKICK_SIGN_IN_WAIT_MS);
+      });
+      vi.useRealTimers();
+
+      // First click hits 401 and opens the inline sign-in form.
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(screen.getByLabelText("Username")).toBeInTheDocument());
+
+      // Late `here` arrives while the user is signing in inline.
+      await act(async () => {
+        sendFromExtension({ type: SIDEKICK_SIGN_IN_HERE, v: 1, state: STATE });
+      });
+
+      fireEvent.change(screen.getByLabelText("Username"), { target: { value: "frank" } });
+      fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
+      fireEvent.click(screen.getByRole("button", { name: "Sign in and approve" }));
+
+      await waitFor(() => expect(state.createDeviceCode).toHaveBeenCalledTimes(2));
+      expect(state.createDeviceCode).toHaveBeenLastCalledWith(expect.objectContaining({ takenInPage: true }));
+      expect(postSpy).toHaveBeenLastCalledWith(
+        { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE, code: "after-relogin-code" },
+        window.location.origin,
+      );
+      expect(state.navigate).not.toHaveBeenCalled();
+    } finally {
+      postSpy.mockRestore();
+    }
+  });
+
+  it("ignores foreign windows, foreign or opaque origins, iframes, wrong state, bad version, and self-echoes", () => {
+    const win = { top: {}, location: { origin: "https://instance.example" } };
+    win.top = win;
+    const validHere = { type: SIDEKICK_SIGN_IN_HERE, v: 1, state: STATE };
+    expect(readInPageExtensionMessage({ source: win, origin: "https://instance.example", data: validHere }, STATE, win)).toEqual(
+      validHere,
+    );
+    expect(readInPageExtensionMessage({ source: {}, origin: "https://instance.example", data: validHere }, STATE, win)).toBeNull();
+    expect(readInPageExtensionMessage({ source: win, origin: "https://evil.example", data: validHere }, STATE, win)).toBeNull();
+    expect(readInPageExtensionMessage({ source: win, origin: "null", data: validHere }, STATE, { top: win, location: { origin: "null" } })).toBeNull();
+    // Iframe (window.top !== window) is refused.
+    const iframeWin = { top: {}, location: { origin: "https://instance.example" } };
+    expect(readInPageExtensionMessage({ source: iframeWin, origin: "https://instance.example", data: validHere }, STATE, iframeWin)).toBeNull();
+    // Wrong state, bad version, non-plain payload, and page-outbound message types (self-echo).
+    for (const bad of [
+      { type: SIDEKICK_SIGN_IN_HERE, v: 1, state: "wrong-state" },
+      { type: SIDEKICK_SIGN_IN_HERE, v: 2, state: STATE },
+      { type: SIDEKICK_SIGN_IN_READY, v: 1, state: STATE },
+      { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE, code: "abc" },
+      [SIDEKICK_SIGN_IN_HERE],
+      "sidekick:sign-in-here",
+      null,
+    ]) {
+      expect(readInPageExtensionMessage({ source: win, origin: "https://instance.example", data: bad }, STATE, win)).toBeNull();
+    }
+  });
+
+  it("validates sidekick:sign-in-code payload strictly as non-empty code XOR access_denied", () => {
+    expect(parseInPageCodeMessage({ type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE, code: "abc" }, STATE)).toEqual({
+      type: SIDEKICK_SIGN_IN_CODE,
+      v: 1,
+      state: STATE,
+      code: "abc",
+    });
+    expect(
+      parseInPageCodeMessage({ type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE, error: "access_denied" }, STATE),
+    ).toEqual({
+      type: SIDEKICK_SIGN_IN_CODE,
+      v: 1,
+      state: STATE,
+      error: "access_denied",
+    });
+    for (const bad of [
+      { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE, code: "abc", error: "access_denied" },
+      { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE, code: "" },
+      { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE, error: "server_error" },
+      { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: STATE },
+      { type: SIDEKICK_SIGN_IN_CODE, v: 2, state: STATE, code: "abc" },
+      { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: "other", code: "abc" },
+    ]) {
+      expect(parseInPageCodeMessage(bad, STATE), JSON.stringify(bad)).toBeNull();
+    }
   });
 });
 

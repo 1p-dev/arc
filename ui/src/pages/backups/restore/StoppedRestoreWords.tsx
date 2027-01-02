@@ -1,9 +1,9 @@
 /**
  * What the Restore page says where a full restore stopped and this instance would refuse another one.
  *
- * Two instances that run with the same accounts can sign each other out. So going back to the old Arc always stops this
- * one first, and while the restore holds items switched off, the choices come before Go live. Nothing here tells the
- * operator to delete either Arc. These words change back when a new Arc takes a full backup again.
+ * Two instances that run with the same accounts can sign each other out. So the way to a new Arc always stops this one
+ * before the backup is restored there, and while the restore holds items switched off, the choice between the two ways
+ * comes before Go live.
  */
 import type { StoppedRestoreLeft } from "@/gateway/backupApi";
 
@@ -19,47 +19,38 @@ interface Way {
   encrypted: boolean;
 }
 
-const GO_BACK_TAIL =
-  "then start the old one again if you stopped it. It still has everything, so don't delete it. You may have to sign in to some accounts again.";
-
-/** What to say when the old Arc is gone or only the backup file is left. Reverts when a new Arc takes a full backup again. */
-function fallbackParts({ pulled, encrypted }: Way): { lead: string; body: string } {
-  if (pulled) {
-    return {
-      lead: "If the old Arc is gone",
-      body: "don't delete this one, and write to support. In this version a new Arc may refuse the whole backup.",
-    };
-  }
-  const keep = encrypted ? "it and its passphrase or unlock code" : "it";
-  return {
-    lead: "If only the backup file is left",
-    body: `keep ${keep} somewhere outside this Arc, don't delete this Arc, and write to support. In this version a new Arc may refuse the whole backup.`,
-  };
+/**
+ * The way to the whole backup, in the order that is safe: an empty Arc shares no accounts, so it is set up first, and
+ * this one may hold the only copy of the file, or have to stop before the old one runs again to give a code.
+ */
+function wayToNewArc({ pulled, encrypted }: Way): string {
+  const way = pulled
+    ? "set up a new, empty Arc and stop this one. Then get a new code from the old Arc, starting it again if you stopped it, and use the code on the new one."
+    : `set up a new, empty Arc. ${
+        encrypted
+          ? "Copy the backup file and its passphrase or unlock code off this Arc if they're only here"
+          : "Copy the backup file off this Arc if it's only here"
+      }, stop this Arc, then restore the backup on the new one.`;
+  return `${way} You may have to sign in to some accounts again.`;
 }
 
 /** Above the Go live panel, while items are switched off. Keeping this Arc comes first only where most of the backup is here. */
 export function StoppedRestoreChoice({ left, ...from }: { left: StoppedRestoreLeft } & Way) {
-  const fallback = fallbackParts(from);
   const keep = (
     <li key="keep">
       <span className="font-medium text-foreground">Keep this Arc:</span> stop the old one, then press Go live below. What didn't come across stays missing.
     </li>
   );
-  const goBack = (
-    <li key="go-back">
-      <span className="font-medium text-foreground">Go back to the old Arc:</span> stop this one, {GO_BACK_TAIL}
-    </li>
-  );
-  const onlyLeft = (
-    <li key="only-left">
-      <span className="font-medium text-foreground">{fallback.lead}:</span> {fallback.body}
+  const everything = (
+    <li key="everything">
+      <span className="font-medium text-foreground">Get everything:</span> {wayToNewArc(from)}
     </li>
   );
   return (
     <div className="space-y-2 text-muted-foreground">
       <p>{HERE[left]} You can:</p>
       <ul className="space-y-2" aria-label="What you can do">
-        {left === "most" ? [keep, goBack, onlyLeft] : [goBack, keep, onlyLeft]}
+        {left === "most" ? [keep, everything] : [everything, keep]}
       </ul>
     </div>
   );
@@ -67,13 +58,11 @@ export function StoppedRestoreChoice({ left, ...from }: { left: StoppedRestoreLe
 
 /** In place of Start over, where nothing waits for Go live. `live`: Go live was pressed here. */
 export function StoppedRestoreWay({ left, live, ...from }: { left: StoppedRestoreLeft; live: boolean } & Way) {
-  const fallback = fallbackParts(from);
-  const goBack = live
-    ? "To go back to the old Arc, stop this one, then start the old one again if you stopped it. It still has everything from before, but not what was done on this Arc since it went live, so don't delete either of them. You may have to sign in to some accounts again."
-    : `To go on with everything, stop this Arc, ${GO_BACK_TAIL}`;
+  const words = wayToNewArc(from);
+  const way = left === "most" ? `To get all of it: ${words}` : `${words[0].toUpperCase()}${words.slice(1)}`;
   return (
     <p className="text-muted-foreground">
-      {`${HERE[left]} ${goBack} ${fallback.lead}, ${fallback.body}`}
+      {`${HERE[left]} ${way}${live ? " What was done on this Arc since it went live won't be on the new one." : ""}`}
     </p>
   );
 }

@@ -8,18 +8,30 @@ const fixtureTask = (() => {
   return () => `t-fixture-${++n}`;
 })();
 
-type Call = { ok: boolean; result?: Record<string, unknown>; error?: { code?: string; message?: string } };
+type Call = {
+  ok: boolean;
+  result?: Record<string, unknown>;
+  error?: { code?: string; message?: string; details?: { code?: string } };
+};
+
+const OWNER_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write"],
+    client: { id: "player-one-control-ui", mode: "ui" },
+  },
+};
 
 function harness() {
   const { store } = memoryJournal();
   let clock = 1_000;
   const handlers = createJournalHandlers(() => arcServiceDeps(store, () => clock++));
-  return async (method: string, params: unknown): Promise<Call> => {
+  return async (method: string, params: unknown, client: unknown = OWNER_CLIENT): Promise<Call> => {
     const respond = vi.fn();
     await handlers[method]?.({
       params,
       respond,
-      client: { connect: { role: "operator", scopes: ["operator.write"] } },
+      client,
     } as never);
     const [ok, result, error] = respond.mock.calls[0] ?? [];
     return { ok: ok === true, result, error };
@@ -301,5 +313,60 @@ describe("journal.append and journal.query", () => {
     const answer = await call(M.query, params);
     expect(answer.error).toMatchObject({ code: "INVALID_REQUEST" });
     expect(answer.error?.message).toMatch(message);
+  });
+
+  it("append refuses non-owner callers and permits owner-minted installation apps", async () => {
+    const call = harness();
+    const entry = {
+      sessionKey: ARC.worker1.sessionKey,
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status: "active",
+      taskId: fixtureTask(),
+      note: "caller check",
+    };
+    const writeOnlyDevice = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        device: { id: "dev-write-only" },
+        client: { id: "player-one-control-ui", mode: "ui" },
+      },
+    };
+    const nonOwnerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: false },
+      },
+    };
+    const ownerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: true },
+      },
+    };
+
+    for (const caller of [writeOnlyDevice, nonOwnerApp]) {
+      const refused = await call(M.append, entry, caller);
+      expect(refused.ok).toBe(false);
+      expect(refused.error).toMatchObject({
+        code: "INVALID_REQUEST",
+        details: { code: "owner_only" },
+      });
+    }
+    expect((await call(M.query, {})).result).toMatchObject({ entries: [] });
+
+    const allowed = await call(M.append, entry, ownerApp);
+    expect(allowed.ok).toBe(true);
+    expect(allowed.result).toMatchObject({ ok: true, who: "worker-one" });
   });
 });

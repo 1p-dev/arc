@@ -144,6 +144,22 @@ describe("per-pool placement override (T-1210)", () => {
     ).toBe(A2);
   });
 
+  it("starts a manager's session on the account kept back when it comes first, and any other session elsewhere", () => {
+    seedPools("reserve");
+    const start = (role?: string) =>
+      settleSessionAccountForTurn({
+        entry: sessionRow(role ? { role } : {}),
+        cfg: { auth: { placement: { reserve: A2 } } },
+        store: buildStore(),
+        provider: "anthropic",
+        poolId: "g1",
+        now: NOW,
+        deps: makeDeps({ [A2]: 10, [D1]: 10 }),
+      });
+    expect(start("manager")).toBe(A2);
+    expect(start()).toBe(D1);
+  });
+
   it("does not cold-move a quiet session off a2 at 90% under fill, while Default Pool on spread still cold-moves", () => {
     seedPools("fill");
     const cold = NOW - MIN;

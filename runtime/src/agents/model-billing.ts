@@ -265,7 +265,7 @@ export function billingPhraseOfCredentialForProvider(params: {
 }
 
 function storedProfilesOf(provider: string): Array<[string, StoredCredentialShape]> {
-  return storedProfilesFrom(readDisplayAuthStore(), provider);
+  return storedProfilesFrom(readDisplayAuthStore(), provider, normalizeProviderIdForAuth);
 }
 
 function aggregateAccountKinds(kinds: readonly (AccountKind | undefined)[]): AccountKind | undefined {
@@ -459,11 +459,14 @@ export function providerDrawsPaidExtra(provider: string, kind: RoutingKind, mode
 
 /**
  * The kind of ONE stored account of this provider, the one a chain entry pins
- * (`provider/model@profile`, the profile id exactly as stored).
+ * (`provider/model@profile`, the profile id exactly as stored). A key two providers share (a vendor's and its coding
+ * plan's) answers for the provider asked about, whichever of the two it is stored under.
  */
 export function accountKindOfProfile(provider: string, profileId: string, modelId?: string): AccountKind | undefined {
   const store = readDisplayAuthStore();
-  const stored = storedProfilesFrom(store, provider).find(([id]) => id === profileId.trim());
+  const stored = storedProfilesFrom(store, provider, normalizeProviderIdForAuth).find(
+    ([id]) => id === profileId.trim(),
+  );
   return stored
     ? accountKindForCredential(provider, stored[1], accountOwnerBillingSetting(store, stored[0]), modelId)
     : undefined;
@@ -487,7 +490,9 @@ export function billingPhraseOfAccount(
     return "free";
   }
   const store = readDisplayAuthStore();
-  const stored = storedProfilesFrom(store, provider).find(([id]) => id === profileId.trim());
+  const stored = storedProfilesFrom(store, provider, normalizeProviderIdForAuth).find(
+    ([id]) => id === profileId.trim(),
+  );
   if (!stored) {
     return undefined;
   }
@@ -529,7 +534,7 @@ export function storedAccountProvider(profileId: string): string | undefined {
   );
 }
 
-/** The ids of every stored account of this provider, as `storedProfilesFrom` matches them, in store order. */
+/** The ids of every stored account that serves this provider, one stored under its coding plan included, in store order. */
 export function storedAccountIdsOf(provider: string): string[] {
   return storedProfilesOf(provider).map(([id]) => id);
 }

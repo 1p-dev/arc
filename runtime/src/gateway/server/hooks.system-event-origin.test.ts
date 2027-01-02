@@ -150,7 +150,7 @@ describe("gateway hooks system-event origin stamping (T-1208)", () => {
     const req = makeHookPostRequest("/hooks/agent", {
       name: "ExternalAlert",
       message: "Incoming payload",
-      deliver: false,
+      deliver: true,
       wakeMode: "next-sentry",
     });
     const { res } = createResponse();
@@ -209,8 +209,9 @@ describe("gateway hooks system-event origin stamping (T-1208)", () => {
       isNewSession: false,
     });
     expect(drained).toBeDefined();
+    // Fallback error text is flattened onto one line, so an embedded newline cannot forge a second System: line.
     const lines = drained!.text.split("\n");
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(1);
     for (const line of lines) {
       expect(line.startsWith("System (untrusted): ")).toBe(true);
       expect(line.startsWith("System: ")).toBe(false);
@@ -329,7 +330,7 @@ describe("gateway hooks system-event origin stamping (T-1208)", () => {
       const agentReq = makeHookPostRequest("/hooks/agent", {
         name: "AlertHook",
         message: "Incoming payload",
-        deliver: false,
+        deliver: true,
         wakeMode: "now",
       });
       const agentRes = createResponse();

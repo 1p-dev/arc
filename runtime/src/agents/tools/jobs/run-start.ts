@@ -110,7 +110,7 @@ export function createRunStartTool(maxSpawnDepth?: number, callerContext: Worksp
         if (job.status !== "active") {
           job.status = "active";
           job.updatedAt = now;
-          await saveJob(job);
+          await saveJob(job, { allowReactivate: true });
         }
         await appendJobRunId(jobId, run.id);
 

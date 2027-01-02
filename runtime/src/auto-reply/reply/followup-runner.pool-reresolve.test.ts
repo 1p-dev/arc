@@ -171,6 +171,54 @@ describe("queued follow-up run pool re-resolution", () => {
     expect(overrideCall?.resolvedPool).toEqual({ poolId: "pool-new", source: "project" });
   });
 
+  it.each([
+    ["does not run when its agent was deleted while it waited", [{ id: "main" }], 0],
+    ["runs while its agent is still there", [{ id: "main" }, { id: "scout" }], 1],
+  ])("a queued message %s", async (_name, agentsNow, runs) => {
+    const [configModule, { createFollowupRunner }, { createMockFollowupRun, createMockTypingController }] =
+      await Promise.all([
+        import("../../config/config.js"),
+        import("./followup-runner.js"),
+        import("./test-helpers.js"),
+      ]);
+    const live = vi.spyOn(configModule, "loadConfig").mockReturnValue({ agents: { list: agentsNow } });
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["player-one-dev-fake:one"],
+      strategy: { kind: "inherit" },
+    });
+    state.runEmbeddedPiAgentMock.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { agentMeta: {} } });
+    const settle = vi.fn();
+    try {
+      await createFollowupRunner({
+        opts: { onBlockReply: vi.fn(async () => {}) },
+        typing: createMockTypingController(),
+        typingMode: "instant",
+        defaultModel: "player-one-dev-fake/echo-32k",
+      })(
+        createMockFollowupRun({
+          deferredDispatch: { runId: "run-queued", settle } as unknown as NonNullable<
+            ReturnType<typeof createMockFollowupRun>["deferredDispatch"]
+          >,
+          run: {
+            agentId: "scout",
+            sessionKey: "agent:scout:web:queued",
+            provider: "player-one-dev-fake",
+            model: "echo-32k",
+            config: { agents: { list: [{ id: "main" }, { id: "scout" }] } },
+          },
+        }),
+      );
+    } finally {
+      live.mockRestore();
+    }
+    expect(state.runEmbeddedPiAgentMock).toHaveBeenCalledTimes(runs);
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(settle.mock.calls[0]?.[0]?.disposition).toBe(runs === 0 ? "cancelled" : undefined);
+  });
+
   // The walk names resting accounts by their stand-ins for a sandboxed session, one with no session key included.
   it.each([
     ["sandboxed", { mode: "all" as const }, "agent:main:web:queued-2", true],

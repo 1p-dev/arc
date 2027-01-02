@@ -2,10 +2,13 @@ import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { noteFastModeAccount, noteFastModeAccountGone } from "../../config/sessions/fast-mode-account.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { PICKED_ACCOUNT_CLEARED } from "../../sessions/pin-drop-notice.js";
+import { noteRouterOffMove } from "../../sessions/provider-off-notice.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { ensureAuthProfileStore, getAuthStoreLoadError } from "../auth-profiles/store.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { sessionCacheColdAt } from "../pi-embedded-runner/run/session-cache-cold.js";
+import { switchedOffRouterOf } from "../providers/switched-off.js";
 import { isRoutingStoreAvailable } from "../routing/pool-fence-seen.js";
 import { isPoolListFenced, UNREADABLE_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
 import {
@@ -47,9 +50,6 @@ function isProfileForProvider(params: {
   }
   return normalizeProviderId(entry.provider) === normalizeProviderId(params.provider);
 }
-
-const PICKED_ACCOUNT_CLEARED =
-  "The account picked for this chat can't be used for it any more, so Arc now chooses the account";
 
 export async function clearSessionAuthProfileOverride(params: {
   sessionEntry: SessionEntry;
@@ -364,12 +364,18 @@ export async function resolveSessionAuthProfileOverride(params: {
   ) {
     return undefined;
   }
+  // Behind a switched-off router: the pick stays saved, and the run takes another account that is on for Chat.
+  if (pickOff?.code === "router_switched_off") {
+    return namedByUser;
+  }
   // The account written in the chat's model, as a move to a default that names one writes it: it pays for a chat with no
   // account of its own. It isn't written on the row. At a limit the run leaves it, and writes where the chat went, as it
   // does for one the route names. A turn whose route or job names an account asks that one.
   const inModel = params.routeProfileId || params.turnNamesAccount ? undefined : accountInModel;
   const namedInModel = inModel && order.includes(inModel) ? inModel : undefined;
   const current = sessionEntry.authProfileOverride?.trim();
+  const leaving = current ?? inModel;
+  const leftRouter = leaving && !params.preserveStoredOverride ? switchedOffRouterOf(store, leaving) : undefined;
   const unusable =
     current &&
     (!store.profiles[current] ||
@@ -419,7 +425,6 @@ export async function resolveSessionAuthProfileOverride(params: {
     return order.find((profileId) => !isProfileUnavailableForModel(store, profileId, modelId)) ?? order[0];
   }
 
-  // The operator's own chat may take an account kept back under `reserve`.
   let written = settleSessionAccountForTurn({
     entry: sessionEntry,
     cfg,
@@ -427,7 +432,6 @@ export async function resolveSessionAuthProfileOverride(params: {
     provider,
     ...(modelId ? { modelId } : {}),
     ...(activePoolId ? { poolId: activePoolId } : {}),
-    mayUseReserved: true,
     ...(params.startsTurn ? { startsTurn: true } : {}),
     ...((params.routeProfileId ?? inModel) ? { namedByRoute: params.routeProfileId ?? inModel } : {}),
     ...(inModel && !current ? { leaves: inModel } : {}),
@@ -448,6 +452,9 @@ export async function resolveSessionAuthProfileOverride(params: {
     sessionEntry.updatedAt = Date.now();
   }
   if (written) {
+    if (leftRouter && written !== leaving) {
+      noteRouterOffMove(sessionEntry, { router: leftRouter, provider, ...(modelId ? { modelId } : {}) });
+    }
     sessionStore[sessionKey] = sessionEntry;
     if (storePath) {
       await (await loadSessionStoreRuntime()).upsertSessionStoreEntry({ storePath, sessionKey, entry: sessionEntry });

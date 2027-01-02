@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { VaultAccessDeniedError } from "../../runtime/src/vault/service.js";
 import {
+  COMMAND_EXEC_ABSOLUTE_TIMEOUT_MS,
+  COMMAND_EXEC_IDLE_TIMEOUT_MS,
   prepareVaultExecConnection,
   prepareVaultExecImport,
   prepareVaultExecReferenceSecrets,
@@ -297,7 +299,12 @@ describe("trusted vault exec bridge", () => {
 
     expect(service.requestUse).toHaveBeenCalledWith(
       expect.objectContaining({ consumer: "exec", principalId: "worker-a" }),
-      { itemId: "item-1", policy: { protocol: "command" } },
+      {
+        itemId: "item-1",
+        policy: { protocol: "command" },
+        idleTimeoutMs: COMMAND_EXEC_IDLE_TIMEOUT_MS,
+        absoluteTimeoutMs: COMMAND_EXEC_ABSOLUTE_TIMEOUT_MS,
+      },
     );
     expect(broker.register).toHaveBeenCalledOnce();
     expect(JSON.parse(prepared.environment.PLAYER_ONE_VAULT_REF_CAPABILITIES)).toEqual({

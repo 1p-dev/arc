@@ -17,8 +17,7 @@ const BUILDS = "https://storage.googleapis.com/antigravity-public/antigravity-cl
  * route to Google or Anthropic on an API key:
  * - `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-argon`, `gemini-4-hydrogen` and `gemini-3.8-flash` are the
  *   catalogue's Google rows of those models.
- * - `claude-opus-5-5` is the catalogue's Anthropic-on-Vertex row (still current), and `claude-sonnet-5-5` is
- *   Anthropic's row of that model.
+ * - `claude-opus-5-5` and `claude-sonnet-5-5` are the catalogue's Anthropic-on-Vertex rows (still current).
  * - The three Orchestrators have no row.
  * - `claude-sonnet-4-6` and `claude-opus-4-6-thinking`: the catalogue keeps no current row for either, only old ids it
  *   moves to the 5.5 models, so neither is read as those.
@@ -69,7 +68,7 @@ const OWN_MODELS = [
   {
     value: "claude-sonnet-5-5",
     name: "Claude Sonnet 5.5",
-    catalogue: "anthropic/claude-sonnet-5-5",
+    catalogue: "anthropic-vertex/claude-sonnet-5-5",
     levels: ["low", "medium", "high"],
   },
   { value: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", levels: [] },
@@ -197,13 +196,21 @@ export const ANTIGRAVITY_HARNESS = {
       serverField: { field: "ServerName", value: "player-one" },
       seen: "agy 1.5.18 (`Run mcp_player-one_context_search`, 30 Nov 2026) and lazy `call_mcp_tool` (`MCP Tool context_search`, 12 Dec 2026)",
     },
+    stepsToolCall: { title: "Run update_steps", seen: "agy 1.6.4" },
     // agy acp 1.5.18 surfaces upstream provider 4xx/5xx failures (e.g. `⚠ NOT_FOUND (code 404): Requested entity was
     // not found.`) as an ordinary `agent_message_chunk` followed by a normal `stopReason: "end_turn"` instead of an
     // ACP JSON-RPC error (T-1213, 13 Dec 2026). Matching this exact prefix on the turn's final text chunk lets
     // `turn.ts` end the turn via `finishWithError` without general free-text matching across other harnesses.
+    // A spent quota and a busy server come the same way, in a sentence of agy's own with no code in front.
     terminalErrorChunks: {
-      patterns: [/^⚠\s+([A-Z][A-Z0-9_]*)\s+\(code\s+([45]\d{2})\):\s*(.+)$/su],
-      seen: "agy 1.5.18, live transcript of agy-local (NOT_FOUND code 404 ending as end_turn), 13 Dec 2026",
+      patterns: [
+        /^⚠\s+([A-Z][A-Z0-9_]*)\s+\(code\s+([45]\d{2})\):\s*(.+)$/su,
+        // Each is one whole line as agy writes it, with a time above zero and nothing after it.
+        /^⚠ Individual quota reached\. Please upgrade your subscription to increase your limits\. Resets in (?=[\ddhms]*[1-9])(?:\d+d)?(?:\d+h)?(?:\d+m)?(?:\d+s)?\.$/u,
+        /^⚠ Third-party quota reached\. Please switch to Gemini models or upgrade your subscription to increase your limits\. Resets in (?=[\ddhms]*[1-9])(?:\d+d)?(?:\d+h)?(?:\d+m)?(?:\d+s)?\.$/u,
+        /^⚠ Our servers are experiencing high traffic right now, please try again in a minute\. \([A-Z_]+ \(code 5\d{2}\): [^\r\n]+\)$/u,
+      ],
+      seen: "agy 1.5.18: NOT_FOUND code 404, the two quota sentences, and high traffic with code 503, each ending as end_turn",
     },
     // For the memory nudges (`acp/harness-nudge/`): it sends `usage_update { used, size }` (the 27 Nov wire trace),
     // but no compaction over ACP and no point it compacts at. Its binary has compaction internally

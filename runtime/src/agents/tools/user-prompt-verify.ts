@@ -148,7 +148,7 @@ export function classifyUserPromptAnswerDoor(source: UserPromptAnswerSource): Us
  * a harness acting for the operator, not the operator.
  */
 export function isOperatorOwnerAuthoritySource(source: SessionOwnerAuthoritySource | undefined): boolean {
-  return source === "connection" || source === "owner-turn";
+  return source === "connection" || source === "owner-turn" || source === "queued-owner";
 }
 
 // ---------------------------------------------------------------------------

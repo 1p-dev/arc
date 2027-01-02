@@ -5,7 +5,20 @@ import type { LockRow } from "./types.js";
 
 export type LockBoardEntry = Pick<
   LockRow,
-  "id" | "resource" | "kind" | "seats" | "state" | "sessionKey" | "agentId" | "arcTeam" | "task" | "reason" | "wakeMode"
+  | "id"
+  | "resource"
+  | "kind"
+  | "seats"
+  | "state"
+  | "sessionKey"
+  | "agentId"
+  | "arcTeam"
+  | "task"
+  | "reason"
+  | "wakeMode"
+  | "startBy"
+  | "passedOver"
+  | "passedOverAt"
 > & { expiresAt: number; position?: number };
 
 export function boardOf(rows: readonly LockRow[]): LockBoardEntry[] {
@@ -22,6 +35,9 @@ export function boardOf(rows: readonly LockRow[]): LockBoardEntry[] {
     reason: row.reason,
     wakeMode: row.wakeMode,
     expiresAt: row.expiresAt,
+    ...(row.startBy === undefined ? {} : { startBy: row.startBy }),
+    ...(row.passedOver === undefined ? {} : { passedOver: row.passedOver }),
+    ...(row.passedOverAt === undefined ? {} : { passedOverAt: row.passedOverAt }),
     ...(row.state === "waiting" ? { position: queuePosition(rows, row.id) } : {}),
   }));
 }

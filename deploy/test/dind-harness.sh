@@ -371,7 +371,9 @@ make_dind_tarball() {
   local stage="$4"
   local traefik_pin="${5:-${TRAEFIK_IMAGE_REAL}}"
   mkdir -p "${stage}/arc-${ver}/deploy"
-  cp "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${DEPLOY_DIR}/smoke-check.sh" "${stage}/arc-${ver}/deploy/"
+  cp "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${DEPLOY_DIR}/smoke-check.sh" \
+    "${DEPLOY_DIR}/install.ps1" "${DEPLOY_DIR}/upgrade.cmd" "${DEPLOY_DIR}/restore.cmd" "${DEPLOY_DIR}/smoke-check.cmd" \
+    "${stage}/arc-${ver}/deploy/"
   make_dind_compose "${stage}/arc-${ver}/deploy/docker-compose.yml"
   cat > "${stage}/arc-${ver}/deploy/versions.env" <<EOF
 ARC_VERSION=${ver}
@@ -386,11 +388,18 @@ EOF
 INNER_WORK=""
 INNER_INSTALL_DIR=""
 INNER_NONROOT_INSTALL_DIR=""
+INNER_HELPER_INSTALL_DIR=""
 INNER_MOCK_PID=""
 
 cleanup_inner() {
   if [[ -n "${INNER_MOCK_PID:-}" ]]; then
     kill "$INNER_MOCK_PID" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${INNER_HELPER_INSTALL_DIR:-}" && -f "${INNER_HELPER_INSTALL_DIR}/docker-compose.yml" ]]; then
+    (
+      cd "$INNER_HELPER_INSTALL_DIR" || exit 0
+      docker compose --profile fold --profile voice-bot down -v >/dev/null 2>&1 || true
+    )
   fi
   if [[ -n "${INNER_NONROOT_INSTALL_DIR:-}" && -f "${INNER_NONROOT_INSTALL_DIR}/docker-compose.yml" ]]; then
     (
@@ -419,7 +428,7 @@ run_in_daemon() {
   INNER_INSTALL_DIR="$install_dir"
   trap cleanup_inner EXIT INT TERM
 
-  echo "=== [DinD 1/7] Verify Docker 29 daemon, compose unpinned ARC_VERSION refusal, pull ${BASE_ALPINE} + ${TRAEFIK_IMAGE_REAL}, and build stand-ins ==="
+  echo "=== [DinD 1/8] Verify Docker 29 daemon, compose unpinned ARC_VERSION refusal, pull ${BASE_ALPINE} + ${TRAEFIK_IMAGE_REAL}, and build stand-ins ==="
   local srv_ver srv_min_api
   srv_ver="$(docker version --format '{{.Server.Version}}')"
   srv_min_api="$(docker version --format '{{.Server.MinAPIVersion}}')"
@@ -513,7 +522,7 @@ PY
   mock_port="$(cat "$mock_port_file")"
   mock_base="http://127.0.0.1:${mock_port}"
 
-  echo "=== [DinD 2/7] Piped install checks: no-TTY refusal and real TTY (script) prompt flow ==="
+  echo "=== [DinD 2/8] Piped install checks: no-TTY refusal and real TTY (script) prompt flow ==="
   # 2a. Piped with no controlling TTY must exit 2 and point to --non-interactive.
   set +e
   local no_tty_out no_tty_rc
@@ -545,7 +554,7 @@ PY
     docker compose down -v >/dev/null 2>&1 || true
   )
 
-  echo "=== [DinD 3/7] Fresh piped install via latest API (Docker absent simulated -> installed, live start + smoke-check) ==="
+  echo "=== [DinD 3/8] Fresh piped install via latest API (Docker absent simulated -> installed, live start + smoke-check) ==="
   # First simulate Docker absent by hiding docker behind a shim dir that installs wrap_bin/docker on sudo sh get-docker.sh
   local dabs_bin="${work}/dabs-bin"
   mkdir -p "$dabs_bin"
@@ -637,7 +646,7 @@ EOF
   grep -Fq '/__files__/tok/a%25b%23c.html' <<< "$encoded_files_json" || { echo "FATAL: Traefik altered encoded path segment (${encoded_files_json})" >&2; exit 1; }
   echo "Verified real ${TRAEFIK_IMAGE_REAL} on Docker ${srv_ver}: /health, /__jobs__/workspace-file?path=dir%2Ffile.txt, /__files__/abc/page.html, and /__files__/tok/a%25b%23c.html routed to gateway."
 
-  echo "=== [DinD 4/7] Re-run piped install.sh with Docker present (idempotency check) ==="
+  echo "=== [DinD 4/8] Re-run piped install.sh with Docker present (idempotency check) ==="
   local env_hash_before env_hash_after
   env_hash_before="$(sha256sum "${install_dir}/.env" | awk '{print $1}')"
   printf '{"tag_name": "v4.2.0"}\n' > "${mock_www}/repos/1p-dev/arc/releases/latest"
@@ -656,7 +665,7 @@ EOF
   m_before="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
   [[ "$m_before" == "migrated-to:4.1.0" ]] || { echo "FATAL: expected migrated-to:4.1.0, got $m_before" >&2; exit 1; }
 
-  echo "=== [DinD 4b/7] Second folder refused while first folder is running and then stopped (real Docker 29) ==="
+  echo "=== [DinD 4b/8] Second folder refused while first folder is running and then stopped (real Docker 29) ==="
   local gw_id_before second_run_dir="${work}/arc-second-running" second_stop_dir="${work}/arc-second-stopped"
   local second_out second_rc
   gw_id_before="$(docker inspect --format '{{.Id}}' arc-gateway-1)"
@@ -791,7 +800,7 @@ EOF
   )
   echo "Verified 4b: second folder refused while running/stopped, symlink re-run passed, and move (--force-recreate) updated working_dir cleanly."
 
-  echo "=== [DinD 5/7] Upgrade v4.1.0 -> v4.2.0 with real backup and appended TRAEFIK_IMAGE override on Docker 29 ==="
+  echo "=== [DinD 5/8] Upgrade v4.1.0 -> v4.2.0 with real backup and appended TRAEFIK_IMAGE override on Docker 29 ==="
   # Append an explicit TRAEFIK_IMAGE override to .env (leaving install.sh's original default line above it,
   # matching `echo TRAEFIK_IMAGE=... >> .env` where compose-go uses the last line).
   printf 'TRAEFIK_IMAGE=%s\n' "$user_traefik_override" >> "${install_dir}/.env"
@@ -818,7 +827,7 @@ EOF
   [[ "$m_after" == "migrated-to:4.2.0" ]] || { echo "FATAL: expected migrated-to:4.2.0, got $m_after" >&2; exit 1; }
   [[ "$fold_after" == "0.6.5" ]] || { echo "FATAL: expected fold 0.6.5, got $fold_after" >&2; exit 1; }
 
-  echo "=== [DinD 6/7] Downgrade refusal + full restore back to v4.1.0 ==="
+  echo "=== [DinD 6/8] Downgrade refusal + full restore back to v4.1.0 ==="
   if PATH="${wrap_bin}:$PATH" "${install_dir}/upgrade.sh" v4.1.0 >/dev/null 2>&1; then
     echo "FATAL: downgrade without --restore should have failed" >&2
     exit 1
@@ -840,7 +849,7 @@ EOF
   [[ "$fold_restored" == "0.6.4" ]] || { echo "FATAL: expected restored fold 0.6.4, got $fold_restored" >&2; exit 1; }
   grep -Fq '"keyring_origin_version": "4.1.0"' <<< "$keyring_restored" || { echo "FATAL: keyring missing after restore" >&2; exit 1; }
 
-  echo "=== [DinD 7/7] Leftover-volume refusal after down + non-root Docker-absent install -> real sudo -n docker smoke-check ==="
+  echo "=== [DinD 7/8] Leftover-volume refusal after down + non-root Docker-absent install -> real sudo -n docker smoke-check + hand-run unreachable-Docker warnings ==="
   # Take down containers WITHOUT -v first and verify a second folder is still refused on leftover volumes.
   (
     cd "$install_dir"
@@ -1075,7 +1084,134 @@ EOF
   ! grep -Fq "Arc is up at" <<< "$pwreq_out" || { printf '%s\n' "$pwreq_out" >&2; echo "FATAL: password-required smoke-check printed clean 'Arc is up'" >&2; exit 1; }
   echo "Verified 7c: real sudo -n password-required failed fast without hanging and warned on all 7 checks."
 
-  echo "=== DinD HARNESS PASSED (install Docker-absent -> idempotent re-run -> upgrade with backup -> downgrade guard -> full restore -> non-root sudo -n smoke-check) ==="
+  echo "=== [DinD 8/8] Helper container (deploy/Dockerfile.installer): install -> upgrade --backup -> streamed restore ==="
+  (
+    cd "$nonroot_install_dir"
+    docker compose --profile fold --profile voice-bot down -v >/dev/null 2>&1 || true
+  )
+
+  # Build the real deploy/Dockerfile.installer image and verify GNU tar + TAR_OPTIONS.
+  local helper_img="arc-installer-test:local"
+  docker build -q -f "${DEPLOY_DIR}/Dockerfile.installer" -t "$helper_img" "${DEPLOY_DIR}" >/dev/null
+  local helper_tar_ver helper_tar_opts
+  helper_tar_ver="$(docker run --rm "$helper_img" tar --version)"
+  grep -Fq "GNU tar" <<< "$helper_tar_ver" || { echo "FATAL: helper image tar is not GNU tar (${helper_tar_ver})" >&2; exit 1; }
+  helper_tar_opts="$(docker run --rm "$helper_img" printenv TAR_OPTIONS)"
+  [[ "$helper_tar_opts" == "--no-same-owner" ]] || { echo "FATAL: helper image TAR_OPTIONS expected --no-same-owner, got ${helper_tar_opts}" >&2; exit 1; }
+
+  # Prepare a helper-side docker wrapper that only no-ops `docker compose ... pull` for local stand-in images.
+  local helper_wrap_bin="${work}/helper-wrap-bin"
+  local helper_install_dir="${work}/helper-arc-install"
+  local helper_pw="${work}/helper-pw.txt"
+  INNER_HELPER_INSTALL_DIR="$helper_install_dir"
+  mkdir -p "$helper_wrap_bin" "$helper_install_dir"
+  cat > "${helper_wrap_bin}/docker" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "compose" ]]; then
+  for a in "$@"; do
+    if [[ "$a" == "pull" ]]; then
+      exit 0
+    fi
+  done
+fi
+exec /usr/local/bin/docker "$@"
+EOF
+  chmod 755 "${helper_wrap_bin}/docker"
+  # shellcheck disable=SC2016
+  printf "p'w\$x #1\n" > "$helper_pw"
+  chmod 600 "$helper_pw"
+
+  # Build a v4.2.0 tarball pinned to the pulled Traefik image for the containerised upgrade check.
+  make_dind_tarball "4.2.0" "0.6.5" "${work}/v4.2.0-helper.tar.gz" "${work}/stage-420-helper" "$TRAEFIK_IMAGE_REAL"
+
+  # Assert /arc does not exist on the DinD host, proving restore streams over stdin rather than host bind-mounting /arc.
+  [[ ! -e /arc ]] || { echo "FATAL: expected /arc not to exist on DinD host" >&2; exit 1; }
+
+  # 8a. Fresh install from inside the ephemeral helper container with ARC_IN_CONTAINER=1.
+  local helper_inst_out
+  helper_inst_out="$(docker run --rm -w /arc \
+    --add-host=host.docker.internal:host-gateway \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v "${helper_install_dir}:/arc" \
+    -v "${helper_wrap_bin}:/helper-wrap:ro" \
+    -v "${work}/v4.1.0.tar.gz:/tarballs/v4.1.0.tar.gz:ro" \
+    -v "${helper_pw}:/secrets/pw.txt:ro" \
+    -e "PATH=/helper-wrap:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    -e ARC_IN_CONTAINER=1 \
+    -e 'ARC_HOST_DIR=C:\Users\alice\arc' \
+    -e ARC_INSTALL_OS_OVERRIDE=linux \
+    -e ARC_INSTALL_MEM_MIB_OVERRIDE=16384 \
+    -e ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "$helper_img" \
+    bash /opt/arc/install.sh \
+      --non-interactive \
+      --dir /arc \
+      --tarball-url file:///tarballs/v4.1.0.tar.gz \
+      --username admin \
+      --password-file /secrets/pw.txt \
+      --url http://localhost:18083 \
+      --port 18083 \
+      --fold-ollama-url http://host.docker.internal:11434 \
+      --with-fold --no-voice)"
+  grep -Fq 'cd "C:\Users\alice\arc"' <<< "$helper_inst_out" || { echo "FATAL: helper install missing Windows host dir" >&2; exit 1; }
+  grep -Fq '.\upgrade.cmd <new-version>' <<< "$helper_inst_out" || { echo "FATAL: helper install missing Windows upgrade.cmd line" >&2; exit 1; }
+  grep -Fq '"Start Docker Desktop when you sign in to your computer"' <<< "$helper_inst_out" || { echo "FATAL: helper install missing Docker Desktop sign-in guidance" >&2; exit 1; }
+  ! grep -Fq '&&' <<< "$helper_inst_out" || { echo "FATAL: helper install printed && in Windows output" >&2; exit 1; }
+  grep -Fq "Summary: 13 passed, 0 failed" <<< "$helper_inst_out" || { echo "FATAL: helper install smoke-check did not pass all 13 checks" >&2; exit 1; }
+  for f in install.ps1 upgrade.cmd restore.cmd smoke-check.cmd; do
+    [[ -f "${helper_install_dir}/${f}" ]] || { echo "FATAL: helper install did not extract ${f}" >&2; exit 1; }
+  done
+  local helper_host_health
+  helper_host_health="$(curl -fsS http://127.0.0.1:18083/health)"
+  grep -Fq '"version": "4.1.0"' <<< "$helper_host_health" || { echo "FATAL: host health check after helper install failed (${helper_host_health})" >&2; exit 1; }
+
+  # 8b. Upgrade v4.1.0 -> v4.2.0 --backup from inside a fresh ephemeral helper container.
+  docker run --rm -w /arc \
+    --add-host=host.docker.internal:host-gateway \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v "${helper_install_dir}:/arc" \
+    -v "${helper_wrap_bin}:/helper-wrap:ro" \
+    -v "${work}/v4.2.0-helper.tar.gz:/tarballs/v4.2.0.tar.gz:ro" \
+    -e "PATH=/helper-wrap:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    -e ARC_IN_CONTAINER=1 \
+    -e ARC_UPGRADE_SKIP_NOTES_API=1 \
+    -e ARC_INSTALL_MEM_MIB_OVERRIDE=16384 \
+    -e ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "$helper_img" \
+    bash /arc/upgrade.sh --dir /arc v4.2.0 --backup --tarball-url file:///tarballs/v4.2.0.tar.gz
+
+  sleep 2
+  local helper_m_after helper_fold_after
+  helper_m_after="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
+  helper_fold_after="$(docker run --rm -v arc_fold-data:/f:ro "$BASE_ALPINE" cat /f/fold.version)"
+  [[ "$helper_m_after" == "migrated-to:4.2.0" ]] || { echo "FATAL: helper upgrade expected migrated-to:4.2.0, got ${helper_m_after}" >&2; exit 1; }
+  [[ "$helper_fold_after" == "0.6.5" ]] || { echo "FATAL: helper upgrade expected fold 0.6.5, got ${helper_fold_after}" >&2; exit 1; }
+
+  # 8c. Restore from relative backups/<folder> from inside a fresh ephemeral helper container.
+  local helper_backup_dir helper_backup_name
+  helper_backup_dir="$(find "${helper_install_dir}/backups" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+  [[ -n "$helper_backup_dir" ]] || { echo "FATAL: helper upgrade backup dir not found" >&2; exit 1; }
+  helper_backup_name="$(basename "$helper_backup_dir")"
+
+  docker run --rm -w /arc \
+    --add-host=host.docker.internal:host-gateway \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v "${helper_install_dir}:/arc" \
+    -v "${helper_wrap_bin}:/helper-wrap:ro" \
+    -e "PATH=/helper-wrap:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    -e ARC_IN_CONTAINER=1 \
+    "$helper_img" \
+    bash /arc/restore.sh --dir /arc "backups/${helper_backup_name}" --yes
+
+  sleep 2
+  local helper_m_restored helper_fold_restored
+  helper_m_restored="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
+  helper_fold_restored="$(docker run --rm -v arc_fold-data:/f:ro "$BASE_ALPINE" cat /f/fold.version)"
+  [[ "$helper_m_restored" == "migrated-to:4.1.0" ]] || { echo "FATAL: helper restore expected migrated-to:4.1.0, got ${helper_m_restored}" >&2; exit 1; }
+  [[ "$helper_fold_restored" == "0.6.4" ]] || { echo "FATAL: helper restore expected fold 0.6.4, got ${helper_fold_restored}" >&2; exit 1; }
+  echo "Verified 8: helper container built from Dockerfile.installer completed install, upgrade --backup, and streamed restore on Docker ${srv_ver}."
+
+  echo "=== DinD HARNESS PASSED (install Docker-absent -> idempotent re-run -> upgrade with backup -> downgrade guard -> full restore -> non-root sudo -n smoke-check -> helper container) ==="
 }
 
 if [[ "${1:-}" == "--in-daemon" ]]; then

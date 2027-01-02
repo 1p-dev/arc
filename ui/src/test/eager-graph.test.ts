@@ -39,10 +39,19 @@ const EDITOR_FILES = [
 ];
 /** The page `/` and every chat URL render. */
 const HOME_ROUTE = "src/pages/Index.tsx";
+/** The project page route; ProjectAvatarPicker lives here and must stay lazy. */
+const PROJECTS_ROUTE = "src/pages/Projects.tsx";
 const EDITOR_PACKAGES = /^(platejs|@platejs\/|slate)/;
+const PICTURE_PICKER_FILES = [
+  "src/components/projects/PicturePicker.tsx",
+  "src/components/app-rail/RailProjectPictureDialog.tsx",
+  "src/components/sidebar/recent-chats/ChatPictureDialog.tsx",
+  "src/components/chat-settings/name-and-picture/ThisChatNameAndPicturePage.tsx",
+  "src/components/AvatarCropDialog.tsx",
+];
 
 describe("the eager graph", () => {
-  const graph = eagerGraph([HOME_ROUTE]);
+  const graph = eagerGraph([HOME_ROUTE, PROJECTS_ROUTE]);
 
   it("finds every editor file in the build, so the checks below cannot pass by missing them", () => {
     for (const file of EDITOR_FILES) {
@@ -55,6 +64,16 @@ describe("the eager graph", () => {
   it("keeps the note editor out of the entry", () => {
     expect(graph.entry.files.filter((file) => EDITOR_FILES.includes(file))).toEqual([]);
     expect(graph.entry.packages.filter((name) => EDITOR_PACKAGES.test(name))).toEqual([]);
+  });
+
+  it("keeps the Name and picture picker lazy until opened", () => {
+    for (const file of PICTURE_PICKER_FILES) {
+      expect(graph.lazy, file).toContain(file);
+    }
+    expect(graph.entry.files.filter((file) => PICTURE_PICKER_FILES.includes(file))).toEqual([]);
+    expect(graph.entry.files).not.toContain("src/components/sidebar/recent-chats/chat-picture-save.ts");
+    expect(graph.routes[HOME_ROUTE].files.filter((file) => PICTURE_PICKER_FILES.includes(file))).toEqual([]);
+    expect(graph.routes[PROJECTS_ROUTE].files.filter((file) => PICTURE_PICKER_FILES.includes(file))).toEqual([]);
   });
 
   it("keeps the editor off the home and chat pages too", () => {

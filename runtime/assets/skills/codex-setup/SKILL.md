@@ -1,6 +1,6 @@
 ---
 name: codex-setup
-description: "What is particular to OpenAI Codex as a coding harness: it runs on a ChatGPT plan (a ChatGPT sign-in on Accounts) or an OpenAI API key the operator approves for it, installing the codex CLI for headless codex exec (write sandbox, streaming through cli_mirror, model choice, analytics opt-out), and what it needs on one of the operator's own computers paired through Sidekick (Linux or macOS). Setting it up for someone until it answers is acp-router's journey with harness_setup; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup."
+description: "What is particular to OpenAI Codex as a coding harness: it runs on a ChatGPT plan (a ChatGPT sign-in on Accounts) or an OpenAI API key that is on for Chat, installing the codex CLI for headless codex exec (write sandbox, streaming through cli_mirror, model choice, analytics opt-out), and what it needs on one of the operator's own computers paired through Sidekick (Linux or macOS). Setting it up for someone until it answers is acp-router's journey with harness_setup; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup."
 metadata:
   player-one:
     emoji: "⌁"
@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 **To get Codex to do something, start the harness agent `codex` with `teammate` (`acp-router`)**, or one made on Codex that fits the work. It is on every installation and calls models through Arc's own account.
 
-**To set it up for someone, follow "Getting a harness working" in `acp-router`:** `harness_setup({ agent: "codex" })` says the ways it runs, what stands and the one next step, and the operator's only part is signing in to ChatGPT on Accounts when no ChatGPT sign-in is connected. An OpenAI API key can run it too, on an OpenAI model, once the operator approves the key for Codex on a card; the setup's checks name the steps. Its sessions run the Codex their adapter fetches (`npx -y @agentclientprotocol/codex-acp@1.13.1`, Codex 0.156.1), so nothing is installed for them.
+**To set it up for someone, follow "Getting a harness working" in `acp-router`:** `harness_setup({ agent: "codex" })` says the ways it runs, what stands and the one next step, and the operator's only part is an account on Accounts when it has none to run on: a ChatGPT sign-in (their plan), or an OpenAI API key that is on for Chat, which bills per use. The key serves by itself while no ChatGPT sign-in is connected and on; beside one, only for an `openai/` model chosen for it. Its sessions run the Codex their adapter fetches (`npx -y @agentclientprotocol/codex-acp@1.13.1`, Codex 0.156.1), so nothing is installed for them.
 
 This skill holds what is particular to Codex: running it headless, and running it on a paired computer.
 

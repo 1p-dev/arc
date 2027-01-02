@@ -33,6 +33,8 @@ import {
   buildDefaultPoolLegacySeedParams,
   filterOutMachineProfiles,
   finishOperatorPoolsWrite,
+  formatPoolLogId,
+  formatPoolLogOrder,
   safeReadAuthStoreForPools,
   synthesizeDefaultPoolFromAuthStore,
 } from "./pool-operator-write.js";
@@ -65,7 +67,7 @@ import {
   writeAccountPool,
   writeAgentPool,
 } from "./pools-store.js";
-import { assignProjectAccountPools } from "./project-pool-assign.js";
+import { assignProjectAccountPools, projectPoolIdAfter } from "./project-pool-assign.js";
 import { grantPoolSpawn, POOL_SPAWN_GRANT_TTL_MS } from "./store.js";
 
 const log = createSubsystemLogger("routing/pool-assign");
@@ -81,7 +83,12 @@ export type ApplyPoolAssignDeps = {
   writeSessionPool?: (sessionKey: string, poolId: string, coversChildren: boolean) => Promise<void>;
   grantPoolSpawn?: typeof grantPoolSpawn;
   now?: () => number;
-  getProject?: (projectId: string) => { id: string; name?: string } | null;
+  getProject?: (projectId: string) => {
+    id: string;
+    name?: string;
+    defaultPoolId?: string;
+    allowedPools?: readonly string[];
+  } | null;
   clearAddTargetForPool?: typeof clearAccountAddTargetForPool;
   readAuthStore?: () => AuthProfileStore | null;
   assignProjectPools?: (input: {
@@ -91,6 +98,8 @@ export type ApplyPoolAssignDeps = {
   }) => { ok: true } | { ok: false; message: string };
   /** Writes the install's placement stop (`auth.placement.stopPercentLeft`); `null` clears it to the default. */
   writePlacementStop?: (stopPercentLeft: number | null) => Promise<void>;
+  /** Asking chat/agent for audit logging on pool create/update/delete. */
+  actor?: { sessionKey?: string; requesterId?: string };
 };
 
 /**
@@ -487,6 +496,9 @@ export async function applyPoolAssignRequest(
   }
 
   const readPool = deps.readPool ?? readAccountPool;
+  const chat = formatPoolLogId(deps.actor?.sessionKey);
+  const agent = formatPoolLogId(deps.actor?.requesterId);
+  const actorLog = chat ? `by=agent-chat chat=${chat}` : agent ? `by=agent:${agent}` : "by=card";
 
   // Creating a new pool requires that the pool id does not exist yet (not that it already exists).
   if (change.targetKind === "pool-create") {
@@ -523,7 +535,9 @@ export async function applyPoolAssignRequest(
       finishOperatorPoolsWrite(store);
     }
     emitRouteEvent({ type: "route.table_updated" });
-    log.info(`evt=pool-assign-approved targetKind=pool-create pool=${change.poolId} accounts=${accountOrder.length}`);
+    log.info(
+      `evt=pool-assign-approved targetKind=pool-create pool=${change.poolId} accounts=${accountOrder.length} order=${formatPoolLogOrder(accountOrder)} ${actorLog}`,
+    );
     return;
   }
 
@@ -642,7 +656,9 @@ export async function applyPoolAssignRequest(
       finishOperatorPoolsWrite(store);
     }
     emitRouteEvent({ type: "route.table_updated" });
-    log.info(`evt=pool-assign-approved targetKind=pool-update pool=${change.poolId}`);
+    log.info(
+      `evt=pool-assign-approved targetKind=pool-update pool=${change.poolId} before=${formatPoolLogOrder(existing.accountOrder)} after=${formatPoolLogOrder(nextAccountOrder)} ${actorLog}`,
+    );
     return;
   }
 
@@ -692,7 +708,7 @@ export async function applyPoolAssignRequest(
       finishOperatorPoolsWrite(store);
     }
     emitRouteEvent({ type: "route.table_updated" });
-    log.info(`evt=pool-assign-approved targetKind=pool-delete pool=${change.poolId}`);
+    log.info(`evt=pool-assign-approved targetKind=pool-delete pool=${change.poolId} ${actorLog}`);
     return;
   }
 
@@ -764,6 +780,12 @@ export async function applyPoolAssignRequest(
       throw new PermissionRequestStaleError(
         `Nothing was changed: project ${change.projectName ?? change.targetId} no longer exists.`,
         "project-missing",
+      );
+    }
+    if (projectPoolIdAfter(project, change) !== change.poolId) {
+      throw new PermissionRequestStaleError(
+        `Nothing was changed: project ${project.name ?? project.id}'s chats would use another pool than ${change.poolName}. Ask again.`,
+        "project-pool-invalid",
       );
     }
     if (Array.isArray(change.allowedPools)) {

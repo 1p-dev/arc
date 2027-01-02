@@ -34,6 +34,7 @@ import {
   isGroupInviteAllowed,
   isSummarizationRequest,
   resolveAuthorizedMessageText,
+  resolveTlonOriginatingTo,
   type ParsedCite,
 } from "./utils.js";
 
@@ -510,7 +511,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
       MessageSid: messageId,
       ...mediaPayload,
       OriginatingChannel: "tlon",
-      OriginatingTo: `tlon:${isGroup ? groupChannel : botShipName}`,
+      OriginatingTo: resolveTlonOriginatingTo({ isGroup, groupChannel, senderShip }),
       // Include thread context for automatic reply routing
       ...(parentId && { ThreadId: String(parentId), ReplyToId: String(parentId) }),
     });

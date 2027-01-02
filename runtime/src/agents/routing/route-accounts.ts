@@ -15,7 +15,7 @@ import {
   parsePinnedModelOverride,
   resolvePinnedTurnAllowedProfiles,
 } from "../auth-profiles/payer-affinity.js";
-import { resolvePlacementStrategy } from "../auth-profiles/place-session-account.js";
+import { reservedAccount } from "../auth-profiles/placement-strategy.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { modelKey } from "../model-key.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
@@ -44,13 +44,6 @@ export function inPool(profileId: string, poolId: string | undefined): boolean {
   } catch {
     return false;
   }
-}
-
-/** The account the owner keeps back while the pool's others have room. */
-function reservedAccount(cfg: PlayerOneConfig | undefined, poolId: string | undefined): string | undefined {
-  return resolvePlacementStrategy(cfg, poolId ? { poolId } : undefined) === "reserve"
-    ? cfg?.auth?.placement?.reserve?.trim()
-    : undefined;
 }
 
 /** Undefined when the route names no account for its first model. */
@@ -115,7 +108,7 @@ export function routeAccounts(params: {
     return { order: allowed, inOrder: false, next: written ?? [...fallbacks] };
   }
   const named = listNames.filter((id) => allowed.includes(id));
-  const reserved = reservedAccount(params.cfg, poolId);
+  const reserved = reservedAccount(params.cfg, poolId ? { poolId } : undefined);
   const others = allowed.filter((id) => id !== reserved);
   return {
     // `allowed` again at the end: the reserved account, where it is one of them.

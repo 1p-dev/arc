@@ -6,6 +6,7 @@ import { redactRunNoticeMessage, redactRunNoticeUrlInText } from "../run-notice/
 import { readStampedTurnNo } from "../sessions/external-user-input.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import { buildTeamChatTranscriptMessage, extractTeamChatMessageDescriptors } from "../sessions/team-chat.js";
+import { carryToolResultNote } from "../sessions/tool-result-note.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import {
   readDisplayedMidTurnText,
@@ -326,6 +327,8 @@ export function installSessionToolResultGuard(
       // a toolResult into a user/assistant role carrying a forged playerOneTurnStart.
       const stampedPersisted = stampTurnStartOnMessage(persisted, opts?.turnStartId);
       const result = originalAppend(stampedPersisted as never);
+      // The run goes on with the object it handed in, and its next request must hold what a replay of this row will.
+      carryToolResultNote(message, stampedPersisted);
       try {
         opts?.onToolResultPersisted?.({
           message: stampedPersisted,

@@ -16,14 +16,14 @@ import { A2aCopyBoxCard } from "@/components/chat/A2aCopyBoxCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { SubagentInlineTranscript } from "@/components/chat/SubagentInline";
-import { TodoCard } from "@/components/chat/TodoCard";
+import { CardInChat } from "@/components/chat-items/CardInChat";
+import { TodoInChat } from "@/components/chat-items/TodoInChat";
 import { useChatComposer, useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
-import { EasedChange } from "@/components/chat/EasedChange";
 import { GLIDE_BODY } from "./glide-units";
 import { STOPPED_BODY } from "./stopped-words";
 import { useRowMessage, type RowMessage } from "./row-message";
@@ -54,7 +54,6 @@ import {
 } from "./contexts";
 import { ReplyWaitingLabelContext } from "./reply-waiting-label";
 import { CliConsole, UserPromptCardWrapper } from "./activity";
-import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 import { useStableToggle } from "./disclosure";
 import { useThreadRowView } from "@/components/chat/TeamChatRuns";
 import { TeamChatChip } from "@/components/chat/TeamChatChip";
@@ -442,7 +441,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
     }
     if (seg.kind === "ui-card") {
       return (
-        <UiCardEntry
+        <CardInChat
           args={seg.args}
           toolCallId={seg.toolCallId}
           result={seg.result}
@@ -456,18 +455,16 @@ export const AssistantMessage = memo(function AssistantMessage() {
     }
     if (seg.kind === "todo") {
       return (
-        // Of each list only the newest call draws, so this one leaves when its own list's next call comes.
-        <EasedChange on="todo" className="todo-place">
-          <TodoCard
-            result={seg.result}
-            isRunning={seg.isRunning}
-            live={threadIsRunning}
-            list={seg.list}
-            onConfirmedEmpty={() =>
-              setEmptyTodoCallKeys((keys) => (keys.has(seg.renderKey) ? keys : new Set([...keys, seg.renderKey])))
-            }
-          />
-        </EasedChange>
+        <TodoInChat
+          list={seg.list}
+          callId={seg.toolCallId}
+          result={seg.result}
+          isRunning={seg.isRunning}
+          live={threadIsRunning}
+          onConfirmedEmpty={() =>
+            setEmptyTodoCallKeys((keys) => (keys.has(seg.renderKey) ? keys : new Set([...keys, seg.renderKey])))
+          }
+        />
       );
     }
     if (seg.kind === "media") {
@@ -734,7 +731,12 @@ export const AssistantMessage = memo(function AssistantMessage() {
         {!isRunning && (
           <MessageCopyButton
             text={splitProgressNotes(extractMessageText(message.content)).text}
-            className="absolute right-0 top-[10px] z-10 bg-transparent shadow-none"
+            className={cn(
+              "absolute right-0 top-[10px] z-10 bg-transparent shadow-none",
+              // With no name over it, a card or list that opens the reply has its icon in this corner. Asked of the page,
+              // so the button gives way only to an icon that is drawn.
+              !showName && "group-has-[[data-glide-body]>:first-child_[data-item-place-icon]]/message-copy:right-9",
+            )}
           />
         )}
         {/* pb-2 / mb-1.5: a little air between the name and the text under it

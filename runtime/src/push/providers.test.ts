@@ -316,7 +316,7 @@ describe("APNs, through the relay", () => {
   });
 
   it.each(["device-ended", "no-access", "unknown-device"])(
-    "drops the registration when the relay refuses the phone's device: %s",
+    "keeps the registration when the relay refuses the phone's device: %s",
     async (reason) => {
       const { fetchImpl } = fakeFetch({
         "https://relay.example.com/v1/push/send": { status: 410, body: { ok: false, status: 410, reason } },
@@ -334,10 +334,31 @@ describe("APNs, through the relay", () => {
         transport: "relay",
         status: 410,
         reason,
-        gone: true,
+        gone: false,
       });
     },
   );
+
+  it("still drops the registration on Apple's own 410 through the relay without a device-refusal reason", async () => {
+    const { fetchImpl } = fakeFetch({
+      "https://relay.example.com/v1/push/send": { status: 410, body: { ok: false, status: 410 } },
+    });
+    const providers = createPushProviders({
+      env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
+      fetchImpl,
+      gatewayIdentity,
+      relayToken,
+    });
+    const registration = { ...iphone(), platformDeviceId: "dev_7Hq2" };
+    const message = buildApnsPushMessage(notification, registration, facts);
+    expect(await (await senderFor(providers, "apns")).send(registration, message)).toEqual({
+      ok: false,
+      transport: "relay",
+      status: 410,
+      reason: undefined,
+      gone: true,
+    });
+  });
 
   it("a relay that cannot get a token sends nothing and says why", async () => {
     const { calls, fetchImpl } = fakeFetch({});
@@ -519,10 +540,10 @@ describe("FCM, through the relay", () => {
     expect(body).toEqual({ deviceId: "dev_9Pz4", message: message.message });
   });
 
-  it("drops the registration on the relay's device refusal, and on nothing else it says with 410", async () => {
-    const send = async (reason: string) => {
+  it("keeps the registration on the relay's device refusal, while Google's own gone answer still drops it", async () => {
+    const send = async (status: number, reason: string) => {
       const { fetchImpl } = fakeFetch({
-        "https://relay.example.com/v1/push/fcm/send": { status: 410, body: { ok: false, status: 410, reason } },
+        "https://relay.example.com/v1/push/fcm/send": { status, body: { ok: false, status, reason } },
       });
       const providers = createPushProviders({
         env: { PLAYER_ONE_FCM_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
@@ -532,9 +553,10 @@ describe("FCM, through the relay", () => {
       });
       return await (await senderFor(providers, "fcm")).send(android, buildFcmPushMessage(notification, android, facts));
     };
-    expect(await send("device-ended")).toMatchObject({ ok: false, status: 410, gone: true });
-    expect(await send("no-access")).toMatchObject({ gone: true });
-    expect(await send("unknown-device")).toMatchObject({ gone: true });
-    expect(await send("something-else")).toMatchObject({ ok: false, status: 410, gone: false });
+    expect(await send(410, "device-ended")).toMatchObject({ ok: false, status: 410, gone: false });
+    expect(await send(410, "no-access")).toMatchObject({ ok: false, status: 410, gone: false });
+    expect(await send(410, "unknown-device")).toMatchObject({ ok: false, status: 410, gone: false });
+    expect(await send(410, "something-else")).toMatchObject({ ok: false, status: 410, gone: false });
+    expect(await send(404, "UNREGISTERED")).toMatchObject({ ok: false, status: 404, gone: true });
   });
 });

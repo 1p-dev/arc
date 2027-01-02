@@ -22,7 +22,9 @@ import {
   type AuthProfilesCredentialStore,
   type DiscoveredModelRegistry,
 } from "../pi-model-discovery.js";
+import { waitForProviderList } from "../providers/discovery-cache.js";
 import { providerConnection, rowWire } from "../providers/row-wire.js";
+import { SELF_HOSTED_DEFAULT_MAX_TOKENS } from "../self-hosted-provider-defaults.js";
 import { normalizeResolvedProviderModel } from "./model.provider-normalization.js";
 
 type InlineModelEntry = ModelDefinitionConfig & {
@@ -354,6 +356,11 @@ function resolveConfiguredFallbackModel(params: {
   if (!providerConfig && !modelId.startsWith("mock-")) {
     return undefined;
   }
+  const contextWindowSource =
+    configuredModel?.contextWindow !== undefined ? configuredModel : providerConfig?.models?.[0];
+  const contextWindow = contextWindowSource?.contextWindow ?? DEFAULT_CONTEXT_TOKENS;
+  const contextWindowUnknown =
+    contextWindowSource?.contextWindow === undefined || contextWindowSource.contextWindowKnown === false;
   return normalizeResolvedModel({
     provider,
     cfg,
@@ -367,9 +374,9 @@ function resolveConfiguredFallbackModel(params: {
       reasoning: configuredModel?.reasoning ?? false,
       input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow:
-        configuredModel?.contextWindow ?? providerConfig?.models?.[0]?.contextWindow ?? DEFAULT_CONTEXT_TOKENS,
-      maxTokens: configuredModel?.maxTokens ?? providerConfig?.models?.[0]?.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
+      contextWindow,
+      ...(contextWindowUnknown ? { contextWindowKnown: false } : {}),
+      maxTokens: configuredModel?.maxTokens ?? SELF_HOSTED_DEFAULT_MAX_TOKENS, // secret-scan-ok: model output token limit field
       headers: providerHeaders || modelHeaders ? { ...providerHeaders, ...modelHeaders } : undefined,
     } as Model<Api>,
     runtimeHooks,
@@ -462,6 +469,8 @@ export async function resolveModelAsync(
     modelRegistry?: DiscoveredModelRegistry;
     retryTransientProviderRuntimeMiss?: boolean;
     runtimeHooks?: ProviderRuntimeHooks;
+    /** A run: wait for the provider's first list (discovery-cache.ts), so its row isn't made up. */
+    waitForProviderList?: { signal?: AbortSignal };
   },
 ): Promise<{
   model?: Model<Api>;
@@ -471,6 +480,9 @@ export async function resolveModelAsync(
 }> {
   const resolvedAgentDir = agentDir ?? resolvePlayerOneCodingAgentDir();
   const authStorage = options?.authStorage ?? discoverAuthStorage(resolvedAgentDir);
+  if (options?.waitForProviderList && !options.modelRegistry) {
+    await waitForProviderList(provider, options.waitForProviderList);
+  }
   const modelRegistry = options?.modelRegistry ?? (await discoverModels(authStorage, resolvedAgentDir));
   // Player One Voice only transcribes voice: no chat turn, fallback or pick runs on it.
   if (isVoiceOnlyProvider(provider)) {

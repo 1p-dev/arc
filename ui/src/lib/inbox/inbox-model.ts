@@ -9,6 +9,7 @@
  * (`inbox-model.test.ts`) holds it to the script's results.
  */
 import { questionPlain } from "@/lib/question-text";
+import { noticeSplitOf } from "./notice-split";
 import { vaultRequestIdOf } from "./vault-request";
 
 /** Where an entry came from, as the server sends it. */
@@ -80,8 +81,8 @@ export type InboxRequest = {
 
 export type InboxUrgency = "urgent" | "normal" | "low";
 export type InboxPriority = "high" | "normal" | "low";
-export type ConversationState = "" | "replied" | "no_reply" | "answering" | "not_delivered";
-export type WaitingState = "info" | "updated" | "replied" | "answering" | "no_reply" | "not_delivered" | "waiting";
+export type ConversationState = "" | "replied" | "no_reply" | "answering" | "not_delivered" | "refused";
+export type WaitingState = "info" | "updated" | "replied" | "answering" | "no_reply" | "not_delivered" | "refused" | "waiting";
 export type HistoryOutcomeKind =
   | "answered"
   | "approved"
@@ -216,19 +217,20 @@ export function compactAge(ms: number | null, now?: number): string {
   return Math.floor(diff / DAY) + "d";
 }
 
-/** Deadline label for waiting rows ("Due 00:30", "Due Thu", "Due 18 Dec"). */
+/** Deadline label for waiting rows ("Due 00:30", "Due Thu", "Due 18 Dec", or "Was due ..." once passed). */
 export function deadlineLabel(deadlineMs: number | null, now?: number): string {
   if (deadlineMs === null || !isFinite(deadlineMs)) return "";
   const d = new Date(deadlineMs);
   const t = new Date(now || Date.now());
   const diff = deadlineMs - t.getTime();
+  const prefix = diff <= 0 ? "Was due " : "Due ";
   if (sameDay(d, t) || (diff > 0 && diff < 18 * HOUR)) {
-    return "Due " + clock(deadlineMs);
+    return prefix + clock(deadlineMs);
   }
   if (diff > 0 && diff < 6 * DAY) {
-    return "Due " + DAYS[d.getDay()];
+    return prefix + DAYS[d.getDay()];
   }
-  return "Due " + d.getDate() + " " + MONTHS[d.getMonth()];
+  return prefix + d.getDate() + " " + MONTHS[d.getMonth()];
 }
 
 /**
@@ -353,6 +355,7 @@ export function normalizePriority(req: Req, urgency: string, isInfo: boolean): I
 export function conversationStateOf(req: Req, now?: number): ConversationState {
   if (!req) return "";
   if (req.conversationState === "not_delivered") return "not_delivered";
+  if (req.conversationState === "refused" && !isEntrySettled(req)) return "refused";
   if (req.conversationState === "answering" && parseMs(req.nextAttemptAt) !== null) return "answering";
   const replyTurnMs = parseMs(req.replyTurnAt);
   const agentRepliedMs = parseMs(req.agentRepliedAt);
@@ -379,7 +382,7 @@ export function isUpdatedEntry(req: Pick<InboxRequest, "updated" | "updatedMark"
  */
 export function waitingStateOf(req: Req, now?: number): WaitingState {
   const conv = conversationStateOf(req, now);
-  if (conv === "not_delivered") return "not_delivered";
+  if (conv === "not_delivered" || conv === "refused") return conv;
   if (isInfoEntry(req)) return "info";
   if (isUpdatedEntry(req)) return "updated";
   if (conv) return conv;
@@ -393,6 +396,7 @@ export const STATE_LABELS: Readonly<Record<WaitingState, string>> = Object.freez
   answering: "Answering",
   no_reply: "No reply yet",
   not_delivered: "Reply not sent",
+  refused: "Couldn't answer",
   info: "Info",
 });
 
@@ -432,6 +436,18 @@ function looksLikeRawId(text: unknown): boolean {
 function agentOfKey(sessionKey: unknown): string {
   // The agent id in "agent:<id>:...", as Live arc's dom.agentOfKey reads it.
   return (typeof sessionKey === "string" && /^agent:([^:]+):/.exec(sessionKey)?.[1]) || "";
+}
+
+/** Whether an entry came from Arc itself rather than an agent (`source.kind === "system"`, or legacy system/ui without a chat). */
+export function isFromArc(req: Req): boolean {
+  const src = req?.source;
+  if (!src) return false;
+  if (src.kind === "system") return true;
+  if (src.kind === "agent" && !src.sessionKey?.trim()) {
+    const id = src.agentId?.trim();
+    return id === "system" || id === "ui";
+  }
+  return false;
 }
 
 /** Resolve a human-readable sender `{ agentId, name, sessionKey, hasChat }`, never a raw id. */
@@ -491,10 +507,10 @@ function projectNameOf(req: Req, opts?: InboxRowOptions | null): string {
 }
 
 /** Build the one-line tagline, falling back to the first clean line of context without duplicating subject. */
-function taglineOf(req: Req, subject: string): string {
+function taglineOf(req: Req, subject: string, fallbackText?: string): string {
   const explicit = req && typeof req.tagline === "string" ? plainLine(req.tagline) : "";
   if (explicit) return explicit;
-  const ctx = req && typeof req.context === "string" ? req.context : "";
+  const ctx = (req && typeof req.context === "string" && req.context) || fallbackText || "";
   if (!ctx) return "";
   const lines = ctx.split(/\r?\n/);
   for (let i = 0; i < lines.length; i += 1) {
@@ -581,6 +597,29 @@ function formatChannelLabel(raw: string): string {
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
+/** Settled (in History): any status but pending, or an answer or dismissal already stamped. Live arc's own rule. */
+export function isEntrySettled(request: InboxRequest | null | undefined): boolean {
+  if (!request) return false;
+  const status = typeof request.status === "string" ? request.status.toLowerCase() : "";
+  if (status && status !== "pending") return true;
+  return Boolean(request.answeredAt || request.dismissedAt);
+}
+
+/** A waiting entry's deadline for display: future deadlines as on the row, plus passed deadlines while still open. */
+export function waitingDeadlineMs(
+  row: Pick<WaitingRow, "isInfo" | "deadlineMs" | "askSig" | "raw"> | null | undefined,
+  now?: number,
+): number | null {
+  if (!row || row.isInfo) return null;
+  const settled = isEntrySettled(row.raw);
+  if (row.deadlineMs !== null) {
+    if (settled && now !== undefined && row.deadlineMs <= now) return null;
+    return row.deadlineMs;
+  }
+  if (settled) return null;
+  return row.askSig?.deadlineMs ?? null;
+}
+
 /** Normalise one Waiting entry into a view row. */
 export function waitingRowOf(req: Req, now?: number, opts?: InboxRowOptions | null): WaitingRow {
   const at = now || Date.now();
@@ -590,8 +629,9 @@ export function waitingRowOf(req: Req, now?: number, opts?: InboxRowOptions | nu
   const state = waitingStateOf(req, at);
   const sender = senderOf(req, opts);
   const freeTags = freeTagsOf(req);
-  const subject = plainLine(req && req.question) || "Untitled entry";
-  const tagline = taglineOf(req, subject);
+  const split = noticeSplitOf(req, info, vaultRequestIdOf(req) !== null);
+  const subject = (split ? split.title : plainLine(req && req.question)) || "Untitled entry";
+  const tagline = taglineOf(req, subject, split?.body);
   const createdMs = parseMs(req && req.createdAt);
   const updatedMs = parseMs(req && req.updatedAt) || createdMs;
   const deadlineMs = parseMs(req && req.deadline);
@@ -800,6 +840,7 @@ export function viaLabel(via: unknown, from?: { displayName?: unknown } | null):
 export const NON_WITHDRAWAL_CANCEL_REASONS: readonly string[] = Object.freeze([
   "notify_only",
   "info_only",
+  "notice_read",
   "test_send",
   "runtime_tool_probe",
   "action_opened",
@@ -825,6 +866,19 @@ function historyOutcomeKindOf(req: Req): HistoryOutcomeKind {
     if (reason === "access_request_approve" || reason === "capability_request_approve") return "approved";
     if (reason === "access_request_deny" || reason === "capability_request_deny") return "denied";
     if (reason === "access_request_expired" || reason === "capability_request_expired") return "expired";
+    if (
+      reason === "access_request_cancelled" ||
+      reason === "capability_request_cancelled" ||
+      reason === "access_request_item_deleted" ||
+      reason === "access_request_gone" ||
+      reason === "capability_request_gone"
+    ) {
+      return "withdrawn";
+    }
+  } else if (reason === "expired") {
+    return "expired";
+  } else if (WITHDRAWN_BY_CHAT_PREFIX.test(reason)) {
+    return "withdrawn";
   }
   if (reason === "action_opened") return "opened";
   if (reason === "test_send" || reason === "runtime_tool_probe") return "test";
@@ -886,12 +940,20 @@ function historyOutcomeSummary(req: Req, kind: HistoryOutcomeKind, agentName: st
     return lead + " · " + agentName + (atClock ? ", " + atClock : "");
   }
   if (kind === "dismissed") {
-    const base = "Dismissed · " + agentName + " was told";
+    const base = isFromArc(req) ? "Dismissed" : "Dismissed · " + agentName + " was told";
     return reasonText ? base + " · " + reasonText : base;
   }
   if (kind === "expired" && vaultRequestIdOf(req)) return "Nobody decided it in time";
   if (kind === "expired") {
-    return (atClock ? "Expired unanswered at " + atClock : "Expired unanswered") + " · " + agentName + " was told";
+    const base = atClock ? "Expired unanswered at " + atClock : "Expired unanswered";
+    return isFromArc(req) ? base : base + " · " + agentName + " was told";
+  }
+  if (kind === "withdrawn" && vaultRequestIdOf(req)) {
+    const rawReason = req && typeof req.cancelReason === "string" ? req.cancelReason.trim().toLowerCase() : "";
+    if (rawReason === "access_request_item_deleted") return "Vault item deleted";
+    if (rawReason === "access_request_gone" || rawReason === "capability_request_gone") {
+      return "No longer in the Vault";
+    }
   }
   return reasonText ? "Withdrawn by " + agentName + " · " + reasonText : "Withdrawn by " + agentName;
 }
@@ -901,7 +963,8 @@ export function historyRowOf(req: Req, now?: number, opts?: InboxRowOptions | nu
   const at = now || Date.now();
   const sender = senderOf(req, opts);
   const freeTags = freeTagsOf(req);
-  const subject = plainLine(req && req.question) || "Untitled entry";
+  const split = noticeSplitOf(req, isInfoEntry(req), vaultRequestIdOf(req) !== null);
+  const subject = (split ? split.title : plainLine(req && req.question)) || "Untitled entry";
   const outcomeKind = historyOutcomeKindOf(req);
   const settledMs =
     parseMs(req && req.answeredAt) ||

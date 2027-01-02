@@ -113,8 +113,9 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
 
   const own = agentPools[agentId] ?? null;
   const fault = harnessSettingsFault(view);
-  // Known only from settings that were read: until then, and while they are damaged, no pool stands in for it.
-  const harnessPoolId = view && !fault ? view.poolId?.trim() || DEFAULT_POOL_ID : null;
+  const poolUnreadable = view?.poolUnreadable === true;
+  // Known only from settings that were read: until then, and while they are damaged or the pool can't be read, no pool stands in for it.
+  const harnessPoolId = view && !fault && !poolUnreadable ? view.poolId?.trim() || DEFAULT_POOL_ID : null;
   const harnessPoolName = harnessPoolId
     ? (pools.find((entry) => entry.id === harnessPoolId)?.name ??
       view?.poolName ??
@@ -131,7 +132,11 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
       }
     : {
         id: harnessPoolId ?? "",
-        name: fault ? settingsFaultLabel(fault, true) : harnessInheritName(harness.displayName, harnessPoolId),
+        name: fault
+          ? settingsFaultLabel(fault, true)
+          : poolUnreadable
+            ? "Pool unavailable"
+            : harnessInheritName(harness.displayName, harnessPoolId),
         source: "default",
       };
   const effectivePoolId = own ?? inheritTarget.id;
@@ -200,7 +205,7 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
             label={`${harness.displayName} account pool`}
             triggerData={{ "data-harness-agent-pool-select": true }}
             // The words for a fault, or for two pools, are longer than a pool's name.
-            className={fault || (!projectPoolId && harnessPoolId !== DEFAULT_POOL_ID) ? "w-full" : "w-64"}
+            className={fault || poolUnreadable || (!projectPoolId && harnessPoolId !== DEFAULT_POOL_ID) ? "w-full" : "w-64"}
             pools={pools}
             value={own}
             allowInherit

@@ -4,6 +4,7 @@
  * that wears its answered tag, `room` is an unseen copy of the tag, floated at the head's top end where the tag sits:
  * the title, or the summary of a card with no title, wraps before it with the usual gap at any width, whatever the
  * tag's word ("Review requested"), where a fixed width once let a long word's tick touch the summary (operator, 2026-11-07).
+ * `iconRoom` keeps the room of the icon that shows the card somewhere else, which has the corner; the tag is at its left.
  */
 import { Suspense, type ReactNode } from "react";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
@@ -23,13 +24,18 @@ const MARKDOWN = /[*_`[]/;
 /** The line's words with the Markdown marks taken out, shown for the frame before the renderer is in. */
 const plain = (source: string) => source.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "");
 
-export function CardHead({ head, room }: { head: CardHeadText; room?: ReactNode }) {
+export function CardHead({ head, room, iconRoom }: { head: CardHeadText; room?: ReactNode; iconRoom?: boolean }) {
   const summary = head.summary;
   const chunk = useCardsChunk();
   const InlineMarkdown = chunk.status === "ready" ? chunk.chunk.InlineMarkdown : null;
   return (
     <div data-ui-cards="head" className="uc-head">
-      {room ? <span className="uc-head-room">{room}</span> : null}
+      {room || iconRoom ? (
+        <span className="uc-head-room">
+          {room}
+          {iconRoom ? <span className="uc-place-room" /> : null}
+        </span>
+      ) : null}
       {head.title ? <h3 className="uc-head-title">{head.title}</h3> : null}
       {summary ? (
         <p className="uc-head-sub">

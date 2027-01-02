@@ -1,6 +1,6 @@
 ---
 name: arc-apps
-description: "Arc apps, apps connected to Arc the product (not to arcs, the teams of sessions). For an arc (a project run as an organisation of sessions), load `arc-router` by name. Writing a small web app that works with the Arc data and agents of whoever opens it (a folder with index.html and app.json, through the apps tool and the Player One SDK), placed as a Page on the ribbon, a Side panel, a Dashboard tile or a Window, and installable anywhere as a PWA; not a hosted app for people outside Arc (website-builder) or an app not connected to Arc. Also the Apps page (/apps, under Manage), with an Open link and an On the menu switch, and an app's own page (/apps/arc/<name>). Load when asked to make an app, tool or dashboard connected to Arc, or when the operator asks what apps they have, how to get an app, arrange pages or the ribbon, open one, what an app page shows, or to write, copy, remove or place an app with the apps tool."
+description: "Arc apps, apps connected to Arc the product (not to arcs, the teams of sessions). For an arc (a project run as an organisation of sessions), load `arc-router` by name. Writing a small web app that works with the Arc data and agents of whoever opens it (a folder with index.html and app.json, through the apps tool and the Player One SDK), placed as a Page on the ribbon, a Side panel, a Dashboard tile or a Window, and installable anywhere as a PWA; not a hosted app for people outside Arc (website-builder) or an app not connected to Arc. Also the Apps page (/apps, under Settings), with an Open link and an On the menu switch, and an app's own page (/apps/arc/<name>). Load when asked to make an app, tool or dashboard connected to Arc, or when the operator asks what apps they have, how to get an app, arrange pages or the ribbon, open one, what an app page shows, or to write, copy, remove or place an app with the apps tool."
 tags: [arc app, make an app, build an app, my own app, pwa, apps, apps page, manage apps, my apps, app list, on the menu, menu switch, put on the menu, take off the menu, open app, preview, project app, app.json, manifest, app page, live arc, arc-live, player one sdk, PlayerOne.connect, open the app again, dashboard tile, side panel, menu page, mini app, widget]
 tier: deferred
 metadata:
@@ -11,13 +11,13 @@ metadata:
 
 # Arc apps
 
-An Arc app is a folder holding an `index.html` and an `app.json`. The operator places it in up to four places: a **Page** on the ribbon, a **Side panel** offered in the tabs' add menu beside a chat, a **Dashboard** tile, and a **Window**, the app on its own URL in a separate browser window. They are not hosting's managed apps or hosted sites (`host_site`).
+An Arc app is a folder holding an `index.html` and an `app.json`. The operator places it in up to four places: a **Page** on the ribbon, a **Side panel** beside a chat, a **Dashboard** tile, and a **Window**, the app on its own URL in a separate browser window. They are not hosting's managed apps or hosted sites (`host_site`).
 
 Use the `apps` tool; never write `apps.placements` in ui.prefs by hand.
 
 ## The Apps page
 
-**Manage > Apps** (`/apps`) lists every app, one row each: Arc's own first, then the apps of the project on screen (every project's in All projects). A row shows the app's title, one line on what it is, and where it comes from: **Arc's own** or **Project: <the project's name>**. The page updates by itself when an app is added, fixed or placed.
+**Settings > Apps** (`/apps`) lists every app, one row each: Arc's own first, then the apps of the project on screen (every project's in All projects). A row shows the app's title, one line on what it is, and where it comes from: **Arc's own** or **Project: <the project's name>**. The page updates by itself when an app is added, fixed or placed.
 
 - An Arc app that opens as a page has **Open**, which goes to its page, and an **On the menu** switch. On puts the app on the ribbon, off takes it off. The switch changes the Page place only: an app also placed as a tile, side panel or window stays there. It applies at once; if the runtime refuses (a place holds at most 20 apps) the switch goes back and says why.
 - A project's app opens as Arc's own do, with no approval step: an app of this installation, Arc's or a project's, acts as the operator's own UI does. Its row has Open and the **On the menu** switch when it is made to open as a page. It stays with its own project: it opens in that project and its calls are held to it, whatever project is selected or whichever chat it opens beside, unless a call names another project, as any of this installation's apps may. Only apps downloaded from somewhere else, when there are such apps, will stay outside.
@@ -25,7 +25,7 @@ Use the `apps` tool; never write `apps.placements` in ui.prefs by hand.
 - An app that does not read says it cannot open and lists what is wrong with its `app.json` or folder. Read the same problems with the `apps` tool's `get` and fix the files in the project's `apps/<name>` folder; it appears as readable on the page as soon as it reads.
 - There is no editor and no add or copy form on the page: agents make, copy and remove apps with the `apps` tool, and a new app shows up in the list when it is ready. An empty list says to ask your agent.
 
-What the page does, the tool does: the list is the `apps` tool's `list` (Arc's own and the chat's own project's apps only: the page can also show other projects' apps in All projects) and `placements` (app placements; `rail` reads the ribbon), and the switch is `place`/`unplace` (`place: page`). Owner agents arrange pages, placements and the ribbon when it helps and say in a line what they changed (on the operator's turns and work they passed on). Opening an app stays the operator's alone (below), so Open has no tool: send them the link.
+What the page does, the tool does: the list is the `apps` tool's `list` (Arc's own and the chat's own project's apps only: the page can also show other projects' apps in All projects) and `placements` (app placements; `rail` reads the ribbon), and the switch is `place`/`unplace` (`place: page`). Owner agents arrange pages, placements and the ribbon when it helps and say in a line what they changed (on the operator's turns and work they passed on). Opening an app as a page or in a window stays the operator's alone (below), so Open has no tool: send them the link.
 
 ## The app page
 
@@ -37,7 +37,7 @@ An app added to the ribbon as a Page (from `+` or the Apps page's **On the menu*
 
 ## Beside a chat, and in a window
 
-**The app menu is Arc's, not the app's.** In the preview pane and in a window the app shows under a slim bar Arc draws above it, with the app menu (⋯) at its right. On a page there is no bar and no header: the app fills the page as any page's content does, and its ⋯ is one of the round controls at the page's top right, beside the Inbox icon. The menu holds: **Beside the chat**, **As a page** or **In its own window** (the current one ticked; choosing another moves the app there and closes where it was), **Full screen** (the bar then slides away and comes back when the pointer nears the top), and, for Live arc open in the preview pane, **In the preview pane** (whole, or one tab alone), which turns the open pane that way at once and is how the pane opens it from then on; on a page or in a window it is not there, as there is no pane to change. In an app's own window, while the browser offers it (Chrome, Edge, Brave), it also has **Install as an app**: the window names the app's own web manifest (served at `/__apps__/arc/<name>/manifest.webmanifest`, scoped to `/apps/window/arc/<name>/`), so the browser installs that app, under its own title and a letter icon, not the whole of Arc. Where the browser offers nothing, or the app is already installed, there is no item. An installed app is the same window page: it opens with a fresh session of its own each time, at the device's authority, and keeps nothing. An app never draws its own menu, pop-out or full screen button: when writing one, leave that corner and those controls to the frame.
+**The app menu is Arc's, not the app's.** In the preview pane and in a window the app shows under a slim bar Arc draws above it, with the app menu (⋯) at its right. On a page there is no bar and no header: the app fills the page as any page's content does, and its ⋯ is a round control at the page's top right. The menu holds: **Beside the chat**, **As a page** or **In its own window** (the current one ticked; choosing another moves the app there and closes where it was), **Full screen** (the bar then slides away and comes back when the pointer nears the top), and, for Live arc open in the preview pane, **In the preview pane** (whole, or one tab alone), which turns the open pane that way at once and is how the pane opens it from then on; on a page or in a window it is not there, as there is no pane to change. In an app's own window, while the browser offers it (Chrome, Edge, Brave), it also has **Install as an app**: the window names the app's own web manifest (served at `/__apps__/arc/<name>/manifest.webmanifest`, scoped to `/apps/window/arc/<name>/`), so the browser installs that app, under its own title and a letter icon, not the whole of Arc. Where the browser offers nothing, or the app is already installed, there is no item. An installed app is the same window page: it opens with a fresh session of its own each time, at the device's authority, and keeps nothing. An app never draws its own menu, pop-out or full screen button: when writing one, leave that corner and those controls to the frame.
 
 An app made for a side panel opens as a tab beside the chat, live and in its own frame; **Open full map** in the Organisation pop-up opens Live arc there. A side panel asked to show an app's page (`/apps/arc/<name>`, as a link or a preview) shows the app's tab instead, since Arc's own pages never sit in a frame. The tab's pop-out moves the app to a window of its own (`/apps/window/arc/<name>`) that the person can drag to any screen, still live.
 
@@ -45,7 +45,7 @@ An app made for a side panel opens as a tab beside the chat, live and in its own
 
 **Answers from an app are the operator's.** An app that answers or cancels a question the operator was asked does so as the operator, and the request records it as from that app by its title (Alerts' history shows "App · " and the app's title, and the agent reads that the operator answered from that app).
 
-**Only the operator opens an app** (a stated boundary): opening one gives it Arc as the operator, so it happens because they opened the page, never for an agent. Send them the link instead.
+**Opening an app:** one you make or change for the person, made for a side panel, you open beside the chat with `panels` (`kind: "app"`), as you do a page. As a page or in a window of its own, only the operator opens it: send them the link.
 
 ## Arc's own apps
 
@@ -58,7 +58,7 @@ An app made for a side panel opens as a tab beside the chat, live and in its own
 
 ## How an app reaches Arc
 
-An app runs in a sandboxed frame: no storage, no cookies, no network of its own, and no way to read the page around it. It reaches Arc through the Player One SDK, which Arc puts into every app's page:
+An app runs in a sandboxed frame: no storage, no cookies, no `fetch` or WebSocket, and no way to read the page around it. That is not a wall: what an app can read, it can also send out. It reaches Arc through the Player One SDK, which Arc puts into every app's page:
 
 ```js
 const gw = await PlayerOne.connect();
@@ -89,7 +89,7 @@ gw.open("new-chat", "", { prompt: "...", skills: ["..."] }); // a fresh chat wit
   "name": "standup",
   "title": "Standup",
   "description": "Today's journal, one line per agent.",
-  "places": ["page", "tile"],
+  "places": ["panel", "page", "tile"],
   "version": "1.0.0",
   "icon": "calendar"
 }
@@ -97,7 +97,7 @@ gw.open("new-chat", "", { prompt: "...", skills: ["..."] }); // a fresh chat wit
 
 - `name`: a lowercase slug (a-z, 0-9, dashes, at most 40), the same as the folder's name.
 - `title`: at most 80 characters. `description`: one line, at most 280.
-- `places`: one or more of `page`, `panel`, `tile`, `window`. The app can only be placed where this lists.
+- `places`: one or more of `page`, `panel`, `tile`, `window`. The app can only be placed where this lists. An app made for the person includes `panel`, so that you can open it beside the chat.
 - `version` (optional) and `icon` (optional, an icon name from the chat card catalogue, never a file).
 - Any other key is refused, with the nearest field named. Fix every listed problem in one pass.
 
@@ -131,7 +131,7 @@ The tool always works on the chat's own project; it takes no project argument.
 - `unplace`: from one `place`, or every place when none is given.
 - `placements`: where apps are placed now, each with its title and `missing` when the app has gone.
 - `pages`, `page_create`, `page_update`, `page_delete`, `page_reset`: read and arrange configurable pages and tabs (Dashboard resets to defaults and cannot be deleted).
-- `rail`, `rail_add`, `rail_remove`, `rail_move`: read and arrange the ribbon (`kind`: `builtin`, `project`, `page`, `chat`, `agent`; built-in `ref`: `chats`, `inbox`, `dashboard`, `manage`, `search`, `all`; optional `before`).
+- `rail`, `rail_add`, `rail_remove`, `rail_move`: read and arrange the ribbon (`kind`: `builtin`, `project`, `page`, `chat`, `agent`; built-in `ref`: `chats`, `inbox`, `dashboard`; `project`, `settings`, `trash` and `account` are fixed; optional `zone`, `top` or `bottom`, and `before`).
 
 Owner agents arrange pages, placements and the ribbon when it helps and say in a line what they changed. An added ribbon entry appears at once.
 

@@ -29,6 +29,7 @@ import {
 } from "./mcp-stdio.js";
 import { PASSTHROUGH_AGENT_ID } from "./policy/system-agents.js";
 import type { AnyAgentTool } from "./tools/common.js";
+import { isOwnerOnlyToolName } from "./tools/policy/owner-only.js";
 import {
   type McpCatalogueServer,
   type McpCatalogueTool,
@@ -357,12 +358,13 @@ function addServerTools(params: {
   callTool: (name: string, args: Record<string, unknown>) => Promise<CallToolResult>;
   reservedNames: Set<string>;
   tools: AnyAgentTool[];
+  excludeOwnerOnlyNames?: boolean;
 }): McpCatalogueTool[] {
   const { serverName, reservedNames } = params;
   const added: McpCatalogueTool[] = [];
   for (const tool of params.listedTools) {
     const normalizedName = tool.name.trim().toLowerCase();
-    if (!normalizedName) {
+    if (!normalizedName || (params.excludeOwnerOnlyNames === true && isOwnerOnlyToolName(tool.name))) {
       continue;
     }
     if (reservedNames.has(normalizedName)) {
@@ -413,6 +415,8 @@ export async function createBundleMcpToolRuntime(params: {
    * else (a channel contact, a peer, a harness without Owner) gets none.
    */
   senderIsOwner?: boolean;
+  /** Skip MCP tool names in the owner-only set when the run declares owner-only stubs deferred. */
+  excludeOwnerOnlyNames?: boolean;
 }): Promise<BundleMcpToolRuntime> {
   // Passthrough hands the raw model to a caller that brings its own tools (the
   // search indexer's summaries, an OpenAI-compatible client), so it gets no server.
@@ -496,6 +500,7 @@ export async function createBundleMcpToolRuntime(params: {
           listedTools: lease.tools,
           reservedNames,
           tools,
+          excludeOwnerOnlyNames: params.excludeOwnerOnlyNames,
           callTool: async (name, args) => {
             try {
               return (await lease.client.callTool({ name, arguments: args })) as CallToolResult;
@@ -549,6 +554,7 @@ export async function createBundleMcpToolRuntime(params: {
           listedTools,
           reservedNames,
           tools,
+          excludeOwnerOnlyNames: params.excludeOwnerOnlyNames,
           callTool: async (name, args) => (await client.callTool({ name, arguments: args })) as CallToolResult,
         });
         listServer(serverName, rawServer, client, added, prompts);

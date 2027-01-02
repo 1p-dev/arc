@@ -111,6 +111,7 @@ async function tellOne(endpoint: WebhookEndpoint, now: number, deps: RunNoticeEx
         expiresAt: endpoint.expiresAt,
         refusedPost: endpoint.fireCount > 0,
         ...(prov.originRecorded ? { originRecorded: true, ...narrowed } : {}),
+        ...(prov.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
       }),
     );
   } catch (error) {

@@ -19,6 +19,7 @@ import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js
 import { runOrphanIndexSweep } from "./chat-history-index.js";
 import { harnessHeartbeatJob } from "./harness-heartbeat.js";
 import { type MaintenanceJob, type MaintenanceScheduler, startMaintenanceScheduler } from "./maintenance-scheduler.js";
+import { pausedAccountUsageRecheckJob } from "./paused-account-usage-recheck.js";
 import { routerBackgroundSyncJob } from "./router-panel/background-sync.js";
 import type { ChatRunEntry } from "./server-chat.js";
 import {
@@ -413,9 +414,14 @@ export function startGatewayMaintenanceTimers(params: {
 
   // Connected CLIProxyAPI routers get one low-rate management read every 10 minutes
   // (`gateway/router-panel/background-sync.ts`), so idle installs catch accounts
-  // added outside Arc's panel. Does nothing when no router is connected; first run
-  // is a full interval after boot since boot discovery runs at startup.
+  // added outside Arc's panel, and one a minute for ten minutes after a start, when
+  // a router may still serve its built-in list. Boot discovery makes the first read.
   jobs.push(routerBackgroundSyncJob());
+
+  // Accounts resting in a long pause get bounded periodic usage checks
+  // (`gateway/paused-account-usage-recheck.ts`), lifting a pause early once a fresh
+  // reading proves room has returned while keeping every provider usage floor and backoff.
+  jobs.push(pausedAccountUsageRecheckJob());
 
   if (params.sweepExpiredPendingConnections) {
     jobs.push(

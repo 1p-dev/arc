@@ -395,4 +395,101 @@ describe("saving what the person types into a card", () => {
       });
     });
   });
+
+  describe("choice field value shapes", () => {
+    it("normalizes choice edits to their seeded shape while keeping non-choice fields and file lists strict", () => {
+      const CHOICE_ID = "ui_efghijklmnopqrstuvwx";
+      const built = builder.build(
+        {
+          title: "Site options",
+          finalActions: ["build"],
+          components: [
+            { id: "root", component: "Column", children: ["style", "tags", "files", "go"] },
+            {
+              id: "style",
+              component: "ChoiceCards",
+              variant: "mutuallyExclusive",
+              value: { path: "/style" },
+              options: [
+                { value: "minimal", title: "Minimal" },
+                { value: "editorial", title: "Editorial" },
+              ],
+            },
+            {
+              id: "tags",
+              component: "ChoicePicker",
+              variant: "multipleSelection",
+              value: { path: "/tags" },
+              options: [
+                { value: "blog", label: "Blog" },
+                { value: "shop", label: "Shop" },
+              ],
+            },
+            {
+              id: "files",
+              component: "ChoicePicker",
+              label: "Attachments",
+              displayStyle: "files",
+              variant: "multipleSelection",
+              options: { path: "/attachments/offered" },
+              value: { path: "/attachments/kept" },
+            },
+            { id: "go", component: "Button", label: "Build", action: { event: { name: "build" } } },
+          ],
+          data: {
+            style: ["minimal"],
+            tags: "",
+            attachments: { offered: FILES, kept: FILES.map((file) => file.value) },
+          },
+        },
+        { sessionKey: SESSION },
+        { uiId: CHOICE_ID, at: "t0" },
+      );
+      if (!built.ok) {
+        throw new Error(JSON.stringify(built.errors));
+      }
+      store.create(built.record);
+      const saveChoice = (values: Record<string, unknown>) =>
+        edits.save({
+          raw: { uiId: CHOICE_ID, round: 1, revision: 1, values },
+          sessionKey: SESSION,
+          operatorChat: true,
+        });
+
+      expect(saveChoice({ style: "minimal" })).toEqual({ ok: true });
+      expect(edits.read(store.get(CHOICE_ID)!)).toMatchObject({
+        values: { style: ["minimal"], tags: "" },
+        edited: [],
+      });
+
+      expect(saveChoice({ style: "editorial", tags: ["", "blog"] })).toEqual({ ok: true });
+      expect(edits.read(store.get(CHOICE_ID)!)).toMatchObject({
+        values: { style: ["editorial"], tags: ["blog"] },
+        edited: ["style", "tags"],
+      });
+
+      expect(saveChoice({ tags: ["blog", "shop"] })).toEqual({ ok: true });
+      expect(edits.read(store.get(CHOICE_ID)!)).toMatchObject({
+        values: { style: ["editorial"], tags: ["blog", "shop"] },
+        edited: ["style", "tags"],
+      });
+
+      expect(saveChoice({ style: "", tags: "" })).toEqual({ ok: true });
+      expect(edits.read(store.get(CHOICE_ID)!)).toMatchObject({
+        values: { style: [], tags: "" },
+        edited: ["style"],
+      });
+
+      expect(saveChoice({ style: "bogus" })).toMatchObject({
+        ok: false,
+        code: "invalid_values",
+        path: "/values/style",
+      });
+      expect(saveChoice({ "attachments/kept": "outbox/q3.pdf" })).toMatchObject({
+        ok: false,
+        code: "invalid_values",
+        path: "/values/attachments/kept",
+      });
+    });
+  });
 });

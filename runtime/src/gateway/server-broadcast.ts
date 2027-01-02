@@ -5,6 +5,7 @@ import { recordLoopHolder } from "../infra/loop-holders.js";
 import { countWsFrameOut, recordWsFanout } from "../infra/ws-metrics.js";
 import { CONTACTS_MODES_CHANGED_EVENT } from "../notifications/modes-events.js";
 import { WEB_UI_ALERT_EVENT } from "../notifications/web-ui.js";
+import { UPDATES_STATUS_CHANGED_EVENT } from "../updates/events.js";
 import { appProjectLookup } from "./app-project-lookup.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import {
@@ -21,6 +22,9 @@ import { logWs, shouldLogWs, summarizeAgentEventForWsLog } from "./ws-log.js";
 export const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   "exec.approval.requested": [APPROVALS_SCOPE],
   "exec.approval.resolved": [APPROVALS_SCOPE],
+  // Permission request lifecycle changes (raised, answered, expired): matches
+  // `permission.request.list` and `permission.request.resolve` (ADMIN_SCOPE).
+  "permission.request.changed": [ADMIN_SCOPE],
   "device.pair.requested": [PAIRING_SCOPE],
   "device.pair.resolved": [PAIRING_SCOPE],
   "node.pair.requested": [PAIRING_SCOPE],
@@ -91,6 +95,9 @@ export const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // hear that its answer changed, and the role check keeps it off node-role
   // companions, which have no upgrade banner to draw.
   "platform.upgrade.changed": [READ_SCOPE],
+  // Signed updates.1p.dev/latest.json status changed. Matches `updates.status`
+  // (READ scope) and keeps update notices off node-role companions.
+  [UPDATES_STATUS_CHANGED_EVENT]: [READ_SCOPE],
 };
 
 export type GatewayBroadcastStateVersion = {
@@ -154,6 +161,24 @@ function hasEventScope(
   return required.some((scope) => scopes.includes(scope));
 }
 
+/**
+ * One event as the bytes shared by every recipient that sees the same payload. `ws` encodes a string again for each
+ * socket it is given to, so a frame for 150 connections was encoded 150 times; one buffer is encoded here once per
+ * distinct view and shared within that group. Sharing is safe because a server's frames are not masked, so `ws` never
+ * writes into the buffer.
+ */
+function encodeEventFrame(frame: {
+  event: string;
+  payload: unknown;
+  seq: number | undefined;
+  stateVersion: GatewayBroadcastStateVersion | undefined;
+}): Buffer {
+  return Buffer.from(JSON.stringify({ type: "event", ...frame }), "utf8");
+}
+
+/** A buffer goes out as a binary message unless `ws` is told otherwise, and every client reads events as text. */
+const TEXT_FRAME = { binary: false } as const;
+
 export function createGatewayBroadcaster(params: {
   clients: Set<GatewayWsClient>;
   /** The project lookups an app's events are fenced with; the stores' own unless a test hands in a fake. */
@@ -176,22 +201,23 @@ export function createGatewayBroadcaster(params: {
     }
     const isTargeted = Boolean(targetConnIds);
     const eventSeq = isTargeted ? undefined : ++seq;
-    // Fan-out cost: this serialization plus every recipient's send (ws-metrics.ts).
+    // Fan-out cost: this one encoding plus every recipient's send (ws-metrics.ts).
     const startedAt = performance.now();
     let recipients = 0;
     let dropped = 0;
     let slowClosed = 0;
-    const frame = JSON.stringify({
-      type: "event",
-      event,
-      payload,
-      seq: eventSeq,
-      stateVersion: opts?.stateVersion,
-    });
     const cardOnlyEvent = isCardOnlyBroadcastEvent(event, payload);
+    let ownerFrame: Buffer | undefined;
+    const getOwnerFrame = (): Buffer =>
+      (ownerFrame ??= encodeEventFrame({
+        event,
+        payload,
+        seq: eventSeq,
+        stateVersion: opts?.stateVersion,
+      }));
     let nonOwnerPayload: { changed: boolean; payload: unknown } | undefined;
-    let nonOwnerFrame: string | undefined;
-    let softwareFrame: string | undefined;
+    let nonOwnerFrame: Buffer | undefined;
+    let softwareFrame: Buffer | undefined;
     if (shouldLogWs()) {
       const logMeta: Record<string, unknown> = {
         event,
@@ -233,35 +259,44 @@ export function createGatewayBroadcaster(params: {
         }
         continue;
       }
-      let outFrame = frame;
-      if (!ownerReader) {
+      let outFrame: Buffer;
+      if (ownerReader) {
+        outFrame = getOwnerFrame();
+      } else {
         nonOwnerPayload ??= redactBroadcastEventForNonOwner(event, payload);
         if (isPlatformCallerClient(c)) {
           if (softwareFrame === undefined) {
             const redacted = redactPlatformCallerEventPayload(event, nonOwnerPayload.payload);
-            softwareFrame =
-              redacted.changed || nonOwnerPayload.changed
-                ? JSON.stringify({
-                    type: "event",
-                    event,
-                    payload: redacted.payload,
-                    seq: eventSeq,
-                    stateVersion: opts?.stateVersion,
-                  })
-                : frame;
+            if (redacted.changed) {
+              softwareFrame = encodeEventFrame({
+                event,
+                payload: redacted.payload,
+                seq: eventSeq,
+                stateVersion: opts?.stateVersion,
+              });
+            } else if (nonOwnerPayload.changed) {
+              nonOwnerFrame ??= encodeEventFrame({
+                event,
+                payload: nonOwnerPayload.payload,
+                seq: eventSeq,
+                stateVersion: opts?.stateVersion,
+              });
+              softwareFrame = nonOwnerFrame;
+            } else {
+              softwareFrame = getOwnerFrame();
+            }
           }
           outFrame = softwareFrame;
         } else {
           if (nonOwnerFrame === undefined) {
             nonOwnerFrame = nonOwnerPayload.changed
-              ? JSON.stringify({
-                  type: "event",
+              ? encodeEventFrame({
                   event,
                   payload: nonOwnerPayload.payload,
                   seq: eventSeq,
                   stateVersion: opts?.stateVersion,
                 })
-              : frame;
+              : getOwnerFrame();
           }
           outFrame = nonOwnerFrame;
         }
@@ -269,7 +304,7 @@ export function createGatewayBroadcaster(params: {
       recipients += 1;
       countWsFrameOut(c.wsStats, outFrame.length, buffered);
       try {
-        c.socket.send(outFrame);
+        c.socket.send(outFrame, TEXT_FRAME);
       } catch {
         /* ignore */
       }

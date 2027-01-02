@@ -30,6 +30,7 @@
  * A check and the removal an own account brings (`player-one-plans-own-account.ts`) never run at once
  * (`withPlayerOnePlanLock`), so neither writes the plan accounts or the marker over the other.
  */
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   isPlayerOnePlanAccount,
   isPlayerOneTrialProvider,
@@ -64,6 +65,7 @@ import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata } from ".
 import { loadAuthProfileStore, upsertAuthProfileWithLock } from "../auth-profiles.js";
 import { reconcileAccountPoolMembership } from "../auth-profiles/pool-members.js";
 import type { AuthProfileCredential } from "../auth-profiles/types.js";
+import { removeProviderFromModelsJson } from "../models-config.js";
 import { inheritAccountPools, removeProfilesFromAccountPools } from "../routing/pools-store.js";
 import { cleanRoutingAfterProviderRemoved } from "../routing/removed-account-entries.js";
 import { removeProfilesFromHarnessPoolValues } from "../routing/store.js";
@@ -155,12 +157,21 @@ export type PlayerOnePlanCheckMarker = {
    * `player-one-plan-usage-notice.ts`), newest last: one notice per cycle, across restarts.
    */
   usageNotices?: Record<string, string[]>;
+  /** What the chat with the "Add AI account" button still has to hear (`player-one-plan-news.ts`). */
+  ownAccountNews?: OwnAccountNews;
   /**
    * Each held plan's real model and tools, by plan id (A2, `player-one-plan-models.ts`). The gateway's alone: never in
    * a check's result, and left out wherever the row's `meta` reaches a client or the config (`withoutPlanModelsMeta`).
    */
   models?: Record<string, PlayerOnePlanModelFacts>;
+  /** Empty CLIProxyAPI routers allowed for chat beside a trial, waiting for their first model list. */
+  waitingRouters?: string[];
 };
+
+/** What connecting an own account did to the free trial. */
+export type TrialOutcome = "trial-ended" | "trial-goes-on";
+
+export type OwnAccountNews = { sessionKey: string; outcome?: TrialOutcome; told?: true };
 
 /** How many told cycles a plan keeps: enough for every window a plan has, with room. */
 const MAX_USAGE_NOTICE_CYCLES = 8;
@@ -223,6 +234,8 @@ export type PlayerOnePlanDeps = {
   reconcilePools?: () => void;
   /** Starts live per-key discovery when a paid `player-one-provider` plan account is added or rotated. */
   refreshPaidPlanDiscovery?: () => void;
+  removeTrialFromModelsJson?: () => Promise<unknown>;
+  hasDiscoveredModelList?: (providerId: string) => boolean;
 };
 
 const defaultDeps: PlayerOnePlanDeps = {
@@ -255,6 +268,8 @@ const defaultDeps: PlayerOnePlanDeps = {
       // Best-effort pool membership sync; routing.db may be unavailable in unit tests.
     }
   },
+  removeTrialFromModelsJson: () =>
+    removeProviderFromModelsJson({ providerIds: [PLAYER_ONE_TRIAL_PROVIDER_ID], stateDir: resolvePlayerOneStateDir() }),
   refreshPaidPlanDiscovery: () => {
     clearProviderDiscoveryBackoff(PLAYER_ONE_PROVIDER_ID);
     void refreshProviderDiscovery().catch(() => {});
@@ -319,8 +334,10 @@ export function readPlayerOnePlanMarker(
   const plans = Array.isArray(raw.plans) ? raw.plans.flatMap((plan) => (isRecord(plan) ? summaryOf(plan) : [])) : [];
   const plansUrl = httpsUrl(raw.plansUrl);
   const pendingEvents = parsePendingPlanEvents(raw.pendingEvents);
+  const ownAccountNews = readOwnAccountNews(raw.ownAccountNews);
   const usageNotices = readUsageNotices(raw.usageNotices);
   const models = readStoredModels(raw.models);
+  const waitingRouters = Array.isArray(raw.waitingRouters) ? raw.waitingRouters.flatMap((id) => text(id) ?? []) : [];
   return {
     at: raw.at,
     outcome,
@@ -332,9 +349,20 @@ export function readPlayerOnePlanMarker(
     ...(nudgeId ? { nudgeId } : {}),
     ...(okRevision !== undefined ? { okRevision } : {}),
     ...(pendingEvents.length > 0 ? { pendingEvents } : {}),
+    ...(ownAccountNews ? { ownAccountNews } : {}),
     ...(usageNotices ? { usageNotices } : {}),
     ...(models ? { models } : {}),
+    ...(waitingRouters.length > 0 ? { waitingRouters } : {}),
   };
+}
+
+function readOwnAccountNews(raw: unknown): OwnAccountNews | undefined {
+  const sessionKey = isRecord(raw) ? text(raw.sessionKey) : undefined;
+  if (!isRecord(raw) || !sessionKey) {
+    return undefined;
+  }
+  const outcome = raw.outcome === "trial-ended" || raw.outcome === "trial-goes-on" ? raw.outcome : undefined;
+  return { sessionKey, ...(outcome ? { outcome } : {}), ...(raw.told === true ? { told: true as const } : {}) };
 }
 
 function readUsageNotices(raw: unknown): Record<string, string[]> | undefined {
@@ -693,7 +721,11 @@ export async function removePlanAccounts(
     }
   }
   await leaveAccountLists(profileIds);
-  dropEmptyTrialRow(d);
+  if (dropEmptyTrialRow(d)) {
+    await d.removeTrialFromModelsJson?.().catch((err) => {
+      log.warn(`evt=plan_trial_models_json_cleanup_failed error=${err instanceof Error ? err.message : "unknown"}`);
+    });
+  }
   for (const planId of planIds) {
     await removePlanItem(service, planId);
   }
@@ -807,19 +839,20 @@ function ensurePlanProviderRow(provider: string, d: PlayerOnePlanDeps, baseUrl?:
  * `ensurePlanProviderRow` writes it again when a trial comes back. A row the operator wrote (one they switched off, for
  * example) stays, and so does Player One Provider's, which holds the plan marker.
  */
-function dropEmptyTrialRow(d: PlayerOnePlanDeps): void {
+function dropEmptyTrialRow(d: PlayerOnePlanDeps): boolean {
   try {
-    const row = d.getProvider(PLAYER_ONE_TRIAL_PROVIDER_ID);
-    if (!row || !PLATFORM_ROW_WRITERS.has(row.updatedBy)) {
-      return;
-    }
     const { profiles } = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
     if (Object.values(profiles).some((credential) => isPlayerOneTrialProvider(credential.provider))) {
-      return;
+      return false;
     }
-    d.deleteProvider?.(PLAYER_ONE_TRIAL_PROVIDER_ID);
+    const row = d.getProvider(PLAYER_ONE_TRIAL_PROVIDER_ID);
+    if (row && PLATFORM_ROW_WRITERS.has(row.updatedBy)) {
+      d.deleteProvider?.(PLAYER_ONE_TRIAL_PROVIDER_ID);
+    }
+    return true;
   } catch (err) {
     log.warn(`evt=plan_trial_row_cleanup_failed error=${err instanceof Error ? err.message : "unknown"}`);
+    return false;
   }
 }
 
@@ -1189,10 +1222,15 @@ async function checkOnce(
   }
   const livePending = latestMarker?.pendingEvents ?? [];
   const pendingEvents = dropSentEvents(livePending, sentPendingEvents);
+  const ownAccountNews = (latestMarker ?? previous)?.ownAccountNews;
   // The told usage cycles go on for every plan that still has its account.
   const usageNotices = Object.fromEntries(
     Object.entries(latestMarker?.usageNotices ?? previous?.usageNotices ?? {}).filter(([planId]) => keyed.has(planId)),
   );
+  const waitingRouters =
+    answer.status === "none" || (answer.status === "ok" && input.usePlanId)
+      ? []
+      : ((latestMarker ?? previous)?.waitingRouters ?? []);
   if (added.length > 0) {
     try {
       d.reconcilePools?.();
@@ -1212,8 +1250,10 @@ async function checkOnce(
       ...(plansUrl ? { plansUrl } : {}),
       ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}),
       ...(pendingEvents.length > 0 ? { pendingEvents } : {}),
+      ...(ownAccountNews ? { ownAccountNews } : {}),
       ...(Object.keys(usageNotices).length > 0 ? { usageNotices } : {}),
       ...(Object.keys(models).length > 0 ? { models } : {}),
+      ...(waitingRouters.length > 0 ? { waitingRouters } : {}),
     },
     d,
   );

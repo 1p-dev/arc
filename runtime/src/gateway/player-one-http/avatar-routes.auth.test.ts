@@ -54,8 +54,8 @@ async function call(method: string, url: string, headers: Record<string, string>
 }
 
 const UPLOAD = "/__avatars__/projects/project-1.webp";
-// The handler's first check after sign-in: a PNG is refused as 415, so a 415
-// proves the request got past authorisation without writing anything.
+// The handler's first check after sign-in: the missing project answers 404,
+// proving the request got past authorization without writing anything.
 const PNG = { "content-type": "image/png" };
 
 beforeAll(() => {
@@ -109,11 +109,11 @@ describe("writes under /__avatars__", () => {
   });
 
   it("let the UI's signed-in upload through: a paired device with the write scope", async () => {
-    expect(await call("PUT", UPLOAD, { ...PNG, authorization: `Bearer ${WRITER.token}` })).toBe(415);
+    expect(await call("PUT", UPLOAD, { ...PNG, authorization: `Bearer ${WRITER.token}` })).toBe(404);
   });
 
   it("let the runtime's own token through", async () => {
-    expect(await call("PUT", UPLOAD, { ...PNG, authorization: `Bearer ${RUNTIME_TOKEN}` })).toBe(415);
+    expect(await call("PUT", UPLOAD, { ...PNG, authorization: `Bearer ${RUNTIME_TOKEN}` })).toBe(404);
   });
 
   it("leave reads and the CORS preflight open", async () => {

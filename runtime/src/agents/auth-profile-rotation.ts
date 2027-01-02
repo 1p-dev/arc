@@ -44,7 +44,7 @@ import { accountOffMessage, namedAccountOff } from "./auth-profiles/named-accoun
 import { attemptOAuthRefreshRescue } from "./auth-profiles/oauth-refresh-rescue.js";
 import { planOwnStopMatcher } from "./auth-profiles/plan-own-stop.js";
 import type { AccountUse } from "./auth-profiles/routability.js";
-import { staysOnAccountAtLimit } from "./auth-profiles/stays-at-limit.js";
+import { staysOnItsAccount } from "./auth-profiles/stays-on-account.js";
 import { virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import {
   classifyProviderAccountFailure,
@@ -53,6 +53,7 @@ import {
 import { describeFailoverError, FailoverError } from "./failover-error.js";
 import { getApiKeyForModel } from "./model-auth.js";
 import { newDefaultWouldBill } from "./providers/model-declined-by-accounts.js";
+import { OutboundTransportError } from "./providers/outbound-transport.js";
 import { describeProviderNotInPool } from "./providers/provider-access-message.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
 import { isPoolListFenced, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
@@ -339,20 +340,11 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       modelId: params.model.id,
     }),
   ]);
-  if (tried.size >= candidates.length) {
-    // Every account has refused: asking again would spend a live request per
-    // account to be told the same thing. Raise the verdict the model chain
-    // reads, so the walk moves to the next model instead of the next account.
-    throw new FailoverError(`${provider}/${params.model.id} is not included in the plan of any connected account.`, {
-      reason: "model_unavailable_on_account",
-      provider,
-      model: params.model.id,
-    });
-  }
-  // The caller's account is at a limit and its provider allows no move to another: only that one may be asked.
-  const heldAtLimit =
+  // The provider allows no move between accounts: the caller's own is the only one to ask, until that account itself
+  // turns out not to be usable.
+  let onlyAccount =
     params.preferredProfileId &&
-    staysOnAccountAtLimit({
+    staysOnItsAccount({
       store,
       profileId: params.preferredProfileId,
       provider,
@@ -361,7 +353,17 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
     })
       ? [params.preferredProfileId]
       : undefined;
-  const selectable = heldAtLimit ?? params.allowedProfiles;
+  if ((onlyAccount ?? candidates).every((id) => tried.has(id))) {
+    // Every account has refused: asking again would spend a live request per
+    // account to be told the same thing. Raise the verdict the model chain
+    // reads, so the walk moves to the next model instead of the next account.
+    throw new FailoverError(
+      onlyAccount
+        ? `${provider}/${params.model.id} is not available on the account this chat uses.`
+        : `${provider}/${params.model.id} is not included in the plan of any connected account.`,
+      { reason: "model_unavailable_on_account", provider, model: params.model.id },
+    );
+  }
   // One-shot, mirroring the runner: three benched accounts should cost one
   // hopeful request, not three guaranteed failures.
   let probeAvailable = params.allowCooldownProbe ?? true;
@@ -379,6 +381,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       rescueRetryProfileId = undefined;
     } else {
       const selectionStore = store;
+      const selectable = onlyAccount ?? params.allowedProfiles;
       const selectionNow = params.now?.();
       const selection = selectAuthProfile({
         cfg: params.cfg,
@@ -437,6 +440,10 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       });
     } catch (error) {
       tried.add(profileId);
+      const { reason } = describeFailoverError(error);
+      if (!reason || !staysOnItsAccount({ store, profileId, provider, modelId: params.model.id, failedWith: reason })) {
+        onlyAccount = undefined;
+      }
       lastError = error;
       params.onEvent?.({
         kind: "resolve_failed",
@@ -520,17 +527,19 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
             onAccount: profileId,
             ...(params.poolId ? { poolId: params.poolId } : {}),
           })) ||
-        staysOnAccountAtLimit({
-          store,
-          profileId,
-          provider,
-          modelId: params.model.id,
-          limitedNow: verdict.failoverReason === "rate_limit",
-          now: params.now?.(),
-        })
+        (!(error instanceof OutboundTransportError && error.reason === "virtual_account_missing") &&
+          staysOnItsAccount({
+            store,
+            profileId,
+            provider,
+            modelId: params.model.id,
+            failedWith: verdict.failoverReason,
+            now: params.now?.(),
+          }))
       ) {
         throw error;
       }
+      onlyAccount = undefined;
       lastError = error;
       tried.add(profileId);
       const peekNow = params.now?.();

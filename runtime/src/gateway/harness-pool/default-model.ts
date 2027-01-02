@@ -6,8 +6,8 @@
  * so on such a harness was started on the harness's own login and told to sign it in.
  *
  * The model is the first its account list can serve: the list's accounts in the order they are tried, each that is in
- * its pool now (not parked, not signed out) and usable for the harness (a plan account, or a key with the operator's
- * yes), and of each account's provider the model Arc's endpoint serves, the provider's flagship when it is served, else
+ * its pool now (not parked, not signed out) and usable for the harness (a plan account, or a key that is on for
+ * chat or has the operator's yes), and of each account's provider the model Arc's endpoint serves, the provider's flagship when it is served, else
  * the first served. With models named for the agent, the first of those that an account in the list serves.
  */
 

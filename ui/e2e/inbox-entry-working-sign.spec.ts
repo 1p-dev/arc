@@ -171,7 +171,6 @@ function fakeGateway(page: Page) {
       });
       await page.addInitScript((url) => {
         window.localStorage.setItem("oc:gateway", JSON.stringify({ url, token: "test-token", sessionKey: "agent:main:main", language: "English", sidecarUrl: "", sidecarToken: "" }));
-        window.localStorage.setItem("player-one:home-announcement:v1-beta-community:dismissed", "1");
         window.localStorage.setItem("aa-theme", "dark");
       }, WS);
     },
@@ -226,12 +225,21 @@ async function sendReply(page: Page) {
   await expect(box).toHaveValue("", { timeout: 5000 });
 }
 
-async function openEntry(page: Page, surface: "page" | "panel") {
+async function openEntry(page: Page, surface: "page" | "panel", width: number) {
   if (surface === "page") {
     await page.goto(`/inbox/${ENTRY_ID}`);
   } else {
     await page.goto("/");
-    await page.locator("[data-inbox-tray]").first().click({ timeout: 60_000 });
+    if (width <= 767) {
+      await page.locator("[data-inbox-tray]").first().click({ timeout: 60_000 });
+    } else {
+      await page.waitForSelector("[data-shell-corner-root]", { timeout: 60_000 });
+      await page.evaluate(async () => {
+        const path = "/src/lib/inbox/inbox-open.ts";
+        const { openInbox } = (await import(/* @vite-ignore */ path)) as { openInbox: () => void };
+        openInbox();
+      });
+    }
     await page.getByText("Add these lines to the Antigravity skill").first().click();
   }
   await expect(view(page)).toBeVisible({ timeout: 60_000 });
@@ -246,7 +254,7 @@ for (const width of [1440, 390] as const) {
       test("shows from the accept, waits its turn, works, and goes when the reply shows", async ({ page }) => {
         const gateway = fakeGateway(page);
         await gateway.install();
-        await openEntry(page, surface);
+        await openEntry(page, surface, width);
         // Nothing runs before a reply is sent.
         await expect(line(page)).toHaveCount(0);
         await shot(page, `${surface}-${width}-0-before`);
@@ -276,7 +284,7 @@ for (const width of [1440, 390] as const) {
       test("goes with the run's end even when the reply never reaches the thread", async ({ page }) => {
         const gateway = fakeGateway(page);
         await gateway.install();
-        await openEntry(page, surface);
+        await openEntry(page, surface, width);
         await sendReply(page);
         gateway.replyRunStarts();
         await expect(line(page)).toBeVisible({ timeout: 2000 });

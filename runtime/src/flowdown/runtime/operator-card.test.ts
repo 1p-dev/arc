@@ -6,10 +6,18 @@
  */
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  buildOperatorNotificationModeLine,
+  OPERATOR_NOTIFICATION_MODE_NONE,
+} from "../../agents/prompt/operator-section.js";
 import { playerOneStatePath } from "../../canon/paths.js";
 import { createContactsManageTool } from "../../gateway/player-one-registrations/runtime/contactsAgentTools.js";
 import { registerContactsGateway } from "../../gateway/player-one-registrations/runtime/contactsGateway.js";
-import { readOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
+import {
+  readOperatorCardFacts,
+  registerOperatorCardFacts,
+  resetOperatorCardFactsForTests,
+} from "../../infra/operator-card-facts.js";
 import {
   OPERATOR_TIME_ZONE_HINT_FILENAME,
   resetOperatorTimeZoneForTests,
@@ -155,7 +163,24 @@ describe("an operator with no name is Player One (operator ruling, 2026-10-16)",
     const card = ensureOperatorCard();
     expect(card.displayName).toBe("Player One");
     expect(getOperatorIdentity()).toEqual({ contactId: card.id, handle: card.handle, displayName: "Player One" });
-    expect(readOperatorCardFactsFromStore()).toEqual({});
+    expect(readOperatorCardFactsFromStore()).toEqual({ activeMode: null });
+  });
+
+  it("distinguishes no active mode from a failed mode store read", () => {
+    const card = ensureOperatorCard();
+    updateContact(card.id, { displayName: "Ada Example" });
+    registerOperatorCardFacts(readOperatorCardFactsFromStore);
+
+    // Store read succeeded and returned no active mode -> explicit null -> "Notification mode: none."
+    expect(readOperatorCardFactsFromStore()).toEqual({ name: "Ada Example", activeMode: null });
+    expect(buildOperatorNotificationModeLine({ agentId: "main", sessionKey: "agent:main:main" })).toBe(
+      OPERATOR_NOTIFICATION_MODE_NONE,
+    );
+
+    // Store read throws -> activeMode stays undefined -> emit no mode line rather than claiming none.
+    getOrchestrationDb().exec("DROP TABLE contact_active_modes");
+    expect(readOperatorCardFactsFromStore()).toEqual({ name: "Ada Example" });
+    expect(buildOperatorNotificationModeLine({ agentId: "main", sessionKey: "agent:main:main" })).toBe("");
   });
 
   it("renames a card still holding the old placeholder to Player One, still as no name given", () => {
@@ -388,9 +413,14 @@ describe("the card's notes for agents and time zone", () => {
     const card = ensureOperatorCard();
     expect(readOperatorCardFacts()).toBeUndefined();
     registerAndCapture();
-    expect(readOperatorCardFacts()).toEqual({});
-    updateContact(card.id, { displayName: "Ada Example", agentNotes: NOTES, timezone: "Europe/Malta" });
-    expect(readOperatorCardFacts()).toEqual({ name: "Ada Example", agentNotes: NOTES, timezone: "Europe/Malta" });
+    expect(readOperatorCardFacts()).toEqual({ activeMode: null });
+    updateContact(card.id, { displayName: "Ada Example", agentNotes: NOTES, timezone: "Europe/Berlin" });
+    expect(readOperatorCardFacts()).toEqual({
+      name: "Ada Example",
+      agentNotes: NOTES,
+      timezone: "Europe/Berlin",
+      activeMode: null,
+    });
   });
 
   it("feeds the zone agents are told, and the browser's hint only while the card has none", async () => {
@@ -466,7 +496,7 @@ describe("the card's language", () => {
     const card = ensureOperatorCard();
     registerAndCapture();
     updateContact(card.id, { displayName: "Ada Example", language: "mt" });
-    expect(readOperatorCardFacts()).toEqual({ name: "Ada Example", language: "mt" });
+    expect(readOperatorCardFacts()).toEqual({ name: "Ada Example", language: "mt", activeMode: null });
   });
 
   it("reads a stored code this runtime no longer accepts as unset", () => {

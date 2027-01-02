@@ -74,7 +74,7 @@ import {
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import type { AccountKind } from "@/lib/accountKind";
-import { availabilityToneClasses, resolveChainEntryState } from "@/lib/modelAvailability";
+import { allAccountsOffInArc, availabilityToneClasses, resolveChainEntryState } from "@/lib/modelAvailability";
 import { chainEntryAccountKind } from "@/lib/providerAccountKind";
 import { useAssistDefinitions, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
@@ -1934,6 +1934,8 @@ export function RoutingSection({
     };
   }, [status, routing, gw]);
   const { implicitDefault, noProviderConnected, effectiveDefaultChainLength } = describeDefaultRoute(defaultRoute);
+  const allOffInArc =
+    noProviderConnected && allAccountsOffInArc({ models: connectedModels, providers: connectedProviders });
   // What the operator can SEE on the rows below, counted through the same
   // derivation those rows render from. The old banner counted only the route
   // resolution's compile drops, so a chain with two ignored models and two
@@ -2078,6 +2080,8 @@ export function RoutingSection({
                 Following <span className="font-semibold">Default Pool</span> account order — no explicit default chain is set, so the first ready account serves:
                 {implicitDefault ? (
                   <span className="font-mono font-semibold"> {implicitDefault}</span>
+                ) : allOffInArc ? (
+                  " none yet, because every account is off in Arc. Switch one on under Accounts & Pools."
                 ) : noProviderConnected ? (
                   " none yet, because no account is connected. Connect one under Accounts & Pools."
                 ) : (

@@ -5,6 +5,7 @@ import * as nodePath from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
 import { relativeWithin } from "../canon/paths.js";
 import type { PluginLogger } from "../plugins/types.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { buildParcelWatcherIgnorePatterns, isWorkspaceIgnoredRelativePath } from "../workspaces/watch-ignore.js";
 
 /**
@@ -747,6 +748,32 @@ export function createExpiringPathTracker(ttlMs: number, maxEntries: number): Ex
       entries.clear();
     },
   };
+}
+
+/**
+ * Process-wide FIFO gate for `@parcel/watcher` root `subscribe()` calls.
+ * Parcel's native backend serializes initial tree walks behind an internal
+ * mutex, so firing four boot watchers concurrently holds four libuv file-I/O
+ * threads at once while three just block on that lock. Serializing here keeps
+ * boot watchers to at most one libuv thread at a time.
+ */
+const parcelSubscribeQueueState = resolveGlobalSingleton<{ tail: Promise<void> }>(
+  Symbol.for("player-one.events.parcel-subscribe-queue"),
+  () => ({ tail: Promise.resolve() }),
+);
+
+async function runSerializedParcelSubscribe<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = parcelSubscribeQueueState.tail;
+  let release!: () => void;
+  parcelSubscribeQueueState.tail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
 }
 
 /**
@@ -2116,37 +2143,46 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           return;
         }
         parcelModule = parcel;
-        const sub = await parcel.subscribe(
-          subscribeRoot,
-          (err, events) => {
-            if (closed) {
-              return;
-            }
-            if (err) {
-              const message = err.message ?? String(err);
-              const overflow = OVERFLOW_RE.test(message);
-              const enospc = isEnospcError(err);
-              if (overflow) {
-                overflowCount += 1;
+        const sub = await runSerializedParcelSubscribe(async () => {
+          if (closed) {
+            return null;
+          }
+          return await parcel.subscribe(
+            subscribeRoot,
+            (err, events) => {
+              if (closed) {
+                return;
               }
-              if (enospc) {
-                degraded = true;
-              }
-              options.onError?.(err, { overflow, enospc });
-              return;
-            }
-            if (Array.isArray(events) && events.length > 0) {
-              if (bufferingLive) {
-                for (const ev of events) {
-                  bufferedLive.push(ev);
+              if (err) {
+                const message = err.message ?? String(err);
+                const overflow = OVERFLOW_RE.test(message);
+                const enospc = isEnospcError(err);
+                if (overflow) {
+                  overflowCount += 1;
                 }
-              } else {
-                enqueueNativeEvents(events);
+                if (enospc) {
+                  degraded = true;
+                }
+                options.onError?.(err, { overflow, enospc });
+                return;
               }
-            }
-          },
-          { ignore: ignorePatterns },
-        );
+              if (Array.isArray(events) && events.length > 0) {
+                if (bufferingLive) {
+                  for (const ev of events) {
+                    bufferedLive.push(ev);
+                  }
+                } else {
+                  enqueueNativeEvents(events);
+                }
+              }
+            },
+            { ignore: ignorePatterns },
+          );
+        });
+        if (!sub) {
+          markReady();
+          return;
+        }
         if (closed) {
           void sub.unsubscribe().catch(() => {});
           markReady();

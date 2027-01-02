@@ -250,15 +250,12 @@ describe("gateway talk.config", () => {
       },
     });
 
+    const { setOpenAIRealtimeTtsTransportForTest } = await import("../tts/openai-realtime-tts.js");
     const originalFetch = globalThis.fetch;
-    const requestInits: RequestInit[] = [];
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init) {
-        requestInits.push(init);
-      }
-      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
-    });
+    const fetchMock = vi.fn(async () => new Response(new Uint8Array([9, 9, 9]), { status: 200 }));
     globalThis.fetch = withFetchPreconnect(fetchMock);
+    const realtimeSpy = vi.fn(async () => Buffer.from([1, 2, 3]));
+    setOpenAIRealtimeTtsTransportForTest({ synthesize: realtimeSpy });
 
     try {
       await withServer(async (ws) => {
@@ -277,18 +274,21 @@ describe("gateway talk.config", () => {
         expect(res.payload?.audioBase64).toBe(Buffer.from([1, 2, 3]).toString("base64"));
       });
 
-      expect(fetchMock).toHaveBeenCalled();
-      const requestInit = requestInits.find((init) => typeof init.body === "string");
-      expect(requestInit).toBeDefined();
-      const body = JSON.parse(requestInit?.body as string) as Record<string, unknown>;
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(realtimeSpy).toHaveBeenCalledTimes(1);
       // The OpenAI connection's key, never one of Talk's own.
-      expect((requestInit?.headers as Record<string, string> | undefined)?.Authorization).toBe(
-        "Bearer openai-connection-key",
+      expect(realtimeSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          apiKey: "openai-connection-key", // secret-scan-ok: inert test fixture
+          text: "Hello from talk mode.",
+          model: "tts-1",
+          voice: "nova",
+          speed: 1.25,
+          responseFormat: "mp3",
+        }),
       );
-      expect(body.model).toBe("tts-1");
-      expect(body.voice).toBe("nova");
-      expect(body.speed).toBe(1.25);
     } finally {
+      setOpenAIRealtimeTtsTransportForTest(undefined);
       globalThis.fetch = originalFetch;
     }
   });

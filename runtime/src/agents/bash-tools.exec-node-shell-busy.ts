@@ -8,7 +8,8 @@ import { normalizeNodeShellName, type NodeShellName } from "./bash-tools.exec-no
  * A Sidekick computer keeps one shell per chat and runs one command in it at a
  * time. Every Sidekick released before the busy refusal holds a second command
  * until the first ends: a `yieldMs` or `background` call then dies at the
- * runtime's ten second wait for the start as `gateway timeout after 10000ms`,
+ * runtime's wait for the start (then ten seconds, now 20 to 30: `START_WAIT_MIN_MS`
+ * in `bash-tools.exec-host-node-shell.ts`) as `gateway timeout after 10000ms`,
  * which reads as a passing fault and was retried, and the held command runs on
  * its own once the first one ends, with nobody listening for its result.
  *

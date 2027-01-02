@@ -46,6 +46,7 @@ import {
   shouldStampSessionOwnerAuthority,
 } from "../../agents/session-owner-authority.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
+import { storedOwnerMarkCounts } from "../../agents/tools/policy/inside-session.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { appCascadeFilter, appIsTheOperator, appSenderFields } from "../../apps/permissions/index.js";
 import { isControlCommandMessage } from "../../auto-reply/command-detection.js";
@@ -80,6 +81,7 @@ import { getTurnHoldForSession, isSessionWaitingInTurnBudget } from "../../proce
 import { isAcpSessionKey } from "../../routing/session-key.js";
 import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { chatRowHasStarted } from "../../sessions/chat-started.js";
+import { resolveGonePlanPinFallback } from "../../sessions/gone-plan-pin.js";
 import { HARNESS_REFUSAL_FIELD } from "../../sessions/harness-refusal-row.js";
 import { harnessSubagentSendRefusal } from "../../sessions/harness-subagent.js";
 import {
@@ -95,6 +97,7 @@ import { splitExplicitModelRef } from "../../sessions/model-overrides.js";
 import { hasModelWalkErrorText } from "../../sessions/owner-failure-redaction.js";
 import { picksRefusedDetails } from "../../sessions/picked-model-refused.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
+import { visibleRepinNotice } from "../../sessions/repin-notice-delivery.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { isA2aSessionKeyShape, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { openTranscriptSync, refuseTranscriptLink } from "../../sessions/transcript-file.js";
@@ -112,6 +115,7 @@ import {
   isChatUiClient,
   isGatewayCliClient,
   isWebchatClient,
+  normalizeGatewayClientName,
   normalizeMessageChannel,
 } from "../../utils/message-channel.js";
 import { peekAcceptPending } from "../accept-pending.js";
@@ -218,6 +222,7 @@ import {
   recordAcceptedClientMessageIds,
   resolveIdempotencyTranscriptPath,
 } from "./client-message-idempotency.js";
+import { isCustomOperatorChatKeyEligibleForOriginStamp } from "./custom-chat-origin.js";
 import { firstModelCheck } from "./first-model-refusal.js";
 import { resolvePickedPoolId } from "./new-chat-pool.js";
 import {
@@ -1111,8 +1116,9 @@ export async function resolveChatActivitySnapshot(
     resolveModelLabel,
     effort: activityThinking.level ?? undefined,
   });
-  const temporaryFallback = resolveSessionTemporaryFallback(entry);
-  const repinNotice = entry?.repinNotice;
+  const temporaryFallback =
+    resolveGonePlanPinFallback({ entry, route: resolvedRoute }) ?? resolveSessionTemporaryFallback(entry);
+  const repinNotice = visibleRepinNotice(entry?.repinNotice);
 
   return {
     sessionKey,
@@ -1472,7 +1478,9 @@ export const chatHandlers: GatewayRequestHandlers = {
       resolveModelLabel: resolveHistoryModelLabel,
       effort: thinking.level ?? undefined,
     });
-    const historyTempFb = resolveSessionTemporaryFallback(entry);
+    const historyTempFb =
+      resolveGonePlanPinFallback({ entry, route: historyRoute }) ?? resolveSessionTemporaryFallback(entry);
+    const historyRepinNotice = visibleRepinNotice(entry?.repinNotice);
 
     respond(true, {
       sessionKey,
@@ -1503,7 +1511,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       modelChosenBy: sessionModelChosenBy(entry) ?? null,
       ...(historyDecision ? { routeDecision: historyDecision } : {}),
       ...(historyTempFb ? { temporaryFallback: historyTempFb } : {}),
-      ...(entry?.repinNotice ? { repinNotice: entry.repinNotice } : {}),
+      ...(historyRepinNotice ? { repinNotice: historyRepinNotice } : {}),
     });
   },
   "chat.abort": async ({ params, respond, context, client }) => {
@@ -2689,6 +2697,19 @@ export const chatHandlers: GatewayRequestHandlers = {
       });
     }
 
+    const shouldStampCustomOperatorOrigin =
+      !uiPress &&
+      !nonOwnerDevice &&
+      p.systemInputProvenance === undefined &&
+      operatorDashboardConnection &&
+      client?.connect?.role === "operator" &&
+      chatUiClient &&
+      !isGatewayCliClient(client?.connect?.client) &&
+      normalizeGatewayClientName(client?.connect?.client?.id) !== GATEWAY_CLIENT_NAMES.CLI &&
+      !entry &&
+      Boolean(storePath) &&
+      isCustomOperatorChatKeyEligibleForOriginStamp(sessionKey, authorityCfg);
+
     // The picks are on the chat's row before the message is accepted, so one that can't be used still refuses it.
     let picksAnswer: Partial<StartPicksAnswer> = p.sessionOverrides ? { appliedOverrides: picks.named } : {};
     if (picksChangeRow(picks)) {
@@ -2700,6 +2721,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         cfg,
         sessionKey: rawSessionKey,
         picks,
+        ...(shouldStampCustomOperatorOrigin ? { newSessionMessageOrigin: "operator" as const } : {}),
         autoAnswered: "auto" in harnessChat,
         loadGatewayModelCatalog: context.loadGatewayModelCatalog,
       });
@@ -2736,6 +2758,39 @@ export const chatHandlers: GatewayRequestHandlers = {
         });
         return;
       }
+    } else if (shouldStampCustomOperatorOrigin && storePath) {
+      // A brand-new custom non-dashboard chat started directly by the operator's own
+      // connection records `messageOrigin: "operator"` so later runtime notices and
+      // follow-up turns inherit the operator ceiling without widening unrecorded keys.
+      const customOriginTarget = resolveGatewaySessionStoreTarget({
+        cfg,
+        key: rawSessionKey,
+      });
+      entry = await updateSessionStoreKeys({
+        storePath,
+        caller: "gateway:chat-custom-operator-session",
+        sessionKeys: customOriginTarget.storeKeys,
+        mutate: (store) => {
+          const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+            cfg,
+            key: rawSessionKey,
+            store,
+          });
+          const existing = store[primaryKey];
+          if (existing) {
+            return existing;
+          }
+          const created = mergeSessionEntry(undefined, {
+            sessionId: randomUUID(),
+            updatedAt: Date.now(),
+            messageOrigin: "operator" as const,
+            // Only the origin is settled: the chat starts when the dispatch saves its row, and a queued message waits.
+            startRefused: true as const,
+          });
+          store[primaryKey] = created;
+          return created;
+        },
+      });
     }
 
     const persistServerOwnedFailure = async (failure: unknown): Promise<boolean> => {
@@ -2841,7 +2896,7 @@ export const chatHandlers: GatewayRequestHandlers = {
 
       const hostedChat = isA2aHostedChat(sessionKey) || isA2aSessionKeyShape(sessionKey);
       const sessionOwnerAuthorityStamp =
-        !nonOwnerDevice && !hostedChat && entry?.ownerAuthority === true ? true : undefined;
+        !nonOwnerDevice && !hostedChat && storedOwnerMarkCounts(sessionKey, entry) ? true : undefined;
       const senderIsExternalUser =
         nonOwnerDevice || declaredInputProvenance?.kind === "external_user" ? true : undefined;
       // ...and chat.send MINTS it too. Reading the stamp was only half the fix:
@@ -2950,6 +3005,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         SenderName: clientInfo?.displayName,
         SenderUsername: clientInfo?.displayName,
         GatewayClientScopes: client?.connect?.scopes,
+        ...(client?.connect?.device?.id?.trim() ? { GatewayClientDeviceId: client.connect.device.id.trim() } : {}),
         ...(appSender.turnProvenance ? { GatewayClientIsApp: true } : {}),
         ...(isDirectOwnerOperatorCaller(client) ? { GatewayClientIsDirectOwnerOperator: true } : {}),
         // Owner authority is a property of the SESSION, resolved through the one

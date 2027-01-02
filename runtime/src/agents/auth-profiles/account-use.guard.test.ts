@@ -43,8 +43,6 @@ const NOT_A_USE_DECISION: Record<string, string> = {
   "src/agents/routing/router-name-entries.ts":
     "says whether an entry is written on a router's own name, from what is stored; decides no use",
   "src/agents/routing/router.ts": "reads the place only for an account the verdict already found temporarily out",
-  "src/gateway/harness-pool/list.ts":
-    "whether a listed key has its yes for the provider asked; the pool's walk and its readiness reads ask the decider",
   "src/gateway/routable-keys-notice.ts": "a notice's wording",
   "src/gateway/store-strip-notice.ts": "an alert's wording: reads the heal's restored-agentUse flag",
   "src/gateway/server-methods/onboard-account-use.ts": "Accounts rows: shows the switches",

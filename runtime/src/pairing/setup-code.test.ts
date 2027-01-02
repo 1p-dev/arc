@@ -60,6 +60,7 @@ describe("pairing setup code", () => {
           roles: ["node"],
           scopes: [],
         },
+        signInMethod: "setup-code",
       }),
     );
     if (params.url) {

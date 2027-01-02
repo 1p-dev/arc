@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resetDiscoveryCacheForTests, syncRouterProviderBackground } from "../../agents/providers/discovery-cache.js";
+import {
+  getDiscoveredModels,
+  maybeRefreshProviderDiscovery,
+  refreshProviderDiscovery,
+  resetDiscoveryCacheForTests,
+  startProviderDiscovery,
+  syncRouterProviderBackground,
+  waitForProviderDiscoveryInFlight,
+} from "../../agents/providers/discovery-cache.js";
 import type { RouterManagementView } from "../../agents/providers/router-provider.types.js";
 import type { ProviderRecord } from "../../agents/providers/store.js";
 import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
@@ -13,6 +21,13 @@ import {
   routerBackgroundSyncJob,
   runRouterBackgroundSync,
 } from "./background-sync.js";
+
+const storeMocks = vi.hoisted(() => ({ records: [] as unknown[] }));
+
+vi.mock("../../agents/providers/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/providers/store.js")>()),
+  readProviders: () => storeMocks.records,
+}));
 
 const GOOD_VIEW: RouterManagementView = {
   observedAt: 100,
@@ -48,6 +63,7 @@ function routerRecord(overrides: Partial<ProviderRecord> = {}): ProviderRecord {
 
 afterEach(() => {
   vi.useRealTimers();
+  storeMocks.records = [];
   resetRouterBackgroundSyncForTests();
   resetDiscoveryCacheForTests();
   __resetPeriodicTasksForTest();
@@ -82,7 +98,7 @@ describe("router background management read (T-1203)", () => {
       syncRouter,
     });
     expect(job.name).toBe(ROUTER_BACKGROUND_SYNC_JOB);
-    expect(job.intervalMs).toBe(ROUTER_BACKGROUND_SYNC_INTERVAL_MS);
+    expect(job.intervalMs).toBe(60_000);
     expect(job.ceilingMs).toBe(ROUTER_BACKGROUND_SYNC_CEILING_MS);
 
     const scheduler = startMaintenanceScheduler({ jobs: [job] });
@@ -200,5 +216,152 @@ describe("router background management read (T-1203)", () => {
     const failResult = await runOne(1_000 + ROUTER_BACKGROUND_SYNC_INTERVAL_MS);
     expect(failResult).toEqual({ routers: 1, synced: 0, skipped: 0, failed: 1, failedIds: ["cliproxy"] });
     expect(syncDerived).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("re-reading a router's list after a start", () => {
+  const MINUTE = 60_000;
+  const BUILT_IN = ["claude-opus-5-5"];
+  const CURRENT = ["claude-opus-5-5", "claude-opus-5-6"];
+  const row = (id: string) => ({
+    id,
+    name: id,
+    reasoning: false,
+    input: ["text" as const],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128_000,
+    maxTokens: 8_192,
+  });
+
+  /** One router behind the real job, scheduler, read floor and back-off; only its answers are made up. */
+  function routerBehindTheJob() {
+    vi.useFakeTimers();
+    const provider = routerRecord();
+    storeMocks.records = [provider];
+    const router = { answer: BUILT_IN as string[] | "down" | "refused", reads: 0 };
+    const syncDerived = vi.fn(async () => {});
+    const opts = {
+      providers: [provider],
+      readManagement: async () => GOOD_VIEW,
+      syncDerived,
+      discover: {
+        ollama: async () => [],
+        openaiCompat: async (params: {
+          onFailure?: (failure: { kind: "auth" | "error"; status?: number; detail: string }) => void;
+        }) => {
+          router.reads += 1;
+          if (router.answer === "down") {
+            params.onFailure?.({ kind: "error", detail: "ECONNREFUSED" });
+            return [];
+          }
+          if (router.answer === "refused") {
+            params.onFailure?.({ kind: "auth", status: 401, detail: "HTTP 401" });
+            return [];
+          }
+          return router.answer.map(row);
+        },
+      },
+    };
+    const start = () =>
+      startMaintenanceScheduler({
+        jobs: [routerBackgroundSyncJob({ syncRouter: (id) => syncRouterProviderBackground(id, opts) })],
+        log: { info: () => {}, warn: () => {}, error: () => {} },
+      });
+    const listed = () => getDiscoveredModels(provider.id).map((model) => model.id);
+    return { router, opts, start, listed, syncDerived };
+  }
+
+  it("sees the current list within a minute of the router having it, then reads every 10 minutes again", async () => {
+    const { router, opts, start, listed } = routerBehindTheJob();
+    await refreshProviderDiscovery(opts);
+    const scheduler = start();
+    try {
+      await vi.advanceTimersByTimeAsync(3.5 * MINUTE);
+      expect(listed()).toEqual(BUILT_IN);
+      router.answer = CURRENT;
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      expect(listed()).toEqual(CURRENT);
+
+      // The window that change opened ends; from then on one read every ten minutes.
+      await vi.advanceTimersByTimeAsync(15.5 * MINUTE + 1_000);
+      const settled = router.reads;
+      await vi.advanceTimersByTimeAsync(9 * MINUTE);
+      expect(router.reads).toBe(settled);
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      expect(router.reads).toBe(settled + 1);
+
+      // The router restarts alone: once Arc has read its built-in list, it is back within a minute too.
+      router.answer = BUILT_IN;
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      expect(listed()).toEqual(BUILT_IN);
+      router.answer = CURRENT;
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      expect(listed()).toEqual(CURRENT);
+    } finally {
+      await scheduler.stop();
+    }
+  });
+
+  it("asks a router that is still down every minute after a gateway start, with no growing wait", async () => {
+    const { router, start, listed } = routerBehindTheJob();
+    router.answer = "down";
+    startProviderDiscovery();
+    const scheduler = start();
+    try {
+      await vi.advanceTimersByTimeAsync(6.5 * MINUTE);
+      expect(router.reads).toBe(6);
+      router.answer = CURRENT;
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      expect(listed()).toEqual(CURRENT);
+    } finally {
+      await scheduler.stop();
+    }
+  });
+
+  it("does not hold back the other providers' own refresh while it re-reads a router", async () => {
+    const { router, opts, start } = routerBehindTheJob();
+    await refreshProviderDiscovery(opts);
+    const scheduler = start();
+    try {
+      await vi.advanceTimersByTimeAsync(5.5 * MINUTE);
+      expect(router.reads).toBe(6);
+      maybeRefreshProviderDiscovery();
+      expect(await waitForProviderDiscoveryInFlight(0)).toBe(false);
+    } finally {
+      await scheduler.stop();
+    }
+  });
+
+  it("never asks faster with a key the router refused", async () => {
+    const { router, start } = routerBehindTheJob();
+    router.answer = "refused";
+    startProviderDiscovery();
+    const scheduler = start();
+    try {
+      // The waits still double: 30 s, 1, 2 and 4 minutes, so minutes 1, 2, 3, 5 and 9.
+      await vi.advanceTimersByTimeAsync(9.5 * MINUTE);
+      expect(router.reads).toBe(5);
+    } finally {
+      await scheduler.stop();
+    }
+  });
+
+  it("reads accounts when /v1/models is empty in the window, applying a removed account at once", async () => {
+    const { router, opts, start, syncDerived } = routerBehindTheJob();
+    await refreshProviderDiscovery(opts);
+    const removedView: RouterManagementView = { observedAt: 200, accounts: [] };
+    const readManagement = vi.fn(async (): Promise<RouterManagementView> => removedView);
+    opts.readManagement = readManagement;
+    router.answer = [];
+    const scheduler = start();
+    try {
+      await vi.advanceTimersByTimeAsync(1.5 * MINUTE);
+      expect(router.reads).toBe(2);
+      expect(readManagement).toHaveBeenCalledTimes(1);
+      expect(syncDerived).toHaveBeenCalledTimes(2);
+      expect(syncDerived).toHaveBeenLastCalledWith("cliproxy", removedView);
+    } finally {
+      await scheduler.stop();
+    }
   });
 });

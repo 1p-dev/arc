@@ -2,7 +2,12 @@ import { companionKeyUserIdForDevice } from "../../infra/companion-keys.js";
 import { getPairedDevice } from "../../infra/device-pairing.js";
 import { checkPushToken, isPushAppId, isPushKind, PUSH_APPS, pushAppTakesKind } from "../../infra/push-apps.js";
 import { registerLiveActivityToken } from "../../infra/push-live-activities.js";
-import { registerPushToken, setApnsPreviewForDevice, unregisterPushToken } from "../../infra/push-registrations.js";
+import {
+  registerPushToken,
+  registerVoipTokenWithRefKey,
+  setApnsPreviewForDevice,
+  unregisterPushToken,
+} from "../../infra/push-registrations.js";
 import { registerVoipToken, setVoipPreviewForDevice, unregisterVoipToken } from "../../infra/push-voip-tokens.js";
 import { type IncomingCalls, peekProcessIncomingCalls } from "../../push/incoming-call.js";
 import { peekProcessPushService } from "../../push/process.js";
@@ -33,7 +38,8 @@ import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.j
  * With `voip` the token is the iPhone's PushKit VoIP token, for incoming calls
  * (`infra/push-voip-tokens.ts`): kept apart, so a reply is never sent to it,
  * and taken back by the same `push.unregister`. An iPhone has one preview
- * choice: registering either of its tokens sets it on the other too.
+ * choice: registering either of its tokens sets it on the other too. With `callKey` as well, the app says it keeps the
+ * answer's `refKey`, so the call needs no registration of the phone's own to name its chat by (`incoming-call.ts`).
  * `push.declineCall` is the calls' own (`push/incoming-call.ts`): a phone the
  * call rang saying the person did not take it. Nothing here rings: only an
  * Urgent item the operator's mode routes to the phone channel does
@@ -57,6 +63,8 @@ export type PushRegistrationHandlerDeps = {
   registerLiveActivity: typeof registerLiveActivityToken;
   unregister: typeof unregisterPushToken;
   registerVoip: typeof registerVoipToken;
+  /** A VoIP token whose app asked for the phone's key (`callKey`). */
+  registerVoipWithKey: typeof registerVoipTokenWithRefKey;
   unregisterVoip: typeof unregisterVoipToken;
   /** Keep an iPhone's one preview choice on both its tokens. */
   setApnsPreview: typeof setApnsPreviewForDevice;
@@ -73,6 +81,7 @@ const defaultDeps: PushRegistrationHandlerDeps = {
   registerLiveActivity: registerLiveActivityToken,
   unregister: unregisterPushToken,
   registerVoip: registerVoipToken,
+  registerVoipWithKey: registerVoipTokenWithRefKey,
   unregisterVoip: unregisterVoipToken,
   setApnsPreview: setApnsPreviewForDevice,
   setVoipPreview: setVoipPreviewForDevice,
@@ -127,6 +136,10 @@ export function createPushRegistrationHandlers(
         refuse(respond, "a token cannot be both a VoIP token and a Live Activity token");
         return;
       }
+      if (params.callKey !== undefined && params.voip !== true) {
+        refuse(respond, "callKey goes only with a VoIP token");
+        return;
+      }
       if (params.voip === true && kind === "fcm") {
         refuse(respond, "a VoIP token is an APNs token");
         return;
@@ -141,7 +154,8 @@ export function createPushRegistrationHandlers(
           return;
         }
         if (params.voip === true && kind !== "fcm") {
-          const row = await deps.registerVoip({
+          const register = params.callKey === true ? deps.registerVoipWithKey : deps.registerVoip;
+          const row = await register({
             deviceId,
             // As for the phone's own registration below: a phone signed in to the platform names its person itself.
             userId: client?.internal?.platformToken?.subject ?? (await deps.userIdOf(deviceId)),
@@ -156,7 +170,8 @@ export function createPushRegistrationHandlers(
           context.logGateway.info(
             `voip token registered device=${deviceId} kind=${kind} preview=${row.preview ? "yes" : "no"}`,
           );
-          respond(true, { registered: true }, undefined);
+          // The key only for an app that said it keeps it.
+          respond(true, { registered: true, ...(row.refKey ? { refKey: row.refKey } : {}) }, undefined);
           return;
         }
         if (liveActivity && kind !== "fcm") {

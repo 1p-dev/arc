@@ -35,6 +35,19 @@ vi.mock("./pi-embedded-runner/model.js", () => ({
   }),
 }));
 
+// Off for every other case: the provider then allows moves between its accounts, as its real catalogue file does.
+const oneAccountProvider = vi.hoisted(() => ({ id: undefined as string | undefined }));
+vi.mock("../catalog/curated-models.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../catalog/curated-models.js")>();
+  return {
+    ...actual,
+    curatedProviderAccount: (provider: string) => {
+      const account = actual.curatedProviderAccount(provider);
+      return provider === oneAccountProvider.id ? { ...account, noAccountRotation: true as const } : account;
+    },
+  };
+});
+
 import { setProviderExtensionInstalledResolver } from "../canon/provider-extension-installed.js";
 import { type SessionEntry, SessionStore } from "../config/sessions.js";
 import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
@@ -109,6 +122,7 @@ describe("the account saved for a chat that is asked a side question", () => {
     flushRouterCaches();
     clearRuntimeAuthProfileStoreSnapshots();
     clearRestingAccountsForTests();
+    oneAccountProvider.id = undefined;
     clearVirtualAccountAdaptersForTests();
     vi.unstubAllEnvs();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -183,6 +197,41 @@ describe("the account saved for a chat that is asked a side question", () => {
 
     expect((streamSimple.mock.calls[0]?.[2] as { apiKey?: string } | undefined)?.apiKey).toBe("key-b");
     expect(sessionEntry.authProfileOverride).toBeUndefined();
+  });
+
+  it("answers, even while it rests, where the provider allows no move between accounts", async () => {
+    oneAccountProvider.id = "anthropic";
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:acct-a", "anthropic:acct-b"],
+      strategy: { kind: "inherit" },
+    });
+    flushRouterCaches();
+    noteAccountResting({ profileId: "anthropic:acct-a", modelId: MODEL, until: Date.now() + 60_000 });
+    const sessionEntry: SessionEntry = {
+      sessionId: "s-1",
+      sessionFile: "s-1.jsonl",
+      updatedAt: 1,
+      authProfileOverride: "anthropic:acct-a",
+      authProfileOverrideSource: "auto",
+    };
+
+    await runBtwSideQuestion({
+      cfg: { auth: { placement: { strategy: "fill" } } },
+      agentDir,
+      provider: "anthropic",
+      model: MODEL,
+      question: "Quick question?",
+      sessionEntry,
+      sessionStore: { [CHAT]: sessionEntry },
+      sessionKey: CHAT,
+      resolvedReasoningLevel: "off",
+      isNewSession: false,
+    });
+
+    expect((streamSimple.mock.calls[0]?.[2] as { apiKey?: string } | undefined)?.apiKey).toBe("key-a");
   });
 
   it.each([

@@ -127,7 +127,7 @@ export function readSessionNoticeOrigin(sessionKey: string): MessageOrigin | und
   return readSessionOrigin(sessionKey) ?? (isCronSessionKey(sessionKey) ? "cron" : undefined);
 }
 
-function readSessionRow(sessionKey: string): Record<string, unknown> | undefined {
+export function readSessionRow(sessionKey: string): Record<string, unknown> | undefined {
   const parsed = parseAgentSessionKey(sessionKey);
   if (!parsed?.agentId) {
     return undefined;
@@ -203,15 +203,19 @@ function isSharedChatType(value: unknown): boolean {
   return value === "group" || value === "channel";
 }
 
+/** Pure. Whether a session's row records a group or channel chat (`chatType`, `origin.chatType`). */
+export function sharedChatOfSessionRow(entry: { chatType?: unknown; origin?: unknown } | undefined): boolean {
+  const rowOrigin = entry?.origin as { chatType?: unknown } | undefined;
+  return isSharedChatType(entry?.chatType) || isSharedChatType(rowOrigin?.chatType);
+}
+
 /**
- * Whether a session's row records a group or channel chat (`chatType`, `origin.chatType`): one with senders besides
+ * Whether a session's row records a group or channel chat (`sharedChatOfSessionRow`): one with senders besides
  * the operator, which the inside rule never counts as theirs (`agents/tools/policy/operator-devices.ts`). False when
  * the store holds no row. Throws as the store throws.
  */
 export function readSessionSharedChat(sessionKey: string): boolean {
-  const entry = readSessionRow(sessionKey);
-  const rowOrigin = entry?.origin as { chatType?: unknown } | undefined;
-  return isSharedChatType(entry?.chatType) || isSharedChatType(rowOrigin?.chatType);
+  return sharedChatOfSessionRow(readSessionRow(sessionKey));
 }
 
 /**

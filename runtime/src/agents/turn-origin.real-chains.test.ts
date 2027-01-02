@@ -86,6 +86,11 @@ const { scheduledJobsOfRun } = await import("../cron/scheduled-lineage.js");
 const { mintRunNoticeUrl, sessionNoticeProvenance } = await import("../run-notice/mint.js");
 const { runNoticeExpiredDelivery, runResultDelivery } = await import("../run-notice/notice.js");
 const { buildWaitEndedDelivery } = await import("./wait-wakes.js");
+const { resetEmptyHarnessTurnState, tellOfHeldHarnessTurn } = await import("../acp/harness-held-notice.js");
+const { resumeHeldMessage } = await import("../acp/runtime/resume-held.js");
+const { emitAgentEvent } = await import("../infra/agent-events.js");
+const { startAcpSpawnParentStreamRelay } = await import("./acp-spawn-parent-stream.js");
+const { checkOutsideTurnToolCall } = await import("./tools/policy/outside-turn-gate.js");
 
 const MAI = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96";
 const OPS_LEAD = "agent:ops-manager:subagent:a2a-f4b40d95-8b98-4e10-b26d-cc39f65dc59f";
@@ -1105,5 +1110,136 @@ describe("roll 42 T-4d8f2b6e1a93 regression and post-#839 restart/timer deciding
         },
       ),
     ).toBeUndefined();
+  });
+});
+
+/**
+ * A coding harness's failure notice, from the notice's own sender to the turn it wakes and the turn that one's message
+ * wakes, on rows as an install keeps them: the operator's own dashboard chat records no origin, a lead and a harness
+ * record the origin of the turn that started them, and a harness's row has no last turn.
+ */
+describe("a harness's failure notice and the message sent from the turn it wakes", () => {
+  type Delivered = Parameters<NonNullable<NonNullable<Parameters<typeof tellOfHeldHarnessTurn>[1]>["deliver"]>>[0];
+  const TOOLS = ["exec", "logs_query", "sessions_list", "subagents", "journal", "timer"];
+
+  beforeEach(() => {
+    resetEmptyHarnessTurnState();
+  });
+
+  function refusedTools(sessionKey: string, turn: TurnOrigin): string[] {
+    const runId = `run-tools-${sessionKey}`;
+    const release = holdRunTurnOrigin(runId, turn, sessionKey);
+    try {
+      return TOOLS.filter((toolName) => !checkOutsideTurnToolCall({ toolName, runId, sessionKey }).allowed);
+    } finally {
+      release();
+    }
+  }
+
+  /** The turn a delivered notice starts, read as the queue's dispatch gives it to a run. */
+  function noticeTurn(delivered: Delivered): TurnOrigin {
+    const { input } = delivered;
+    if (input.kind !== "system") {
+      throw new Error("a harness notice is a system input");
+    }
+    return readTurnOrigin({
+      sessionKey: delivered.sessionKey,
+      inputSystemEntry: { type: input.type, text: input.text, data: input.data },
+      ...systemInputProvenance(input),
+    });
+  }
+
+  /** What each session is told when a message to the harness failed because its session could not be resumed. */
+  async function heldNotices(spawnedBy: string, sender: string): Promise<Delivered[]> {
+    const delivered: Delivered[] = [];
+    await tellOfHeldHarnessTurn(
+      {
+        sessionKey: CODER_4F7,
+        runId: "run-held",
+        entry: { spawnedBy } as SessionEntry,
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: sender,
+          sourceTool: "teammate",
+          origin: "operator",
+        },
+        message: resumeHeldMessage("the model is not known"),
+      },
+      {
+        deliver: async (params) => {
+          delivered.push(params);
+          return { deliveryId: `d-${delivered.length}`, status: "queued" };
+        },
+      },
+    );
+    return delivered;
+  }
+
+  it("a held notice to the operator's own chat keeps its tools, and so does the lead it then messages", async () => {
+    const notices = await heldNotices(MAI, OPS_LEAD);
+    expect(notices.map((notice) => notice.sessionKey)).toEqual([OPS_LEAD, MAI]);
+    for (const notice of notices) {
+      const turn = noticeTurn(notice);
+      expect(turn).toMatchObject({ origin: "operator", passedOn: true });
+      expect(refusedTools(notice.sessionKey, turn)).toEqual([]);
+    }
+
+    const ownerTurn = noticeTurn(notices[1]);
+    const opsTurn = teammateHop(MAI, ownerTurn, OPS_LEAD);
+    expect(opsTurn).toMatchObject({ origin: "operator", passedOn: true });
+    expect(refusedTools(OPS_LEAD, opsTurn)).toEqual([]);
+    const backToOwner = teammateHop(OPS_LEAD, opsTurn, MAI);
+    expect(refusedTools(MAI, backToOwner)).toEqual([]);
+  });
+
+  it("a failed run's notice to a lead keeps its tools, and so do the lead it messages and the reply", () => {
+    const delivered: Delivered[] = [];
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "run-failed",
+      parentSessionKey: OPS_LEAD,
+      childSessionKey: CODER_4F7,
+      agentId: "agy-pc",
+      deps: {
+        deliverSystemSessionInput: async (params) => {
+          delivered.push(params);
+          return { deliveryId: "d-failed", status: "queued" };
+        },
+        hasRunningTurn: () => false,
+        noteManagerTold: () => {},
+      },
+    });
+    emitAgentEvent({ runId: "run-failed", stream: "lifecycle", data: { phase: "error", error: "not found" } });
+    relay.dispose();
+    expect(delivered).toHaveLength(1);
+
+    const opsTurn = noticeTurn(delivered[0]);
+    expect(refusedTools(OPS_LEAD, opsTurn)).toEqual([]);
+    const arcTurn = teammateHop(OPS_LEAD, opsTurn, ARC_LEAD);
+    expect(refusedTools(ARC_LEAD, arcTurn)).toEqual([]);
+    expect(refusedTools(OPS_LEAD, teammateHop(ARC_LEAD, arcTurn, OPS_LEAD))).toEqual([]);
+  });
+
+  it.each<MessageOrigin>(["contact", "group", "phone", "hook", "cron", "api", "remote"])(
+    "a harness a %s started gives neither the operator's chat nor the lead it messages any of them",
+    async (messageOrigin) => {
+      store.set(CODER_4F7, { sessionId: "s-4f7", messageOrigin, spawnedBy: MAI });
+      const toOwner = (await heldNotices(MAI, OPS_LEAD)).find((notice) => notice.sessionKey === MAI);
+      if (!toOwner) {
+        throw new Error("the operator's chat was not told");
+      }
+      const ownerTurn = noticeTurn(toOwner);
+      expect(turnIsInside(ownerTurn)).toBe(false);
+      expect(refusedTools(MAI, ownerTurn)).toEqual(TOOLS);
+      expect(refusedTools(OPS_LEAD, teammateHop(MAI, ownerTurn, OPS_LEAD))).toEqual(TOOLS);
+    },
+  );
+
+  it("a harness whose row records no origin gives none either", async () => {
+    store.set(CODER_4F7, { sessionId: "s-4f7", spawnedBy: MAI });
+    const notices = await heldNotices(MAI, OPS_LEAD);
+    expect(notices.map((notice) => notice.sessionKey)).toEqual([OPS_LEAD, MAI]);
+    for (const notice of notices) {
+      expect(refusedTools(notice.sessionKey, noticeTurn(notice))).toEqual(TOOLS);
+    }
   });
 });

@@ -7,6 +7,7 @@ import { createReplyAlertService, type FinishedReply } from "../notifications/re
 import { setProcessPlayerOneAuthServiceForTest } from "./player-one-auth-process.js";
 import type { PlayerOneAuthService } from "./player-one-auth-service.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
+import { createSessionMessageSubscriberRegistry } from "./server-chat.js";
 import { listChatViewers, readReplyChatFacts, type ReplyAlertGatewayConnection } from "./server-reply-alerts.js";
 
 /**
@@ -42,13 +43,30 @@ function signedIn(usersByDevice: Record<string, string>): void {
   } as unknown as PlayerOneAuthService);
 }
 
+const NO_WINDOWS = (): ReadonlySet<string> => new Set();
+
 function viewers(connections: ReplyAlertGatewayConnection[], subscribed: string[], sessionKey = CHAT) {
   return listChatViewers(
     {
       connections: () => connections,
       messageSubscribersOf: (key) => new Set(key === CHAT ? subscribed : []),
+      itemWindowsOf: NO_WINDOWS,
     },
     sessionKey,
+  );
+}
+
+/** The viewers as the gateway wires them: from the real subscriber registry. */
+function viewersFrom(
+  registry: ReturnType<typeof createSessionMessageSubscriberRegistry>,
+  connections: ReplyAlertGatewayConnection[],
+  sessionKey = CHAT,
+  initiatorConnId?: string,
+) {
+  return listChatViewers(
+    { connections: () => connections, messageSubscribersOf: registry.get, itemWindowsOf: registry.getItemWindows },
+    sessionKey,
+    { initiatorConnId },
   );
 }
 
@@ -118,6 +136,7 @@ describe("who is looking at a chat", () => {
         {
           connections: () => [liveUi],
           messageSubscribersOf: () => new Set(),
+          itemWindowsOf: NO_WINDOWS,
         },
         CHAT,
         { initiatorConnId: "conn-active-turn" },
@@ -132,6 +151,7 @@ describe("who is looking at a chat", () => {
         {
           connections: () => [],
           messageSubscribersOf: () => new Set(),
+          itemWindowsOf: NO_WINDOWS,
         },
         CHAT,
         { initiatorConnId: "conn-closed-tab" },
@@ -144,6 +164,7 @@ describe("who is looking at a chat", () => {
         {
           connections: () => [cli],
           messageSubscribersOf: () => new Set(),
+          itemWindowsOf: NO_WINDOWS,
         },
         CHAT,
         { initiatorConnId: "conn-cli" },
@@ -159,10 +180,114 @@ describe("who is looking at a chat", () => {
         {
           connections: () => [liveUi],
           messageSubscribersOf: (key) => new Set(key === CHAT ? ["c1"] : []),
+          itemWindowsOf: NO_WINDOWS,
         },
         CHAT.toUpperCase(),
       ),
     ).toEqual([{ deviceId: "franks-laptop", userId: "frank" }]);
+  });
+});
+
+describe("a window that shows one item of a chat", () => {
+  const laptop = (connId: string) => connection(connId, GATEWAY_CLIENT_IDS.WEBCHAT_UI, "sams-laptop");
+  const SAM = { deviceId: "sams-laptop", userId: "sam" };
+
+  it("gets the chat's messages and is not someone looking at the chat", () => {
+    signedIn({ "sams-laptop": "sam" });
+    const registry = createSessionMessageSubscriberRegistry();
+    registry.subscribe("window", CHAT, { itemWindow: true });
+    expect(registry.get(CHAT)).toEqual(new Set(["window"]));
+    expect(viewersFrom(registry, [laptop("window")])).toEqual([]);
+    expect(viewersFrom(registry, [laptop("window")], CHAT.toUpperCase())).toEqual([]);
+  });
+
+  it("hides nobody else who has the chat open", () => {
+    signedIn({ "sams-laptop": "sam" });
+    const registry = createSessionMessageSubscriberRegistry();
+    registry.subscribe("window", CHAT, { itemWindow: true });
+    registry.subscribe("page", CHAT);
+    registry.subscribe("phone", CHAT);
+    const phone = connection("phone", GATEWAY_CLIENT_IDS.IOS_APP, "alexs-phone");
+    expect(viewersFrom(registry, [laptop("window"), laptop("page"), phone])).toEqual([
+      SAM,
+      { deviceId: "alexs-phone", userId: null },
+    ]);
+  });
+
+  it.each([
+    ["the item first", [{ itemWindow: true }, undefined]],
+    ["the chat first", [undefined, { itemWindow: true }]],
+  ])("counts as a reader when its connection has the chat open as well, %s", (_name, order) => {
+    signedIn({ "sams-laptop": "sam" });
+    const registry = createSessionMessageSubscriberRegistry();
+    for (const options of order) {
+      registry.subscribe("both", CHAT, options);
+    }
+    expect(viewersFrom(registry, [laptop("both")])).toEqual([SAM]);
+  });
+
+  it("is not someone looking at the chat either when the turn began with an answer in it", () => {
+    signedIn({ "sams-laptop": "sam" });
+    const registry = createSessionMessageSubscriberRegistry();
+    registry.subscribe("window", CHAT, { itemWindow: true });
+    expect(viewersFrom(registry, [laptop("window")], CHAT, "window")).toEqual([]);
+    expect(viewersFrom(registry, [laptop("window")], CHAT.toUpperCase(), "window")).toEqual([]);
+    // Its connection has the chat open as well: a reader, as before.
+    registry.subscribe("window", CHAT);
+    expect(viewersFrom(registry, [laptop("window")], CHAT, "window")).toEqual([SAM]);
+  });
+
+  it("changes nothing for another client that began the turn", () => {
+    signedIn({ "sams-laptop": "sam" });
+    const registry = createSessionMessageSubscriberRegistry();
+    registry.subscribe("window", CHAT, { itemWindow: true });
+    const phone = connection("phone", GATEWAY_CLIENT_IDS.IOS_APP, "alexs-phone");
+    expect(viewersFrom(registry, [laptop("window"), phone], CHAT, "phone")).toEqual([
+      { deviceId: "alexs-phone", userId: null },
+    ]);
+  });
+
+  it("is not one after an answer sent while its connection was being made again, on the old connection or the new", () => {
+    signedIn({ "sams-laptop": "sam" });
+    const registry = createSessionMessageSubscriberRegistry();
+    registry.subscribe("old", CHAT, { itemWindow: true });
+    registry.unsubscribeAll("old");
+    // The answer went out on the new connection before its subscription; the reply ends after it.
+    registry.subscribe("new", CHAT, { itemWindow: true });
+    expect(viewersFrom(registry, [laptop("new")], CHAT, "new")).toEqual([]);
+    expect(viewersFrom(registry, [laptop("new")], CHAT, "old")).toEqual([]);
+  });
+
+  it("is about its own chat only", () => {
+    signedIn({ "sams-laptop": "sam" });
+    const other = "agent:main:webchat:another";
+    const registry = createSessionMessageSubscriberRegistry();
+    registry.subscribe("c1", CHAT, { itemWindow: true });
+    registry.subscribe("c1", other);
+    expect(viewersFrom(registry, [laptop("c1")])).toEqual([]);
+    expect(viewersFrom(registry, [laptop("c1")], other)).toEqual([SAM]);
+  });
+
+  it("is not one either once its item was put back and only its empty page is left, while the turn it began runs on", () => {
+    signedIn({ "sams-laptop": "sam" });
+    const registry = createSessionMessageSubscriberRegistry();
+    registry.subscribe("c1", CHAT, { itemWindow: true });
+    registry.unsubscribe("c1", CHAT);
+    expect(registry.get(CHAT)).toEqual(new Set());
+    expect(viewersFrom(registry, [laptop("c1")], CHAT, "c1")).toEqual([]);
+    // The page goes on to open the chat: a reader from then on.
+    registry.subscribe("c1", CHAT);
+    expect(viewersFrom(registry, [laptop("c1")], CHAT, "c1")).toEqual([SAM]);
+  });
+
+  it("leaves nothing behind once it has disconnected, also one that had unsubscribed", () => {
+    const registry = createSessionMessageSubscriberRegistry();
+    registry.subscribe("c1", CHAT, { itemWindow: true });
+    registry.subscribe("c2", CHAT, { itemWindow: true });
+    registry.unsubscribe("c2", CHAT);
+    registry.unsubscribeAll("c1");
+    registry.unsubscribeAll("c2");
+    expect(registry.getItemWindows(CHAT)).toEqual(new Set());
   });
 });
 

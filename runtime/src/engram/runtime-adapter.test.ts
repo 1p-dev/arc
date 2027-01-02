@@ -997,4 +997,32 @@ describe("gateway Engram runtime adapter", () => {
     ).rejects.toThrow("engram_held_back_requires_unindexed_root");
     expect(move).not.toHaveBeenCalled();
   });
+
+  it("forwards cleanupHasContent from MemorySpacePendingInputs on inspectPending", async () => {
+    const emptySnapshot: MemorySpaceSnapshot = {
+      ...memorySnapshot(),
+      pending: {
+        hasWork: true,
+        inboxPath: "memory/inbox",
+        inboxFiles: 0,
+        inboxEntries: [],
+        organizeOnce: [],
+        pendingKeys: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+        cleanupHasContent: false,
+      },
+    };
+    const harness = providerHarness(emptySnapshot);
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: runtimeHarness().runtime,
+      getProvider: () => harness.provider,
+    });
+    const binding = await adapter.resolveTargetBinding(emptySnapshot.slug);
+
+    await expect(adapter.inspectPending(emptySnapshot.slug)).resolves.toMatchObject({
+      cleanupHasContent: false,
+    });
+    await expect(adapter.inspectPending(emptySnapshot.slug, binding)).resolves.toMatchObject({
+      cleanupHasContent: false,
+    });
+  });
 });

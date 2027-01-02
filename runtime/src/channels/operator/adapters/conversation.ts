@@ -104,7 +104,8 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
           if (!target) {
             continue;
           }
-          if (!isNonOperatorInboxRequest(target.request) && (!isOperatorTarget || !isOperatorSender)) {
+          const isOtherRecipient = isNonOperatorInboxRequest(target.request);
+          if (isOtherRecipient ? !target.answers : !isOperatorTarget || !isOperatorSender) {
             continue;
           }
           if (target.answers || content.trim()) {

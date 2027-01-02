@@ -1,6 +1,6 @@
 ---
 created: 2026-05-11
-updated: 2026-08-10
+updated: 2026-12-30
 ---
 # Tiered Tools Visibility
 
@@ -21,6 +21,8 @@ Every active agent keeps the discovery kernel force-loaded: `context_search`, `s
 ## Owner-only tool gate
 
 On top of the visibility tiers sits an owner-only gate. `applyOwnerOnlyToolPolicy` (`runtime/src/agents/tool-policy.ts`) strips high-authority tools from any run whose `senderIsOwner` is false. A tool declares itself owner-only with its own `ownerOnly: true` flag (`webhook-tool.ts`, `connections-tool.ts`, plus gateway/cron/nodes/channel-pairing, and plugin tools such as `fold_indexing` and `oc_vault_manage`). The question "is this NAME owner-only" has one owner, `runtime/src/agents/tools/policy/owner-only.ts`: a static seed of the seven names the gateway itself declares (`whatsapp_login, cron, gateway, nodes, connections, channel_pairing, webhook`) plus every name a tool declares with the flag, learned where the flag is read (the dispatch gate above and the boot probe `recordPluginTool` in the tool catalogue), held on `resolveGlobalSingleton` so the plugin loader's second graph shares it. Names match after `normalizeToolName` strips the `oc_` prefix (so `oc_cron`->`cron`, `oc_nodes`->`nodes`). `tools_load` (the gateway's `agents/tools/policy/tools-load.ts`, registered by the plugin), the not-found classifier (`not-found.ts`) and the alias-target check all read that set directly; the tool catalogue carries no owner-only flag of its own. When it fires you see the `tiered-tools-visibility: ... stripped for non-owner sender` log line, and the loaded-but-not-dispatchable tools return "Tool not found".
+
+On a model with `compat.supportsDeferredToolUniverse`, an inside non-owner turn in the operator's own local chat keeps the agent's policy-permitted owner-only tools declared in `deferredToolDefs` as refusing stubs (`wrapOwnerOnlyToolRefusal` throwing `PlatformRefusalError` with `code: "owner_only"`) so the deferred list and any earlier `tool_reference` blocks stay byte-identical across turns. The stubs never enter `runTools`, `effectiveTools`, `allowedToolNames`, `loadableToolNames`, `sessionLoaded`, or live attach; outside turns, trusted-contact relays, sandboxed agents, group/contact chats, voice, guests, apps, and hosted chats keep the stripped non-owner request.
 
 ### Owner authority is a property of the session, not the caller (fixed 2026-08-08)
 

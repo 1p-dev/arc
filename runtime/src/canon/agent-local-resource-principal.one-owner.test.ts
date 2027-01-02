@@ -185,6 +185,8 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/pi-tools.search-regex-gate.ts",
   "agents/pi-tools.ts",
   "agents/memory/save-memory.ts",
+  // Owner authority on an operator main session needs a principal of exactly `"local"`; anything else is refused.
+  "agents/operator-main-session.ts",
   "agents/policy/imported-agents.ts",
   "agents/prompt/bootstrap-hook.ts",
   "agents/prompt/builder-hook.ts",
@@ -228,6 +230,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/policy/allowlist.ts",
   // The inside rule's session half: a sandboxed or public agent's session neither drives nor passes inside on (#208).
   "agents/tools/policy/inside-session.ts",
+  "agents/tools/policy/operator-last-good-turn.ts",
   "agents/tools/policy/operator-tool-grant.ts",
   "agents/tools/policy/operator-devices.ts",
   "agents/tools/policy/outside-turn-gate.ts",
@@ -245,6 +248,9 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "context-connections/default-service.ts",
   "context-sources/service.ts",
   "flowdown/capability-inventory.ts",
+  // A flow's connected-account request made for an agent needs that agent to be exactly "local".
+  "flowdown/runtime/artifact-runner.ts",
+  "flowdown/runtime/flow-connection-facts.ts",
   "knowledge/fold-manager.ts",
   "knowledge/memory-system-access.ts",
   "knowledge/sandbox-memory-search.ts",

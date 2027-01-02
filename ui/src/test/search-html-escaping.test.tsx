@@ -192,4 +192,120 @@ describe("Search page HTML escaping", () => {
     expect(container.textContent).not.toContain("hidden");
     expect(container.textContent).not.toContain("chat-attachments");
   });
+
+  it("strips a leading delayed queued message banner from user search message snippets while keeping mid-line quotes", () => {
+    const delayedBanner =
+      "[Delayed queued message: sent 2026-12-02T10:34:11.520Z (50 min ago); no gateway restart. Verify it is still current before acting.]";
+    const delayedBody = `${delayedBanner}\n\nPlease review the quarterly invoice before noon.`;
+    const delayedFormatted = `${delayedBanner}\n\nPlease review the quarterly <mark>invoice</mark> before noon.`;
+    const quotedBody = `Why did the preview show ${delayedBanner} for the invoice?`;
+    const quotedFormatted = `Why did the preview show ${delayedBanner} for the <mark>invoice</mark>?`;
+
+    state.hits = [
+      {
+        id: "session_message:agent:main:aa:chat-1:l:1:c0",
+        type: "session_message",
+        source_id: "agent:main:aa:chat-1:l:1",
+        session_key: "agent:main:aa:chat-1",
+        session_title: "Billing",
+        title: "Billing",
+        body: delayedBody,
+        _formatted: { session_title: "Billing", title: "Billing", body: delayedFormatted },
+        entry_id: "e3",
+        turn_no: 3,
+        message_role: "user",
+      },
+      {
+        id: "session_message:agent:main:aa:chat-2:l:1:c0",
+        type: "session_message",
+        source_id: "agent:main:aa:chat-2:l:1",
+        session_key: "agent:main:aa:chat-2",
+        session_title: "Support",
+        title: "Support",
+        body: quotedBody,
+        _formatted: { session_title: "Support", title: "Support", body: quotedFormatted },
+        entry_id: "e4",
+        turn_no: 1,
+        message_role: "user",
+      },
+    ];
+
+    const { container } = renderSearch("?q=invoice&scope=chats");
+    expect(container.textContent).toContain("Please review the quarterly invoice before noon.");
+    expect(container.textContent).toContain("Why did the preview show [Delayed queued message:");
+    // The delayed hit's banner was stripped (only the mid-line quote carries the banner text).
+    const bannerCount = (container.textContent?.match(/\[Delayed queued message:/g) ?? []).length;
+    expect(bannerCount).toBe(1);
+  });
+
+  it("strips leading lateness banners in the Chats tab (scope=sessions) while keeping matched words highlighted", () => {
+    const delayedBanner =
+      "[Delayed queued message: sent 2026-12-02T10:34:11.520Z (2 h 30 min ago); crossed gateway restart. Verify it is still current before acting.]";
+    const lateTimerBanner =
+      "[Late timer callback: due at 2026-11-20T10:18:00.000Z, delivered 18 min late. It fired on time and waited 18 min for this chat's turn to end.]";
+
+    state.hits = [
+      {
+        id: "session_message:agent:main:aa:chat-1:l:1:c0",
+        type: "session_message",
+        source_id: "agent:main:aa:chat-1:l:1",
+        session_key: "agent:main:aa:chat-1",
+        session_title: "Billing",
+        title: "Billing",
+        body: `${delayedBanner}\n\nPlease review the quarterly invoice before noon.`,
+        _formatted: {
+          session_title: "Billing",
+          title: "Billing",
+          body: `${delayedBanner}\n\nPlease review the quarterly <mark>invoice</mark> before noon.`,
+        },
+        entry_id: "e5",
+        turn_no: 3,
+        message_role: "user",
+      },
+      {
+        id: "session_message:agent:main:aa:chat-2:l:1:c0",
+        type: "session_message",
+        source_id: "agent:main:aa:chat-2:l:1",
+        session_key: "agent:main:aa:chat-2",
+        session_title: "Alerts",
+        title: "Alerts",
+        body: `${lateTimerBanner}\n\nCheck the invoice webhook.`,
+        _formatted: {
+          session_title: "Alerts",
+          title: "Alerts",
+          body: `${lateTimerBanner}\n\nCheck the <mark>invoice</mark> webhook.`,
+        },
+        entry_id: "e6",
+        turn_no: 2,
+        message_role: "user",
+      },
+      {
+        id: "session_message:agent:main:aa:chat-3:l:1:c0",
+        type: "session_message",
+        source_id: "agent:main:aa:chat-3:l:1",
+        session_key: "agent:main:aa:chat-3",
+        session_title: "Support",
+        title: "Support",
+        body: `Why did the preview show ${delayedBanner} for the invoice?`,
+        _formatted: {
+          session_title: "Support",
+          title: "Support",
+          body: `Why did the preview show ${delayedBanner} for the <mark>invoice</mark>?`,
+        },
+        entry_id: "e7",
+        turn_no: 1,
+        message_role: "user",
+      },
+    ];
+
+    const { container } = renderSearch("?q=invoice&scope=sessions");
+    expect(container.textContent).toContain("Please review the quarterly invoice before noon.");
+    expect(container.textContent).toContain("Check the invoice webhook.");
+    expect(container.textContent).toContain("Why did the preview show [Delayed queued message:");
+    expect(container.textContent).not.toContain("[Late timer callback:");
+    const delayedCount = (container.textContent?.match(/\[Delayed queued message:/g) ?? []).length;
+    expect(delayedCount).toBe(1);
+    const marks = Array.from(container.querySelectorAll("mark")).map((el) => el.textContent);
+    expect(marks).toEqual(["invoice", "invoice", "invoice"]);
+  });
 });

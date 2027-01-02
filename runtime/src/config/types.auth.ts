@@ -20,7 +20,7 @@ export type AuthConfig = {
   placement?: {
     /** spread: the most room left, weighted by plan. fill: the order first. reserve: spread, keeping one account. */
     strategy?: "spread" | "fill" | "reserve";
-    /** Reserve only: the account kept for managers' sessions and the operator's chats while the others have room. */
+    /** Reserve only: the account kept for managers' sessions while the others have room. */
     reserve?: string;
     /**
      * Percent left (0-50, default 3) at which an account takes no new session, unless its provider stops its plan

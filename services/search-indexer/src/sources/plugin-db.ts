@@ -141,27 +141,34 @@ export function createWorkspaceRootResolver(params: {
   const ttlMs = params.ttlMs ?? 60_000;
   let cache = new Map<string, string>();
   let refreshedAt = 0;
+  const missedAt = new Map<string, number>();
 
   return (workspaceId: string) => {
     const now = Date.now();
-    if (now - refreshedAt > ttlMs) {
+    // A workspace made since the last read must not wait out the TTL, or its files are
+    // indexed by name only. An id that stays unknown reads again at most once a second.
+    const unknown = !cache.has(workspaceId) && now - (missedAt.get(workspaceId) ?? 0) >= 1_000;
+    if (unknown) missedAt.set(workspaceId, now);
+    if (unknown || now - refreshedAt > ttlMs) {
       refreshedAt = now;
-      cache = new Map();
       if (fs.existsSync(params.pluginDbPath)) {
         const { DatabaseSync } = requireSqlite();
-        const db = new DatabaseSync(params.pluginDbPath);
+        let db: InstanceType<typeof DatabaseSync> | undefined;
         try {
+          db = new DatabaseSync(params.pluginDbPath);
+          const read = new Map<string, string>();
           for (const row of db.prepare("SELECT id, slug, localPath FROM workspaces").all()) {
             const id = String(row.id);
             const localPath = asOptionalString(row.localPath);
             const root = localPath ?? path.join(params.workspaceBasePath, String(row.slug ?? id));
-            cache.set(id, path.resolve(root));
+            read.set(id, path.resolve(root));
           }
+          cache = read;
         } catch {
-          // A locked or mid-migration plugin DB degrades to path-only documents for one
-          // TTL window rather than failing the ingest.
+          // A locked or mid-migration plugin DB keeps the roots already known rather than
+          // failing the ingest.
         } finally {
-          db.close();
+          db?.close();
         }
       }
     }

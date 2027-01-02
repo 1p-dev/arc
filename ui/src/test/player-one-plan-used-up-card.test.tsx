@@ -8,6 +8,7 @@ import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 // Connect your own AI (Accounts) and Buy a plan (the plan's buy page, else Accounts).
 
 vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [],
   useConnectedModels: () => ({ models: [] }),
 }));
 

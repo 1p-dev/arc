@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { enqueueCommandInLane, resetAllLanes } from "./command-queue.js";
+import { enqueueCommandInLane, getQueueSize, isLaneHeld, resetAllLanes } from "./command-queue.js";
 import { holdLaneForTurn, LANE_HOLD_IDLE_MS } from "./lane-hold.js";
 
 const LANE = "session:agent:main:aa:chat";
@@ -99,5 +99,15 @@ describe("a session lane kept for one turn", () => {
     await task("turn: next model", true);
     await message;
     expect(ran).toEqual(["turn: first model", "message", "turn: next model"]);
+  });
+
+  it("reports isLaneHeld true between two attempts while getQueueSize is zero, and false once the hold ends", async () => {
+    expect(isLaneHeld(LANE)).toBe(false);
+    await holdLaneForTurn(async () => {
+      await task("turn: first model", true);
+      expect(getQueueSize(LANE)).toBe(0);
+      expect(isLaneHeld(LANE)).toBe(true);
+    });
+    expect(isLaneHeld(LANE)).toBe(false);
   });
 });

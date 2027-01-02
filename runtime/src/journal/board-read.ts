@@ -69,6 +69,8 @@ export type JournalBoardResponse = {
   open: JournalBoardCard[];
   openTotal: number;
   openTruncated: boolean;
+  nextTotal: number;
+  checkingTotal: number;
   doneTodayTotal: number;
   doneToday: JournalBoardCard[];
   sevenDays: JournalBoardDayBar[];
@@ -384,6 +386,10 @@ export async function readJournalBoard(
     );
     for (const sk of activeSessions) {
       activeRows.push(...(bySession.all(sk, ...projArg) as RawCardRow[]));
+      const nk = normalizeSessionKey(sk);
+      if (nk !== sk) {
+        activeRows.push(...(bySession.all(nk, ...projArg) as RawCardRow[]));
+      }
     }
   }
   const candidateByTask = new Map<string, RawCardRow>();
@@ -407,7 +413,27 @@ export async function readJournalBoard(
   const liveOpen = verifiedOpen
     .filter((r) => liveSessions.has(r.session_key))
     .toSorted((a, b) => b.at - a.at || b.id - a.id);
-  const open = liveOpen.slice(0, openLimit).map(rowToCard);
+
+  const activeNorm = new Set([...activeSessions].map(normalizeSessionKey));
+  const seenActive = new Set<string>();
+  const workingPriority: RawCardRow[] = [];
+  const checkingPriority: RawCardRow[] = [];
+  const rest: RawCardRow[] = [];
+  for (const r of liveOpen) {
+    const nk = normalizeSessionKey(r.session_key);
+    const isChk = Boolean(r.wait_ref) && boardStageOf(r.status, r.wait_kind) === "checking";
+    if (isChk) {
+      checkingPriority.push(r);
+    } else if (activeNorm.has(nk) && r.status === "active" && !seenActive.has(nk)) {
+      seenActive.add(nk);
+      workingPriority.push(r);
+    } else {
+      rest.push(r);
+    }
+  }
+  const checkingTotal = checkingPriority.length;
+  const nextTotal = rest.length;
+  const open = [...workingPriority, ...checkingPriority, ...rest].slice(0, openLimit).map(rowToCard);
 
   const todayDoneRows = db
     .prepare(
@@ -441,6 +467,8 @@ export async function readJournalBoard(
     open,
     openTotal: liveOpen.length,
     openTruncated: liveOpen.length > open.length,
+    nextTotal,
+    checkingTotal,
     doneTodayTotal,
     doneToday,
     sevenDays,

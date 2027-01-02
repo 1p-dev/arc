@@ -1,5 +1,6 @@
 import { profileIdsOfProvider } from "../agents/auth-profiles/routability.js";
 import { loadAuthProfileStore } from "../agents/auth-profiles/store.js";
+import { noteTrialGoesOn } from "../agents/providers/player-one-plan-news.js";
 import {
   type OwnAccountPlanRemoval,
   removePlayerOnePlansForOwnAccount,
@@ -16,12 +17,14 @@ export type OwnAccountHookDeps = {
   remove: (profileId: string) => Promise<OwnAccountPlanRemoval>;
   append: typeof appendBootSystemEntry;
   resolveSessionKey: () => string;
+  noteTrialGoesOn: (profileId: string) => Promise<void>;
 };
 
 const liveDeps: OwnAccountHookDeps = {
   remove: (profileId) => removePlayerOnePlansForOwnAccount(profileId),
   append: appendBootSystemEntry,
   resolveSessionKey: resolveMainSessionKeyFromConfig,
+  noteTrialGoesOn: (profileId) => noteTrialGoesOn(profileId),
 };
 
 /**
@@ -53,6 +56,11 @@ export function afterChatUseMayHaveStarted(
   // An async function: whatever the work throws, store or Vault, reaches the catch, never the caller.
   void removePlansAfterChatUse(params.profileId, deps).catch((err: unknown) => {
     log.warn(`evt=plan_own_account_failed profile=${params.profileId} error=${errorText(err)}`);
+  });
+  // Takes its turn on the plan lane now, right behind the removal's and ahead of the page's question, which comes once
+  // the connect is answered: a question never finds the account connected and no word on the trial.
+  void deps.noteTrialGoesOn(params.profileId).catch((err: unknown) => {
+    log.warn(`evt=own_account_note_failed profile=${params.profileId} error=${errorText(err)}`);
   });
 }
 
@@ -95,8 +103,9 @@ function errorText(err: unknown): string {
 /** Exported for tests: the hook's work, awaited. */
 export async function removePlansAfterChatUse(
   profileId: string,
-  deps: OwnAccountHookDeps,
+  overrides: Partial<OwnAccountHookDeps> = liveDeps,
 ): Promise<OwnAccountPlanRemoval> {
+  const deps = { ...liveDeps, ...overrides };
   const removal = await deps.remove(profileId);
   if (removal.status !== "removed") {
     return removal;

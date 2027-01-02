@@ -323,8 +323,8 @@ export async function resolveModelsCommandReply(params: {
       "Providers:",
       ...providers.map((p) => formatProviderLine({ provider: p, count: byProvider.get(p)?.size ?? 0 })),
       "",
-      "Use: /models <provider>",
-      "Switch: /model <provider/model>",
+      "Use: `/models <provider>`",
+      "Switch: `/model <provider/model>`",
     ];
     return { text: lines.join("\n") };
   }
@@ -336,7 +336,7 @@ export async function resolveModelsCommandReply(params: {
       "Available providers:",
       ...providers.map((p) => `- ${p}`),
       "",
-      "Use: /models <provider>",
+      "Use: `/models <provider>`",
     ];
     return { text: lines.join("\n") };
   }
@@ -351,7 +351,7 @@ export async function resolveModelsCommandReply(params: {
       ...(accountNote ? [accountNote] : []),
       "",
       "Browse: /models",
-      "Switch: /model <provider/model>",
+      "Switch: `/model <provider/model>`",
     ];
     return { text: lines.join("\n") };
   }
@@ -404,7 +404,7 @@ export async function resolveModelsCommandReply(params: {
     lines.push(`- ${provider}/${id}`);
   }
 
-  lines.push("", "Switch: /model <provider/model>");
+  lines.push("", "Switch: `/model <provider/model>`");
   if (!all && safePage < pageCount) {
     lines.push(`More: /models ${provider} ${safePage + 1}`);
   }

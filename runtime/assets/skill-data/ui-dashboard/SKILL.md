@@ -22,7 +22,7 @@ The status cards, each figure a link to the page behind it:
 
 Warning cards appear only when there is something to say: a provider account signed out (opens Accounts), Engram switched off, in a safety cooldown, safety-locked or unreachable (opens Engram), and Memory sleep, which says in plain words why each Space needs attention (a held-back unsafe note with its choices, an unconfirmed run paused until a deadline, or a failure) and offers **Fix with assistant** (not on a phone), **Resume** for a paused Space, and **Show N affected spaces**, each space linking to its Memory space with **Resume** and **Run now** (or **Re-enable & run** after a permanent fault).
 
-The list follows the persisted scope in the sidebar's project row; **All projects** broadens it to the whole instance.
+The list follows the selected project; **All projects** broadens it to the whole instance.
 
 ## Reading the list
 

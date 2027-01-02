@@ -6,6 +6,8 @@ import { COUNT_CIRCLE_FILL } from "@/lib/count-circle-tone";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { INBOX_BADGE_FILL, type InboxBadge } from "@/components/inbox-unified/inbox-badge";
 import { useInboxSourcesOptional } from "@/components/inbox-unified/inbox-sources-context";
+import { useCornerInbox } from "@/components/shell/corner-page-slot";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { activeNavRoute, navPathMatches, type NavNode } from "./nav-tree";
 
 /**
@@ -122,7 +124,10 @@ export default function NavMenu({
   const activeRoute = activeNavRoute(tree, pathname);
   const column = shape === "row";
   const iconStroke = column ? COLUMN_ICON_STROKE : 2;
-  const inboxBadge = useInboxSourcesOptional()?.badge ?? null;
+  const inboxSources = useInboxSourcesOptional();
+  const inboxBadge = inboxSources?.badge ?? null;
+  const cornerInbox = useCornerInbox();
+  const isMobile = useIsMobile();
   return (
     <>
       {tree.map((node) => {
@@ -251,6 +256,8 @@ export default function NavMenu({
           );
         }
 
+        const shakeInboxIcon = column && !isMobile && !cornerInbox && node.badge === "inboxNeedsYou" && Boolean(inboxSources?.flash);
+        const rowIcon = <node.icon className={iconClasses} strokeWidth={iconStroke} aria-hidden="true" />;
         const rowLink = (
           <NavLink
             to={destination ?? "/"}
@@ -274,7 +281,7 @@ export default function NavMenu({
             onClick={(event) => onNavigate(event, node, destination ?? "/")}
             className={rowClasses}
           >
-            <node.icon className={iconClasses} strokeWidth={iconStroke} aria-hidden="true" />
+            {shakeInboxIcon ? <span key={inboxSources?.flashKey ?? 0} className="inline-flex shrink-0 alert-bell-icon-flash">{rowIcon}</span> : rowIcon}
             <span className="flex-1 min-w-0 truncate">
               {node.label}
               {renderLabelSuffix?.(node, active)}

@@ -1,6 +1,7 @@
 import { emitAgentEvent, QUEUED_LIFECYCLE_PHASE } from "../../infra/agent-events.js";
 import type { LaneQueuedInfo } from "../../process/command-queue.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { resolveSessionLane } from "./lanes.js";
 
 /**
  * Runs waiting in a command lane before they start.
@@ -98,6 +99,16 @@ export function readQueuedRun(runId: string): QueuedRunState | undefined {
     activeCount: now?.activeCount ?? record.activeCount,
     queuedAt: record.queuedAt,
   };
+}
+
+/** Whether `runId` is still waiting in `sessionKey`'s own lane queue (not preparing or on a global lane). */
+export function isRunQueuedInSessionLane(runId: string, sessionKey: string): boolean {
+  const record = QUEUED_RUNS.get(runId);
+  const cleaned = sessionKey.trim();
+  if (!record || !cleaned) {
+    return false;
+  }
+  return record.lane === resolveSessionLane(cleaned) && record.current() !== undefined;
 }
 
 /** Is a run for this session waiting in a lane? Matched by session key or by session id. */

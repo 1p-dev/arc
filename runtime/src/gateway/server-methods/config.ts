@@ -71,6 +71,11 @@ import {
   changedOperatorOnlySignedRequestPaths,
   SIGNED_REQUESTS_AGENT_WRITE_REFUSAL,
 } from "../../signed-requests/agent-write-guard.js";
+import {
+  changedOperatorOnlyUpdatePaths,
+  notifyUpdatesConfigChanged,
+  UPDATE_AGENT_WRITE_REFUSAL,
+} from "../../updates/config-write-guard.js";
 import { liveTranscriptionRefusals } from "../../voice/voice-models.js";
 import { buildGatewayReloadPlan } from "../config-reload-plan.js";
 import { diffConfigPaths } from "../config-reload.js";
@@ -89,7 +94,7 @@ import {
   validateConfigSetParams,
 } from "../protocol/index.js";
 import { restoreSwappedSettings } from "../settings-swap-notice.js";
-import { isAgentConfigWriter, isOperatorCaller } from "./agent-config-writer.js";
+import { isAgentConfigWriter, isDirectOperatorCaller, isOperatorCaller } from "./agent-config-writer.js";
 import { resolveBaseHashParam } from "./base-hash.js";
 import { describeConfigWrite, readWrittenConfigHash } from "./config-write-changes.js";
 import { parseRestartRequestParams } from "./restart-request.js";
@@ -414,6 +419,32 @@ function requireOperatorMovesCronStore(params: {
     errorShape(
       ErrorCodes.INVALID_REQUEST,
       `${params.methodName} refused: ${CRON_STORE_MOVE_REFUSAL} (${CRON_STORE_PATH}).`,
+    ),
+  );
+  return false;
+}
+
+/** Update preferences (`update.*`) are the owner's alone to choose (`updates/config-write-guard.ts`). */
+function requireOperatorChangesUpdatePolicy(params: {
+  client: GatewayClient | null | undefined;
+  methodName: string;
+  currentSource: PlayerOneConfig;
+  next: PlayerOneConfig;
+  respond: RespondFn;
+}): boolean {
+  if (isDirectOperatorCaller(params.client)) {
+    return true;
+  }
+  const changed = changedOperatorOnlyUpdatePaths(params.currentSource, params.next);
+  if (changed.length === 0) {
+    return true;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      `${params.methodName} refused: ${UPDATE_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
     ),
   );
   return false;
@@ -758,6 +789,13 @@ export const configHandlers: GatewayRequestHandlers = {
         currentSource: snapshot.config,
         next: parsed.config,
         respond,
+      }) ||
+      !requireOperatorChangesUpdatePolicy({
+        client,
+        methodName: "config.set",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
       })
     ) {
       return;
@@ -775,6 +813,9 @@ export const configHandlers: GatewayRequestHandlers = {
       }))
     ) {
       return;
+    }
+    if (changedOperatorOnlyUpdatePaths(snapshot.config, parsed.config).length > 0) {
+      notifyUpdatesConfigChanged();
     }
     await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, parsed.config);
     respond(
@@ -902,6 +943,13 @@ export const configHandlers: GatewayRequestHandlers = {
         currentSource: snapshot.config,
         next: validated.config,
         respond,
+      }) ||
+      !requireOperatorChangesUpdatePolicy({
+        client,
+        methodName: "config.patch",
+        currentSource: snapshot.config,
+        next: validated.config,
+        respond,
       })
     ) {
       return;
@@ -964,6 +1012,9 @@ export const configHandlers: GatewayRequestHandlers = {
         return;
       }
       await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, validated.config);
+      if (changedOperatorOnlyUpdatePaths(snapshot.config, validated.config).length > 0) {
+        notifyUpdatesConfigChanged();
+      }
       flushModelProviderCaches();
       const hotHash = await readWrittenConfigHash();
       // Tell connected UIs to refetch model/provider state. A restart used to
@@ -1003,6 +1054,9 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, validated.config);
+    if (changedOperatorOnlyUpdatePaths(snapshot.config, validated.config).length > 0) {
+      notifyUpdatesConfigChanged();
+    }
 
     const patchHash = await readWrittenConfigHash();
     const { sessionKey, note, restartDelayMs, deliveryContext, threadId } = resolveConfigRestartRequest(params);
@@ -1116,6 +1170,13 @@ export const configHandlers: GatewayRequestHandlers = {
         currentSource: snapshot.config,
         next: parsed.config,
         respond,
+      }) ||
+      !requireOperatorChangesUpdatePolicy({
+        client,
+        methodName: "config.apply",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
       })
     ) {
       return;
@@ -1140,6 +1201,9 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, parsed.config);
+    if (changedOperatorOnlyUpdatePaths(snapshot.config, parsed.config).length > 0) {
+      notifyUpdatesConfigChanged();
+    }
 
     const applyHash = await readWrittenConfigHash();
     const { sessionKey, note, restartDelayMs, deliveryContext, threadId } = resolveConfigRestartRequest(params);

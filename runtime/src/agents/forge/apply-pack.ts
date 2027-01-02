@@ -2,6 +2,7 @@ import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { agentPictureDigest } from "../../flowdown/runtime/agent-card-names.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
+import { everyPieceMatches } from "../../media/base64.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { copyPinnedTree } from "../../workspaces/pinned-copy.js";
 import { withPinnedFolder } from "../../workspaces/pinned-tree.js";
@@ -70,6 +71,22 @@ export async function listPackSkillSlugs(packSkillsDir: string | undefined): Pro
     }
   }
   return slugs;
+}
+
+/** The bytes of a `data:<type>;base64,<data>` text (checked in pieces: one pattern can overflow the stack), or null. */
+export function decodePackAvatarDataUrl(dataUrl: string): Buffer | null {
+  const semicolon = dataUrl.indexOf(";");
+  if (!dataUrl.startsWith("data:") || semicolon <= "data:".length) {
+    return null;
+  }
+  if (!dataUrl.startsWith(";base64,", semicolon)) {
+    return null;
+  }
+  const body = dataUrl.slice(semicolon + ";base64,".length);
+  if (!everyPieceMatches(body, /^[^\n\r\u2028\u2029]+$/)) {
+    return null;
+  }
+  return Buffer.from(body, "base64");
 }
 
 export interface ApplyPackResult {
@@ -381,9 +398,8 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
   //    not decode leaves the fallback in place.
   if (draft.avatarDataUrl) {
     try {
-      const match = /^data:([^;]+);base64,(.+)$/.exec(draft.avatarDataUrl);
-      if (match) {
-        const source = Buffer.from(match[2], "base64");
+      const source = decodePackAvatarDataUrl(draft.avatarDataUrl);
+      if (source) {
         const image = await normaliseAvatarImage(source);
         const placed = image.ok
           ? await setAgentCardPicture({

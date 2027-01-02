@@ -1,14 +1,19 @@
 import { createRemoteJWKSet } from "jose";
 import * as oidc from "openid-client";
+import { getVaultManagedOidcClientSecretRevision } from "../canon/platform-oidc-custody-state.js";
 import type { PlatformRefreshOutcome, PlatformSessionTokens } from "../infra/platform-sessions.js";
 import { logInfo, logWarn } from "../logger.js";
+import { readManagedOidcClientSecret } from "../vault/platform-sign-in-custody.js";
+import { getVaultUnlockEpoch } from "../vault/unlock-listeners.js";
 import { verifyPlatformToken, type PlatformTokenVerdict } from "./platform-token.js";
 import {
   PLAYER_ONE_OIDC_CLIENT_ID_ENV,
+  PLAYER_ONE_OIDC_CLIENT_SECRET_ENV,
   PLAYER_ONE_OIDC_ISSUER_ENV,
   findRefusedPlayerOneOidcRedirectUri,
   playerOneOidcLoginUrl,
   resolvePlayerOneOidcConfig,
+  resolvePlayerOneOidcConfigWithVault,
   type PlayerOneOidcConfig,
   type PlayerOnePlatformClaims,
 } from "./player-one-auth-service.js";
@@ -147,6 +152,10 @@ export type PlayerOneOidcClientOptions = {
   /** First retry delay after a failed discovery; doubles up to `maxRetryDelayMs`. */
   retryDelayMs?: number;
   maxRetryDelayMs?: number;
+  /** Optional lazy secret resolver used instead of a static `config.clientSecret` when Vault holds the secret. */
+  resolveClientSecret?: () => Promise<string | null>;
+  /** Monotonic in-memory revision counter bumped whenever the Vault-managed secret changes. */
+  getSecretRevision?: () => number;
 };
 
 const DEFAULT_REQUEST_TIMEOUT_SECONDS = 10;
@@ -272,6 +281,8 @@ export function createPlayerOneOidcClient(
   }
 
   let configuration: oidc.Configuration | null = null;
+  let configuredRevision: number | null = null;
+  let lastVaultUnlockEpoch = getVaultUnlockEpoch();
   let discoveryInFlight: Promise<oidc.Configuration> | null = null;
   let discoveryFailures = 0;
   let nextDiscoveryAtMs = 0;
@@ -282,9 +293,33 @@ export function createPlayerOneOidcClient(
   /** The issuer's keys for instance tokens, made once from the discovered `jwks_uri`; `jose` caches and refreshes them. */
   let platformTokenKeys: ReturnType<typeof createRemoteJWKSet> | null = null;
 
+  const currentSecretRevision = (): number | null => (options.getSecretRevision ? options.getSecretRevision() : null);
+
+  const invalidateConfigurationOnClientAuthError = (error: unknown): void => {
+    if (!options.resolveClientSecret) {
+      return;
+    }
+    if (
+      (error instanceof oidc.ResponseBodyError && (error.error === "invalid_client" || error.status === 401)) ||
+      (error instanceof oidc.WWWAuthenticateChallengeError && error.response.status === 401)
+    ) {
+      configuration = null;
+      configuredRevision = null;
+      discoveryFailures = 0;
+      nextDiscoveryAtMs = 0;
+    }
+  };
+
   const runDiscovery = async (): Promise<oidc.Configuration> => {
+    const revisionAtStart = currentSecretRevision();
     try {
-      const discovered = await oidc.discovery(issuerUrl, config.clientId, config.clientSecret, undefined, {
+      const clientSecret = // secret-scan-ok: runtime credential resolved from vault or config
+        options.resolveClientSecret ? await options.resolveClientSecret() : config.clientSecret;
+      const trimmedSecret = clientSecret?.trim(); // secret-scan-ok: trims resolved runtime credential
+      if (!trimmedSecret) {
+        throw new Error("OIDC client secret is unavailable");
+      }
+      const discovered = await oidc.discovery(issuerUrl, config.clientId, trimmedSecret, undefined, {
         timeout: requestTimeoutSeconds,
         // A plain-http issuer is a development auth server on this machine;
         // the library refuses it otherwise, and so does a production issuer
@@ -292,6 +327,7 @@ export function createPlayerOneOidcClient(
         execute: issuerUrl.protocol === "http:" ? [oidc.allowInsecureRequests] : [],
       });
       configuration = discovered;
+      configuredRevision = revisionAtStart;
       discoveryFailures = 0;
       lastDiscoveryError = null;
       if (outageLogged) {
@@ -318,11 +354,26 @@ export function createPlayerOneOidcClient(
   /**
    * The discovered configuration, running discovery now when it is due. Inside
    * the backoff window the last failure is answered at once, so a login page
-   * polling `gateway-status` does not hammer a server that is down.
+   * polling `gateway-status` does not hammer a server that is down. Live Vault
+   * secret rotation is detected via the in-memory revision counter so cached
+   * status probes never touch Vault or write audit rows.
    */
   const ensureConfiguration = async (): Promise<oidc.Configuration> => {
+    const currentUnlockEpoch = getVaultUnlockEpoch();
+    if (currentUnlockEpoch !== lastVaultUnlockEpoch) {
+      lastVaultUnlockEpoch = currentUnlockEpoch;
+      discoveryFailures = 0;
+      nextDiscoveryAtMs = 0;
+    }
+    const revision = currentSecretRevision();
     if (configuration) {
-      return configuration;
+      if (revision === null || revision === configuredRevision) {
+        return configuration;
+      }
+      configuration = null;
+      configuredRevision = null;
+      discoveryFailures = 0;
+      nextDiscoveryAtMs = 0;
     }
     if (discoveryInFlight) {
       return await discoveryInFlight;
@@ -386,6 +437,7 @@ export function createPlayerOneOidcClient(
           idTokenExpected: true,
         });
       } catch (error) {
+        invalidateConfigurationOnClientAuthError(error);
         const code = error instanceof oidc.ResponseBodyError ? error.error : "exchange_failed";
         throw new PlayerOneOidcError(code, `code exchange failed: ${describePlayerOneOidcError(error)}`, {
           cause: error,
@@ -427,6 +479,7 @@ export function createPlayerOneOidcClient(
           },
         };
       } catch (error) {
+        invalidateConfigurationOnClientAuthError(error);
         if (error instanceof oidc.ResponseBodyError && REFUSAL_CODES.has(error.error)) {
           return { ok: false, refused: true, code: error.error };
         }
@@ -487,6 +540,22 @@ export function createPlayerOneOidcClient(
   };
 }
 
+function logPartlyConfiguredOidcWarning(env: NodeJS.ProcessEnv): void {
+  if (env[PLAYER_ONE_OIDC_ISSUER_ENV]?.trim() || env[PLAYER_ONE_OIDC_CLIENT_ID_ENV]?.trim()) {
+    // The refused entry is named: it is operator configuration, not a secret,
+    // and without it a torn list reads as the same warning as a missing
+    // secret. One bounded line of it, as with anything else logged here.
+    const refused = findRefusedPlayerOneOidcRedirectUri(env);
+    const refusedEntry =
+      refused === null
+        ? ""
+        : `; the entry ${JSON.stringify(oneLogLine(refused))} in PLAYER_ONE_OIDC_REDIRECT_URI is not one (the list splits on commas, so a comma inside a redirect URI is written %2C)`;
+    logWarn(
+      `player-one-oidc: sign in with Player One is partly configured and stays off: it needs the issuer, the client id, the client secret and a public origin (PLAYER_ONE_GATEWAY_PUBLIC_URL or PLAYER_ONE_PUBLIC_URL, never the listen URL or a bind address such as 0.0.0.0) or an explicit redirect URI list (PLAYER_ONE_OIDC_REDIRECT_URI, separated by commas or whitespace, every entry an http(s) URL a browser can reach, with no query or fragment)${refusedEntry}`,
+    );
+  }
+}
+
 /**
  * The client for this process, or null when the environment does not
  * configure sign-in with Player One. A half-set configuration (an issuer or a
@@ -502,18 +571,48 @@ export function createPlayerOneOidcClientFromEnv(
   if (config) {
     return createPlayerOneOidcClient(config, options);
   }
-  if (env[PLAYER_ONE_OIDC_ISSUER_ENV]?.trim() || env[PLAYER_ONE_OIDC_CLIENT_ID_ENV]?.trim()) {
-    // The refused entry is named: it is operator configuration, not a secret,
-    // and without it a torn list reads as the same warning as a missing
-    // secret. One bounded line of it, as with anything else logged here.
-    const refused = findRefusedPlayerOneOidcRedirectUri(env);
-    const refusedEntry =
-      refused === null
-        ? ""
-        : `; the entry ${JSON.stringify(oneLogLine(refused))} in PLAYER_ONE_OIDC_REDIRECT_URI is not one (the list splits on commas, so a comma inside a redirect URI is written %2C)`;
-    logWarn(
-      `player-one-oidc: sign in with Player One is partly configured and stays off: it needs the issuer, the client id, the client secret and a public origin (PLAYER_ONE_GATEWAY_PUBLIC_URL or PLAYER_ONE_PUBLIC_URL, never the listen URL or a bind address such as 0.0.0.0) or an explicit redirect URI list (PLAYER_ONE_OIDC_REDIRECT_URI, separated by commas or whitespace, every entry an http(s) URL a browser can reach, with no query or fragment)${refusedEntry}`,
-    );
+  logPartlyConfiguredOidcWarning(env);
+  return null;
+}
+
+/**
+ * The client for this process, resolving the client secret from Vault custody
+ * (or the environment when Vault sync was deferred).
+ */
+export async function createPlayerOneOidcClientFromVault(
+  env: NodeJS.ProcessEnv = process.env,
+  options?: PlayerOneOidcClientOptions & { useVault?: boolean; readClientSecret?: () => Promise<string | null> },
+): Promise<PlayerOneOidcClient | null> {
+  const config = await resolvePlayerOneOidcConfigWithVault(env, {
+    useVault: options?.useVault,
+    readClientSecret: options?.readClientSecret, // secret-scan-ok: resolver callback
+  });
+  if (config) {
+    const readVaultSecret = // secret-scan-ok: resolver callback
+      options?.readClientSecret ??
+      (() => readManagedOidcClientSecret(undefined, { issuer: config.issuer, clientId: config.clientId }));
+    const useVault = options?.useVault ?? env === process.env;
+    if (useVault) {
+      const resolveClientSecret = // secret-scan-ok: resolver callback
+        options?.resolveClientSecret ??
+        (async () => {
+          const fromEnv = env[PLAYER_ONE_OIDC_CLIENT_SECRET_ENV]?.trim(); // secret-scan-ok: env fallback while vault sync is deferred
+          if (fromEnv) {
+            return fromEnv;
+          }
+          return await readVaultSecret();
+        });
+      return createPlayerOneOidcClient(
+        { ...config, clientSecret: "" }, // secret-scan-ok: secret stays in vault or env until discovery resolves it
+        {
+          ...options,
+          resolveClientSecret,
+          getSecretRevision: options?.getSecretRevision ?? getVaultManagedOidcClientSecretRevision,
+        },
+      );
+    }
+    return createPlayerOneOidcClient(config, options);
   }
+  logPartlyConfiguredOidcWarning(env);
   return null;
 }

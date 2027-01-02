@@ -6615,7 +6615,7 @@
         "auth"
       ],
       "label": "Reserved Account",
-      "help": "Auth profile ID kept back under the \"reserve\" strategy for managers' sessions and the operator's chats, while the other accounts have room.",
+      "help": "Auth profile ID kept back under the \"reserve\" strategy for managers' sessions, while the other accounts have room.",
       "hasChildren": false
     },
     {
@@ -6645,7 +6645,7 @@
         "auth"
       ],
       "label": "Account Placement Strategy",
-      "help": "Placement strategy: \"spread\" (default) takes the account with the most room left in its 5-hour window, weighted by its plan; \"fill\" takes the first account in the order; \"reserve\" is spread, keeping the account named in auth.placement.reserve for managers and the operator's chats while the others have room.",
+      "help": "Placement strategy: \"spread\" (default) takes the account with the most room left in its 5-hour window, weighted by its plan; \"fill\" takes the first account in the order; \"reserve\" is spread, keeping the account named in auth.placement.reserve for managers' sessions while the others have room.",
       "hasChildren": false
     },
     {
@@ -63994,8 +63994,22 @@
         "advanced"
       ],
       "label": "Updates",
-      "help": "Update-channel and startup-check behavior for keeping Arc runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
+      "help": "Controls owner preferences for checking the signed updates.1p.dev/latest.json feed for new Arc versions and model lists. By default, model lists update automatically unless turned off by PLAYER_ONE_MODEL_CATALOGUE_REFRESH=off, while new Arc versions and notices wait until the owner chooses.",
       "hasChildren": true
+    },
+    {
+      "path": "update.arc",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Arc Version Updates",
+      "help": "How a self-hosted installation handles new signed Arc releases: \"notify\" tells the owner before upgrading, \"off\" disables Arc version checks, and \"auto\" uses the host updater helper when installed (degrading safely to \"notify\" without it). Unset until the owner chooses.",
+      "hasChildren": false
     },
     {
       "path": "update.auto",
@@ -64089,6 +64103,34 @@
       ],
       "label": "Update Check on Start",
       "help": "Has no effect: Arc updates by image tag, and asks the npm registry for no versions, at start or in status (NPM_REGISTRY_CHECK_DISABLED in infra/npm-registry-check.ts).",
+      "hasChildren": false
+    },
+    {
+      "path": "update.choiceSetAt",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Update Choice Recorded At",
+      "help": "ISO-8601 timestamp recorded when the owner first saved their update choices in Admin > Installation > Runtime > Updates. Absent until the owner explicitly chooses.",
+      "hasChildren": false
+    },
+    {
+      "path": "update.models",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "models"
+      ],
+      "label": "Model List Updates",
+      "help": "How a self-hosted installation handles new signed model lists: \"auto\" (default) updates automatically without restarting, \"notify\" asks the owner to review before applying, and \"off\" disables automatic model list checks. Unset until the owner chooses.",
       "hasChildren": false
     },
     {

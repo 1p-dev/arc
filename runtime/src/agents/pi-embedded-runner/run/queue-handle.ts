@@ -1,5 +1,6 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
 import { withTimeout } from "../../../infra/timeout.js";
+import { getRawSessionAppendMessage } from "../../session-tool-result-guard.js";
 import {
   createEmbeddedRunSourceId,
   type EmbeddedPiQueueHandle,
@@ -137,6 +138,14 @@ export function createEmbeddedRunQueueHandle(params: {
     ...(params.closedToSteering ? { closedToSteering: params.closedToSteering } : {}),
     ...(params.ownerTurn ? { ownerTurn: true } : {}),
     ...(params.ownerBySessionStamp ? { ownerBySessionStamp: true } : {}),
+    ...(session?.sessionManager
+      ? {
+          passiveTranscriptWriter: {
+            sessionManager: session.sessionManager,
+            rawAppendMessage: getRawSessionAppendMessage(session.sessionManager),
+          },
+        }
+      : {}),
   };
 }
 

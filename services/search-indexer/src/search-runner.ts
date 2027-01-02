@@ -41,6 +41,7 @@ type Job = {
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
   deadlineAt: number;
+  fallback?: string;
 };
 
 type Slot = {
@@ -51,7 +52,9 @@ type Slot = {
   bootTimer: NodeJS.Timeout | null;
 };
 
-type Message = { ready: true } | { id: number; ok: true; body: string } | { id: number; ok: false; error: string };
+type Message =
+  | { ready: true } | { id: number; fallback: string }
+  | { id: number; ok: true; body: string } | { id: number; ok: false; error: string };
 
 const DEFAULT_BOOT_TIMEOUT_MS = 10_000;
 const BOOT_BACKOFF_FIRST_MS = 200;
@@ -247,6 +250,12 @@ export class SearchRunner {
         this.pump();
         return;
       }
+      if ("fallback" in message) {
+        if (slot.job && slot.job.id === message.id) {
+          slot.job.fallback = message.fallback;
+        }
+        return;
+      }
       if (!slot.job || slot.job.id !== message.id) {
         return;
       }
@@ -295,6 +304,14 @@ export class SearchRunner {
 
   private expire(job: Job): void {
     const { timeoutMs } = this.options;
+    const slot = this.slots.find((s) => s.job === job);
+    if (slot && job.fallback !== undefined) {
+      console.warn(`[search] second pass ran past ${timeoutMs}ms; keeping first-pass hits`);
+      this.discard(slot);
+      this.settle(job, undefined, job.fallback);
+      this.pump();
+      return;
+    }
     this.end(job, {
       waiting: new SearchTimeoutError(`waited ${timeoutMs}ms for a search process`),
       running: new SearchTimeoutError(`search ran past ${timeoutMs}ms; its process was killed`),

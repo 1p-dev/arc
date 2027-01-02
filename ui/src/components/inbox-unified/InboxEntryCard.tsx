@@ -7,12 +7,12 @@
  * thread's content before any reply, then in Thread's `leading` slot), so it can sit in the full-width page and panel
  * today, or a right-hand pane later.
  */
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Clock, Info, Minus, MoreHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { InboxPriorityMarker } from "@/components/operator/InboxPriorityMarker";
-import { ReplyText } from "@/components/assistant-ui/thread/smart-text";
+import { NoticeBodyText, ReplyText } from "@/components/assistant-ui/thread/smart-text";
 import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 import { LabelledDivider } from "@/components/chat-settings/LabelledDivider";
 import { PictureFrameContext } from "@/components/assistant-ui/thread/contexts";
@@ -21,13 +21,14 @@ import { CHOICE_LABEL_CHARS } from "@/lib/question-choices";
 import type { EntryCard } from "@/lib/inbox/inbox-entry-thread";
 import type { HistoryOutcomeKind } from "@/lib/inbox/inbox-model";
 import { cn } from "@/lib/utils";
+import { keepInPlace } from "@/lib/keep-in-place";
 import { ENTRY_BODY_PICTURES } from "./inbox-pictures";
 import { InboxSenderMark, type InboxAvatar } from "./InboxParts";
 
 export type InboxEntryCardWho = { name: string; avatar?: InboxAvatar; project: string };
 
 export type InboxEntryCardMarks = {
-  /** "Due 22:46", or nothing. */
+  /** "Due 22:46", "Was due 22:46", or nothing. */
   due?: string;
   urgency?: string;
   priority?: string;
@@ -192,6 +193,7 @@ function outcomeParts(outcome: { label: string; summary?: string }): { lead: str
   const label = outcome.label.trim();
   const summary = outcome.summary?.trim() ?? "";
   if (!summary) return { lead: label };
+  if (label && summary.toLowerCase() === label.toLowerCase()) return { lead: summary };
   if (label && summary.toLowerCase().startsWith(`${label.toLowerCase()} `)) {
     const dot = summary.indexOf(" · ");
     if (dot >= 0) return { lead: summary.slice(0, dot), rest: summary.slice(dot + 3) };
@@ -245,6 +247,13 @@ export function InboxEntryCard({
   align = "center",
 }: InboxEntryCardProps) {
   const [showEarlier, setShowEarlier] = useState(false);
+  const earlierRowRef = useRef<HTMLParagraphElement>(null);
+  const earlierTopBefore = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const before = earlierTopBefore.current;
+    earlierTopBefore.current = null;
+    if (before !== null && earlierRowRef.current) keepInPlace(earlierRowRef.current, before);
+  }, [showEarlier]);
   const busy = decide?.busy === true;
   return (
     <PictureFrameContext.Provider value={ENTRY_BODY_PICTURES}>
@@ -300,7 +309,7 @@ export function InboxEntryCard({
       {card.oneLiner ? <p className="mt-1 text-sm text-muted-foreground">{card.oneLiner}</p> : null}
       {card.description ? (
         <div data-testid="inbox-entry-description" className="mt-3">
-          <ReplyText text={card.description} />
+          {card.untrustedDescription ? <NoticeBodyText text={card.description} /> : <ReplyText text={card.description} />}
         </div>
       ) : null}
       {card.body.markdown ? (
@@ -314,7 +323,7 @@ export function InboxEntryCard({
         </div>
       ))}
 
-      <p className="mt-3 text-xs text-muted-foreground">
+      <p ref={earlierRowRef} className="mt-3 text-xs text-muted-foreground">
         {times.asked}
         {card.updated ? (
           <>
@@ -327,7 +336,10 @@ export function InboxEntryCard({
               type="button"
               aria-expanded={showEarlier}
               className="underline decoration-[hsl(var(--divider))] underline-offset-2 hover:text-foreground"
-              onClick={() => setShowEarlier((open) => !open)}
+              onClick={() => {
+                earlierTopBefore.current = earlierRowRef.current?.getBoundingClientRect().top ?? null;
+                setShowEarlier((open) => !open);
+              }}
             >
               {showEarlier ? "Hide the earlier version" : "See the earlier version"}
             </button>
@@ -355,8 +367,11 @@ export function InboxEntryCard({
                 </p>
               );
             })()
-          ) : decide ? (
-            <Choices card={card} decide={decide} compact={compact} />
+          ) : null}
+          {decide && (!outcome || decide.single) ? (
+            <div className={outcome ? "mt-3" : undefined}>
+              <Choices card={card} decide={decide} compact={compact} />
+            </div>
           ) : null}
           {decide?.error ? (
             <p role="alert" className="mt-1.5 text-xs text-destructive">

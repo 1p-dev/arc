@@ -1,8 +1,10 @@
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { ProjectsChangedEvent } from "./types.js";
 export type { ProjectsChangedEvent } from "./types.js";
 
 type Listener = (event: ProjectsChangedEvent) => void;
-const listeners = new Set<Listener>();
+const LISTENERS_KEY = Symbol.for("player-one.projects.changedListeners");
+const listeners = resolveGlobalSingleton(LISTENERS_KEY, () => new Set<Listener>());
 
 export function onProjectsChanged(listener: Listener): () => void {
   listeners.add(listener);

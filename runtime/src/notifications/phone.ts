@@ -12,7 +12,9 @@
  * - `canUpdate`: false
  * - `navigation`: tap opens the item (`/inbox/<itemId>` via `webPath`) or chat; does not open a fresh chat
  * - `testable`: true
- * - `canDeliverNow()`: true iff at least one phone is registered right now
+ * - `canDeliverNow()`: true iff at least one phone is registered right now, or one is registered only for calls
+ *   (`hasCallPhone`: notifications off). The router reads it before it knows the item, so an ordinary notice reaches
+ *   `deliver` too and is turned away there, marked `notForThisChannel`, so that the route goes on without a failure
  *
  * `deliver` only queues onto `PushService`'s outbox and returns immediately.
  *
@@ -41,6 +43,8 @@ export const PHONE_NOTIFICATION_CHANNEL_ID = "push";
 export type PhoneNotificationPort = {
   /** Whether a phone is registered right now, read without waiting. */
   hasPhone: () => boolean;
+  /** Whether a phone is registered for calls only (its app keeps a call key), read without waiting. Left out: none. */
+  hasCallPhone?: () => boolean;
   /** Queue the notification. Returns false when no phone was registered to take it. */
   notify: (input: NotificationDeliveryInput) => Promise<boolean>;
   /**
@@ -107,7 +111,9 @@ export function createPhoneNotificationChannel(port: PhoneNotificationPort): Not
       return PHONE_CAPABILITIES;
     },
     canDeliverNow() {
-      return port.hasPhone() ? { ok: true } : { ok: false, reason: "no_phone_registered" };
+      return port.hasPhone() || port.hasCallPhone?.() === true
+        ? { ok: true }
+        : { ok: false, reason: "no_phone_registered" };
     },
     async deliver(input: NotificationDeliveryInput): Promise<NotificationDeliveryResult> {
       const ring = port.ring ? shouldRingPhone(input) : null;
@@ -117,10 +123,17 @@ export function createPhoneNotificationChannel(port: PhoneNotificationPort): Not
         rang = await port.ring(ring).catch(() => ({ rung: 0, phones: 0 }));
       }
       const queued = await port.notify(input);
-      if (rang && rang !== "no-phone" && rang.rung === 0) {
+      const rung = rang && rang !== "no-phone" ? rang.rung : undefined;
+      if (rung === 0) {
         return { ok: false, error: "call_not_rung" };
       }
-      return queued ? { ok: true } : { ok: false, error: "no_phone_registered" };
+      // A phone that was rung is a delivery even when no ordinary notification could be queued (notifications off).
+      if (queued || rung !== undefined) {
+        return { ok: true };
+      }
+      // Nothing rang and no phone takes ordinary notifications: not a failure of the phone, an item not for it.
+      const notForThisChannel = !ring && !port.hasPhone();
+      return { ok: false, error: "no_phone_registered", ...(notForThisChannel ? { notForThisChannel } : {}) };
     },
   };
 }

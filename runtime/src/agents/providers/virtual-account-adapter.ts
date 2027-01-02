@@ -96,6 +96,8 @@ export type VirtualAccountSnapshot = {
   nextRetryAt?: number;
   /** Adapter-reported per-model cooldown horizons observed during listing. */
   modelCooldowns?: Record<string, { until: number; reason: string }>;
+  /** True when this account's model list failed to load on this read (keep the prior stored list). */
+  modelListUnreadable?: boolean;
 };
 
 /** What one successful read of the router's account list held, usable by Arc or not. */

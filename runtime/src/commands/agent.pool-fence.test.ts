@@ -269,9 +269,9 @@ describe("agentCommand account-walk pool fence", () => {
     const REFUSED = [
       [
         "ignored",
-        "anthropic/claude-sonnet-5-5",
+        "anthropic/claude-sonnet-5-6",
         "model_ignored",
-        () => void setModelIgnored("anthropic/claude-sonnet-5-5", true),
+        () => void setModelIgnored("anthropic/claude-sonnet-5-6", true),
       ],
       [
         "on a provider that is switched off",

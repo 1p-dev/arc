@@ -199,3 +199,27 @@ describe("chatAccountBilling", () => {
     expect(JSON.stringify(rows)).not.toContain(":key");
   });
 });
+
+describe("a key that a vendor and its coding plan share", () => {
+  const PER_USE = { provider: "volcengine", model: "doubao-per-use" };
+  const IN_PLAN = { provider: "volcengine-plan", model: "doubao-seed-2.1-pro" };
+
+  it.each(["volcengine", "volcengine-plan"])("bills by the model the chat is on, stored under %s", (storedAs) => {
+    storeDir = fs.mkdtempSync(path.join(os.tmpdir(), "chat-served-billing-"));
+    const storePath = path.join(storeDir, "auth-profiles.json");
+    const account = `${storedAs}:default`;
+    fs.writeFileSync(
+      storePath,
+      JSON.stringify({
+        version: 1,
+        profiles: { [account]: { type: "api_key", provider: storedAs, key: "sk-test" } }, // secret-scan-ok -- fake test key
+      }),
+    );
+    vi.mocked(resolveAuthStorePathForDisplay).mockReturnValue(storePath);
+    const billing = (ref: Ref) =>
+      chatAccountBilling(row({ next: account, pin: ref, last: { ...ref, account } }), everyoneUsable);
+    // The catalogue holds no billing for the vendor itself, so its row speaks for the one model, as a custom connection's.
+    expect(billing(PER_USE)).toEqual([{ ...PER_USE, billing: "pay_per_use" }]);
+    expect(billing(IN_PLAN)).toEqual([{ provider: "volcengine-plan", billing: "in_your_plan" }]);
+  });
+});

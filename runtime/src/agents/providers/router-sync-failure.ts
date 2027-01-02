@@ -17,6 +17,7 @@ export const ROUTER_SYNC_FAILURES = [
   "unreachable",
   "client_key_refused",
   "client_key_missing",
+  "models_unreadable",
 ] as const;
 /**
  * - `no_key`: no management key is linked, so accounts are not listed (chat through the client key still works).
@@ -28,6 +29,8 @@ export const ROUTER_SYNC_FAILURES = [
  *   listed even when the management key still reads accounts.
  * - `client_key_missing`: `/v1/models` answered 401/403 to a request that carried no client key, so models could not
  *   be listed.
+ * - `models_unreadable`: account list loaded, but one or more enabled accounts returned a malformed model response
+ *   or every enabled account returned an empty model list; prior model lists are kept for still-enabled accounts.
  */
 export type RouterSyncFailure = (typeof ROUTER_SYNC_FAILURES)[number];
 

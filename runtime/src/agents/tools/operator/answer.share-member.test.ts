@@ -437,6 +437,23 @@ describe("a turn that goes on after a restart", () => {
     expect(await answersJob()).toMatchObject(JOB_WAITS);
   });
 
+  it("takes the answer in a check that runs again under the same id once the operator has typed", async () => {
+    const run = {
+      sessionKey: CHAT,
+      turnStartId: "run-answer:post-compaction-check:1",
+      resumeFailedTurn: true,
+    };
+    const wake: Row[] = [{ turn: "a", wake: true }, { turn: "a" }];
+    carryShareMemberWordsOver({ ...run, sessionFile: transcript(...wake) });
+    turnRuns(run.turnStartId);
+    expect(await answersJob()).toMatchObject(JOB_WAITS);
+    carryShareMemberWordsOver({
+      ...run,
+      sessionFile: transcript(...wake, { turn: "a", operator: "types" }),
+    });
+    expect(await answersJob()).toMatchObject(JOB_ANSWERED);
+  });
+
   it("asks nothing of a turn that goes on from anything else", async () => {
     const file = transcript({ turn: "a" }, { turn: "a", member: "words" });
     expect(await goesOn(file, "timer-callback")).toMatchObject(PASSED_ON);

@@ -703,6 +703,10 @@ async function dispatchStep(
     };
   }
 
+  if (!result.ok && result.notForThisChannel === true && item.kind !== "test" && options?.strictAvailability !== true) {
+    return { ok: false, channelId: step.channelId, deliveries: [], failedChannels: [] };
+  }
+
   if (failedTargets.length > 0) {
     return {
       ok: false,

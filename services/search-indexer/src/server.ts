@@ -347,6 +347,13 @@ export type SearchRequest = {
  * so a slow statement cannot hold the server's own thread.
  */
 export function runSearchQuery(db: Database, request: SearchRequest): string {
+  return runSearchPass(db, request, "auto").body;
+}
+
+export function runSearchPass(
+  db: Database, request: SearchRequest, mode: "auto" | "first" | "or" = "auto",
+  cachedVectorHits?: Array<Record<string, unknown>>,
+) {
   const { query, type, filterParam, sort, limit, offset, membership, workspaceIds } = request;
   const profile = {
     buildMs: 0,
@@ -438,13 +445,21 @@ export function runSearchQuery(db: Database, request: SearchRequest): string {
   const sqlStart = performance.now();
   let rows: Array<Record<string, unknown>>;
   let usedOr = false;
-  if (hasFts) {
+  let needsOr = false;
+  if (hasFts && mode === "or") {
+    const orMatch = buildMatch(true);
+    rows = orMatch ? runFts(orMatch) : [];
+    usedOr = true;
+  } else if (hasFts) {
     rows = runFts(combinedFts);
     // Recall fallback: strict AND on a multi-word query can be too narrow. If it
     // under-fills the page, retry with OR (any term) and use it when it finds more.
-    if (hasQuery && tokenCount > 1 && deduplicateChunkHits(rows.map(formatHit)).length < limit) {
-      const orMatch = buildMatch(true);
-      if (orMatch && orMatch !== combinedFts) {
+    const firstHits = deduplicateChunkHits(rows.map(formatHit)).length;
+    const orMatch = hasQuery && tokenCount > 1 && firstHits < limit ? buildMatch(true) : "";
+    if (orMatch && orMatch !== combinedFts) {
+      if (mode === "first" && firstHits > 0) {
+        needsOr = true;
+      } else {
         const orRows = runFts(orMatch);
         if (orRows.length > rows.length) { rows = orRows; usedOr = true; }
       }
@@ -469,9 +484,9 @@ export function runSearchQuery(db: Database, request: SearchRequest): string {
 
   // Meaning search: the units nearest the query's vector, inside the same filter.
   // The gateway sends the vector only when the operator switched it on.
-  let vectorHits: Array<Record<string, unknown>> | undefined;
+  let vectorHits: Array<Record<string, unknown>> | undefined = cachedVectorHits;
   const vectorRequest = readVectorRequest(request.vector);
-  if (vectorRequest) {
+  if (vectorRequest && vectorHits === undefined) {
     try {
       vectorHits = searchVectors(db, {
         ...vectorRequest,
@@ -509,7 +524,7 @@ export function runSearchQuery(db: Database, request: SearchRequest): string {
     );
   }
 
-  return responseBody;
+  return { body: responseBody, rowCount: rows.length, fallbackBody: needsOr ? JSON.stringify({ ...result, partial: true }) : undefined, vectorHits };
 }
 
 // ---------------------------------------------------------------------------

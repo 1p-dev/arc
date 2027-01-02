@@ -36,7 +36,7 @@ import {
 } from "./instance-process.js";
 import { type InstanceBootMode, type InstanceEnv, createInstanceRoots, writeInstanceConfig } from "./instance-roots.js";
 
-export { tryConnectWithToken, waitForProvisionedAgent } from "./instance-clients.js";
+export { markModelNewsSeen, tryConnectWithToken, waitForProvisionedAgent } from "./instance-clients.js";
 
 export type PlayerOneInstanceOptions = {
   /** Short label; it names the temp home and the device identity files. */

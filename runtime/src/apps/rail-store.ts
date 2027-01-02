@@ -6,15 +6,19 @@
  * refuses the key (`RESERVED_UI_PREFS_KEYS`). Every change reads the stored value again inside that transaction, so two
  * changes at once both hold.
  *
- * Under explicit `v: 2` membership:
- * - An absent `apps.rail` row is a new, empty ribbon (never filled from pre-ribbon project pins or default placements).
- * - A read (`read()`, `full()`, `apps.rail.get`) NEVER writes: legacy `v: 1` completion is computed in memory and
- *   stored only on the next explicit write.
- * - Stored `v: 2` entries show while their target exists, never gated on `is_pinned` or `onMenu` (so full restore
- *   preserves project entries even for older backups that did not carry `is_pinned`).
+ * Under explicit `v: 3` membership with two zones (`apps.rail.zones`):
+ * - The new order lives under `apps.rail.zones` (`{ v: 3, entries }`). Legacy `apps.rail` (`v: 1` / `v: 2`) is read
+ *   only when `apps.rail.zones` is absent and is NEVER written again, so going back a version finds the old ribbon.
+ * - An absent row on both keys is a new ribbon (top: Chats, Inbox; bottom: Dashboard).
+ * - A read (`read()`, `full()`, `apps.rail.get`) NEVER writes: legacy `v: 1` / `v: 2` conversion is computed in memory
+ *   and stored under `apps.rail.zones` only on the next explicit write.
+ * - Once `apps.rail.zones` exists it alone counts, whatever `apps.rail` holds; if `apps.rail.zones` is unreadable,
+ *   reads show the default ribbon, writes refuse, and it never falls back to `apps.rail`.
+ * - Stored `v: 2` / `v: 3` entries show while their target exists, never gated on `is_pinned` or `onMenu` (so full
+ *   restore preserves project entries even for older backups that did not carry `is_pinned`).
  * - No write drops an entry for being gone: entries leave only on an explicit remove, unpin, off-menu, or delete-page
  *   act. Dead or trashed entries and unknown entry kinds stay in storage (filtered for showing only, and live picks
- *   alone count toward `RAIL_PICKS_MAX`). One exception applies at `v: 1 -> v: 2` conversion: projects no longer pinned
+ *   alone count toward `RAIL_PICKS_MAX`). One exception applies at `v: 1 -> v: 3` conversion: projects no longer pinned
  *   and pages off the menu stay off, and unreadable `apps.pages` / `apps.placements` refuse conversion without writing.
  * - Project pin + ribbon and page `onMenu` + ribbon each commit in one SQLite transaction.
  */
@@ -31,6 +35,7 @@ import { emitAppsChanged } from "./events.js";
 import { isBuiltInPageId } from "./pages.js";
 import { areAppPagesPrefsReadable, readAppPages } from "./placements.js";
 import {
+  APP_RAIL_LEGACY_PREFS_KEY,
   APP_RAIL_PREFS_KEY,
   applyRailChange,
   applyRailReplace,
@@ -53,6 +58,7 @@ import {
   type RailInUse,
   type RailRefusal,
   type RailSyncChange,
+  type RailZone,
 } from "./rail.js";
 import type { AppsRefusal, AppsService } from "./service.js";
 import type { AppPage } from "./types.js";
@@ -84,7 +90,7 @@ export type RailChangeOptions = {
 export type AppsRail = {
   /** The stored entries still showing, empty when nothing is stored or it cannot be read. Never writes. */
   read: () => RailEntry[];
-  /** The whole rail in order, but its fixed bottom group. Never writes. */
+  /** The whole movable rail in order (top zone then bottom zone, without fixed entries). Never writes. */
   full: () => RailEntry[];
   change: (change: RailChange, options: RailChangeOptions) => Promise<RailChangeResult>;
 };
@@ -133,24 +139,53 @@ function readInUse(stored: readonly RailEntry[], db: DatabaseSync, pagesOverride
   };
 }
 
-/** Pure read: never mutates `ui_preferences`, even for legacy `v: 1` rows. */
+type EffectiveStoredRail =
+  | { kind: "absent"; raw: undefined }
+  | { kind: "v1" | "v2" | "v3"; entries: RailEntry[]; raw: unknown }
+  | { kind: "unreadable"; raw: unknown };
+
+/**
+ * Reads `apps.rail.zones` first; only when it is absent does it fall back to legacy `apps.rail` (`v: 1` or `v: 2`).
+ * An unreadable `apps.rail.zones` value never falls back to `apps.rail`.
+ */
+function readEffectiveStored(prefs: UiPrefs): EffectiveStoredRail {
+  if (prefs[APP_RAIL_PREFS_KEY] !== undefined) {
+    const raw = prefs[APP_RAIL_PREFS_KEY];
+    const parsed = readStoredRail(raw);
+    if (parsed.kind === "v3") {
+      return { kind: "v3", entries: parsed.entries, raw };
+    }
+    return { kind: "unreadable", raw };
+  }
+  const raw = prefs[APP_RAIL_LEGACY_PREFS_KEY];
+  const parsed = readStoredRail(raw);
+  if (parsed.kind === "absent") {
+    return { kind: "absent", raw: undefined };
+  }
+  if (parsed.kind === "v1" || parsed.kind === "v2") {
+    return { kind: parsed.kind, entries: parsed.entries, raw };
+  }
+  return { kind: "unreadable", raw };
+}
+
+/** Pure read: never mutates `ui_preferences`, even for legacy `v: 1` / `v: 2` rows. */
 function readEffective(
   db: DatabaseSync,
   log: AppsLog,
-): { kind: "absent" | "v1" | "v2" | "unreadable"; entries: RailEntry[]; inUse: RailInUse } {
-  const parsed = readStoredRail(readUiPrefs(db)[APP_RAIL_PREFS_KEY]);
-  if (parsed.kind === "absent") {
+): { kind: "absent" | "v1" | "v2" | "v3" | "unreadable"; entries: RailEntry[]; inUse: RailInUse } {
+  const stored = readEffectiveStored(readUiPrefs(db));
+  if (stored.kind === "absent") {
     return { kind: "absent", entries: [], inUse: readInUse([], db) };
   }
-  if (parsed.kind === "unreadable") {
+  if (stored.kind === "unreadable") {
     log.warn({ evt: APP_RAIL_UNREADABLE_EVT, cause: "invalid_rail_state" });
     return { kind: "unreadable", entries: [], inUse: readInUse([], db) };
   }
-  const inUse = readInUse(parsed.entries, db);
-  if (parsed.kind === "v1") {
-    return { kind: "v1", entries: fullRailV1(parsed.entries, inUse), inUse };
+  const inUse = readInUse(stored.entries, db);
+  if (stored.kind === "v1") {
+    return { kind: "v1", entries: fullRailV1(stored.entries, inUse), inUse };
   }
-  return { kind: "v2", entries: liveRail(parsed.entries, inUse), inUse };
+  return { kind: stored.kind, entries: liveRail(stored.entries, inUse), inUse };
 }
 
 /** Whether there is such a thing to put on the rail. */
@@ -180,9 +215,9 @@ export type NextRailOptions = {
 };
 
 /**
- * Computes the next `apps.rail` pref patch and status for one or more explicit changes inside an active
- * `updateUiPrefs` transaction:
- * - Never overwrites an unreadable `apps.rail` row.
+ * Computes the next `apps.rail.zones` (`v: 3`) pref patch and status for one or more explicit changes inside an active
+ * `updateUiPrefs` transaction. Never writes legacy `apps.rail`.
+ * - Never overwrites an unreadable rail row, and never falls back to `apps.rail` when `apps.rail.zones` is unreadable.
  * - Never rewrites a `v: 1` row when stored `apps.pages` or `apps.placements` do not parse (`areAppPagesPrefsReadable`
  *   alone; passed baselines never override it).
  * - Never drops an entry for being gone; entries leave only by an explicit removal change.
@@ -198,23 +233,22 @@ export function nextRailPrefsWithStatus(
   if (changes.length === 0) {
     return { status: "noop", patch: {} };
   }
-  const rawStored = prefs[APP_RAIL_PREFS_KEY];
-  const parsed = readStoredRail(rawStored);
-  if (parsed.kind === "unreadable") {
+  const stored = readEffectiveStored(prefs);
+  if (stored.kind === "unreadable") {
     (options.log ?? appsLog()).warn({ evt: APP_RAIL_UNREADABLE_EVT, cause: "invalid_rail_state" });
     return { status: "unreadable", patch: {} };
   }
-  if (parsed.kind === "v1" && !areAppPagesPrefsReadable(prefs)) {
+  if (stored.kind === "v1" && !areAppPagesPrefsReadable(prefs)) {
     (options.log ?? appsLog()).warn({ evt: APP_RAIL_UNREADABLE_EVT, cause: "unreadable_pages_prefs" });
     return { status: "unreadable_pages", patch: {} };
   }
-  if (parsed.kind === "absent" && changes.every((c) => c.op === "remove" && c.entry.kind !== "builtin")) {
+  if (stored.kind === "absent" && changes.every((c) => c.op === "remove" && c.entry.kind !== "builtin")) {
     return { status: "noop", patch: {} };
   }
-  const unknown = extractUnknownRailEntries(rawStored);
-  const storedEntries = parsed.kind === "absent" ? [] : parsed.entries;
+  const unknown = extractUnknownRailEntries(stored.raw);
+  const storedEntries = stored.kind === "absent" ? [] : stored.entries;
   let rail: RailEntry[];
-  if (parsed.kind === "v1") {
+  if (stored.kind === "v1") {
     const baselinePages = options.baselinePages ?? options.pages ?? readAppPages(db);
     const v1InUse: RailInUse = {
       pinnedProjectIds: options.baselinePinnedProjectIds ?? pinnedProjectIdsFromDb(db),
@@ -240,14 +274,11 @@ export function nextRailPrefsWithStatus(
     }
     rail = applyRailChange(rail, change, addedBy);
   }
-  if (parsed.kind === "v2" && railsEqual(start, rail) && !leavesLine) {
-    return { status: "noop", patch: {} };
-  }
-  if (parsed.kind === "absent" && railsEqual(start, rail)) {
+  if (railsEqual(start, rail) && !leavesLine) {
     return { status: "noop", patch: {} };
   }
   const serialized = serializeRailEntries(rail, unknown);
-  return { status: "wrote", patch: { [APP_RAIL_PREFS_KEY]: { v: 2, entries: serialized } } };
+  return { status: "wrote", patch: { [APP_RAIL_PREFS_KEY]: { v: 3, entries: serialized } } };
 }
 
 /** Convenience wrapper returning only the pref patch. */
@@ -262,15 +293,16 @@ export function nextRailPrefs(
 }
 
 /**
- * Updates `projects.is_pinned` and `apps.rail` in ONE SQLite transaction. If `apps.rail` is unreadable, `apps.pages` /
- * `apps.placements` do not parse during a `v: 1` conversion, or the `ui_preferences` write fails, the whole
- * transaction rolls back so `projects.is_pinned` stays unchanged and no events emit.
+ * Updates `projects.is_pinned` and `apps.rail.zones` in ONE SQLite transaction. If the rail row is unreadable,
+ * `apps.pages` / `apps.placements` do not parse during a `v: 1` conversion, or the `ui_preferences` write fails, the
+ * whole transaction rolls back so `projects.is_pinned` stays unchanged and no events emit.
  */
 export function setProjectPinnedWithRail(
   projectId: string,
   pinned: boolean,
   options: {
     addedBy: RailAddedBy;
+    zone?: RailZone;
     before?: RailEntryId;
     db?: DatabaseSync;
     log?: AppsLog;
@@ -284,6 +316,7 @@ export function setProjectPinnedWithRail(
   const railChange: RailChange = {
     op: pinned ? "add" : "remove",
     entry: { kind: "project", ref: projectId },
+    ...(options.zone ? { zone: options.zone } : {}),
     ...(options.before ? { before: options.before } : {}),
   };
 
@@ -365,7 +398,7 @@ export function createAppsRail(deps: { log?: AppsLog } = {}): AppsRail {
       const db = getPlayerOneDb();
       const logger = log();
       const prefs = readUiPrefs(db);
-      const current = readStoredRail(prefs[APP_RAIL_PREFS_KEY]);
+      const current = readEffectiveStored(prefs);
       if (current.kind === "unreadable") {
         logger.warn({ evt: APP_RAIL_UNREADABLE_EVT, cause: "invalid_rail_state" });
         return RAIL_UNREADABLE_REFUSAL;
@@ -397,7 +430,8 @@ export function createAppsRail(deps: { log?: AppsLog } = {}): AppsRail {
       if (op !== "move" && entry.kind === "project" && (op === "add" || getProject(entry.ref) !== null)) {
         const result = setProjectPinnedWithRail(entry.ref, op === "add", {
           addedBy: options.addedBy,
-          before: change.before,
+          ...(change.zone ? { zone: change.zone } : {}),
+          ...(change.before ? { before: change.before } : {}),
           db,
           log: logger,
         });

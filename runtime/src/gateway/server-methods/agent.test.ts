@@ -1309,15 +1309,36 @@ describe("gateway agent handler", () => {
       state: "idle",
       lastActivityAt: Date.now(),
     };
+    const recordedSessionTarget = {
+      version: 1 as const,
+      sessionKey: "agent:main:main",
+      agentId: "main",
+      recordedAt: Date.now(),
+      kind: "harness" as const,
+      harness: "codex" as const,
+      place: { kind: "gateway" as const },
+    };
 
-    mockMainSessionEntry({
-      acp: existingAcpMeta,
-    });
+    const harnessCfg = {
+      agents: { list: [{ id: "main", tools: { profile: "coding" } }] },
+    };
+    mocks.loadConfigReturn = harnessCfg;
+
+    mockMainSessionEntry(
+      {
+        acp: existingAcpMeta,
+        sessionTarget: recordedSessionTarget,
+      },
+      harnessCfg,
+    );
 
     let capturedEntry: Record<string, unknown> | undefined;
     mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store: Record<string, unknown> = {
-        "agent:main:main": buildExistingMainStoreEntry({ acp: existingAcpMeta }),
+        "agent:main:main": buildExistingMainStoreEntry({
+          acp: existingAcpMeta,
+          sessionTarget: recordedSessionTarget,
+        }),
       };
       const result = await updater(store);
       capturedEntry = store["agent:main:main"] as Record<string, unknown>;

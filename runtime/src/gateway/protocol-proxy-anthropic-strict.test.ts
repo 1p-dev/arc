@@ -467,6 +467,45 @@ describe("strict Anthropic endpoint: which models it serves", () => {
     expect(message).not.toMatch(/never forwards|cannot serve|API-key-backed/);
   });
 
+  it("says to switch Chat on when the only account that could serve is used only when picked", async () => {
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+    inference.list.mockImplementation(async (_cfg, _caller, filter?: { onKeptForPick?: () => void }) => {
+      filter?.onKeptForPick?.();
+      return [];
+    });
+    const { res } = await runForward({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.statusCode).toBe(403);
+    const message = String(JSON.parse(res.bodyText()).error.message);
+    expect(message).toBe(
+      "The account that could serve this request is used only when picked, so nothing was sent. Switch Chat on for that account in its Used for panel (Admin, Accounts & Pools). Arc's own chats can then use it by themselves too.",
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  it("calls the model unavailable when only another model's account is used only when picked", async () => {
+    inference.list.mockImplementation(
+      async (_cfg, _caller, filter?: { stopAtFirst?: boolean; onKeptForPick?: () => void }) => {
+        if (filter?.stopAtFirst) {
+          filter.onKeptForPick?.();
+        }
+        return [];
+      },
+    );
+    const { res } = await runForward({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.statusCode).toBe(404);
+    expect(String(JSON.parse(res.bodyText()).error.message)).toContain(
+      'Requested model "claude-sonnet-4-6" is unavailable',
+    );
+  });
+
   it("accepts a qualified id, rewrites only that field, and says it did", async () => {
     const { calls } = stubFetch({ body: MESSAGE_REPLY });
     const { res } = await runForward({

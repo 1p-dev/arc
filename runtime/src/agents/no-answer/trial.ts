@@ -21,6 +21,7 @@ import {
   PLAYER_ONE_PLAN_USED_UP_CODE,
 } from "../../canon/player-one-plans.js";
 import { getActiveModelCooldown, isNoLimitReason } from "../auth-profiles/model-cooldowns.js";
+import { getAuthStoreLoadError } from "../auth-profiles/store.js";
 import { isProfileInUsageCooldown } from "../auth-profiles/usage.js";
 import { evaluateAvailability } from "../availability/evaluate.js";
 import { classifyClientKeyRouterFailure } from "../cooldown/router-model-cooldown.js";
@@ -76,8 +77,6 @@ export function describeTrialNoAnswer(params: Asked): NoAnswer | undefined {
   }
   if (
     attempt.code === PLAYER_ONE_PLAN_USED_UP_CODE ||
-    attempt.code === REMOVED_ACCOUNT_ERROR_CODE ||
-    attempt.code === REMOVED_ROUTE_ACCOUNT_ERROR_CODE ||
     poolId === UNREADABLE_ACCOUNT_POOL_ID ||
     attempt.error.includes(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL)
   ) {
@@ -96,7 +95,35 @@ export function describeTrialNoAnswer(params: Asked): NoAnswer | undefined {
     return undefined;
   }
 
+  // Only the owner (never outside contacts, sandboxed visitors, scheduled jobs, or teammates) is sent to Accounts.
+  const canConnectOwnAi =
+    !params.sandboxed && !context.unattended && (params.ownMessage === true || params.forOwnerOf === "outside_turn");
+  const actedNote = params.mayHaveActed ? " Check what's already done before you try again." : "";
+  if (
+    verdict.reason === "not_connected" &&
+    !Object.values(store.profiles).some((cred) => isPlayerOneTrialProvider(cred.provider))
+  ) {
+    if (getAuthStoreLoadError()) {
+      return undefined;
+    }
+    const cause: NoAnswerCause = {
+      reason: "trial_ended",
+      ...(canConnectOwnAi ? { canConnectOwnAi: true as const } : {}),
+    };
+    const line = canConnectOwnAi
+      ? "It's no longer on this Arc. Choose another model, or connect your own AI."
+      : "It's no longer on this Arc. Choose another model.";
+    return {
+      card: { accounts: [], cause, mayHaveActed: params.mayHaveActed, ownMessage: params.ownMessage },
+      words: { title: "The free Player One AI has ended", message: `${line}${actedNote}` },
+    };
+  }
+  if (attempt.code === REMOVED_ACCOUNT_ERROR_CODE || attempt.code === REMOVED_ROUTE_ACCOUNT_ERROR_CODE) {
+    return undefined;
+  }
+
   const pool = readPoolSafe(poolId);
+
   const trialMembers = verdict.accounts.filter(
     ({ profileId, status }) =>
       isPlayerOneTrialAccount(profileId) && (pool ? pool.accountOrder.includes(profileId) : status !== "not_in_pool"),
@@ -200,10 +227,6 @@ export function describeTrialNoAnswer(params: Asked): NoAnswer | undefined {
     }
   }
 
-  // Only the owner (never outside contacts, sandboxed visitors, scheduled jobs, or teammates) is sent to Accounts.
-  const canConnectOwnAi =
-    !params.sandboxed && !context.unattended && (params.ownMessage === true || params.forOwnerOf === "outside_turn");
-
   const cause: NoAnswerCause = provenBusy
     ? {
         reason: "trial_busy",
@@ -222,7 +245,6 @@ export function describeTrialNoAnswer(params: Asked): NoAnswer | undefined {
     ownMessage: params.ownMessage,
   };
 
-  const actedNote = params.mayHaveActed ? " Check what's already done before you try again." : "";
   const back = provenResetAt !== undefined ? `by ${utcClock(provenResetAt, now)}` : "later";
   const words = provenBusy
     ? {

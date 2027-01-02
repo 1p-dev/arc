@@ -4,7 +4,7 @@
  * An Inbox entry and its reply box sit flat in one column (21 Dec 2026 rework):
  * - no card container (`rounded-2xl bg-card shadow-surface` dropped) and no vertical centring (`justify-start`);
  * - the scroll area (`flex-1 min-h-0`) ends above the `shrink-0` composer area so the composer never overlaps content;
- * - the reply box is a plain field (`rounded-xl border border-border bg-transparent shadow-none`) in the entry's column
+ * - the reply box is a plain field (`rounded-xl border border-border bg-background shadow-none`) in the entry's column
  *   (centred `max-w-[752px]` in the modal, left-aligned `pl-10 pr-6 max-w-[784px]` on the page), even when preview tabs
  *   set `overrideHidden` behind the Inbox modal;
  * - the avatars stay inside the column, even where a chat would hang them outside it (the panel);
@@ -29,8 +29,8 @@ import { SIDEBAR_COLLAPSE_DEFAULT_VALUE } from "@/contexts/SidebarCollapseContex
 import { VoiceSettingsProvider } from "@/contexts/VoiceSettingsContext";
 import type { EntryCard } from "@/lib/inbox/inbox-entry-thread";
 
-const sidebarState = vi.hoisted(() => ({ overrideHidden: false }));
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+const sidebarState = vi.hoisted(() => ({ overrideHidden: false, phone: false }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => sidebarState.phone }));
 vi.mock("@/contexts/SidebarCollapseContext", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/contexts/SidebarCollapseContext")>();
   return {
@@ -103,7 +103,6 @@ async function mount(messages: ThreadMessageLike[], inEntry: boolean, entryAlign
         ),
         entrySheet: true,
         entryAlign,
-        openAtTop: true,
       }
     : {};
   await act(async () => {
@@ -145,6 +144,7 @@ const originalScrollTo = Object.getOwnPropertyDescriptor(Element.prototype, "scr
 const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
 beforeEach(() => {
   sidebarState.overrideHidden = SIDEBAR_COLLAPSE_DEFAULT_VALUE.overrideHidden;
+  sidebarState.phone = false;
   // jsdom has no scrollTo; the thread's viewport calls it from frame and observer callbacks.
   Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo;
   // The panel's width: room enough that a chat hangs its avatars outside the 720 column.
@@ -182,13 +182,30 @@ describe("an Inbox entry and its reply box, before any reply", () => {
     expect(classes(composerArea)).toContain("shrink-0");
 
     const root = box();
-    expect(classes(root)).toEqual(expect.arrayContaining(["rounded-xl", "border", "border-border", "bg-transparent", "shadow-none"]));
+    expect(classes(root)).toEqual(expect.arrayContaining(["rounded-xl", "border", "border-border", "bg-background", "shadow-none", "relative", "z-[60]"]));
+    expect(classes(root)).not.toContain("bg-transparent");
     expect(classes(root)).not.toContain("bg-card");
     expect(classes(root)).not.toContain("shadow-surface");
     expect(classes(root)).not.toContain("shadow-raised");
     expect(classes(root)).not.toContain("rounded-[40px]");
     expect(classes(column(root))).toEqual(expect.arrayContaining(["px-4", "max-w-[752px]", "mx-auto"]));
     expect(classes(column(root))).not.toContain("max-w-[795px]");
+    const ribbon = document.querySelector<HTMLElement>('[data-thread-ribbon-band="thread-bottom"]');
+    expect(classes(ribbon)).toContain("z-0");
+  });
+
+  it("uses a solid bg-background bar above the phone working animation on mobile", async () => {
+    sidebarState.phone = true;
+    await mount(NO_MESSAGES, true, "center");
+
+    const root = box();
+    expect(classes(root)).toEqual(expect.arrayContaining(["composer-root", "bg-background", "border-t", "border-border"]));
+    expect(classes(root)).not.toContain("bg-transparent");
+    expect(classes(root)).not.toContain("bg-card");
+    expect(classes(column(root))).toEqual(expect.arrayContaining(["relative", "z-30", "px-0", "w-full"]));
+    const ribbon = document.querySelector<HTMLElement>('[data-thread-ribbon-band="above-composer"]');
+    expect(ribbon).not.toBeNull();
+    expect(classes(ribbon)).toContain("z-0");
   });
 
   it("keeps the entry and composer left-aligned on the desktop page", async () => {
@@ -208,7 +225,8 @@ describe("an Inbox entry and its reply box, before any reply", () => {
     await mount(NO_MESSAGES, true, "center");
 
     const root = box();
-    expect(classes(root)).toEqual(expect.arrayContaining(["rounded-xl", "border-border", "bg-transparent", "shadow-none"]));
+    expect(classes(root)).toEqual(expect.arrayContaining(["rounded-xl", "border-border", "bg-background", "shadow-none"]));
+    expect(classes(root)).not.toContain("bg-transparent");
     expect(classes(root)).not.toContain("border-t");
     expect(classes(column(root))).toEqual(expect.arrayContaining(["px-4", "max-w-[752px]", "mx-auto"]));
     expect(classes(column(root))).not.toContain("px-0");
@@ -226,7 +244,8 @@ describe("an Inbox entry and its reply box, once there is a conversation", () =>
     expect(card.closest("[data-message-id]")).toBeNull();
 
     const root = box();
-    expect(classes(root)).toEqual(expect.arrayContaining(["rounded-xl", "border", "border-border", "bg-transparent", "shadow-none"]));
+    expect(classes(root)).toEqual(expect.arrayContaining(["rounded-xl", "border", "border-border", "bg-background", "shadow-none"]));
+    expect(classes(root)).not.toContain("bg-transparent");
     expect(classes(root)).not.toContain("rounded-t-none");
     expect(classes(root)).not.toContain("rounded-[40px]");
     expect(classes(column(root))).toContain("max-w-[752px]");

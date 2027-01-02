@@ -939,8 +939,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     const own = (onArc ? routed?.onArc : null) ?? routed?.asIs ?? null;
     const routedModel = own?.model ?? null;
     // Resolution chain: session override > routed (agent rules) > legacy agent
-    // field > global default.
-    const routingModel = routedModel ?? agentModel ?? defaultModel;
+    // field (only before routing.test answers) > global default.
+    const routingModel = routed ? (routedModel ?? defaultModel) : (agentModel ?? defaultModel);
     return {
       routedModel,
       routingModel,

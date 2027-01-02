@@ -9,6 +9,7 @@ import {
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { liftHaltFence } from "./halt-fence.js";
 import type { HaltedInput } from "./halted-inputs.js";
+import { type HaltLockDeps, leaveLocksOfHaltedSessions } from "./session-halt-locks.js";
 import { pendingReasons, type PendingReason } from "./session-pending-work.js";
 import type { HaltedWake } from "./session-wakes.js";
 
@@ -24,8 +25,9 @@ import type { HaltedWake } from "./session-wakes.js";
  * run to stop. It is quieted: the wakes it set are removed
  * (`session-wakes.ts`), the inputs queued for it before the halt are dropped,
  * the background commands it started are ended (`bash-process-halt.ts`), and
- * it leaves every lock queue it waits in (`locks/service.ts`), so nothing it
- * was waiting for arrives after the notice. And it is
+ * it leaves every lock queue it waits in and gives up a lock whose grant it
+ * has not started on (`session-halt-locks.ts`), so nothing it was waiting for
+ * arrives after the notice. And it is
  * told, in one entry read at its next model call, who stopped it, and that its
  * own manager is the one who resumes it.
  *
@@ -74,7 +76,7 @@ export type SessionQuieted = {
   inputs?: HaltedInput[];
 };
 
-export type BranchHaltDeps = {
+export type BranchHaltDeps = HaltLockDeps & {
   /**
    * Record the halt on the session's row, beside its status: when, and the
    * key of the stopper ("operator" for the operator's own kill). The tree,
@@ -96,13 +98,6 @@ export type BranchHaltDeps = {
     sessionKey: string,
     halt: { haltedAt: number; haltedBy: string },
   ) => { marked: number; end: () => Promise<{ ended: string[]; notEnded: string[] }>; dropOwedExits: () => void };
-  /**
-   * Take the session out of every lock queue it waits in, with no notice to
-   * it; its held claims stay. The resources it left. Roll 52: a harness that
-   * queued and ended its turn was killed between turns, and the grant started
-   * it again.
-   */
-  leaveLockQueues: (sessionKey: string) => Promise<string[]>;
   /**
    * Cancel every pending `session_notice` URL the session minted (`run-notice/cancel.ts`)
    * so neither a live POST nor a later lapse wakes the halted session. Returns how many
@@ -477,6 +472,14 @@ export async function haltSessionBranch(params: {
         commandsFailed(key, error);
       }
     }
+    // A queued lock claim is pending work too: its grant would wake the
+    // session. A lock store that cannot be read does not stop the halt.
+    const locksLeft = await leaveLocksOfHaltedSessions(halting, deps, (key, error) =>
+      log.warn(
+        { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
+        "could not take this session out of its lock queues; the rest of the halt goes on",
+      ),
+    );
     const toNotify: Array<{
       key: string;
       managerKey: string | undefined;
@@ -494,15 +497,7 @@ export async function haltSessionBranch(params: {
         const quieted = await deps.quiet(key, params.stoppedAtMs);
         result.wakesRemoved += quieted.wakes.length;
         result.queuedInputsDropped += quieted.queuedInputs;
-        // A queued lock claim is pending work too: its grant would wake the
-        // session. A lock store that cannot be read does not stop the halt.
-        const lockWaitsLeft = await deps.leaveLockQueues(key).catch((error: unknown) => {
-          log.warn(
-            { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
-            "could not take this session out of its lock queues; the rest of the halt goes on",
-          );
-          return [] as string[];
-        });
+        const lockWaitsLeft = locksLeft.get(key) ?? [];
         result.lockWaitsLeft += lockWaitsLeft.length;
         // Pending run-notice URLs are pending wakes too: their post or expiry
         // would wake the session, so cancel them before the pending check and

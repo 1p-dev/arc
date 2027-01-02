@@ -11,7 +11,7 @@ import {
   type JobCompletionTurnResult,
   type SessionInputDeliver,
 } from "../../../jobs/orchestrator/completion-turn.js";
-import { postJobInboxEntrySafely } from "../../../jobs/orchestrator/job-inbox-entry.js";
+import { postJobInboxEntrySafely, withdrawJobInboxEntrySafely } from "../../../jobs/orchestrator/job-inbox-entry.js";
 import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
@@ -266,6 +266,9 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
 
       const { job, run, runs, unblockedRuns, allTerminal, cleanlyComplete, hasFailures, nothingDone } = result;
       const dirtyClose = allTerminal && hasFailures;
+      if (cleanlyComplete) {
+        await withdrawJobInboxEntrySafely(jobId, "job_completed");
+      }
       let completionTurn: JobCompletionTurnResult = "skipped";
 
       if (cleanlyComplete && completionDeliver) {
@@ -392,7 +395,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
             `Job "${job.title}" has finished, but some runs or tasks failed, so it is not marked complete.`,
             "Review the failed runs and either retry them or close the job.",
           ].join("\n\n"),
-          kind: "inform",
+          kind: "ask",
           urgency: "normal",
         });
       }

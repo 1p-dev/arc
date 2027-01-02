@@ -286,6 +286,7 @@ export const INSTANCE_WIDE_FAMILIES: readonly string[] = [
   // Admin-scoped by prefix (`ADMIN_METHOD_PREFIXES`), so the scope table never lists them.
   "permission.",
   "update.",
+  "updates.",
   "wizard.",
   "a2a.",
   "agent.",

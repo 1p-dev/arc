@@ -358,6 +358,8 @@ func (s *Server) writeSessionError(connection net.Conn, streamID uint64, err err
 	switch {
 	case errors.Is(err, session.ErrConcurrencyLimit), errors.Is(err, session.ErrRequestLimit), errors.Is(err, session.ErrRateLimit):
 		s.writeDataError(connection, streamID, "session_limited", "the vault use session limit has been reached")
+	case errors.Is(err, session.ErrExpired):
+		s.writeDataError(connection, streamID, "session_expired", "the vault use session has expired")
 	default:
 		s.writeDataError(connection, streamID, "session_invalid", "the vault use session is invalid or revoked")
 	}
@@ -367,6 +369,8 @@ func (s *Server) writeSessionError(connection net.Conn, streamID uint64, err err
 // the second is worth trying again unchanged.
 func (s *Server) writeAuthorisationError(connection net.Conn, streamID uint64, err error) {
 	switch {
+	case errors.Is(err, errSessionExpired):
+		s.writeDataError(connection, streamID, "session_expired", "the vault use session has expired")
 	case errors.Is(err, errAuthorisationTimeout):
 		s.writeDataError(connection, streamID, "authorisation_timeout", "the gateway was too busy to authorise this operation in time; run the command again")
 	case errors.Is(err, errNoControl):

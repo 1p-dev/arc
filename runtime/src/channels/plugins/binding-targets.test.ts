@@ -140,6 +140,25 @@ describe("binding target drivers", () => {
       cfg: {} as never,
       bindingResolution,
     });
+
+    const inboundSender = {
+      channel: "discord",
+      accountId: "default",
+      senderId: "user-1",
+      isGroup: false,
+    };
+    await expect(
+      ensureConfiguredBindingTargetReady({
+        cfg: {} as never,
+        bindingResolution,
+        inboundSender,
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(ensureReady).toHaveBeenLastCalledWith({
+      cfg: {} as never,
+      bindingResolution,
+      inboundSender,
+    });
   });
 
   it("resolves resetInPlace through the driver session-key lookup", async () => {

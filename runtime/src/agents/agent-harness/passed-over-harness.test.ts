@@ -85,4 +85,32 @@ describe("passedOverHarnessNote", () => {
     expect(note).toContain("an account Claude Code would run on was removed.");
     expect(note).not.toContain("anthropic:work");
   });
+
+  it("omits operator settings advice from chosenPlaceRefusal when sign-in locations are redacted", () => {
+    const cases: Array<[string, string, string]> = [
+      ["acp_disabled", "ACP is disabled.", "acp.enabled"],
+      ["acp_harness_not_allowed", "Not allowed.", "acp.allowedAgents"],
+      ["pool_harness_not_allowed", 'Account pool "Team" does not allow Claude Code.', "allowed harnesses"],
+      ["pool_sign_in_none_usable", "No sign-in available.", "Accounts & Pools"],
+      ["harness_model_wire_unsupported", "Cannot reach model through Arc's endpoint.", "routing entry"],
+      ["ordinary_agent_harness_unsupported", "Nova can run only on Claude Code, Codex or Antigravity.", "Run on"],
+    ];
+    for (const [code, reason, settingsText] of cases) {
+      const entry = { harness: "claude" as const, code, reason };
+      expect(chosenPlaceRefusal(entry)).toContain(settingsText);
+      const redacted = chosenPlaceRefusal(entry, { redactSignInLocations: true });
+      expect(redacted).toBe(`${reason} Nothing was started.`);
+      expect(redacted).not.toContain(settingsText);
+    }
+  });
+
+  it("omits fallback model names and settings advice from passedOverHarnessNote when sign-in locations are redacted", () => {
+    const resting = { harness: "antigravity" as const, code: "pool_sign_in_resting", reason: "It is at its limit." };
+    expect(passedOverHarnessNote("arc", [resting], true, "Claude Sonnet", { redactSignInLocations: true })).toBe(
+      "The new chat runs on Arc: It is at its limit.",
+    );
+    expect(passedOverHarnessNote("arc", [notAllowed], true, undefined, { redactSignInLocations: true })).toBe(
+      'The new chat runs on Arc: Account pool "Team" does not allow Claude Code (it allows Arc).',
+    );
+  });
 });

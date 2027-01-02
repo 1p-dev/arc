@@ -73,10 +73,14 @@ export function formatTokenCount(n: number): string {
   return String(n);
 }
 
-// Defence-in-depth masking for accidental secrets in legacy or external output.
-// Native vault references and brokered use should never put values in the UI.
-// Shares the runtime's `TOKEN_SHAPE_SPECS` and `CONTEXT_REDACT_PATTERNS` canon
-// so UI masking stays in step with log redaction and secrets-off backup scans.
+/** A chat shows and copies its text as it is: nothing in it is hidden. */
+export function maskSecrets(text: string): string {
+  return text;
+}
+
+// Recognising keys, for `markKeys` below. Shares the runtime's `TOKEN_SHAPE_SPECS`
+// and `CONTEXT_REDACT_PATTERNS` canon, so it stays in step with log redaction and
+// secrets-off backup scans.
 
 type CompiledUiBodyCheck = {
   prefixRe: RegExp;
@@ -165,6 +169,9 @@ const UI_EXTRA_SECRET_PATTERNS: readonly RegExp[] = [
 // non-hex mixed segment, so plain session keys stay readable while glued keys
 // (`agent:x:<32 mixed>`) still mask here.
 const GENERIC_KEY_RE = /\b[A-Za-z0-9]{32,}\b/g;
+const SPARED_URL_QUERY_PARAMS = new Set(["code_challenge", "state", "nonce", "client_id"]);
+const HTTP_SCHEME_END_RE = /(?:^|[^A-Za-z0-9+.-])https?$/i;
+const UNRESERVED_URL_CHAR_RE = /[A-Za-z0-9._~-]/;
 
 const ALREADY_MASKED_RE = /^(?:\*{3}|\*{6}|[^…]{6}…[^…]{4})$/;
 const SESSION_KEY_CHARS_RE = /^[A-Za-z0-9:_.-]+$/;
@@ -291,7 +298,11 @@ function matchesUiBodyCheck(token: string, check: CompiledUiBodyCheck): boolean 
   return true;
 }
 
-export function maskSecrets(text: string): string {
+/**
+ * The text with every key it recognises replaced. Only for telling whether an unsaved file draft may be kept in the
+ * browser's storage (`lib/file-tab-drafts.ts`), never for text that is shown or copied.
+ */
+export function markKeys(text: string): string {
   let masked = text;
 
   // 1. Context patterns from the runtime canon (ENV assignments, JSON fields including
@@ -376,6 +387,10 @@ export function maskSecrets(text: string): string {
   let tokenStart = 0;
   let tokenHasQueryOrHash = false;
   let tokenHasSlash = false;
+  let tokenHasHttpScheme = false;
+  let inQuery = false;
+  let paramStart = -1;
+  let queryParam = "";
 
   masked = masked.replace(GENERIC_KEY_RE, (match: string, offset: number, source: string) => {
     while (scanCursor < offset) {
@@ -384,10 +399,36 @@ export function maskSecrets(text: string): string {
         tokenStart = scanCursor + 1;
         tokenHasQueryOrHash = false;
         tokenHasSlash = false;
+        tokenHasHttpScheme = false;
+        inQuery = false;
+        paramStart = -1;
+        queryParam = "";
       } else if (code === 63 /* '?' */ || code === 35 /* '#' */) {
+        if (code === 63 && !tokenHasQueryOrHash) {
+          inQuery = true;
+          paramStart = scanCursor + 1;
+        } else if (code === 35) {
+          inQuery = false;
+          paramStart = -1;
+        }
+        queryParam = "";
         tokenHasQueryOrHash = true;
-      } else if (code === 47 /* '/' */) {
-        tokenHasSlash = true;
+      } else if (code === 38 /* '&' */ && inQuery) {
+        paramStart = scanCursor + (source.slice(scanCursor + 1, scanCursor + 5).toLowerCase() === "amp;" ? 5 : 1);
+        queryParam = "";
+      } else if (code === 61 /* '=' */ && inQuery && paramStart >= 0) {
+        const len = scanCursor - paramStart;
+        queryParam = len > 0 && len <= 14 ? source.slice(paramStart, scanCursor).toLowerCase() : "";
+        paramStart = -1;
+      } else {
+        if (code === 47 /* '/' */) {
+          tokenHasSlash = true;
+        } else if (!tokenHasQueryOrHash && !tokenHasHttpScheme && source.startsWith("://", scanCursor)) {
+          tokenHasHttpScheme = HTTP_SCHEME_END_RE.test(source.slice(Math.max(tokenStart, scanCursor - 6), scanCursor));
+        }
+        if (queryParam && !UNRESERVED_URL_CHAR_RE.test(source[scanCursor])) {
+          queryParam = "";
+        }
       }
       scanCursor += 1;
     }
@@ -396,6 +437,9 @@ export function maskSecrets(text: string): string {
       return match;
     }
     if (isPureHexDigest(match)) {
+      return match;
+    }
+    if (inQuery && tokenHasHttpScheme && SPARED_URL_QUERY_PARAMS.has(queryParam)) {
       return match;
     }
     const end = offset + match.length;

@@ -1,5 +1,6 @@
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { hasActiveCliRunForSession } from "../../agents/cli-active-runs.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import {
@@ -55,6 +56,9 @@ export function isSessionBusyForComposerSettings(
   const canonicalKey = loaded.canonicalKey;
   const sessionId = loaded.entry?.sessionId;
   if (sessionId && isEmbeddedPiRunActive(sessionId, { orWaiting: true })) {
+    return true;
+  }
+  if (hasActiveCliRunForSession(canonicalKey)) {
     return true;
   }
   if (loaded.entry?.acp && getAcpSessionManager().hasRunningTurn(canonicalKey)) {
@@ -333,6 +337,9 @@ export function createComposerCommandRunner(params: {
       ...(operatorStamped ? { SessionOwnerAuthority: true } : {}),
       ...(item.payload.operatorConnection === true && Array.isArray(item.payload.gatewayClientScopes)
         ? { GatewayClientScopes: [...item.payload.gatewayClientScopes] }
+        : {}),
+      ...(item.payload.operatorConnection === true && item.payload.gatewayClientDeviceId?.trim()
+        ? { GatewayClientDeviceId: item.payload.gatewayClientDeviceId.trim() }
         : {}),
       SessionKey: canonicalKey,
       Provider: INTERNAL_MESSAGE_CHANNEL,

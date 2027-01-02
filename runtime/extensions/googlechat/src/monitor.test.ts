@@ -1,6 +1,6 @@
 import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
 import { describe, expect, it } from "vitest";
-import { isSenderAllowed, resolveGoogleChatRoutePeer } from "./monitor.js";
+import { isGoogleChatGroupSpace, isSenderAllowed, resolveGoogleChatRoutePeer } from "./monitor.js";
 
 describe("isSenderAllowed", () => {
   it("matches raw email entries only when dangerous name matching is enabled", () => {
@@ -60,5 +60,20 @@ describe("resolveGoogleChatRoutePeer", () => {
         senderId: "users/alice",
       }),
     ).toEqual({ kind: "group", id: "spaces/group" });
+  });
+});
+
+describe("isGoogleChatGroupSpace", () => {
+  it("classifies unnamed multi-person chats as groups and 1:1 DMs as direct", () => {
+    expect(
+      isGoogleChatGroupSpace({ name: "spaces/AAA", type: "DM", spaceType: "GROUP_CHAT", singleUserBotDm: false }),
+    ).toBe(true);
+    expect(isGoogleChatGroupSpace({ name: "spaces/AAA", type: "DM", spaceType: "GROUP_CHAT" })).toBe(true);
+    expect(isGoogleChatGroupSpace({ name: "spaces/AAA", type: "DM", singleUserBotDm: false })).toBe(true);
+    expect(isGoogleChatGroupSpace({ name: "spaces/AAA", type: "ROOM" })).toBe(true);
+    expect(
+      isGoogleChatGroupSpace({ name: "spaces/BBB", type: "DM", spaceType: "DIRECT_MESSAGE", singleUserBotDm: true }),
+    ).toBe(false);
+    expect(isGoogleChatGroupSpace({ name: "spaces/BBB", type: "DM" })).toBe(false);
   });
 });

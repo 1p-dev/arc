@@ -14,6 +14,7 @@ import { foldCommunityCopyOut } from "./copy-out.js";
 import { FOLD_COMMUNITY_ID, FOLD_COMMUNITY_SOURCE_BACKEND, foldCommunityDeclares } from "./declares.js";
 import { foldCommunityDescribe } from "./describe.js";
 import { identifyFoldCommunityProject } from "./identify.js";
+import { STANDARD_NOTE_PATH } from "./note-path.js";
 import { foldCommunitySpaces } from "./spaces.js";
 
 /** This instance's Memory Spaces, as a memory system in `save_memory`'s answer.
@@ -22,7 +23,7 @@ export const INSTANCE_SAVE_SYSTEM: SaveSystem = {
   id: "instance",
   name: "this instance's Memory Spaces",
   outside: false,
-  how: "Create a dated note in the space's inbox with `workspace_write_file`, at the target its location names; Engram files it during sleep. A space's full guide (READ.md, WRITE.md, target) is `save_memory({ target_slug })`.",
+  how: `Create a dated note with \`workspace_write_file({"memorySpace":"<slug>","path":"${STANDARD_NOTE_PATH}"})\`, giving the location's slug, and its own path where it lists one; Engram files it during sleep. Where a location says "Own writing rules", read them once in this chat first: \`save_memory({ target_slug: "<slug>" })\`, which gives a space's full guide (READ.md, WRITE.md, target).`,
 };
 
 /** Why a source can be neither searched nor read when no client can be built for it. */

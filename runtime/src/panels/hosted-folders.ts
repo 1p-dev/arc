@@ -14,17 +14,25 @@ import type { PanelsState } from "./types.js";
 
 /** The folder behind a hosted site's address, relative to its workspace, or undefined for no site of that workspace. */
 export type HostedSiteFolder = (address: string, workspaceId: string) => Promise<string | undefined>;
+export type ProjectAppWorkspace = (projectId: string) => Promise<string | undefined> | string | undefined;
 
 export async function withHostedFolders(
   state: PanelsState,
   client: GatewayClient | null | undefined,
   folderOf: HostedSiteFolder,
+  appWorkspaceOf?: ProjectAppWorkspace,
 ): Promise<PanelsState> {
   if (!isDirectOwnerOperatorCaller(client)) {
     return state;
   }
   const tabs = await Promise.all(
     state.tabs.map(async (tab) => {
+      if (tab.kind === "app" && tab.source.projectId && appWorkspaceOf) {
+        const workspaceId = await Promise.resolve(tab.source.projectId)
+          .then(appWorkspaceOf)
+          .catch(() => undefined);
+        return workspaceId ? { ...tab, source: { ...tab.source, workspaceId } } : tab;
+      }
       if (tab.kind !== "url" || !tab.source.workspaceId) {
         return tab;
       }

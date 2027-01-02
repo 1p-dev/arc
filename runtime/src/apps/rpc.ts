@@ -6,7 +6,17 @@ import { defaultDashboardPage } from "./pages.js";
 import { appConnectionOf } from "./permissions/index.js";
 import { isAppPlace, readAppRef, readProjectId } from "./placements.js";
 import { getAppsRail, type AppsRail, type RailChangeResult } from "./rail-store.js";
-import { RAIL_ENTRY_KINDS, RAIL_OPS, readRailEntryId, type RailEntry, type RailEntryId, type RailOp } from "./rail.js";
+import {
+  RAIL_ENTRY_KINDS,
+  RAIL_OPS,
+  RAIL_ZONES,
+  readRailEntryId,
+  readRailZone,
+  type RailEntry,
+  type RailEntryId,
+  type RailOp,
+  type RailZone,
+} from "./rail.js";
 import type { AppsRefusal, AppsService } from "./service.js";
 import { APP_PLACES, type AppPage, type AppRef, type ArcPageId, type PageItem } from "./types.js";
 
@@ -117,7 +127,7 @@ export type AppsPagesMethodShapes = {
 
 /** Empty when nothing is stored: the page draws the built-in order. */
 export type AppsRailGetResult = { entries: RailEntry[] };
-export type AppsRailUpdateParams = RailEntryId & { op: RailOp; before?: RailEntryId };
+export type AppsRailUpdateParams = RailEntryId & { op: RailOp; zone?: RailZone; before?: RailEntryId };
 export type AppsRailUpdateResult = RailChangeResult;
 
 export const SITE_SCOPE_NEEDS_OPERATOR_CODE = "site_scope_needs_operator";
@@ -236,7 +246,7 @@ export function createAppsHandlers(params: {
       apps: await service.list({ projectIds: projectIds(p.projectIds) }),
     })),
     [APPS_GET_METHOD]: handle(APPS_GET_METHOD, async (p, service) => {
-      const app = await service.get(ref(p.ref));
+      const app = await service.get(ref(p.ref), { revision: true });
       return app ? { ok: true, app } : { ok: false, code: "not_found", message: "There is no such app." };
     }),
     [APPS_PLACEMENTS_METHOD]: handle(APPS_PLACEMENTS_METHOD, async (_p, service) => ({
@@ -397,6 +407,10 @@ export function createAppsHandlers(params: {
         throw new BadParams(`op must be one of ${RAIL_OPS.join(", ")}`);
       }
       const entry = railEntry(p, "the entry");
+      const zone = p.zone !== undefined ? readRailZone(p.zone) : undefined;
+      if (zone === null) {
+        throw new BadParams(`zone must be one of ${RAIL_ZONES.join(", ")}`);
+      }
       const before = p.before !== undefined ? railEntry(p.before, "before") : undefined;
       // Adding or removing a page writes it (`onMenu`), so the rule of `apps.pages.update` holds here as well.
       const writesPage = entry.kind === "page" && op !== "move";
@@ -404,7 +418,7 @@ export function createAppsHandlers(params: {
         return SITE_SCOPE_NEEDS_OPERATOR;
       }
       return rail().change(
-        { op, entry, ...(before ? { before } : {}) },
+        { op, entry, ...(zone ? { zone } : {}), ...(before ? { before } : {}) },
         { addedBy: isOperatorCaller(client) ? "person" : "system", pages: service },
       );
     }),

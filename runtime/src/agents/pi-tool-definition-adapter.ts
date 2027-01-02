@@ -12,6 +12,7 @@ import {
 } from "./pi-tools.before-tool-call.js";
 import { normalizeToolName } from "./tool-policy.js";
 import { maskToolResultForChat, type ToolResultMaskScope } from "./tool-result-mask/apply.js";
+import { withResultCheck } from "./tool-result-mask/as-written.js";
 import { jsonResult, payloadTextResult } from "./tools/common.js";
 import { prepareCheckedToolArguments } from "./tools/tool-arguments.js";
 import { isToolAbortError, toolErrorResultFromThrown } from "./tools/tool-error-result.js";
@@ -450,7 +451,9 @@ export function toToolDefinitions(
             }
             executeParams = hookOutcome.params;
           }
-          const rawResult = await tool.execute(toolCallId, executeParams, signal, onUpdate);
+          const rawResult = await withResultCheck(maskScope !== undefined, () =>
+            tool.execute(toolCallId, executeParams, signal, onUpdate),
+          );
           const result = normalizeToolExecutionResult({
             toolName: normalizedName,
             result: rawResult,

@@ -59,8 +59,10 @@ async function outcome(
 }
 
 let workspaceDir = "";
+let stateDir = "";
 let previousHome: string | undefined;
 let previousUserProfile: string | undefined;
+let previousStateDir: string | undefined;
 
 describe("the process inspection gate follows where the command runs", () => {
   let dispose: (() => void) | undefined;
@@ -69,11 +71,17 @@ describe("the process inspection gate follows where the command runs", () => {
   beforeEach(async () => {
     previousHome = process.env.HOME;
     previousUserProfile = process.env.USERPROFILE;
+    previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-inspection-gate-"));
     process.env.HOME = tempDir;
     process.env.USERPROFILE = tempDir;
-    workspaceDir = path.join(tempDir, "workspace");
+    delete process.env.PLAYER_ONE_STATE_DIR;
+    stateDir = path.join(tempDir, ".1p");
+    workspaceDir = path.join(stateDir, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });
+    await fs.mkdir(path.join(stateDir, "projects", "demo"), { recursive: true });
+    await fs.writeFile(path.join(workspaceDir, "notes.md"), "messy notes\n");
+    await fs.writeFile(path.join(stateDir, "projects", "demo", "todo.md"), "tidy up\n");
 
     handler = vi.fn<InspectionHandler>(async () => ({ granted: false, requested: true }));
     dispose = registerAgentExecProcessInspectionHandler(handler);
@@ -91,6 +99,11 @@ describe("the process inspection gate follows where the command runs", () => {
       delete process.env.USERPROFILE;
     } else {
       process.env.USERPROFILE = previousUserProfile;
+    }
+    if (previousStateDir === undefined) {
+      delete process.env.PLAYER_ONE_STATE_DIR;
+    } else {
+      process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
     }
   });
 
@@ -186,5 +199,26 @@ describe("the process inspection gate follows where the command runs", () => {
       PROCESS_INSPECTION_REFUSAL,
     );
     expect(granting).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows listing workspace and projects under the state folder without raising a capability request", async () => {
+    const tool = sandboxDefaultedWithoutRuntime();
+    const listCommand = `cd ${stateDir} && find workspace projects -type f -not -path '*/.git/*' 2>/dev/null | head -80`;
+
+    const result = await outcome(tool, "gate-workspace-list", { command: listCommand });
+    expect(result).not.toContain(PROCESS_INSPECTION_REFUSAL);
+    expect(result).toContain("notes.md");
+    expect(result).toContain("todo.md");
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("still refuses a direct read of gateway diagnostics snapshots", async () => {
+    const tool = sandboxDefaultedWithoutRuntime();
+    const diagCommand = `cat ${stateDir}/diagnostics/heapsnapshots/heap-1.heapsnapshot`;
+
+    expect(await outcome(tool, "gate-diagnostics-read", { command: diagCommand })).toContain(
+      PROCESS_INSPECTION_REFUSAL,
+    );
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 });

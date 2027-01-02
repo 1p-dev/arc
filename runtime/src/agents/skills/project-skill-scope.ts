@@ -134,8 +134,9 @@ export function resolveScopeSkillLibraryDirs(scope: ProjectSkillScope): ProjectS
 export async function readScopeSearchableSkills(scope: ProjectSkillScope): Promise<ProjectSkillMetadata[]> {
   const nearer = new Set<string>();
   const skills: ProjectSkillMetadata[] = [];
-  for (const layer of scope.layers) {
-    const [searchable, routed] = await Promise.all([layer.searchable(), layer.routed()]);
+  // The levels are read together and taken nearest first.
+  const layers = await Promise.all(scope.layers.map((layer) => Promise.all([layer.searchable(), layer.routed()])));
+  for (const [searchable, routed] of layers) {
     skills.push(...searchable.filter((skill) => !nearer.has(skill.name)));
     for (const skill of [...searchable, ...routed]) {
       nearer.add(skill.name);

@@ -5,7 +5,7 @@
  * reports paid extra usage enabled (e.g. Claude `extra_usage.is_enabled === true`,
  * Codex paid credits enabled), persists `metadata.paidExtra = "on"` on the profile so
  * `credentialDrawsPaidExtra` / `billingPhraseOfRow` classify it as `"plan_can_cost_extra"`
- * (`canBill: true`) and hold automatic billable uses behind one clear operator Allow.
+ * (`canBill: true`). An account that is on stays on.
  * When an authoritative usage read reports paid extra disabled, clears it cleanly to `"off"`.
  * When `snapshot.extraUsage` is absent (unreported), leaves the profile untouched so Arc
  * never invents a false billing block.

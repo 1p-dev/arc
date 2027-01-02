@@ -254,7 +254,7 @@ export function formatRemovedPinnedAccountRefusal(record: RemovedAccount): strin
   }
   return (
     `This chat is pinned to ${account}, which was removed on ${date}. ` +
-    `Nothing else was tried. Pick another account or model for this chat, or reconnect ${account}.`
+    `Nothing else was tried. Pick another account or model for this chat.`
   );
 }
 
@@ -302,7 +302,7 @@ export function formatRemovedRoutingPrimaryRefusal(params: {
       }
       return (
         `This chat's route starts with ${account}, which was removed on ${date}. ` +
-        `Nothing else was tried. Pick another account or model for this chat, or reconnect ${account}.`
+        `Nothing else was tried. Pick another account or model for this chat.`
       );
     }
     case "activation": {
@@ -312,7 +312,7 @@ export function formatRemovedRoutingPrimaryRefusal(params: {
       }
       return (
         `This chat's active route starts with ${account}, which was removed on ${date}. ` +
-        `Nothing else was tried. Pick another account or model for this chat, or reconnect ${account}.`
+        `Nothing else was tried. Pick another account or model for this chat.`
       );
     }
     case "default":
@@ -385,11 +385,15 @@ export function formatRemovedHarnessFirstEntryRefusal(params: {
   agentId: string;
   model: string;
   record: RemovedAccount;
+  redactSignInLocations?: boolean;
 }): string {
+  if (params.redactSignInLocations) {
+    return `The first routing entry for ${params.agentId} is on an account that was removed. Ask the operator. Nothing was started.`;
+  }
   const account = removedAccountSubject(params.record.profileId);
   const date = formatRemovedAccountDate(params.record.removedAt);
   return (
     `The first routing entry for ${params.agentId} (${params.model}) is on ${account}, which was removed on ${date}. ` +
-    `Nothing was started. Change that entry in Routing, or reconnect ${account}.`
+    `Nothing was started. Change that entry in Routing.`
   );
 }

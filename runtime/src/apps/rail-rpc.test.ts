@@ -48,12 +48,19 @@ beforeEach(() => {
 describe("the apps.rail.* gateway methods", () => {
   it("answer the entries, and pass one change on with who made it", async () => {
     expect(await call(APPS_RAIL_GET_METHOD, {})).toMatchObject({ ok: true, payload: { entries: [] } });
-    const params = { op: "move", kind: "builtin", ref: "inbox", before: { kind: "builtin", ref: "chats" } };
+    const params = {
+      op: "move",
+      kind: "builtin",
+      ref: "inbox",
+      zone: "bottom",
+      before: { kind: "builtin", ref: "settings" },
+    };
     expect(await call(APPS_RAIL_UPDATE_METHOD, params)).toMatchObject({ ok: true, payload: { ok: true } });
     const passed = {
       op: "move",
       entry: { kind: "builtin", ref: "inbox" },
-      before: { kind: "builtin", ref: "chats" },
+      zone: "bottom",
+      before: { kind: "builtin", ref: "settings" },
     };
     expect(change).toHaveBeenLastCalledWith(passed, { addedBy: "person", pages: service });
     // An internal call with no connection is not the person, and cannot say it is; a backend client is refused.
@@ -73,12 +80,53 @@ describe("the apps.rail.* gateway methods", () => {
       { op: "set", kind: "builtin", ref: "inbox" },
       { op: "add", kind: "builtin", ref: "nope" },
       { op: "add", kind: "page", ref: "dashboard" },
+      { op: "move", kind: "builtin", ref: "inbox", zone: "middle" },
       { op: "move", kind: "builtin", ref: "inbox", before: "chats" },
       { op: "add", entries: [] },
     ]) {
       expect((await call(APPS_RAIL_UPDATE_METHOD, params)).ok).toBe(false);
     }
     expect(change).not.toHaveBeenCalled();
+  });
+
+  it("passes retired built-ins from older pages through as a refusal in words, never a request error", async () => {
+    for (const ref of ["all", "manage", "search"]) {
+      change.mockResolvedValueOnce({
+        ok: false,
+        code: "invalid_params",
+        message: "All, Manage and Search are no longer on the ribbon.",
+      });
+      expect(await call(APPS_RAIL_UPDATE_METHOD, { op: "remove", kind: "builtin", ref }), ref).toEqual({
+        ok: true,
+        payload: {
+          ok: false,
+          code: "invalid_params",
+          message: "All, Manage and Search are no longer on the ribbon.",
+        },
+        error: undefined,
+      });
+    }
+    change.mockResolvedValueOnce({
+      ok: false,
+      code: "invalid_params",
+      message: "All, Manage and Search are no longer on the ribbon.",
+    });
+    expect(
+      await call(APPS_RAIL_UPDATE_METHOD, {
+        op: "move",
+        kind: "builtin",
+        ref: "inbox",
+        before: { kind: "builtin", ref: "manage" },
+      }),
+    ).toEqual({
+      ok: true,
+      payload: {
+        ok: false,
+        code: "invalid_params",
+        message: "All, Manage and Search are no longer on the ribbon.",
+      },
+      error: undefined,
+    });
   });
 
   it("hold a page with a whole-site tab to the owner operator's own connection, as apps.pages.update does", async () => {

@@ -21,6 +21,7 @@ import {
 import { completeSimple } from "../agents/pi-api-registry.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "../agents/pi-embedded-runner/utils.js";
+import { providerOffFailure } from "../agents/provider-off.js";
 import { withStreamRoutingKind } from "../agents/providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import {
@@ -35,6 +36,11 @@ import { speechVoiceSettingsToSend } from "../canon/voice-speech-models.js";
 import { curatedKindDispatchId, curatedKindModel, curatedKindModels } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { readSessionProjectIdStrict } from "../projects/pool-read.js";
+import {
+  OPENAI_REALTIME_TTS_MODEL,
+  OPENAI_REALTIME_VOICE_FALLBACKS,
+  openaiRealtimeTTS,
+} from "./openai-realtime-tts.js";
 import type {
   ResolvedTtsConfig,
   ResolvedTtsModelOverrides,
@@ -402,13 +408,16 @@ export function isValidOpenAIModel(model: string, baseUrl?: string): boolean {
   if (isCustomOpenAIEndpoint(baseUrl)) {
     return true;
   }
-  return curatedKindModel("speech", "openai", model) !== undefined;
+  return curatedKindModel("speech", "openai", model) !== undefined || model === OPENAI_REALTIME_TTS_MODEL;
 }
 
 /** The speaking instructions to send: only to a model whose catalogue row takes them, and only when non-empty. */
 export function resolveOpenAITtsInstructions(model: string, instructions?: string): string | undefined {
   const next = trimToUndefined(instructions);
-  return next && curatedKindModel("speech", "openai", model)?.instructions === true ? next : undefined;
+  return next &&
+    (curatedKindModel("speech", "openai", model)?.instructions === true || model === OPENAI_REALTIME_TTS_MODEL)
+    ? next
+    : undefined;
 }
 
 /** True when `voice` is one `model` takes (any OpenAI speech row's, with no model); any voice on a custom endpoint. */
@@ -417,7 +426,9 @@ export function isValidOpenAIVoice(voice: string, baseUrl?: string, model?: stri
   if (isCustomOpenAIEndpoint(baseUrl)) {
     return true;
   }
-  return openaiTtsVoices(model).includes(voice);
+  const voices = openaiTtsVoices(model);
+  const fallback = OPENAI_REALTIME_VOICE_FALLBACKS[voice];
+  return voices.includes(voice) || (fallback !== undefined && voices.includes(fallback));
 }
 
 type SummarizeResult = {
@@ -598,6 +609,10 @@ export async function summarizeText(params: {
     throw new Error("No model to summarise with: no model provider is connected");
   }
   const { ref } = selection;
+  const providerOff = providerOffFailure(ref);
+  if (providerOff) {
+    throw providerOff;
+  }
   const resolved = await resolveModelAsync(ref.provider, ref.model, undefined, cfg);
   if (!resolved.model) {
     throw new Error(resolved.error ?? `Unknown summary model: ${ref.provider}/${ref.model}`);
@@ -834,6 +849,21 @@ export async function openaiTTS(params: {
   }
   if (!isValidOpenAIVoice(voice, baseUrl, model)) {
     throw new Error(`Invalid voice: ${voice}`);
+  }
+
+  // Official OpenAI connections speak over the Realtime WebSocket API on the
+  // customer's same OpenAI key; custom OpenAI-compatible endpoints keep /audio/speech.
+  if (!isCustomOpenAIEndpoint(baseUrl) && !params.fetchFn) {
+    return await openaiRealtimeTTS({
+      text,
+      apiKey,
+      model,
+      voice,
+      speed,
+      instructions: effectiveInstructions,
+      responseFormat,
+      timeoutMs,
+    });
   }
 
   const controller = new AbortController();

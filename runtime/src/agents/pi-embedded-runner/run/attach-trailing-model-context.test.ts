@@ -239,6 +239,32 @@ describe("the Speak back block in the per-call trailing context (#748)", () => {
     expect(agent.state.messages.filter(isContextCopy)).toHaveLength(3);
   });
 
+  it("writes the current notification mode again after a compaction and adds no second copy when unchanged", async () => {
+    const modeLine = "Notification mode: Sleep (set by Assistant, until 08:00).";
+    const postCompactionHistory = [
+      { role: "compactionSummary", summary: "Earlier work summarised.", tokensBefore: 50_000, timestamp: 1_000 },
+    ] as unknown as AgentMessage[];
+    const streamFn = vi.fn<StreamFn>(() => completed(assistant([{ type: "text", text: "ok" }], "stop")));
+    const agent = new Agent({ initialState: { model, tools: [], messages: [...postCompactionHistory] }, streamFn });
+    const detach = attachTrailingModelContext(agent, { runId: "run-compact-1", trailingModelContext: modeLine });
+    await agent.prompt("after compaction");
+    detach();
+    expect(agent.state.messages.filter(isContextCopy)).toHaveLength(1);
+    expect(String((agent.state.messages.filter(isContextCopy)[0] as { content?: unknown }).content)).toContain(
+      modeLine,
+    );
+
+    // Next turn with the same mode writes no second copy.
+    const nextAgent = new Agent({ initialState: { model, tools: [], messages: [...agent.state.messages] }, streamFn });
+    const detachNext = attachTrailingModelContext(nextAgent, {
+      runId: "run-compact-2",
+      trailingModelContext: modeLine,
+    });
+    await nextAgent.prompt("unchanged turn");
+    detachNext();
+    expect(nextAgent.state.messages.filter(isContextCopy)).toHaveLength(1);
+  });
+
   it("restores the queues it wrapped when the attempt ends", async () => {
     const agent = new Agent({ initialState: { model, tools: [], messages: [] }, streamFn: vi.fn<StreamFn>() });
     const queues = agent as unknown as { steeringQueue: { drain: unknown }; followUpQueue: { drain: unknown } };

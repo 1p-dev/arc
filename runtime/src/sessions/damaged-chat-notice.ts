@@ -61,8 +61,11 @@ export function tellOperatorChatIsDamaged(sessionKey: string, options?: { heartb
     toldByHeartbeat.add(sessionKey);
   }
   void (async () => {
-    const { askOperator, markOperatorNoticesRead } = await import("../channels/operator/registry.js");
-    const asked = await askOperator({
+    const reg = await import("../channels/operator/registry.js");
+    if (reg.isOperatorNoticeCoolingDown(`damaged-chat:${sessionKey}`)) {
+      return;
+    }
+    const asked = await reg.askOperator({
       question: `The chat "${await chatName(sessionKey)}" has stopped: Arc can't read its settings. Open it to see how to carry on.`,
       context: JSON.stringify({ sessionKey }),
       source: {
@@ -81,7 +84,7 @@ export function tellOperatorChatIsDamaged(sessionKey: string, options?: { heartb
       dedupeKey: `damaged-chat:${sessionKey}`,
     });
     if (!asked.deduplicated) {
-      markOperatorNoticesRead([asked.requestId], { unread: true });
+      reg.markOperatorNoticesRead([asked.requestId], { unread: true });
     }
   })().catch((error: unknown) => {
     log.warn(

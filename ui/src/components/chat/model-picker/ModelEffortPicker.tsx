@@ -1,6 +1,7 @@
 import { forwardRef, memo, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactElement } from "react";
 import { AlertTriangle, ChevronDown, Cpu, Hourglass, Zap } from "lucide-react";
 import { chosenByChipWords, chosenBySentence } from "@/lib/modelChosenByWords";
+import { gonePinWords } from "@/lib/chatModelNotices";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { SELECT_MODEL_EVENT } from "@/lib/selectModelEvent";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
@@ -16,7 +17,7 @@ import type { HarnessChatModels } from "@/lib/harness-chat-models";
 import { cn } from "@/lib/utils";
 import { ModelPickerPanel } from "./ModelPickerPanel";
 import { runOnHarnessDisplayName } from "./useEligibleHarnesses";
-import { NARROW_ROOM_HIDDEN, NARROW_ROOM_SR_ONLY, TOUCH_REACH, WARN_TEXT } from "./pickerStyles";
+import { NARROW_ROOM_HIDDEN, NARROW_ROOM_SR_ONLY, STACKED_BILLING, TOUCH_REACH, WARN_TEXT } from "./pickerStyles";
 
 /**
  * The composer's one model-and-effort picker (private-repo/1p/plans/ui-shell/ B53, design A
@@ -123,7 +124,9 @@ function ModelEffortPickerImpl({
           : state.fallback
           ? `${state.fallback.selectedLabel} isn't answering: runs are on ${state.fallback.activeLabel}${state.fallback.reason ? ` (${state.fallback.reason})` : ""}.`
           : state.temporaryFallback?.active
-            ? `Pinned to ${state.temporaryFallback.pinnedLabel}; this turn ran on ${state.temporaryFallback.fallbackLabel}${state.temporaryFallback.reason ? ` (${state.temporaryFallback.reason})` : ""}${typeof state.temporaryFallback.retryAt === "number" ? ` until ${formatAvailabilityUntil(state.temporaryFallback.retryAt)}` : ""}. Your pin stays active.`
+            ? state.temporaryFallback.pinGone
+              ? gonePinWords(state.temporaryFallback).tooltip
+              : `Pinned to ${state.temporaryFallback.pinnedLabel}; this turn ran on ${state.temporaryFallback.fallbackLabel}${state.temporaryFallback.reason ? ` (${state.temporaryFallback.reason})` : ""}${typeof state.temporaryFallback.retryAt === "number" ? ` until ${formatAvailabilityUntil(state.temporaryFallback.retryAt)}` : ""}. Your pin stays active.`
           : state.modelRefusal
             ? state.modelRefusal.message
           : state.pendingApply
@@ -291,6 +294,11 @@ function clipTrailingModelParts(el: HTMLElement): void {
     const rect = text.getBoundingClientRect();
     // Skip parts already hidden visually by the <200px container query (sr-only is 1px wide).
     if (rect.width <= 1) continue;
+    // Billing words on a line of their own (narrow room) show whole or not at all, never by the few-letters rule.
+    if (getComputedStyle(part).display === "block") {
+      if (rect.width > el.clientWidth + 1) part.dataset.partClipped = "true";
+      continue;
+    }
     const clipRight = el.getBoundingClientRect().right;
     if (clipRight - rect.left < MIN_TRAILING_PART_PX) {
       part.dataset.partClipped = "true";
@@ -323,20 +331,25 @@ const PickerTrigger = forwardRef<
   // that is SERVING, in the warn tone with the alert glyph; the panel's notice
   // and the tooltip say which model was selected.
   const temporaryFallback = state.temporaryFallback?.active ? state.temporaryFallback : null;
+  const goneWords = temporaryFallback?.pinGone ? gonePinWords(temporaryFallback) : null;
+  const goneAnswering = Boolean(goneWords && temporaryFallback?.fallbackLabel);
   const modelText = state.modelUnnamed
     ? "Its choice"
     : state.needsSelection
     ? "Select a model"
     : state.fallback
       ? state.fallback.activeLabel
+      : goneWords
+        ? goneWords.buttonModel
       : ready
         ? state.label
         : handoffModelLabel ?? state.label;
   // A started chat moved to another harness, before its first answer: nothing says which model runs it.
   const harnessAlone = Boolean(runOnLabel) && ready && !state.isNewChat && !state.effectiveModel;
+  const billsLine = Boolean(state.servedBilling) && !state.needsSelection;
   const effortText = ready ? state.effortText : handoffEffortLabel ?? state.effortText;
   const decisionLabel =
-    !state.modelUnnamed && !state.needsSelection && !state.fallback && !state.autoModel
+    !state.modelUnnamed && !state.needsSelection && !state.fallback && !goneWords && !state.autoModel
       ? state.routeDecision &&
         state.routeDecision.source !== "auto" &&
         (state.activeModel === null || state.routeDecision.source === "session_pin")
@@ -388,15 +401,15 @@ const PickerTrigger = forwardRef<
         // The mock's 28px trigger on every surface, its letter spacing
         // inherited from the 14px body; a finger gets the touch reach below.
         "relative inline-flex h-7 max-w-full min-w-0 shrink items-center gap-1.5 rounded-[9px] pl-[9px] pr-2 text-xs font-medium tracking-[-0.154px] transition-colors",
-        "hover:bg-accent aria-expanded:bg-accent dark:hover:bg-sidebar-primary dark:aria-expanded:bg-sidebar-primary",
-        state.fallback || state.needsSelection ? WARN_TEXT : "text-foreground",
+        "hover:bg-accent aria-expanded:bg-accent",
+        state.fallback || state.needsSelection || Boolean(goneWords) ? WARN_TEXT : "text-foreground",
         !visible && "invisible",
         className,
       )}
     >
       <span aria-hidden className={cn(TOUCH_REACH, "inset-x-0 -inset-y-2")} />
       <span className="sr-only">Model and effort: </span>
-      {state.fallback && <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />}
+      {(state.fallback || goneAnswering) && <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />}
       {state.pendingApply && (
         <>
           <Hourglass className={cn("h-3.5 w-3.5 shrink-0", WARN_TEXT)} aria-hidden />
@@ -410,7 +423,11 @@ const PickerTrigger = forwardRef<
       <span
         ref={textRef}
         data-composer-model-text
-        className={cn("min-w-0", runOnLabel ? "inline-flex items-center" : "truncate")}
+        className={cn(
+          "min-w-0",
+          runOnLabel ? "inline-flex items-center" : "truncate",
+          billsLine && STACKED_BILLING.run,
+        )}
       >
         {(() => {
           const leadingContent = (
@@ -458,7 +475,7 @@ const PickerTrigger = forwardRef<
               )}
               {/* Per-turn temporary fallback: indicates the temporary fallback model
                   without erasing the session's pinned model label above. */}
-              {temporaryFallback && !state.fallback && (
+              {temporaryFallback && !goneWords && !state.fallback && (
                 <span data-composer-model-part="fallback" className="data-[part-clipped=true]:sr-only">
                   <span
                     aria-hidden
@@ -476,17 +493,20 @@ const PickerTrigger = forwardRef<
                 </span>
               )}
               {/* A model that bills for each use says so, fallback or not (T-01ba3cb8b672): no per-use turn is silent. */}
-              {state.servedBilling && !state.needsSelection && (
-                <span data-composer-model-part="billing" className="data-[part-clipped=true]:sr-only">
+              {billsLine && (
+                <span
+                  data-composer-model-part="billing"
+                  className={cn("data-[part-clipped=true]:sr-only", STACKED_BILLING.part)}
+                >
                   <span
                     aria-hidden
-                    className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+                    className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", STACKED_BILLING.dot)}
                   />
                   <span className="sr-only">, </span>
                   <span
                     data-composer-model-billing
                     data-composer-part-text
-                    className={cn("font-normal", WARN_TEXT, NARROW_ROOM_SR_ONLY)}
+                    className={cn("font-normal", WARN_TEXT)}
                   >
                     {state.servedBilling}
                   </span>

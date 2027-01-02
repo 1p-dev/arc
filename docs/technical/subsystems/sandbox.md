@@ -99,13 +99,13 @@ The former security-group feature shared a credential document into an agent's w
 
 ## How a customer reaches one
 
-Through a connected channel. A route binding in the `bindings` array of `1p.json` maps inbound traffic on a channel account to an `agentId`; the channel itself is set up on Manage > Communications (`/admin/connections`). Telegram, WhatsApp, email, Slack, Discord and others are the supported inbound channels.
+Through a connected channel. A route binding in the `bindings` array of `1p.json` maps inbound traffic on a channel account to an `agentId`; the channel itself is set up on Admin > Communications > Connections (`/admin/connections`). Telegram, WhatsApp, email, Slack, Discord and others are the supported inbound channels.
 
 The agent's own chat, at `/chat/<agentId>` in the web UI, is behind the operator's login and is for testing. There is no public web chat surface: no embeddable widget ships, and an agent is not reachable by a stranger until a channel binding exists. Some shipped skills still describe web chat as a customer route; treat that as stale.
 
 ## Creating and maintaining one
 
-Setup is agent-first. On Manage > Agents (`/agents`), New agent opens a forge chat with the template gallery beside it, and the operator asks the main assistant for what they want. There is no customer-facing toggle. The gallery shows a Public-facing category with a shield on its row header, a shield badge on each sandbox tile, and a Customer-facing pill on the preview card. Five packs ship in that category.
+Setup is agent-first. On Settings > Agents and data > Agents (`/agents`), New agent opens a forge chat with the template gallery beside it, and the operator asks the main assistant for what they want. There is no customer-facing toggle. The gallery shows a Public-facing category with a shield on its row header, a shield badge on each sandbox tile, and a Customer-facing pill on the preview card. Five packs ship in that category.
 
 The pack's `sandbox: true` tag decides the track and cannot be crossed: `runtime/src/agents/forge/create-agent-from-spec.ts` answers `sandbox_tag_conflict` when a sandbox pack is forged unjailed and `worker_pack_not_sandboxable` the other way. A bespoke agent is forged with `sandbox: true` and a written role instead of a pack.
 

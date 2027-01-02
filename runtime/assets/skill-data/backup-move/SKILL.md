@@ -46,7 +46,7 @@ Restore tab (`/admin/backups/restore`), **Pull from another Arc**, shown first: 
 
 - `too_new`: the backup is from a newer Arc; update this instance first.
 - `wont_fit`: not enough free space for the restored data and the parts; free space, or ask the provider for more storage.
-- `not_fresh`: this instance doesn't count as empty, and a new one may not either (the `backup-router` skill says why); go on with the old instance, or **Import chosen items**.
+- `not_fresh`: a full restore needs a new, empty instance; a new instance, or **Import chosen items**.
 - `passphrase_required`: the backup is encrypted and the passphrase has not been entered yet.
 - `check_failed`: a check could not run at all (`detail.check` says which: `space`, `fresh` or `passphrase`, and `detail.message` why), so Arc cannot say the restore is safe; try again in a moment, and if it persists, restart Arc and pull again. Until the checks have answered, the screen says it is checking and **Start pulling** stays off; Arc refuses to start a pull whose checks failed or did not run.
 

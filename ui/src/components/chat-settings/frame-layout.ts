@@ -1,7 +1,7 @@
 /**
  * The two shapes of the chat settings frame, as class lists (`ChatSettingsDialog` picks one by the surface).
  *
- * - **Desktop: a large dialog with a rail.** 56rem wide and 44rem tall at most, and never closer than 2rem to the
+ * - **Desktop: a large dialog with a rail.** 64.4rem wide and 50.6rem tall at most, and never closer than 2rem to the
  *   window's sides or 3rem to its top and bottom, so it always clears the chat's own controls, which float above
  *   every dialog (z-60, 10px down and 32px tall). It is the app in small: the rail down its left is the sidebar's
  *   tone with the sidebar's rows (the Tabs `rail` variant), the pane is the page's tone with the open tab's title
@@ -16,7 +16,7 @@
 
 /** The dialog on a desktop. The primitive's centring, entrance and exit stay as they are. */
 export const FRAME_DESKTOP =
-  "flex h-[min(44rem,calc(100dvh-6rem))] max-h-none w-[min(56rem,calc(100vw-4rem))] max-w-none flex-row gap-0 overflow-hidden rounded-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-[20px]";
+  "flex h-[min(50.6rem,calc(100dvh-6rem))] max-h-none w-[min(64.4rem,calc(100vw-4rem))] max-w-none flex-row gap-0 overflow-hidden rounded-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-[20px]";
 
 /**
  * The sheet on a phone. It is the dialog with other classes, not the `Sheet` primitive: one content element for both

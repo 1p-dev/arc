@@ -27,6 +27,8 @@ export type RouteNamedAccount = {
   onRemoved: (record: RemovedAccount, ownAccount: string | undefined) => void;
 };
 
+/** `code` of a call refused because its provider is switched off (`provider-off.ts`). */
+export const PROVIDER_SWITCHED_OFF_CODE = "provider_switched_off";
 /** `FallbackAttempt.code` of a refused command-line model (`model-fallback-cli-pools.ts`). */
 export const CLI_BACKEND_WITH_POOLS_CODE = "cli_backend_with_pools";
 /** `FallbackAttempt.code` of a router's own model that only the operator's pick may use. */

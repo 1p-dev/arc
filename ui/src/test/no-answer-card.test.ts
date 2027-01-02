@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { cardActionSession } from "@/components/assistant-ui/thread/contexts";
-import { noAnswerCard, pressedCard } from "@/lib/no-answer/card";
+import { noAnswerCard, pressedCard, withoutPicker } from "@/lib/no-answer/card";
 import { canPressAgain, withNotSent } from "@/lib/no-answer/not-sent";
 import { parseNoAnswer, parsePressed } from "@/lib/no-answer/parse";
 import type { NoAnswer, NoAnswerAccount, NoAnswerWay } from "@/lib/no-answer/types";
@@ -256,6 +256,7 @@ describe("the card of a turn no account could answer", () => {
   it.each([
     ["nothing_connected", "No AI account is connected", "Connect an account"],
     ["all_only_when_picked", "No model is picked for this chat", "Choose a model"],
+    ["all_off_in_arc", "Every chat account is switched off in Arc", "Open Accounts & Pools"],
     ["pools_unreadable", "No account can answer right now", "Open Accounts & Pools"],
     ["picked_account_removed", "Sample One can't answer right now", "Choose another model"],
     ["route_account_removed", "Sample One can't answer right now", "Open Routing"],
@@ -264,6 +265,15 @@ describe("the card of a turn no account could answer", () => {
     expect(drawn.title).toBe(title);
     expect(drawn.main?.label).toBe(main);
     expect(drawn.lines[0]?.text).not.toBe("Arc doesn't know why.");
+  });
+
+  it("leads to Accounts & Pools, not to a model, when every account is off in Arc", () => {
+    const drawn = card({ accounts: [], cause: { reason: "all_off_in_arc" } });
+    expect(drawn.lines).toEqual([{ text: "Arc can't answer you until one is switched on." }]);
+    expect(drawn.main).toEqual({ kind: "link", to: "/admin/accounts", label: "Open Accounts & Pools" });
+    expect(drawn.others).toEqual([]);
+    expect(drawn.note).toBe("After you switch one on, send your message again.");
+    expect(card({ accounts: [], cause: { reason: "all_only_when_picked" } }).main?.label).toBe("Choose a model");
   });
 
   it("opens the pool only when there is one", () => {
@@ -530,5 +540,48 @@ describe("the free-trial busy and can't-tell cards", () => {
     expect(passedNonOwner.title).toBe("Your free Player One AI was busy");
     expect(passedNonOwner.lines).toEqual([{ text: "It isn't used up, and it should be back by now. Try again." }]);
     expect(passedNonOwner.others).toEqual([]);
+  });
+
+  it("renders the trial_ended card with Choose another model as main and Connect your own AI only when allowed", () => {
+    const parsed = parseNoAnswer({
+      accounts: [],
+      cause: { reason: "trial_ended", canConnectOwnAi: true },
+      mayHaveActed: false,
+      ownMessage: true,
+    });
+    expect(parsed?.cause).toEqual({ reason: "trial_ended", canConnectOwnAi: true });
+
+    const owner = noAnswerCard(parsed!, { canPress: true, canConnect: true, now: NOW });
+    expect(owner.title).toBe("The free Player One AI has ended");
+    expect(owner.lines).toEqual([
+      { text: "It's no longer on this Arc. Choose another model, or connect your own AI." },
+    ]);
+    expect(owner.main).toEqual({ kind: "pick-model", label: "Choose another model" });
+    expect(owner.others).toEqual([{ kind: "link", to: "/admin/accounts", label: "Connect your own AI" }]);
+    expect(owner.hideAttempts).toBe(true);
+
+    const nonOwner = card({
+      model: undefined,
+      accounts: [],
+      cause: { reason: "trial_ended" },
+    });
+    expect(nonOwner.title).toBe("The free Player One AI has ended");
+    expect(nonOwner.lines).toEqual([{ text: "It's no longer on this Arc. Choose another model." }]);
+    expect(nonOwner.main).toEqual({ kind: "pick-model", label: "Choose another model" });
+    expect(nonOwner.others).toEqual([]);
+    expect(nonOwner.hideAttempts).toBe(true);
+
+    const readOnly = withoutPicker(noAnswerCard(parsed!, { canPress: false, canConnect: false, now: NOW }));
+    expect(readOnly.lines).toEqual([{ text: "It's no longer on this Arc. Choose another model." }]);
+    expect(readOnly.main).toBeUndefined();
+    expect(readOnly.others).toEqual([]);
+
+    const acted = card({
+      model: undefined,
+      accounts: [],
+      mayHaveActed: true,
+      cause: { reason: "trial_ended", canConnectOwnAi: true },
+    });
+    expect(acted.note).toBe("Check what's already done before you try again.");
   });
 });

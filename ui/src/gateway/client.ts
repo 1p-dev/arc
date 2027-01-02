@@ -23,7 +23,9 @@ import {
   clearAllDeviceTokens,
   clearDeviceIdentity,
   type DeviceIdentity,
+  storedDeviceId,
 } from "./device-identity";
+import { forgetAllTyping } from "@/components/ui-cards/chat/kept-typing";
 import { signedFileLinkMessage } from "@/lib/signed-file-link";
 
 // ---------------------------------------------------------------------------
@@ -116,13 +118,13 @@ export class GatewayClient {
   private _snapshot: GatewaySnapshot | null = null;
   private _serverInfo: ServerInfo | null = null;
   private _policy: GatewayPolicy | null = null;
-  private _features: { methods: string[]; events: string[] } | null = null;
+  private _features: { methods: string[]; events: string[]; capabilities?: string[] } | null = null;
 
   get status(): ConnectionStatus { return this._status; }
   get error(): string | null { return this._error; }
   get snapshot(): GatewaySnapshot | null { return this._snapshot; }
   get serverInfo(): ServerInfo | null { return this._serverInfo; }
-  get features(): { methods: string[]; events: string[] } | null { return this._features; }
+  get features(): { methods: string[]; events: string[]; capabilities?: string[] } | null { return this._features; }
 
   /**
    * Token for runtime HTTP auth (chunked uploads, file/media streaming,
@@ -724,6 +726,11 @@ export class GatewayClient {
     this._revokeEpoch += 1;
     this.awaitBootstrapConfig = null;
     this.config = null;
+    // Someone may have signed in here since, as a new device, while this page was still on the removed one.
+    const storedNow = storedDeviceId();
+    const signedInSince = storedNow !== null && this.deviceIdentity !== null && storedNow !== this.deviceIdentity.deviceId;
+    // What was typed into cards on this page was typed on the removed device.
+    forgetAllTyping();
     clearAllDeviceTokens();
     clearDeviceIdentity();
     try {
@@ -734,6 +741,9 @@ export class GatewayClient {
         token: "",
         bootstrapToken: "",
         sidecarToken: "",
+        // As a person's own sign-out leaves it, so the browser's other windows forget what was typed into cards too
+        // (isSignedOut). Never what the next person typed.
+        ...(signedInSince ? {} : { sidecarUrl: "" }),
         sidecarIssuedAtMs: undefined,
         sidecarExpiresAtMs: undefined,
       });

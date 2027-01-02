@@ -1,8 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { readConfigFileSnapshot } from "../config/config.js";
 import type { SecretRef } from "../config/types.secrets.js";
+import { onProjectsChanged } from "../projects/events.js";
 import type { VaultSecretRefResolver } from "../secrets/resolve.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { loadVaultKeyProviderFromEnvironment, type VaultKeyProvider } from "./key-provider.js";
@@ -12,9 +14,11 @@ import {
   VaultReferenceCheckError,
   type VaultItemReference,
 } from "./references.js";
+import { notifyVaultRequestEnded } from "./request-lifecycle.js";
 import { VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext, VaultStoredItem, VaultStoreStatus } from "./types.js";
+import { notifyVaultUnlocked } from "./unlock-listeners.js";
 
 type VaultRuntimeOptions = {
   dbPath?: string;
@@ -26,6 +30,7 @@ type VaultRuntimeState = {
   store: VaultStore;
   service?: VaultService;
   servicePromise?: Promise<VaultService>;
+  unsubscribeProjects?: () => void;
 };
 
 type VaultRuntimeGlobalState = {
@@ -43,8 +48,29 @@ type VaultRuntimeGlobalState = {
  * plugin-written credential was unreadable from core.
  */
 const VAULT_RUNTIME_STATE_KEY = Symbol.for("player-one.vault.runtimeState");
+const VAULT_UNLOCK_HOOKS_KEY = Symbol.for("player-one.vault.unlockHooks");
+
+type VaultUnlockedHook = () => Promise<void> | void;
 
 const state = resolveGlobalSingleton<VaultRuntimeGlobalState>(VAULT_RUNTIME_STATE_KEY, () => ({}));
+const unlockHookServiceScope = new AsyncLocalStorage<VaultService>();
+
+async function awaitVaultUnlockedHooks(service: VaultService): Promise<void> {
+  const hooks = resolveGlobalSingleton<Set<VaultUnlockedHook>>(VAULT_UNLOCK_HOOKS_KEY, () => new Set());
+  if (hooks.size === 0) {
+    return;
+  }
+  await unlockHookServiceScope.run(service, async () => {
+    // A hook may unregister itself while it runs; a Set allows that during iteration.
+    for (const hook of hooks) {
+      try {
+        await hook();
+      } catch {
+        // Keep Vault unlock resilient if an unlock hook fails; deferred migrations retry on next boot.
+      }
+    }
+  });
+}
 
 function nativeReferences(source: string, consumer: string, root: unknown, itemId: string): VaultItemReference[] {
   try {
@@ -158,9 +184,19 @@ export async function reloadVaultKeyProviderFromEnvironment(): Promise<VaultStor
   if (!keyProvider) {
     throw new Error("Vault key provider is not configured");
   }
-  const state = getRuntime();
-  await state.store.unlock(keyProvider);
-  return await state.store.getStatus();
+  const runtimeState = getRuntime();
+  await runtimeState.store.unlock(keyProvider);
+  const status = await runtimeState.store.getStatus();
+  if (status.state === "unlocked") {
+    if (runtimeState.service) {
+      await runtimeState.service.initialize();
+      await awaitVaultUnlockedHooks(runtimeState.service);
+    } else {
+      await getVaultService().catch(() => undefined);
+    }
+    await notifyVaultUnlocked();
+  }
+  return status;
 }
 
 /**
@@ -180,6 +216,9 @@ export async function forgetFlowVaultPrincipals(input: {
     return await state.runtime.service.forgetFlowPrincipals(input);
   }
   const result = getRuntime().store.forgetFlowPrincipals(input);
+  for (const requestId of result.cancelledRequestIds) {
+    await notifyVaultRequestEnded({ kind: "access", requestId, status: "cancelled" });
+  }
   return {
     grantsRemoved: result.grantsRemoved,
     bindingsRevoked: result.bindingsRevoked,
@@ -188,23 +227,43 @@ export async function forgetFlowVaultPrincipals(input: {
 }
 
 export async function getVaultService(): Promise<VaultService> {
-  const state = getRuntime();
-  if (state.service) {
-    return state.service;
+  const scopedService = unlockHookServiceScope.getStore();
+  if (scopedService) {
+    return scopedService;
   }
-  state.servicePromise ??= (async () => {
+  const runtimeState = getRuntime();
+  if (runtimeState.service) {
+    return runtimeState.service;
+  }
+  runtimeState.servicePromise ??= (async () => {
     const service = new VaultService({
-      store: state.store,
+      store: runtimeState.store,
       referenceResolver: resolveVaultItemReferences,
     });
     await service.initialize();
-    state.service = service;
+    if (getOpenVaultStoreForMaintenance() !== runtimeState.store) {
+      return service;
+    }
+    runtimeState.unsubscribeProjects = onProjectsChanged((event) => {
+      const projectId = event.projectId?.trim();
+      const agentId = event.entityType === "agent" ? event.entityId?.trim() : undefined;
+      if (event.action === "delete" && projectId) {
+        service.invalidateProjectSessions({ projectIds: [projectId] });
+      } else if (agentId && event.action === "delete_links") {
+        service.invalidateProjectSessions({ agentId, allProjects: true });
+      } else if (agentId && (event.action === "unlink" || event.action === "link_delete" || event.action === "set")) {
+        const projectIds = event.action === "set" ? event.removedProjectIds : projectId ? [projectId] : undefined;
+        service.invalidateProjectSessions({ projectIds, agentId });
+      }
+    });
+    await awaitVaultUnlockedHooks(service);
+    runtimeState.service = service;
     return service;
   })();
   try {
-    return await state.servicePromise;
+    return await runtimeState.servicePromise;
   } catch (error) {
-    state.servicePromise = undefined;
+    runtimeState.servicePromise = undefined;
     throw error;
   }
 }
@@ -232,6 +291,7 @@ export function setVaultRuntimeOptionsForTests(options: VaultRuntimeOptions): vo
 }
 
 export function closeVaultRuntimeForTests(): void {
+  state.runtime?.unsubscribeProjects?.();
   state.runtime?.store.close();
   state.runtime = undefined;
   state.testOptions = undefined;

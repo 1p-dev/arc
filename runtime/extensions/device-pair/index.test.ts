@@ -2,12 +2,17 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { PlayerOnePluginCommandDefinition, PluginCommandContext } from "player-one/plugin-sdk/core";
+import {
+  resolveManualApprovalSignInMethod,
+  resolveSetupCodeSignInMethod,
+} from "player-one/plugin-sdk/device-bootstrap";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestPluginApi } from "../../test/helpers/extensions/plugin-api.js";
 import type { PlayerOnePluginApi } from "./api.js";
 
 const pluginApiMocks = vi.hoisted(() => ({
   clearDeviceBootstrapTokens: vi.fn(async () => ({ removed: 2 })),
+  isCanonicalGatewayDeviceId: vi.fn<(deviceId: string) => boolean>(() => false),
   issueDeviceBootstrapToken: vi.fn(async () => ({
     token: "boot-token",
     expiresAtMs: Date.now() + 10 * 60_000,
@@ -32,9 +37,12 @@ vi.mock("./api.js", () => {
     clearDeviceBootstrapTokens: pluginApiMocks.clearDeviceBootstrapTokens,
     createManagedTempDir: pluginApiMocks.createManagedTempDir,
     definePluginEntry: vi.fn((entry) => entry),
+    isCanonicalGatewayDeviceId: pluginApiMocks.isCanonicalGatewayDeviceId,
     issueDeviceBootstrapToken: pluginApiMocks.issueDeviceBootstrapToken,
-    listDevicePairing: vi.fn(async () => ({ pending: [] })),
+    listDevicePairing: vi.fn(async () => ({ pending: [], paired: [] })),
     renderQrPngBase64: pluginApiMocks.renderQrPngBase64,
+    resolveManualApprovalSignInMethod,
+    resolveSetupCodeSignInMethod,
     revokeDeviceBootstrapToken: pluginApiMocks.revokeDeviceBootstrapToken,
     resolvePreferredPlayerOneTmpDir: pluginApiMocks.resolvePreferredPlayerOneTmpDir,
     resolveGatewayBindUrl: vi.fn(),
@@ -162,6 +170,7 @@ describe("device-pair /pair qr", () => {
         roles: ["node"],
         scopes: [],
       },
+      signInMethod: "unknown",
     });
     expect(text).toContain("Scan this QR code with the Player One iOS app:");
     expect(text).toContain("![Player One pairing QR](data:image/png;base64,ZmFrZXBuZw==)");
@@ -476,6 +485,7 @@ describe("device-pair /pair approve", () => {
 
     expect(vi.mocked(approveDevicePairing)).toHaveBeenCalledWith("req-1", {
       callerScopes: ["operator.write", "operator.pairing"],
+      signInMethod: "unknown",
     });
     expect(result).toEqual({ text: "✅ Paired Victim Phone (ios)." });
   });
@@ -511,6 +521,7 @@ describe("device-pair /pair approve", () => {
 
     expect(vi.mocked(approveDevicePairing)).toHaveBeenCalledWith("req-admin", {
       callerScopes: ["operator.pairing"],
+      signInMethod: "unknown",
     });
     expect(result).toEqual({
       text: "⚠️ This command requires operator.admin to approve the requested device scopes.",
@@ -576,5 +587,281 @@ describe("device-pair /pair approve", () => {
       }),
     );
     expect(cleanupAllowed).toEqual({ text: "Invalidated 2 unused setup codes." });
+  });
+
+  it("records setup-code and manual provenance and propagates webchat caller provenance", async () => {
+    const command = registerPairCommand();
+
+    // External channel /pair issues setup-code provenance.
+    await command.handler(
+      createCommandContext({ channel: "discord", senderId: "123", args: "", commandBody: "/pair" }),
+    );
+    expect(pluginApiMocks.issueDeviceBootstrapToken).toHaveBeenLastCalledWith({
+      profile: { roles: ["node"], scopes: [] },
+      signInMethod: "setup-code",
+    });
+
+    // Webchat /pair from an oidc operator records setup-code and carries userId.
+    vi.mocked(listDevicePairing).mockResolvedValueOnce({
+      pending: [],
+      paired: [
+        {
+          deviceId: "op-oidc",
+          publicKey: "pk-oidc",
+          signInMethod: "oidc",
+          signedInUserId: "user-ann",
+          createdAtMs: 1,
+          approvedAtMs: 1,
+        },
+      ],
+    });
+    await command.handler(
+      createCommandContext({
+        channel: "webchat",
+        args: "",
+        commandBody: "/pair",
+        gatewayClientDeviceId: "op-oidc",
+      }),
+    );
+    expect(pluginApiMocks.issueDeviceBootstrapToken).toHaveBeenLastCalledWith({
+      profile: { roles: ["node"], scopes: [] },
+      signInMethod: "setup-code",
+      userId: "user-ann",
+    });
+
+    // Webchat /pair from an extension-address operator propagates extension-address instead of setup-code.
+    vi.mocked(listDevicePairing).mockResolvedValueOnce({
+      pending: [],
+      paired: [
+        {
+          deviceId: "op-ext",
+          publicKey: "pk-ext",
+          signInMethod: "extension-address",
+          signedInUserId: "user-ann",
+          createdAtMs: 1,
+          approvedAtMs: 1,
+        },
+      ],
+    });
+    await command.handler(
+      createCommandContext({
+        channel: "webchat",
+        args: "",
+        commandBody: "/pair",
+        gatewayClientDeviceId: "op-ext",
+      }),
+    );
+    expect(pluginApiMocks.issueDeviceBootstrapToken).toHaveBeenLastCalledWith({
+      profile: { roles: ["node"], scopes: [] },
+      signInMethod: "extension-address",
+      userId: "user-ann",
+    });
+
+    // Webchat /pair approve propagates extension-address and signedInUserId from the approving device.
+    vi.mocked(listDevicePairing).mockResolvedValueOnce({
+      pending: [
+        {
+          requestId: "req-ext",
+          deviceId: "pending-dev",
+          publicKey: "pk-pending",
+          displayName: "Pending Dev",
+          platform: "ios",
+          ts: Date.now(),
+        },
+      ],
+      paired: [
+        {
+          deviceId: "op-ext",
+          publicKey: "pk-ext",
+          signInMethod: "extension-address",
+          signedInUserId: "user-ann",
+          createdAtMs: 1,
+          approvedAtMs: 1,
+        },
+      ],
+    });
+    vi.mocked(approveDevicePairing).mockResolvedValueOnce({
+      status: "approved",
+      requestId: "req-ext",
+      device: {
+        deviceId: "pending-dev",
+        publicKey: "pk-pending",
+        displayName: "Pending Dev",
+        platform: "ios",
+        createdAtMs: 1,
+        approvedAtMs: 1,
+      },
+      replaced: [],
+    });
+    await command.handler(
+      createCommandContext({
+        channel: "webchat",
+        args: "approve latest",
+        commandBody: "/pair approve latest",
+        gatewayClientScopes: ["operator.pairing"],
+        gatewayClientDeviceId: "op-ext",
+      }),
+    );
+    expect(vi.mocked(approveDevicePairing)).toHaveBeenLastCalledWith("req-ext", {
+      callerScopes: ["operator.pairing"],
+      signInMethod: "extension-address",
+      signedInUserId: "user-ann",
+    });
+
+    // Webchat /pair approve from an oidc device records manual and carries signedInUserId.
+    vi.mocked(listDevicePairing).mockResolvedValueOnce({
+      pending: [
+        {
+          requestId: "req-oidc",
+          deviceId: "pending-dev-2",
+          publicKey: "pk-pending-2",
+          displayName: "Pending Dev 2",
+          platform: "ios",
+          ts: Date.now(),
+        },
+      ],
+      paired: [
+        {
+          deviceId: "op-oidc",
+          publicKey: "pk-oidc",
+          signInMethod: "oidc",
+          signedInUserId: "user-ann",
+          createdAtMs: 1,
+          approvedAtMs: 1,
+        },
+      ],
+    });
+    vi.mocked(approveDevicePairing).mockResolvedValueOnce({
+      status: "approved",
+      requestId: "req-oidc",
+      device: {
+        deviceId: "pending-dev-2",
+        publicKey: "pk-pending-2",
+        displayName: "Pending Dev 2",
+        platform: "ios",
+        createdAtMs: 1,
+        approvedAtMs: 1,
+      },
+      replaced: [],
+    });
+    await command.handler(
+      createCommandContext({
+        channel: "webchat",
+        args: "approve latest",
+        commandBody: "/pair approve latest",
+        gatewayClientScopes: ["operator.pairing"],
+        gatewayClientDeviceId: "op-oidc",
+      }),
+    );
+    expect(vi.mocked(approveDevicePairing)).toHaveBeenLastCalledWith("req-oidc", {
+      callerScopes: ["operator.pairing"],
+      signInMethod: "manual",
+      signedInUserId: "user-ann",
+    });
+
+    // External channel /pair approve records manual.
+    vi.mocked(listDevicePairing).mockResolvedValueOnce({
+      pending: [
+        {
+          requestId: "req-tg",
+          deviceId: "pending-dev-3",
+          publicKey: "pk-pending-3",
+          displayName: "Pending Dev 3",
+          platform: "ios",
+          ts: Date.now(),
+        },
+      ],
+      paired: [],
+    });
+    vi.mocked(approveDevicePairing).mockResolvedValueOnce({
+      status: "approved",
+      requestId: "req-tg",
+      device: {
+        deviceId: "pending-dev-3",
+        publicKey: "pk-pending-3",
+        displayName: "Pending Dev 3",
+        platform: "ios",
+        createdAtMs: 1,
+        approvedAtMs: 1,
+      },
+      replaced: [],
+    });
+    await command.handler(
+      createCommandContext({
+        channel: "telegram",
+        args: "approve latest",
+        commandBody: "/pair approve latest",
+        gatewayClientScopes: undefined,
+      }),
+    );
+    expect(vi.mocked(approveDevicePairing)).toHaveBeenLastCalledWith("req-tg", {
+      signInMethod: "manual",
+    });
+
+    // Local canonical gateway device (e.g. TUI over webchat) records setup-code and manual without user ownership.
+    pluginApiMocks.isCanonicalGatewayDeviceId.mockImplementation((id) => id === "reserved-gw");
+    try {
+      await command.handler(
+        createCommandContext({
+          channel: "webchat",
+          args: "",
+          commandBody: "/pair",
+          gatewayClientDeviceId: "reserved-gw",
+        }),
+      );
+      expect(pluginApiMocks.issueDeviceBootstrapToken).toHaveBeenLastCalledWith({
+        profile: { roles: ["node"], scopes: [] },
+        signInMethod: "setup-code",
+      });
+
+      vi.mocked(listDevicePairing).mockResolvedValueOnce({
+        pending: [
+          {
+            requestId: "req-tui",
+            deviceId: "pending-tui",
+            publicKey: "pk-tui",
+            displayName: "Pending TUI",
+            platform: "ios",
+            ts: Date.now(),
+          },
+        ],
+        paired: [
+          {
+            deviceId: "reserved-gw",
+            publicKey: "pk-reserved",
+            createdAtMs: 1,
+            approvedAtMs: 1,
+          },
+        ],
+      });
+      vi.mocked(approveDevicePairing).mockResolvedValueOnce({
+        status: "approved",
+        requestId: "req-tui",
+        device: {
+          deviceId: "pending-tui",
+          publicKey: "pk-tui",
+          displayName: "Pending TUI",
+          platform: "ios",
+          createdAtMs: 1,
+          approvedAtMs: 1,
+        },
+        replaced: [],
+      });
+      await command.handler(
+        createCommandContext({
+          channel: "webchat",
+          args: "approve latest",
+          commandBody: "/pair approve latest",
+          gatewayClientScopes: ["operator.pairing"],
+          gatewayClientDeviceId: "reserved-gw",
+        }),
+      );
+      expect(vi.mocked(approveDevicePairing)).toHaveBeenLastCalledWith("req-tui", {
+        callerScopes: ["operator.pairing"],
+        signInMethod: "manual",
+      });
+    } finally {
+      pluginApiMocks.isCanonicalGatewayDeviceId.mockImplementation(() => false);
+    }
   });
 });

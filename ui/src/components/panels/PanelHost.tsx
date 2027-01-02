@@ -21,6 +21,7 @@ import { ScrollMemory } from "./scroll-memory";
 import { MessageCallbacksContext, type MessageCallbacks } from "@/components/assistant-ui/thread/contexts";
 import { CardTabBody } from "./CardTabBody";
 import { UnsavedMark } from "./UnsavedMark";
+import { TodoTabBody } from "./TodoTabBody";
 import { TeamTabBody } from "@/components/team-view/TeamTabBody";
 import { AppTabBody } from "./AppTabBody";
 import { PageTabBody } from "./PageTabBody";
@@ -518,10 +519,13 @@ function PanelTabContent({
       // exactly as in the transcript, in a column of the tab's width.
       // A redrawn card takes the old one's place once drawn, keeping the tab's scroll (CardTabBody.tsx).
       return tab.source.uiId ? (
-        <CardTabBody uiId={tab.source.uiId} callbacks={cardCallbacks} />
+        <CardTabBody uiId={tab.source.uiId} openedBy={tab.openedBy} callbacks={cardCallbacks} />
       ) : (
         <Unsupported tab={tab} />
       );
+    case "todo":
+      // One of this chat's to-do lists, which the person moved out of the transcript. No name: the unnamed list.
+      return <TodoTabBody list={tab.source.list} />;
     case "team":
       // A team drawn live as its managers and workers (the runtime opens it for `team_list` with `show: "tab"`): read
       // only, it redraws on every change to the team, with a link to the team's page.

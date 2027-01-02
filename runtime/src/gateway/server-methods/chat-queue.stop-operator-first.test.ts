@@ -80,7 +80,12 @@ let context: ReturnType<typeof createChatAbortContext>;
 function operatorClient() {
   return {
     connId: "conn-operator",
-    connect: { device: { id: "dev-operator" }, scopes: [READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE] },
+    connect: {
+      role: "operator",
+      device: { id: "dev-operator" },
+      client: { id: "player-one-control-ui", mode: "webchat" },
+      scopes: [READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE],
+    },
   };
 }
 

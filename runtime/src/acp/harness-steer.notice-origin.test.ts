@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readTurnOrigin, resetRunTurnOriginsForTest } from "../agents/turn-origin.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { turnProvenanceStamp } from "../sessions/message-origin.js";
 import { holdHarnessTurnOrigin, resetHarnessTurnOriginsForTests } from "./control-plane/harness-turn-origin.js";
 
 const hoisted = vi.hoisted(() => ({
@@ -188,6 +189,129 @@ describe("harness steering during a running notice turn (real origin readers)", 
       // Any other wait notice is taken as before.
       expect(await steer("wait-ended", { outcome: "died" })).toBe("injected");
       expect(await steer("open-wait", { to: "manager" })).toBe("injected");
+    } finally {
+      release();
+    }
+  });
+
+  it("keeps a marked harness report in its own turn when the running turn lacks ownerAuthorityWithheld, while plain reports, teammates, and lock notices still join", async () => {
+    const release = holdHarnessTurnOrigin({
+      sessionKey: HARNESS_CHAT,
+      runId: "run-operator-owner",
+      origin: { origin: "operator", passedOn: false },
+    });
+    try {
+      const reportBase = {
+        cfg,
+        sessionKey: HARNESS_CHAT,
+        inputProvenance: {
+          kind: "remote_peer" as const,
+          sourceChannel: "mcp",
+          sourceTool: "player-one-mcp",
+          remoteAuthor: {
+            kind: "agent" as const,
+            displayName: "coder",
+            peerId: "mcp:agent:claude:acp:11111111-1111-4111-8111-111111111111",
+          },
+        },
+      };
+      const markedReport = {
+        ...reportBase,
+        inputProvenance: {
+          ...reportBase.inputProvenance,
+          ...turnProvenanceStamp({ origin: "operator", passedOn: true, ownerAuthorityWithheld: true }),
+        },
+      };
+      expect(await harnessDeliveryOutlook(markedReport)).toEqual({ queued: "origin_mismatch" });
+      expect(await steerIntoHarnessTurn({ ...markedReport, text: "Done after notice." })).toBe("origin-differs");
+      expect(hoisted.steerTurn).not.toHaveBeenCalled();
+
+      const plainReport = {
+        ...reportBase,
+        inputProvenance: {
+          ...reportBase.inputProvenance,
+          ...turnProvenanceStamp({ origin: "operator", passedOn: true }),
+        },
+      };
+      expect(await harnessDeliveryOutlook(plainReport)).toBe("joins-turn");
+      expect(await steerIntoHarnessTurn({ ...plainReport, text: "Done." })).toBe("injected");
+
+      const teammateInput = {
+        cfg,
+        sessionKey: HARNESS_CHAT,
+        inputProvenance: {
+          kind: "inter_session" as const,
+          sourceTool: "teammate",
+          sourceSessionKey: TEAMMATE,
+          origin: "operator" as const,
+        },
+      };
+      expect(await harnessDeliveryOutlook(teammateInput)).toBe("joins-turn");
+      expect(await steerIntoHarnessTurn({ ...teammateInput, text: "Teammate update." })).toBe("injected");
+
+      const lockNotice = {
+        cfg,
+        sessionKey: HARNESS_CHAT,
+        systemEntry: {
+          type: "lock" as const,
+          text: 'You now hold the exclusive lock "machine:runner-a".',
+          idempotencyKey: "lock:claim-1:granted",
+          data: {
+            source: "lock",
+            event: "granted",
+            resource: "machine:runner-a",
+            claimId: "claim-1",
+            kind: "exclusive",
+          },
+        },
+      };
+      expect(await harnessDeliveryOutlook(lockNotice)).toBe("joins-turn");
+      expect(await steerIntoHarnessTurn({ ...lockNotice, text: lockNotice.systemEntry.text })).toBe("injected");
+      expect(hoisted.steerTurn).toHaveBeenCalledTimes(3);
+    } finally {
+      release();
+    }
+  });
+
+  it("lets a marked harness report join a running turn that also carries ownerAuthorityWithheld", async () => {
+    const noticeOrigin = readTurnOrigin({
+      sessionKey: HARNESS_CHAT,
+      inputProvenance: {
+        kind: "internal_system",
+        sourceTool: "acp-progress",
+        origin: "operator",
+      },
+      inputSystemEntry: {
+        type: "acp-progress",
+        text: "coder-1 run failed. Check its chat for the error.",
+      },
+    });
+    expect(noticeOrigin.ownerAuthorityWithheld).toBe(true);
+
+    const release = holdHarnessTurnOrigin({
+      sessionKey: HARNESS_CHAT,
+      runId: "run-notice-withheld",
+      origin: noticeOrigin,
+    });
+    try {
+      const markedReport = {
+        cfg,
+        sessionKey: HARNESS_CHAT,
+        inputProvenance: {
+          kind: "remote_peer" as const,
+          sourceChannel: "mcp",
+          sourceTool: "player-one-mcp",
+          remoteAuthor: {
+            kind: "agent" as const,
+            displayName: "coder",
+            peerId: "mcp:agent:claude:acp:11111111-1111-4111-8111-111111111111",
+          },
+          ...turnProvenanceStamp({ origin: "operator", passedOn: true, ownerAuthorityWithheld: true }),
+        },
+      };
+      expect(await harnessDeliveryOutlook(markedReport)).toBe("joins-turn");
+      expect(await steerIntoHarnessTurn({ ...markedReport, text: "Done after notice." })).toBe("injected");
+      expect(hoisted.steerTurn).toHaveBeenCalledTimes(1);
     } finally {
       release();
     }

@@ -87,6 +87,7 @@ export const SnapshotSchema = Type.Object(
     // capability sockets). Lets the UI open OnboardingGate and BootstrapGate
     // directly from hello-ok without serializing onboard.status -> onboarding.status.
     onboarding: Type.Optional(OnboardingSnapshotSchema),
+    starRequestEligible: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

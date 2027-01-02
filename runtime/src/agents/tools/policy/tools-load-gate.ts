@@ -26,7 +26,7 @@
  * kernel), so `isSandbox` is false here as it always was in `tools_load`.
  */
 
-import { resolveOcToolAlias } from "../registry/tool-name-alias.js";
+import { resolveOcToolAlias, stripBareRouterPrefix, stripRouterMcpToolPrefix } from "../registry/tool-name-alias.js";
 import { policyDeniedRemedy } from "./not-found.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
 import { renamedToolName } from "./stale-tool-name.js";
@@ -43,13 +43,22 @@ export type ResolvedToolNames = {
 };
 
 /** Stage 1: each requested name to the tool it means, or to unknown. */
-export function resolveToolNames(requested: readonly string[], exists: (name: string) => boolean): ResolvedToolNames {
+export function resolveToolNames(
+  requested: readonly string[],
+  exists: (name: string) => boolean,
+  options: { allowBareRouterPrefix?: boolean } = {},
+): ResolvedToolNames {
   const accepted: string[] = [];
   const unknown: string[] = [];
   const aliases: Record<string, string> = {};
   for (const name of requested) {
-    const renamed = renamedToolName(name);
-    const canonical = resolveOcToolAlias(name, exists) ?? (renamed && exists(renamed) ? renamed : undefined);
+    const stripped = stripRouterMcpToolPrefix(name);
+    const bare = options.allowBareRouterPrefix ? stripBareRouterPrefix(name) : undefined;
+    const renamed = renamedToolName(name) ?? (stripped ? renamedToolName(stripped) : undefined);
+    const canonical =
+      resolveOcToolAlias(name, exists) ??
+      (renamed && exists(renamed) ? renamed : undefined) ??
+      (bare && exists(bare) ? bare : undefined);
     if (canonical) {
       accepted.push(canonical);
       if (canonical !== name) {

@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import googlePlugin from "../../../extensions/google/index.js";
 import openaiCodexPlugin from "../../../extensions/openai-codex/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import type { JudgementResult } from "../../canon/judgement-contract.js";
@@ -45,12 +46,12 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin, openaiCodexPlugin]);
+useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin, googlePlugin, openaiCodexPlugin]);
 
 type JudgeRequest = Parameters<typeof judgeFn>[0];
 
 const [firstRow, secondRow] = curatedAutoModelRows("anthropic");
-const agyRow = curatedAutoModelRows("anthropic").find((row) => row.id === "claude-sonnet-5-5");
+const agyRow = curatedAutoModelRows("google").find((row) => row.id === "gemini-4-neon");
 const FIRST = `${firstRow?.provider}/${firstRow?.id}`;
 const SECOND = `${secondRow?.provider}/${secondRow?.id}`;
 const AGY_MODEL = `${agyRow?.provider}/${agyRow?.id}`;
@@ -335,12 +336,13 @@ describe("Auto's pick on Antigravity while its sign-in is only at its limit", ()
       write: { kind: "sidekick", name: "box-alpha", nodeId: NODE, setup: [], notes: "", provenance: by },
       result: undefined,
     }));
+    upsertProvider({ id: "google", type: "google", enabled: true, discovery: false }, "operator");
     writeAccountPool({
       id: "default",
       name: "default",
       isDefault: true,
       strategy: { kind: "inherit" },
-      accountOrder: ["anthropic:sub"],
+      accountOrder: ["anthropic:sub", "google:api"],
       harnessSignInRefs: [signIn],
       allowedHarnesses: ["arc", "claude", "antigravity"],
     });
@@ -349,6 +351,7 @@ describe("Auto's pick on Antigravity while its sign-in is only at its limit", ()
       version: 1,
       profiles: {
         "anthropic:sub": plan,
+        "google:api": { type: "api_key", provider: "google", key: "k" }, // secret-scan-ok: test fixture
         [signIn]: {
           type: "machine",
           provider: "google-antigravity",
@@ -359,14 +362,26 @@ describe("Auto's pick on Antigravity while its sign-in is only at its limit", ()
         },
       },
       usageStats: { [signIn]: { usageCooldownUntil: Date.now() + 3_600_000, usageCooldownReason: "limit" } },
-      accountPlace: { "anthropic:sub": "routable" },
+      agentUse: { [signIn]: { allowed: true, by: "operator", at: "2026-12-01T00:00:00.000Z" } },
+      accountPlace: { "anthropic:sub": "routable", "google:api": "routable" },
     });
+    _routerInternals.primedCatalogForTests = {
+      known: new Set([FIRST, SECOND, AGY_MODEL]),
+      capabilities: new Map(),
+      contextWindows: new Map(),
+      inputs: new Map(),
+      firstModelByProvider: new Map([
+        ["anthropic", firstRow?.id ?? ""],
+        ["google", agyRow?.id ?? ""],
+      ]),
+      signature: "auto-before-start-antigravity-fixture",
+    };
     flushRouterCaches();
     autoPicks(AGY_MODEL);
   });
 
-  it("can be an Anthropic model Antigravity has", () => {
-    expect(AGY_MODEL).toBe("anthropic/claude-sonnet-5-5");
+  it("can be a Google model Antigravity has", () => {
+    expect(AGY_MODEL).toBe("google/gemini-4-neon");
   });
 
   it.each([
@@ -426,6 +441,38 @@ describe("Auto's pick on Antigravity while its sign-in is only at its limit", ()
         diagnostics: [{ harness: "antigravity", code: "pool_sign_in_resting" }],
       });
       expect(started).toBeUndefined();
+    });
+
+    it("omits model ref, removal date, and routing settings text when sign-in locations are redacted", async () => {
+      route({ models: [REMOVED, LIMITED, SECOND] }, OWN);
+      const operatorOpen = await open({ startedOnAuto: true });
+      expect(operatorOpen.opening).toMatchObject({ kind: "refused" });
+      if (operatorOpen.opening.kind === "refused") {
+        expect(operatorOpen.opening.message).toContain(SECOND);
+        expect(operatorOpen.opening.message).toContain("Change that entry in Routing");
+      }
+
+      const redacted = await resolveSessionStartTarget({
+        agentId: "planner",
+        cfg,
+        requestedModel: AGY_MODEL,
+        modelByAuto: true,
+        forAgent: true,
+        redactSignInLocations: true,
+      });
+      expect(redacted).toMatchObject({
+        kind: "refused",
+        code: "removed_account",
+        error:
+          "The first routing entry for planner is on an account that was removed. Ask the operator. Nothing was started.",
+        diagnostics: [{ harness: "antigravity", code: "pool_sign_in_resting" }],
+      });
+      if (redacted.kind === "refused") {
+        expect(redacted.error).not.toContain(SECOND);
+        expect(redacted.error).not.toContain("2026-12-21");
+        expect(redacted.error).not.toContain("Change that entry in Routing");
+        expect(redacted.error).not.toContain("reconnect");
+      }
     });
 
     it("passes over a later one, as without Auto", async () => {

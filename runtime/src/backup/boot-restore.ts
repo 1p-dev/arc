@@ -37,6 +37,7 @@ import { createReadStream, existsSync, readFileSync, renameSync, rmSync } from "
 import { createInterface } from "node:readline";
 import type { DatabaseSync } from "node:sqlite";
 import { MEMORY_SPACES_TABLE, admitRestoredMemorySpaceRow } from "../memory-space-registry/restore.js";
+import { STARTER_CHATS_PREFS_KEY } from "../ui-prefs/starter-chats.js";
 import {
   PENDING_RESTORE_JOURNAL_PATH,
   restoreStagingDir,
@@ -257,6 +258,7 @@ async function finishPendingRestore(
     clearedMigrations: [],
     finishedAt: "",
   };
+  await clearTargetStarterChatsBeforeReplay(journal, roots, database, log);
   for (const [index, step] of journal.steps.entries()) {
     try {
       await runStep(journal, index, step, roots, options, database, outcome);
@@ -527,14 +529,7 @@ export async function insertRowDump(
   dumpPath: string,
   context: RowAdmissionContext = {},
 ): Promise<{ inserted: number; skipped: boolean }> {
-  db.exec(
-    `CREATE TABLE IF NOT EXISTS ${RESTORE_PROGRESS_TABLE} (
-       importId TEXT NOT NULL,
-       step     INTEGER NOT NULL,
-       doneAt   INTEGER NOT NULL,
-       PRIMARY KEY (importId, step)
-     )`,
-  );
+  ensureProgressTable(db);
   const done = db
     .prepare(`SELECT 1 FROM ${RESTORE_PROGRESS_TABLE} WHERE importId = ? AND step = ?`)
     .get(importId, stepIndex);
@@ -598,6 +593,79 @@ export async function insertRowDump(
     throw error;
   }
   return { inserted, skipped: false };
+}
+
+const STARTER_CHATS_CLEAR_STEP = -1;
+
+function ensureProgressTable(db: DatabaseSync): void {
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS ${RESTORE_PROGRESS_TABLE} (
+       importId TEXT NOT NULL,
+       step     INTEGER NOT NULL,
+       doneAt   INTEGER NOT NULL,
+       PRIMARY KEY (importId, step)
+     )`,
+  );
+}
+
+async function hasAllowedJournalStep(journal: PendingRestoreJournal, roots: RestoreRootDirs): Promise<boolean> {
+  if (journal.steps.length === 0) {
+    return true;
+  }
+  const { assertJournalStepAllowed } = await import("./restore-census.js");
+  return journal.steps.some((step) => {
+    try {
+      assertJournalStepAllowed(step, roots);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Clears target starter-chat state once per full restore before row replay (crash-safe via progress table). */
+async function clearTargetStarterChatsBeforeReplay(
+  journal: PendingRestoreJournal,
+  roots: RestoreRootDirs,
+  database: (name: RowDumpDatabase) => Promise<DatabaseSync>,
+  log: BootRestoreLogger,
+): Promise<void> {
+  if (!(await hasAllowedJournalStep(journal, roots))) {
+    return;
+  }
+  try {
+    const db = await database("1p.db");
+    ensureProgressTable(db);
+    const uiPrefsSteps = journal.steps.flatMap((step, index) =>
+      step.kind === "insertRows" && step.database === "1p.db" && step.table === "ui_preferences" ? [index] : [],
+    );
+    const checkDone = db.prepare(`SELECT 1 FROM ${RESTORE_PROGRESS_TABLE} WHERE importId = ? AND step = ?`);
+    if ([STARTER_CHATS_CLEAR_STEP, ...uiPrefsSteps].some((step) => checkDone.get(journal.importId, step))) {
+      return;
+    }
+    const columns = db.prepare(`PRAGMA table_info("ui_preferences")`).all() as Array<{ name: string }>;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (columns.some((column) => column.name === "key")) {
+        db.prepare("DELETE FROM ui_preferences WHERE key = ?").run(STARTER_CHATS_PREFS_KEY);
+      }
+      db.prepare(`INSERT INTO ${RESTORE_PROGRESS_TABLE} (importId, step, doneAt) VALUES (?, ?, ?)`).run(
+        journal.importId,
+        STARTER_CHATS_CLEAR_STEP,
+        Date.now(),
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        /* already rolled back */
+      }
+      throw error;
+    }
+  } catch (error) {
+    log.warn(`could not clear target starter-chat state before restore: ${String(error)}`);
+  }
 }
 
 /** Drops the progress table from both databases; only ever after the done marker, so no step can run twice. */

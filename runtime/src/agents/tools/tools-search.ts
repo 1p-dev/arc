@@ -111,6 +111,7 @@ export function createToolsSearchTool(
   registrationWorkspaceDir?: string,
   registrationAgentId?: string,
   registrationSessionKey?: string,
+  registrationTurn?: { senderIsOwner?: boolean; runId?: string },
 ) {
   return {
     name: "tools_search",
@@ -161,7 +162,14 @@ export function createToolsSearchTool(
         // STOP + honest tools_load result are the braces).
         // The agent's MCP tools are searched beside the registry, under the
         // same ceiling tools_load reads (policy/mcp-tools.ts).
-        const allowlist = aid ? await readAgentToolLoadCeiling(aid) : null;
+        const runId = (typeof ctx?.runId === "string" && ctx.runId) || registrationTurn?.runId;
+        const allowlist = aid
+          ? await readAgentToolLoadCeiling(aid, {
+              sessionKey: sk,
+              senderIsOwner: registrationTurn?.senderIsOwner,
+              runId,
+            })
+          : null;
         const mcpEntries = aid ? agentMcpToolEntries(aid) : [];
         const findEntry = (name: string) => getTool(name) ?? mcpEntries.find((entry) => entry.name === name);
         const isLoadable = (name: string) => !allowlist || allowlist.has(name);

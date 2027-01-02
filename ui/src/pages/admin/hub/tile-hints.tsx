@@ -33,8 +33,24 @@ const TEXT: Record<TileHint["tone"], string> = {
   unknown: "text-muted-foreground",
 };
 
-function TileHintLine({ hint }: { hint: TileHint | null }) {
+function TileHintLine({ hint, singleLine }: { hint: TileHint | null; singleLine?: boolean }) {
   if (!hint) return null;
+  if (singleLine) {
+    return (
+      <span
+        data-tile-hint={hint.tone}
+        className={`block max-w-full truncate text-xs font-medium leading-snug ${TEXT[hint.tone]}`}
+      >
+        {hint.tone === "unknown" ? null : (
+          <span
+            aria-hidden="true"
+            className={`mr-1.5 inline-block h-2 w-2 rounded-full align-middle [corner-shape:round] ${DOT[hint.tone]}`}
+          />
+        )}
+        {hint.text}
+      </span>
+    );
+  }
   return (
     <span data-tile-hint={hint.tone} className={`flex items-center gap-2 text-xs font-medium leading-snug ${TEXT[hint.tone]}`}>
       {hint.tone === "unknown" ? null : (
@@ -59,40 +75,47 @@ async function readPairingRequests(gateway: GatewayClient): Promise<number> {
   return Array.isArray(pending) ? pending.length : 0;
 }
 
-function SharingHint() {
+function SharingHint({ singleLine }: { singleLine?: boolean }) {
   const read = useGatewayCount(readSharingRequests, SHARES_CHANGED_EVENT);
   return (
     <TileHintLine
+      singleLine={singleLine}
       hint={countHint(read, (n) => `${plural(n, "request", "requests")} to answer`, "Could not check for requests")}
     />
   );
 }
 
-function DevicesHint() {
+function DevicesHint({ singleLine }: { singleLine?: boolean }) {
   const read = useGatewayCount(readPairingRequests);
-  return <TileHintLine hint={countHint(read, (n) => plural(n, "pairing request", "pairing requests"), "Could not check for pairing requests")} />;
+  return (
+    <TileHintLine
+      singleLine={singleLine}
+      hint={countHint(read, (n) => plural(n, "pairing request", "pairing requests"), "Could not check for pairing requests")}
+    />
+  );
 }
 
 /** Accounts whose sign-in has run out, from the runtime's own provider health (cheap: a local projection). */
-function AccountsHint() {
+function AccountsHint({ singleLine }: { singleLine?: boolean }) {
   const { data } = useProviderHealth();
   const signedOut = new Set((data?.issues ?? []).filter(providerHealthIndicatesSignedOut).map((issue) => issue.profileId)).size;
   if (signedOut === 0) return null;
   return (
     <TileHintLine
+      singleLine={singleLine}
       hint={{ tone: "warn", text: `${plural(signedOut, "account", "accounts")} signed out` }}
     />
   );
 }
 
 /** The machine's pressure, the runtime's own verdict on the shared resources monitor; nothing while it is stale. */
-function ResourcesHint() {
+function ResourcesHint({ singleLine }: { singleLine?: boolean }) {
   const { data } = useSystemResources();
   const state = data?.available && !data.stale ? data.snapshot?.state : undefined;
-  return <TileHintLine hint={state ? PRESSURE_HINT[state] : null} />;
+  return <TileHintLine singleLine={singleLine} hint={state ? PRESSURE_HINT[state] : null} />;
 }
 
-const TILE_HINTS: Readonly<Record<string, ComponentType>> = {
+const TILE_HINTS: Readonly<Record<string, ComponentType<{ singleLine?: boolean }>>> = {
   "admin-agent-connections": SharingHint,
   "admin-providers": AccountsHint,
   "admin-devices": DevicesHint,
@@ -100,7 +123,7 @@ const TILE_HINTS: Readonly<Record<string, ComponentType>> = {
 };
 
 /** The hint for the tile of the page keyed `pageKey` in the Admin tree, or nothing when it has none. */
-export function TileHintFor({ pageKey }: { pageKey: string }) {
+export function TileHintFor({ pageKey, singleLine }: { pageKey: string; singleLine?: boolean }) {
   const Hint = TILE_HINTS[pageKey];
-  return Hint ? <Hint /> : null;
+  return Hint ? <Hint singleLine={singleLine} /> : null;
 }

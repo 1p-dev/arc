@@ -26,6 +26,7 @@ import type { RunResult } from "./payload.js";
 export type RunNoticeProvenanceFields = {
   originRecorded?: boolean;
   origin?: MessageOrigin;
+  ownerAuthorityWithheld?: true;
   scheduledJobs?: readonly string[];
   scheduledJobMakers?: ScheduledJobMakers;
 };
@@ -74,6 +75,7 @@ export function runResultDelivery(
       kind: "system",
       type: RUN_RESULT_SYSTEM_ENTRY_TYPE,
       ...(params.origin ? { origin: params.origin } : {}),
+      ...(params.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
       ...(params.scheduledJobs?.length ? { scheduledJobs: [...params.scheduledJobs] } : {}),
       ...(params.scheduledJobMakers ? { scheduledJobMakers: params.scheduledJobMakers } : {}),
       text,
@@ -81,6 +83,7 @@ export function runResultDelivery(
         source: "run-notice",
         endpointId: params.endpointId,
         ...(params.originRecorded ? { originRecorded: true } : {}),
+        ...(params.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
         ...result,
         uiMessage: `Run ${result.status}: ${what}${result.runner ? ` on ${result.runner}` : ""}`,
       },
@@ -118,6 +121,7 @@ export function runNoticeExpiredDelivery(
       kind: "system",
       type: RUN_RESULT_SYSTEM_ENTRY_TYPE,
       ...(params.origin ? { origin: params.origin } : {}),
+      ...(params.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
       ...(params.scheduledJobs?.length ? { scheduledJobs: [...params.scheduledJobs] } : {}),
       ...(params.scheduledJobMakers ? { scheduledJobMakers: params.scheduledJobMakers } : {}),
       text,
@@ -125,6 +129,7 @@ export function runNoticeExpiredDelivery(
         source: "run-notice",
         endpointId: params.endpointId,
         ...(params.originRecorded ? { originRecorded: true } : {}),
+        ...(params.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
         status: "expired",
         expiresAt: params.expiresAt,
         uiMessage: "Run notice expired: the run never reported back",

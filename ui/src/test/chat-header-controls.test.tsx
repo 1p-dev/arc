@@ -153,6 +153,7 @@ vi.mock("@/hooks/useChatFolders", () => ({
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => state.gateway,
   useGatewayStatus: () => ({ status: state.gateway.status, error: null }),
+  useFeatures: () => null,
 }));
 
 vi.mock("@/gateway/useOrchestrationEvents", () => ({

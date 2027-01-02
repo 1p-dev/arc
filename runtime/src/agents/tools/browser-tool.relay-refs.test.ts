@@ -7,6 +7,7 @@ import {
   proxyRequestAttachesPage,
   requestUsesSnapshotRefs,
   resetRelaySnapshotRefsForTests,
+  shouldReuseLiveRelayForRequest,
 } from "./browser-tool.relay-refs.js";
 
 function fakeEndpoint(overrides: Partial<CdpRelayEndpoint> = {}): CdpRelayEndpoint {
@@ -66,6 +67,42 @@ describe("requestUsesSnapshotRefs", () => {
   });
 });
 
+describe("shouldReuseLiveRelayForRequest", () => {
+  it("keeps ref-bearing and same-tab ref-free page-attaching requests on the live relay", () => {
+    expect(shouldReuseLiveRelayForRequest({ method: "POST", path: "/act", body: { kind: "click", ref: "e7" } })).toBe(
+      true,
+    );
+    expect(shouldReuseLiveRelayForRequest({ method: "POST", path: "/screenshot", body: {} })).toBe(true);
+    expect(shouldReuseLiveRelayForRequest({ method: "POST", path: "/screenshot", body: { fullPage: true } })).toBe(
+      true,
+    );
+    expect(shouldReuseLiveRelayForRequest({ method: "POST", path: "/quiet", body: { quietMs: 300 } })).toBe(true);
+    expect(shouldReuseLiveRelayForRequest({ method: "POST", path: "/cover", body: {} })).toBe(true);
+    expect(
+      shouldReuseLiveRelayForRequest({ method: "POST", path: "/act", body: { kind: "press", key: "Enter" } }),
+    ).toBe(true);
+    expect(shouldReuseLiveRelayForRequest({ method: "POST", path: "/act", body: { kind: "wait", timeMs: 100 } })).toBe(
+      true,
+    );
+    expect(
+      shouldReuseLiveRelayForRequest({ method: "POST", path: "/hooks/file-chooser", body: { inputRef: "e9" } }),
+    ).toBe(true);
+  });
+
+  it("lets snapshots, navigations, tab closes and non-attaching routes leave the relay", () => {
+    expect(shouldReuseLiveRelayForRequest({ method: "GET", path: "/snapshot" })).toBe(false);
+    expect(shouldReuseLiveRelayForRequest({ method: "POST", path: "/navigate", body: { url: "https://a.test" } })).toBe(
+      false,
+    );
+    expect(shouldReuseLiveRelayForRequest({ method: "POST", path: "/act", body: { kind: "close" } })).toBe(false);
+    expect(shouldReuseLiveRelayForRequest({ method: "GET", path: "/" })).toBe(false);
+    expect(shouldReuseLiveRelayForRequest({ method: "GET", path: "/tabs" })).toBe(false);
+    expect(
+      shouldReuseLiveRelayForRequest({ method: "POST", path: "/tabs/open", body: { url: "https://a.test" } }),
+    ).toBe(false);
+  });
+});
+
 describe("proxyRequestAttachesPage", () => {
   it("distinguishes page-attaching routes from non-attaching status and tab routes", () => {
     expect(proxyRequestAttachesPage({ method: "GET", path: "/snapshot" })).toBe(true);
@@ -101,6 +138,44 @@ describe("relay snapshot ref ownership", () => {
     expect(hasLiveRelaySnapshotRefs({ nodeId: "n1", tabId: 1234, sessionKey: "agent:main:b", getLiveEndpoint })).toBe(
       false,
     );
+    expect(
+      hasLiveRelaySnapshotRefs({
+        nodeId: "n1",
+        tabId: 1234,
+        requireTabId: true,
+        sessionKey: "agent:main:a",
+        getLiveEndpoint,
+      }),
+    ).toBe(true);
+    expect(
+      hasLiveRelaySnapshotRefs({
+        nodeId: "n1",
+        requireTabId: true,
+        sessionKey: "agent:main:a",
+        getLiveEndpoint,
+      }),
+    ).toBe(false);
+    expect(
+      hasLiveRelaySnapshotRefs({
+        nodeId: "n1",
+        tabId: 5678,
+        requireTabId: true,
+        sessionKey: "agent:main:a",
+        getLiveEndpoint,
+      }),
+    ).toBe(false);
+
+    const unnamed = fakeEndpoint({ tabId: undefined });
+    noteRelaySnapshotRefs({ nodeId: "n-unnamed", endpoint: unnamed, sessionKey: "agent:main:a" });
+    expect(
+      hasLiveRelaySnapshotRefs({
+        nodeId: "n-unnamed",
+        tabId: 1234,
+        requireTabId: true,
+        sessionKey: "agent:main:a",
+        getLiveEndpoint: () => unnamed,
+      }),
+    ).toBe(false);
 
     live = fakeEndpoint({ tabId: 1234 });
     expect(hasLiveRelaySnapshotRefs({ nodeId: "n1", tabId: 1234, sessionKey: "agent:main:a", getLiveEndpoint })).toBe(

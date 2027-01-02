@@ -3,14 +3,8 @@
  * gateway starts goes through Arc's endpoint (`acp/control-plane/harness-endpoint.ts`). It reads the harness's own
  * list (`list.ts`) for the provider its model comes from:
  *
- * - A plan account (one that cannot bill: a sign-in to a subscription, or a key on a plan), resting or not, always
- *   routes it. A harness's family's plan accounts are in its list by themselves.
- * - A key that bills, which is in the list only with the operator's yes, routes it only for a model outside the
- *   harness's own family (OpenCode on any provider, Kimi Code on a Moonshot model, Codex on a Claude model), or for
- *   any model of a harness with no sign-in of its family (login kind `none`): the operator chose that model for the
- *   harness and said yes to that key for it. For its own family's model a harness with such a sign-in is never put on
- *   a bill by such a key, since a sign-in of its family serves it on the plan: the key serves a session that is
- *   already there, in the list's order.
+ * - An account of that provider in the list routes it, resting or not: a plan account, or one that bills and is on for
+ *   chat or has the operator's yes for this harness. A model of the harness's own maker is no different.
  *
  * With none, the session is refused at its start (`harness-endpoint.ts`): every harness runs only through Arc's
  * endpoint (Frank, 22 Nov 2026). The providers are those the session's candidate models
@@ -23,8 +17,6 @@ import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { resolvePayerAffinityProfilesForSet } from "../../agents/auth-profiles/payer-affinity.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { harnessProviderOf } from "../../agents/harness-model.js";
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   type HarnessPoolScope,
@@ -57,39 +49,25 @@ type HarnessListQuestion = {
   store: AuthProfileStore;
   cfg?: PlayerOneConfig;
   now: number;
-  familyHarnessesOf: HarnessFamilyReader;
   /** The accounts the models of `provider` are named with: one used only when picked counts when it is among them. */
   named?: readonly string[];
 };
 
-/** Whether a key that bills never starts `harness` on `provider`'s models: they are its own family's (`ownFamilyOffBill`). */
-export function keepsFamilyOffBill(harness: string, provider: string, familyHarnessesOf: HarnessFamilyReader): boolean {
-  // The harness's own provider is its family whatever its plugin answers: a plugin that cannot be read names no family,
-  // and that must not let a key that bills start Claude Code or Codex on their own family's model. A harness with no
-  // sign-in of its own in Arc (GitHub Copilot CLI) has no free login to keep, so an account that bills and
-  // is in its list with the operator's yes routes it on its own family's model too (lane O, 22 Nov 2026).
-  const keepsOwnLogin = harnessDefinitionOf(harness)?.login.kind !== "none";
-  return keepsOwnLogin && (harnessProviderOf(harness) === provider || familyHarnessesOf(provider).includes(harness));
-}
-
 /**
  * Whether the harness's list holds an account that may serve it on `provider`: `ready` with one usable now, `resting`
- * with only accounts at a limit, `none` without one. A key that bills counts only with the operator's yes for it as it
- * bills now, and, for a harness that keeps its own family's models off a bill (`ownFamilyOffBill`), only for a model
- * outside that family.
+ * with only accounts at a limit, `none` without one.
  */
 export function harnessListServes(params: HarnessListQuestion): "ready" | "resting" | "none" {
-  const { harness, provider } = params;
-  // A listed entry that bills is usable only with the operator's yes for it as it bills now (`needsOk` is left out).
+  const { provider } = params;
+  // One that waits for the operator's OK (`needsOk`) is left out.
   const listed = usableListedAccounts(params.list, provider, params.store, params.named);
-  const ownFamily = keepsFamilyOffBill(harness, provider, params.familyHarnessesOf);
   const accounts = readPoolStanding({
     store: params.store,
     provider,
     cfg: params.cfg,
     now: params.now,
     listed,
-  }).accounts.filter((account) => !account.canBill || !ownFamily);
+  }).accounts;
   if (accounts.length === 0) {
     return "none";
   }
@@ -224,7 +202,6 @@ export function harnessPoolRoutingAccount(params: {
       store,
       cfg: params.cfg,
       now,
-      familyHarnessesOf,
     }));
   });
   if (questions.some((question) => harnessListServes(question) !== "none")) {

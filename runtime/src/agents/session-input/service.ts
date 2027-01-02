@@ -12,6 +12,7 @@ import { withoutPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/g
 import { isHostedOwnerInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
+import type { CliTurnInspectState } from "../cli-active-runs.js";
 import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
 import type { MidTurnSteerLostReason, MidTurnSteerWithdrawal } from "../steering-pending.js";
 import { withoutTurnUseScope } from "../turn-use-scope.js";
@@ -25,6 +26,7 @@ import {
   type OutageRetryPolicy,
   outageRetryAt,
   readCooldownWaitResetAtFromError,
+  SessionInputFailureNoticePermanentError,
   SessionInputTurnFailedError,
   SessionInputTurnStoppedPartwayError,
   SHORT_OUTAGE_WAIT,
@@ -39,6 +41,7 @@ import {
   hasTrustedOwnerTurnAuthorization,
   hasTrustedSteerProvenance,
   isOperatorQueuedMessage,
+  isPrimaryOperatorQueuedMessage,
   isOperatorCooldownBypassItem,
   isSessionInputOnceRetryKey,
   requestsSessionModelOverride,
@@ -54,6 +57,7 @@ import type {
   ComposerQueueItemKind,
   ComposerQueueLiveState,
   ComposerQueuePauseReason,
+  ComposerQueueWaitReason,
   ComposerRowAuthor,
   ComposerRowEditor,
   DeliverSessionInputParams,
@@ -110,13 +114,12 @@ type Logger = {
 };
 
 /**
- * Whether a steer nothing collected is offered again. The wait for a run has a limit (`ARMED_STEER_MAX_WAIT_MS`) that a
- * long compaction outlasts, and the operator's message joins the reply however long that takes. It stays listed as armed
- * meanwhile, so Stop and Remove reach it and no other row starts. Once no run is coming the new offer is refused at once
- * and the message takes a turn of its own.
+ * Offer a steer again past `ARMED_STEER_MAX_WAIT_MS` for a person's or another session's message while a run is still
+ * active (taking its own turn once none is coming or on `origin_mismatch` / `queue_cap`).
  */
 function offersAgain(item: QueuedSessionInput, lastRefusal: string | undefined): boolean {
-  return item.composerItem === true && lastRefusal !== undefined;
+  const retryable = Boolean(lastRefusal) && lastRefusal !== "origin_mismatch" && lastRefusal !== "queue_cap";
+  return retryable && (item.composerItem === true || item.payload.input.kind === "user");
 }
 
 export type SessionInputSteerCallbacks = {
@@ -239,6 +242,17 @@ export type SessionInputDeliveryDeps = {
    */
   subscribeUserMessagePersisted?: (listener: (message: PersistedUserMessage) => void) => () => void;
   /**
+   * Whether `sessionKey` is the operator's own direct chat (not a shared/group/channel, hosted, contact, agent, or
+   * scheduled session). Only the operator's own message in his own chat may stop a running command-line turn.
+   */
+  isOperatorsOwnChat?: (sessionKey: string) => boolean;
+  /** Inspects active or queued command-line backend runner state for `sessionKey` (`agents/cli-active-runs.ts`). */
+  inspectCliTurn?: (sessionKey: string) => CliTurnInspectState;
+  /** Asks the command-line runner to stop a specific running turn belonging to `sessionKey`. */
+  stopCliTurn?: (sessionKey: string, runId: string) => boolean;
+  /** Subscribes to command-line runner state changes (`onCliRunStateChange`) so wait/stop state updates live. */
+  subscribeCliTurnState?: (listener: (sessionKey?: string) => void) => () => void;
+  /**
    * What must happen once an item is given up on, before anyone is told of it (a lock's grant: the lock is passed on).
    * Bounded by the same timeout as the notices; a failure is logged and the item is discarded either way.
    */
@@ -252,7 +266,7 @@ export type SessionInputDeliveryDeps = {
   appendFailureNotice: (
     item: QueuedSessionInput,
     attempts: number,
-    opts?: { stoppedPartway?: AgentRunWorkKind },
+    opts?: { stoppedPartway?: AgentRunWorkKind; finalDrop?: boolean; heldComposer?: boolean },
   ) => Promise<void>;
   /** Called after a terminally failed Inbox reply/answer is held in place instead of dead-lettered. */
   onInboxRowHeld?: (
@@ -362,6 +376,9 @@ export class SessionInputPersistenceRepairError extends Error {
     this.name = "SessionInputPersistenceRepairError";
   }
 }
+
+/** Signals that an Inbox reply or answer's delivery could not be checked and it must be held. */
+export class SessionInputInboxHoldError extends Error {}
 
 /**
  * A halt newer than the row, or a stop at work on its session, was found just before the row's turn was dispatched. No
@@ -657,6 +674,7 @@ export function isTurnBatchRow(item: QueuedSessionInput): boolean {
     input.inputProvenance?.kind === "inter_session" &&
     !Object.hasOwn(input.inputProvenance, "scheduledJobs") &&
     !Object.hasOwn(input.inputProvenance, "scheduledJobMakers") &&
+    input.inputProvenance.ownerAuthorityWithheld !== true &&
     !input.attachments?.length &&
     !input.inboundReadGrants?.length &&
     !input.composerAttachments?.length &&
@@ -805,6 +823,8 @@ function validateStoredPayload(
     (payload.steerProvenance === undefined || (options.composerItem === true && hasTrustedSteerProvenance(payload))) &&
     (payload.operatorConnection === undefined ||
       isOperatorQueuedMessage({ composerItem: options.composerItem, payload })) &&
+    (payload.primaryOperatorQueued === undefined ||
+      isPrimaryOperatorQueuedMessage({ composerItem: options.composerItem, payload })) &&
     (payload.cardPressAccepted === undefined ||
       (options.composerItem === true && acceptedCardPressUiId(payload) !== undefined))
   );
@@ -933,11 +953,95 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   /** Composer rows running as their own turn whose message is not in the transcript yet, by client message id. */
   const composerTurnsAwaitingEntry = new Map<string, QueuedSessionInput>();
   let unsubscribeUserMessages: (() => void) | undefined;
+  /** Running command-line turns already asked to stop for the operator, by session -> runId. */
+  const stoppingCliTurns = new Map<string, string>();
+  /** Current wait reason while a chat waits on a command-line backend (`other_chat` or `after_reply`). */
+  const sessionCliWaitReasons = new Map<string, ComposerQueueWaitReason>();
+  /** Chats with command-line turn state being watched for state-change wakeups. */
+  const cliWatchedSessions = new Set<string>();
+  /**
+   * Composer turns currently executing `runTurn`, paired with the composer rows that were already queued before the turn
+   * began. Pre-existing burst rows wait behind the running turn rather than stopping it; a message written after the
+   * turn began stops a resumable CLI turn.
+   */
+  const inFlightComposerTurns = new Map<string, { deliveryId: string; preExistingWaitingIds: ReadonlySet<string> }>();
+  let unsubscribeCliTurnState: (() => void) | undefined;
+
+  const listWaitingComposerRows = (
+    sessionKey: string,
+    includeDeliveryIds?: ReadonlySet<string>,
+  ): QueuedSessionInput[] => {
+    const runningComposerId = inFlightComposerTurns.get(sessionKey)?.deliveryId;
+    return deps.store
+      .listComposerItems(sessionKey)
+      .filter(
+        (row) =>
+          !isHeldAlone(row) &&
+          !isConsumedComposerRow(row) &&
+          (!inFlight.has(row.deliveryId) ||
+            includeDeliveryIds?.has(row.deliveryId) === true ||
+            (deliveryControllers.get(row.deliveryId)?.signal.aborted === true &&
+              !dispatchedDeliveries.has(row.deliveryId))) &&
+          row.deliveryId !== runningComposerId,
+      );
+  };
+
+  const hasDeliveringComposerTurn = (sessionKey: string): boolean => {
+    const id = inFlightComposerTurns.get(sessionKey)?.deliveryId;
+    return id !== undefined && liveComposerStates.get(id)?.state === "delivering";
+  };
+
+  const currentCliWaitReason = (sessionKey: string): ComposerQueueWaitReason | undefined => {
+    const stored = sessionCliWaitReasons.get(sessionKey);
+    if (stored) {
+      return stored;
+    }
+    const cliState = deps.inspectCliTurn?.(sessionKey);
+    if (!cliState || cliState.kind === "none") {
+      return undefined;
+    }
+    const paused = deps.store.getComposerQueueState(sessionKey).paused;
+    const hasWaitingMessage =
+      !paused && listWaitingComposerRows(sessionKey).some((row) => row.itemKind !== "session-settings");
+    if (cliState.kind === "waiting_behind_other_chat") {
+      return cliState.ownRunQueued || hasWaitingMessage || hasDeliveringComposerTurn(sessionKey)
+        ? "other_chat"
+        : undefined;
+    }
+    if (cliState.kind === "running_unresumable" && hasWaitingMessage) {
+      return "after_reply";
+    }
+    return undefined;
+  };
+
+  const readComposerSnapshot = (sessionKey: string): QueueSnapshot =>
+    deps.store.readComposerSnapshot(sessionKey, liveComposerStates, currentCliWaitReason(sessionKey));
 
   const publishComposerSnapshot = (sessionKey: string): QueueSnapshot => {
-    const snapshot = deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
+    const snapshot = readComposerSnapshot(sessionKey);
     (deps.onComposerQueueSnapshot ?? emitComposerQueueChanged)(snapshot);
     return snapshot;
+  };
+
+  const updateCliWaitReason = (
+    sessionKey: string,
+    nextReason: ComposerQueueWaitReason | undefined,
+    options: { publish?: boolean } = {},
+  ): boolean => {
+    const prev = sessionCliWaitReasons.get(sessionKey);
+    if (prev === nextReason) {
+      return false;
+    }
+    if (nextReason) {
+      sessionCliWaitReasons.set(sessionKey, nextReason);
+    } else {
+      sessionCliWaitReasons.delete(sessionKey);
+    }
+    if (options.publish !== false) {
+      deps.store.bumpComposerRevision(sessionKey, now());
+      publishComposerSnapshot(sessionKey);
+    }
+    return true;
   };
 
   const setLiveComposerState = (
@@ -1262,7 +1366,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         finish(item, "processed");
         return true;
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof SessionInputInboxHoldError) {
+        failure = error.message;
+        attachmentAtFault = false;
+      }
       // Best-effort pre-hold persistence check; fall through to hold rather than silently dropping.
     }
     forgetOutageWait(item);
@@ -1276,6 +1384,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (!held) {
       return false;
     }
+    dispatchedDeliveries.delete(item.deliveryId);
     deps.logger.warn(
       `evt=session-input-inbox-held deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
         `requestId=${target.requestId} kind=${target.kind} attachmentAtFault=${attachmentAtFault} error=${failure}`,
@@ -1297,13 +1406,21 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     return true;
   };
 
+  const holdIfUncertainInbox = async (item: QueuedSessionInput, error: unknown): Promise<boolean> => {
+    if (!(error instanceof SessionInputInboxHoldError)) {
+      return false;
+    }
+    await holdFailedInboxRow(item, error.message, false);
+    return true;
+  };
+
   const deadLetter = async (
     item: QueuedSessionInput,
     attempts: number,
     opts?: { stoppedPartway?: AgentRunWorkKind; senderAlreadyTold?: boolean },
   ): Promise<void> => {
     const noticeOpts = opts?.stoppedPartway ? { stoppedPartway: opts.stoppedPartway } : undefined;
-    if (!opts?.stoppedPartway) {
+    if (!opts?.stoppedPartway && !item.deliveryIssue) {
       try {
         const onGivenUp = deps.onGivenUp;
         if (onGivenUp) {
@@ -1315,11 +1432,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         );
       }
     }
+    const keepUser = !opts?.stoppedPartway && !item.composerItem && item.payload.input.kind === "user";
+    const finalDrop = keepUser && now() - item.createdAt >= 3 * 24 * 60 * 60_000;
+    const failOpts = noticeOpts ?? (finalDrop ? { finalDrop: true } : undefined);
+    let parked = false;
     try {
       // Stop waiting only: the notice writer takes no signal, so it may still land late.
       await withTimeout(
         () =>
-          noticeOpts ? deps.appendFailureNotice(item, attempts, noticeOpts) : deps.appendFailureNotice(item, attempts),
+          failOpts ? deps.appendFailureNotice(item, attempts, failOpts) : deps.appendFailureNotice(item, attempts),
         {
           timeoutMs: deadLetterTimeoutMs,
           label: "failure notice",
@@ -1329,8 +1450,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       deps.logger.warn(
         `session input failure notice could not be appended: deliveryId=${item.deliveryId} ${errorText(error)}`,
       );
+      if (keepUser && !finalDrop && !(error instanceof SessionInputFailureNoticePermanentError)) {
+        const deliveryIssue = item.lastError?.trim() || errorText(error);
+        const hold = { deliveryId: item.deliveryId, owner, deliveryIssue, retryAt: now() + 5 * 60_000, now: now() };
+        parked = Boolean(deps.store.holdInboxItem?.(hold));
+      } else if (finalDrop) {
+        deps.logger.warn(`session input give-up expired after 3d: ${item.deliveryId} ${item.sessionKey}`);
+      }
     }
-    if (!opts?.senderAlreadyTold) {
+    if (!opts?.senderAlreadyTold && !item.deliveryIssue) {
       try {
         const notifySender = deps.notifySender;
         if (notifySender) {
@@ -1347,6 +1475,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           `session input sender notice could not be queued: deliveryId=${item.deliveryId} ${errorText(error)}`,
         );
       }
+    }
+    if (parked) {
+      return;
     }
     // A broken notice writer must never wedge this queue. The compact receipt
     // keeps callback retries idempotent while the raw payload is removed.
@@ -1511,7 +1642,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
       try {
         await withTimeout(
-          () => deps.appendFailureNotice({ ...item, attempts: recordedAttempts, lastError: failure }, recordedAttempts),
+          () =>
+            deps.appendFailureNotice({ ...item, attempts: recordedAttempts, lastError: failure }, recordedAttempts, {
+              heldComposer: true,
+            }),
           { timeoutMs: deadLetterTimeoutMs, label: "failure notice" },
         );
       } catch (noticeError) {
@@ -1546,6 +1680,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         terminal: false,
       });
       if (recordedAttempts !== null) {
+        if (item.composerItem) {
+          liveComposerStates.delete(item.deliveryId);
+          publishComposerSnapshot(item.sessionKey);
+        }
         deps.logger.info?.(
           `evt=session-input-cooldown-wait deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
             `attempts=${recordedAttempts} retryAt=${new Date(retryAt).toISOString()}`,
@@ -1567,6 +1705,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             });
           }
         }
+        setLiveComposerState(item, undefined);
       }
       return;
     }
@@ -1603,6 +1742,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return;
     }
     if (!terminal) {
+      if (item.composerItem) {
+        liveComposerStates.delete(item.deliveryId);
+        publishComposerSnapshot(item.sessionKey);
+      }
       if (outage) {
         outageWaiting.set(item.sessionKey, item.deliveryId);
         if (!item.composerItem && deps.onInboxRowWaiting) {
@@ -1627,6 +1770,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         `evt=session-input-retry deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${recordedAttempts} ` +
           `retryInMs=${retryInMs}${outage ? " outage=true" : ""} error=${JSON.stringify(failure.slice(0, 200))}`,
       );
+      setLiveComposerState(item, undefined);
     }
     if (terminal) {
       if (item.composerItem) {
@@ -1719,6 +1863,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         return true;
       }
     } catch (error) {
+      if (await holdIfUncertainInbox(item, error)) {
+        return true;
+      }
       deps.logger.debug?.(
         `session input persistence preflight failed before a halt drop: deliveryId=${item.deliveryId} ${errorText(error)}`,
       );
@@ -2038,6 +2185,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             return;
           }
         } catch (error) {
+          if (await holdIfUncertainInbox(item, error)) {
+            return;
+          }
           if (error instanceof SessionInputPersistenceRepairError) {
             await fail(item, error);
             return;
@@ -2103,6 +2253,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                     once: true,
                   });
                   const offer = (): void => {
+                    if (settled || stopped || controller.signal.aborted) {
+                      settle("stopped");
+                      return;
+                    }
+                    if (isHeldByHalt(item)) {
+                      settle("not-active");
+                      return;
+                    }
+                    armed = false;
+                    armedDeliveries.delete(item.deliveryId);
                     try {
                       let refusalReason: string | undefined;
                       if (item.composerItem) {
@@ -2266,6 +2426,19 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         if (item.composerItem) {
           setLiveComposerState(item, { state: "delivering", ownTurn: true });
           composerTurnsAwaitingEntry.set(item.idempotencyKey, item);
+          const preExistingWaitingIds = new Set(
+            deps.store
+              .listComposerItems(item.sessionKey)
+              .filter(
+                (row) =>
+                  row.deliveryId !== item.deliveryId &&
+                  !isHeldAlone(row) &&
+                  !isConsumedComposerRow(row) &&
+                  !inFlight.has(row.deliveryId),
+              )
+              .map((row) => row.deliveryId),
+          );
+          inFlightComposerTurns.set(item.sessionKey, { deliveryId: item.deliveryId, preExistingWaitingIds });
         }
         const markOwnTurnStarted = (): void => {
           if (!item.composerItem || stopped) {
@@ -2368,9 +2541,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             trace("release", item, "fifo", `released=${released} reason=operator-first-before-dispatch`);
             return;
           }
-          let confirmedUnpersisted = false;
+          let confirmedUnpersisted = error instanceof SessionInputTurnFailedError && error.reclaimed === true;
           try {
-            if (await deps.hasPersisted(item)) {
+            if (!confirmedUnpersisted && (await deps.hasPersisted(item))) {
               // The turn entered transcript history, so it was consumed even if
               // the provider later failed. Retrying would duplicate user input.
               liveComposerStates.delete(item.deliveryId);
@@ -2382,6 +2555,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             }
             confirmedUnpersisted = true;
           } catch (persistenceError) {
+            if (await holdIfUncertainInbox(item, persistenceError)) {
+              return;
+            }
             if (persistenceError instanceof SessionInputPersistenceRepairError) {
               await fail(item, persistenceError);
               return;
@@ -2428,6 +2604,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         deliveryControllers.delete(item.deliveryId);
         if (inFlightTurns.get(item.sessionKey)?.deliveryId === item.deliveryId) {
           inFlightTurns.delete(item.sessionKey);
+        }
+        if (inFlightComposerTurns.get(item.sessionKey)?.deliveryId === item.deliveryId) {
+          inFlightComposerTurns.delete(item.sessionKey);
         }
         armedDeliveries.delete(item.deliveryId);
         dispatchedDeliveries.delete(item.deliveryId);
@@ -2598,6 +2777,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           once: true,
         });
         const offer = (): void => {
+          if (settled || stopped || controller.signal.aborted) {
+            settle("stopped");
+            return;
+          }
+          if (isHeldByHalt(item)) {
+            settle("rejected");
+            return;
+          }
+          armed = false;
+          armedDeliveries.delete(item.deliveryId);
           try {
             let refusalReason: string | undefined;
             if (item.composerItem) {
@@ -2640,7 +2829,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               },
               // Nothing collected it: this attempt refused, so the retry budget
               // and the FIFO fallback run as before.
-              onExpired: (lastRefusal) => (offersAgain(item, lastRefusal) ? offer() : settle("not-active")),
+              onExpired: (lastRefusal) =>
+                offersAgain(item, lastRefusal)
+                  ? offer()
+                  : settle(lastRefusal === "origin_mismatch" ? "rejected" : "not-active"),
               onRefused: (reason) => {
                 refusalReason = reason;
                 lastSteerRefusalReason = reason;
@@ -2711,6 +2903,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             return;
           }
         } catch (error) {
+          if (await holdIfUncertainInbox(item, error)) {
+            return;
+          }
           deps.logger.debug?.(
             `session input interrupt persistence preflight failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
           );
@@ -3209,10 +3404,163 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   /**
+   * Central decision helper for command-line backend turns when the operator writes a message.
+   *
+   * Inspects runner state through `deps.inspectCliTurn` and enforces the command-line stop rules:
+   * - Only the operator's own message in his own chat (`deps.isOperatorsOwnChat`) may stop a running CLI turn; another
+   *   chat's turn on the shared backend queue is never stopped, and an agent's message never stops a turn.
+   * - Only a turn whose backend supports resume and has already saved its session id (`running_resumable`) is asked to
+   *   stop; otherwise the turn finishes.
+   * - Publishes the wait state (`other_chat` or `after_reply`) on the composer queue snapshot while waiting.
+   */
+  const reconcileCliTurnForOperator = (
+    sessionKey: string,
+    options: { publish?: boolean } = {},
+  ): "none" | "stopped" | "waiting_other_chat" | "waiting_after_reply" => {
+    if (!deps.inspectCliTurn) {
+      return "none";
+    }
+    const cliState = deps.inspectCliTurn(sessionKey);
+    if (cliState.kind === "none") {
+      const wasStopping = stoppingCliTurns.delete(sessionKey);
+      const changedWait = updateCliWaitReason(sessionKey, undefined, options);
+      cliWatchedSessions.delete(sessionKey);
+      if (wasStopping || changedWait) {
+        kick();
+      }
+      return "none";
+    }
+
+    cliWatchedSessions.add(sessionKey);
+    // Disarm any composer row that armed for an embedded run before this CLI turn registered.
+    const disarmedIds = new Set<string>();
+    for (const armedItem of Array.from(armedDeliveries.values())) {
+      if (armedItem.sessionKey !== sessionKey || !armedItem.composerItem) {
+        continue;
+      }
+      disarmedIds.add(armedItem.deliveryId);
+      deps.releaseArmedSteer?.(armedItem);
+      armedDeliveries.delete(armedItem.deliveryId);
+      liveComposerStates.delete(armedItem.deliveryId);
+      deps.store.releaseClaim({ deliveryId: armedItem.deliveryId, owner, now: now() });
+      deliveryControllers.get(armedItem.deliveryId)?.abort(new Error("session is running a command-line turn"));
+      const unwindingWorker = inFlightInterrupts.get(armedItem.deliveryId) ?? inFlight.get(armedItem.deliveryId);
+      if (unwindingWorker) {
+        void unwindingWorker.finally(() => {
+          if (!stopped) {
+            kick();
+          }
+        });
+      }
+    }
+
+    const paused = deps.store.getComposerQueueState(sessionKey).paused;
+    const runningComposer = inFlightComposerTurns.get(sessionKey);
+    const waitingRows = listWaitingComposerRows(sessionKey, disarmedIds);
+    const waitingHead = waitingRows[0];
+    const hasWaitingMessage = waitingRows.some((row) => row.itemKind !== "session-settings");
+
+    if (cliState.kind === "waiting_behind_other_chat") {
+      stoppingCliTurns.delete(sessionKey);
+      if (cliState.ownRunQueued || (!paused && hasWaitingMessage) || hasDeliveringComposerTurn(sessionKey)) {
+        updateCliWaitReason(sessionKey, "other_chat", options);
+        return "waiting_other_chat";
+      }
+      updateCliWaitReason(sessionKey, undefined, options);
+      return "none";
+    }
+
+    if (cliState.kind === "running_unresumable") {
+      stoppingCliTurns.delete(sessionKey);
+      if (!paused && hasWaitingMessage) {
+        updateCliWaitReason(sessionKey, "after_reply", options);
+        return "waiting_after_reply";
+      }
+      updateCliWaitReason(sessionKey, undefined, options);
+      return "none";
+    }
+
+    // `running_resumable`: stop only for an unpaused operator message in the operator's own chat.
+    let operatorMessageToRun: QueuedSessionInput | undefined;
+    if (!paused && waitingHead) {
+      if (waitingHead.itemKind === "session-settings") {
+        if (waitingHead.payload.settingsAuthor?.ownerAuthority === true) {
+          const nextMessage = waitingRows.slice(1).find((row) => row.itemKind !== "session-settings");
+          if (nextMessage && isOwnersQueuedComposerMessage(nextMessage)) {
+            operatorMessageToRun = nextMessage;
+          }
+        }
+      } else if (isOwnersQueuedComposerMessage(waitingHead)) {
+        operatorMessageToRun = waitingHead;
+      }
+    }
+
+    const hasNewOperatorMessage =
+      operatorMessageToRun !== undefined &&
+      (runningComposer === undefined ||
+        waitingRows.some(
+          (row) =>
+            row.itemKind !== "session-settings" &&
+            isOwnersQueuedComposerMessage(row) &&
+            !runningComposer.preExistingWaitingIds.has(row.deliveryId),
+        ));
+
+    if (hasNewOperatorMessage && operatorMessageToRun && deps.isOperatorsOwnChat?.(sessionKey) === true) {
+      if (stoppingCliTurns.get(sessionKey) !== cliState.runId) {
+        stoppingCliTurns.set(sessionKey, cliState.runId);
+        const stoppedRun = deps.stopCliTurn?.(sessionKey, cliState.runId) === true;
+        if (!stoppedRun) {
+          stoppingCliTurns.delete(sessionKey);
+          updateCliWaitReason(sessionKey, "after_reply", options);
+          return "waiting_after_reply";
+        }
+        deps.logger.info?.(
+          `evt=session-input-stopped-cli-turn sessionKey=${sessionKey} runId=${cliState.runId} ` +
+            `deliveryId=${operatorMessageToRun.deliveryId}`,
+        );
+      }
+      updateCliWaitReason(sessionKey, undefined, options);
+      return "stopped";
+    }
+
+    stoppingCliTurns.delete(sessionKey);
+    if (!paused && hasWaitingMessage) {
+      updateCliWaitReason(sessionKey, "after_reply", options);
+      return "waiting_after_reply";
+    }
+    updateCliWaitReason(sessionKey, undefined, options);
+    return "none";
+  };
+
+  const handleCliTurnStateChange = (changedSessionKey?: string): void => {
+    if (!started || stopped) {
+      return;
+    }
+    const targets = new Set<string>([
+      ...cliWatchedSessions,
+      ...stoppingCliTurns.keys(),
+      ...sessionCliWaitReasons.keys(),
+    ]);
+    if (changedSessionKey) {
+      const normalizedChanged = changedSessionKey.trim().toLowerCase();
+      const alreadyTracked = Array.from(targets).some((key) => key.trim().toLowerCase() === normalizedChanged);
+      if (!alreadyTracked) {
+        targets.add(changedSessionKey);
+      }
+    }
+    for (const target of targets) {
+      reconcileCliTurnForOperator(target);
+    }
+  };
+
+  /**
    * Offer the first message of a queue that goes on again to the turn now running, or the next one. A worker that is
    * still letting go of that message (its steer was just taken back) is waited for: a second one cannot start beside it.
    */
   const steerComposerHead = (sessionKey: string): void => {
+    if (reconcileCliTurnForOperator(sessionKey) !== "none") {
+      return;
+    }
     const head = firstRunnableComposerHead(sessionKey);
     if (
       !head ||
@@ -3244,6 +3592,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
    */
   const offerWaitingComposerRows = (sessionKey: string): void => {
     if (!started || stopped || isGatewayDraining() || deps.store.getComposerQueueState(sessionKey).paused) {
+      return;
+    }
+    if (reconcileCliTurnForOperator(sessionKey) !== "none") {
       return;
     }
     for (const row of deps.store.listComposerItems(sessionKey)) {
@@ -3385,7 +3736,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     const held = [
       ...Array.from(resumedHeads.values(), (entry) => entry.sessionKey),
       ...reofferingComposerSessions.keys(),
+      ...stoppingCliTurns.keys(),
     ];
+    for (const [sessionKey, waitReason] of sessionCliWaitReasons) {
+      if (
+        (waitReason === "other_chat" || waitReason === "after_reply") &&
+        !deps.store.getComposerQueueState(sessionKey).paused &&
+        listWaitingComposerRows(sessionKey).some((row) => row.itemKind !== "session-settings")
+      ) {
+        held.push(sessionKey);
+      }
+    }
     for (const [sessionKey, resumed] of resumedRows) {
       if (resumedRowWaits(sessionKey, resumed)) {
         held.push(sessionKey);
@@ -3457,6 +3818,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             return;
           }
         } catch (error) {
+          if (await holdIfUncertainInbox(item, error)) {
+            return;
+          }
           if (error instanceof SessionInputPersistenceRepairError) {
             deps.logger.warn(
               `session input expired lease persistence repair deferred: deliveryId=${item.deliveryId} ${errorText(error)}`,
@@ -3516,6 +3880,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           inFlightReconciles.delete(item.deliveryId);
         });
       inFlightReconciles.set(item.deliveryId, task);
+    }
+    for (const item of deps.store.claimPendingGiveUp?.(owner, now(), leaseMs, EXPIRED_LEASE_RECONCILE_LIMIT) ?? []) {
+      const retry = deadLetter(item, item.attempts)
+        .catch((err) => deps.logger.warn(`session input give-up retry failed: ${item.deliveryId} ${errorText(err)}`))
+        .finally(() => inFlightReconciles.delete(item.deliveryId));
+      inFlightReconciles.set(item.deliveryId, retry);
     }
   };
 
@@ -3841,6 +4211,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       unregisterDepthProvider = registerQueueDepthProvider(SESSION_INPUT_QUEUE_SERIES, () => deps.store.countQueued());
       unsubscribeUserMessages?.();
       unsubscribeUserMessages = deps.subscribeUserMessagePersisted?.(retireComposerRowOnEntry);
+      unsubscribeCliTurnState?.();
+      unsubscribeCliTurnState = deps.subscribeCliTurnState?.(handleCliTurnStateChange);
       // Defence in depth if start() is ever invoked from a request or turn scope; gateway boot runs outside one.
       pollTimer = withoutCallerScopes(() => setInterval(() => void drainNow(), pollMs));
       pollTimer.unref?.();
@@ -3874,7 +4246,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       unregisterDepthProvider = undefined;
       unsubscribeUserMessages?.();
       unsubscribeUserMessages = undefined;
+      unsubscribeCliTurnState?.();
+      unsubscribeCliTurnState = undefined;
       composerTurnsAwaitingEntry.clear();
+      stoppingCliTurns.clear();
+      sessionCliWaitReasons.clear();
+      cliWatchedSessions.clear();
+      inFlightComposerTurns.clear();
       if (pollTimer) {
         clearInterval(pollTimer);
       }
@@ -3912,7 +4290,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     },
 
     notifySessionTurnEnded(sessionKey: string): void {
-      deps.store.pullForwardComposerRowsWaitingForChat(sessionKey, now());
+      const cleanKey = cleanRequiredString(sessionKey, "sessionKey");
+      deps.store.pullForwardComposerRowsWaitingForChat(cleanKey, now());
+      reconcileCliTurnForOperator(cleanKey);
       kick();
     },
 
@@ -3921,7 +4301,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     },
 
     getComposerQueueSnapshot(sessionKey: string): QueueSnapshot {
-      return deps.store.readComposerSnapshot(cleanRequiredString(sessionKey, "sessionKey"), liveComposerStates);
+      return readComposerSnapshot(cleanRequiredString(sessionKey, "sessionKey"));
     },
 
     enqueueComposerMessage(params: {
@@ -3934,7 +4314,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       operatorConnection?: true;
+      primaryOperatorQueued?: true;
       gatewayClientScopes?: string[];
+      gatewayClientDeviceId?: string;
       cardPressAccepted?: true;
       composerAuthor?: ComposerRowAuthor;
     }): {
@@ -3962,17 +4344,21 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
         ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
+        ...(params.operatorConnection && params.primaryOperatorQueued ? { primaryOperatorQueued: true as const } : {}),
         ...(params.operatorConnection && params.gatewayClientScopes?.length
           ? { gatewayClientScopes: [...params.gatewayClientScopes] }
+          : {}),
+        ...(params.operatorConnection && params.gatewayClientDeviceId?.trim()
+          ? { gatewayClientDeviceId: params.gatewayClientDeviceId.trim() }
           : {}),
         ...(params.cardPressAccepted ? { cardPressAccepted: true as const } : {}),
         ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),
         now: now(),
       });
-      const queue =
-        result.status === "queued"
-          ? publishComposerSnapshot(sessionKey)
-          : deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
+      if (result.status === "queued") {
+        reconcileCliTurnForOperator(sessionKey, { publish: false });
+      }
+      const queue = result.status === "queued" ? publishComposerSnapshot(sessionKey) : readComposerSnapshot(sessionKey);
       if (result.status === "queued") {
         queueEnqueued(SESSION_INPUT_QUEUE_SERIES);
         // The ones refused or released before are offered again with it.
@@ -4019,9 +4405,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         now: now(),
       });
       const mutated = result.status === "queued" || result.status === "merged" || result.status === "removed";
-      const queue = mutated
-        ? publishComposerSnapshot(sessionKey)
-        : deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
+      if (mutated) {
+        reconcileCliTurnForOperator(sessionKey, { publish: false });
+      }
+      const queue = mutated ? publishComposerSnapshot(sessionKey) : readComposerSnapshot(sessionKey);
       if (mutated) {
         kick();
       }
@@ -4042,7 +4429,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       steerProvenance?: InputProvenance;
       /** The editor is the operator's own connection, so the new text is the operator's. */
       operatorConnection?: true;
+      primaryOperatorQueued?: true;
       gatewayClientScopes?: string[];
+      gatewayClientDeviceId?: string;
       /** The editor would mint the row's pool stamp itself (`pool-override-caller.ts`); only then does it stay. */
       keepsPoolStamp?: true;
       /** The editor would mint the row's model stamp itself (`canClientAuthorizeModelOverride`); only then does it stay. */
@@ -4064,14 +4453,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           return {
             ok: false,
             reason: "read",
-            queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+            queue: readComposerSnapshot(sessionKey),
           };
         }
         if (live || dispatchedDeliveries.has(existing.deliveryId)) {
           return {
             ok: false,
             reason: "started",
-            queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+            queue: readComposerSnapshot(sessionKey),
           };
         }
       }
@@ -4088,8 +4477,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         displayText: params.displayText,
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
         ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
+        ...(params.operatorConnection && params.primaryOperatorQueued ? { primaryOperatorQueued: true as const } : {}),
         ...(params.operatorConnection && params.gatewayClientScopes?.length
           ? { gatewayClientScopes: [...params.gatewayClientScopes] }
+          : {}),
+        ...(params.operatorConnection && params.gatewayClientDeviceId?.trim()
+          ? { gatewayClientDeviceId: params.gatewayClientDeviceId.trim() }
           : {}),
         ...(params.keepsPoolStamp ? { keepsPoolStamp: true as const } : {}),
         ...(params.keepsModelStamp ? { keepsModelStamp: true as const } : {}),
@@ -4101,9 +4494,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         return {
           ok: false,
           reason: result.reason,
-          queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+          queue: readComposerSnapshot(sessionKey),
         };
       }
+      reconcileCliTurnForOperator(sessionKey, { publish: false });
       const queue = publishComposerSnapshot(sessionKey);
       const item = queue.items.find((entry) => entry.deliveryId === result.item.deliveryId)!;
       return { ok: true, item, queue };
@@ -4135,7 +4529,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           cancelled: false,
           deliveryId: existing.deliveryId,
           reason: "not_author",
-          queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+          queue: readComposerSnapshot(sessionKey),
         };
       }
       if (existing) {
@@ -4145,7 +4539,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             cancelled: false,
             deliveryId: existing.deliveryId,
             reason: "started",
-            queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+            queue: readComposerSnapshot(sessionKey),
           };
         }
         if (live?.agentRead || live?.state === "read") {
@@ -4153,7 +4547,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             cancelled: false,
             deliveryId: existing.deliveryId,
             reason: "read",
-            queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+            queue: readComposerSnapshot(sessionKey),
           };
         }
         if (dispatchedDeliveries.has(existing.deliveryId)) {
@@ -4166,7 +4560,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               cancelled: false,
               deliveryId: existing.deliveryId,
               reason: steer === "read" || steer === "stopping" ? steer : "started",
-              queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+              queue: readComposerSnapshot(sessionKey),
             };
           }
         }
@@ -4188,9 +4582,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           cancelled: false,
           ...(removed.deliveryId ? { deliveryId: removed.deliveryId } : {}),
           reason: removed.reason,
-          queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates),
+          queue: readComposerSnapshot(sessionKey),
         };
       }
+      reconcileCliTurnForOperator(sessionKey, { publish: false });
       const queue = publishComposerSnapshot(sessionKey);
       kick();
       return {
@@ -4220,10 +4615,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         excludeDeliveryIds,
         now: now(),
       });
-      const queue =
-        result.removedCount > 0
-          ? publishComposerSnapshot(sessionKey)
-          : deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
+      if (result.removedCount > 0) {
+        reconcileCliTurnForOperator(sessionKey, { publish: false });
+      }
+      const queue = result.removedCount > 0 ? publishComposerSnapshot(sessionKey) : readComposerSnapshot(sessionKey);
       return { removedCount: result.removedCount, keptNotAuthorCount: result.keptNotAuthorCount, queue };
     },
 
@@ -4285,9 +4680,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           now: now(),
         });
       }
-      const queue = params.unannounced
-        ? deps.store.readComposerSnapshot(sessionKey, liveComposerStates)
-        : publishComposerSnapshot(sessionKey);
+      reconcileCliTurnForOperator(sessionKey, { publish: false });
+      const queue = params.unannounced ? readComposerSnapshot(sessionKey) : publishComposerSnapshot(sessionKey);
       if (streamWaiting.get(sessionKey)?.composerItem) {
         abortStreamWait(sessionKey);
       }
@@ -4309,8 +4703,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
         const { retried } = deps.store.retryComposerItem({ sessionKey, idempotencyKey, now: at });
         if (!retried) {
-          return { ok: true, queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates) };
+          return { ok: true, queue: readComposerSnapshot(sessionKey) };
         }
+        reconcileCliTurnForOperator(sessionKey, { publish: false });
         const queue = publishComposerSnapshot(sessionKey);
         steerComposerHead(sessionKey);
         kick();
@@ -4326,6 +4721,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       deps.store.releaseCooldownWait(sessionKey, at);
       deps.store.pullForwardComposerRowsWaitingForChat(sessionKey, at);
       rememberResumedRows(sessionKey);
+      reconcileCliTurnForOperator(sessionKey, { publish: false });
       const queue = publishComposerSnapshot(sessionKey);
       if (params.withdrawWaitingTurn) {
         withdrawWaitingTurnForOperator(sessionKey);

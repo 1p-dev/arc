@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { sanitizeChatHistoryMessages } from "../../gateway/chat-history-policy.js";
+import { buildLargeTranscriptReferenceMessage } from "../../media-understanding/workspace-attachment-preprocessor.js";
+import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { createSessionsHistoryTool } from "./sessions-history-tool.js";
 
 function parseResult(result: { content: Array<{ type: string; text?: string }> }) {
@@ -856,7 +859,7 @@ describe("sessions_history locator modes", () => {
     expect(gatewayCall).not.toHaveBeenCalled();
   });
 
-  it("keeps locator-mode output under its byte cap and redacts credentials", async () => {
+  it("keeps locator-mode output under its byte cap, with its text as written", async () => {
     const { tool } = locatorTool({
       messages: Array.from({ length: 4 }, (_, index) => ({
         role: "assistant",
@@ -871,8 +874,8 @@ describe("sessions_history locator modes", () => {
     const payload = parseResult(result as never);
     expect(payload.bytes).toBeLessThanOrEqual(80 * 1024);
     expect(payload.truncated).toBe(true);
-    expect(payload.contentRedacted).toBe(true);
-    expect(JSON.stringify(payload)).not.toContain("sk-1234567890abcdef");
+    expect(payload.contentRedacted).toBe(false);
+    expect(JSON.stringify(payload)).toContain("sk-1234567890abcdef"); // secret-scan-ok: redaction fixture
     expect((payload.messages as Array<Record<string, unknown>>).every((item) => item.__playerOne)).toBe(true);
   });
 });
@@ -1244,5 +1247,111 @@ describe("sessions_history for a sandboxed reader", () => {
     const text = JSON.stringify(parseResult(result as never));
     expect(text).toContain("Command approval requested");
     expect(text).toContain(EMAIL);
+  });
+
+  it("keeps model-fallback and account-pools notices for owner reads and omits them for non-owner readers", async () => {
+    const rows = [
+      { role: "user", content: "Hello" },
+      {
+        role: "user",
+        content: "[system] Fallback to secondary-acct",
+        playerOneSystem: { type: "model-fallback", severity: "warn" },
+      },
+      {
+        role: "user",
+        content: "[system] Account pool switch-over",
+        playerOneSystem: { type: "system-notice", severity: "info", data: { source: "account-pools", event: "moved" } },
+      },
+      {
+        role: "user",
+        content: "[system] Checkpoint saved",
+        playerOneSystem: { type: "system-notice", severity: "info", data: { source: "session-checkpoint" } },
+      },
+    ];
+    const read = async (senderIsOwner: boolean) =>
+      JSON.stringify(
+        parseResult(
+          (await createSessionsHistoryTool({
+            agentSessionKey: SELF,
+            config: {} as PlayerOneConfig,
+            sandboxed: true,
+            senderIsOwner,
+            callGateway: (async () => ({ messages: rows, found: true })) as never,
+          }).execute("call-1", { sessionKey: SELF, format: "json", includeSystem: true })) as never,
+        ),
+      );
+
+    // Sandboxed owner read keeps both notices.
+    const ownerText = await read(true);
+    expect(ownerText).toContain("secondary-acct");
+    expect(ownerText).toContain("Account pool switch-over");
+    expect(ownerText).toContain("Checkpoint saved");
+
+    // Non-owner reader omits model-fallback and account-pools notices while keeping checkpoint notices.
+    const nonOwnerText = await read(false);
+    expect(nonOwnerText).not.toContain("secondary-acct");
+    expect(nonOwnerText).not.toContain("Account pool switch-over");
+    expect(nonOwnerText).toContain("Checkpoint saved");
+  });
+
+  it("keeps the saved audio transcript path and size for agents while the sanitized page row omits the agent instructions", async () => {
+    const voiceRef = {
+      workspaceId: "ws-main",
+      path: "voice/recording.webm",
+      fileName: "recording.webm",
+      mimeType: "audio/webm",
+      size: 64_000,
+      origin: "voice-recorder" as const,
+    };
+    const transcriptPath = "attachments/transcripts/audio-transcript-recall-9.txt";
+    const base = appendAttachmentManifestToText("", [voiceRef]);
+    const stored = buildLargeTranscriptReferenceMessage({
+      userMessage: base,
+      relativePath: transcriptPath,
+      transcriptBytes: 16_400,
+    });
+    const sanitized = sanitizeChatHistoryMessages([
+      {
+        role: "user",
+        content: [{ type: "text", text: stored }],
+        __playerOne: { id: "u-voice", seq: 1, ts: 1000 },
+      },
+    ]);
+
+    // What the page receives has no agent-facing instructions in its text content.
+    const pageRow = sanitized[0] as { content: Array<{ type: string; text?: string }> };
+    expect(pageRow.content).toEqual([{ type: "text", text: base }]);
+    expect(JSON.stringify(pageRow.content)).not.toContain("The attached audio transcript is saved at");
+    expect(JSON.stringify(pageRow.content)).not.toContain("summarise_file");
+
+    const recallTool = createSessionsHistoryTool({
+      agentSessionKey: SELF,
+      config: {} as PlayerOneConfig,
+      callGateway: (async () => ({ messages: sanitized, found: true })) as never,
+    });
+
+    // Chat format gives an agent reading history later the exact transcript path and byte size.
+    const chatRes = (await recallTool.execute("call-chat", { sessionKey: SELF, format: "chat" })) as {
+      content: Array<{ type: string; text?: string }>;
+    };
+    const chatText = chatRes.content.find((b) => b.type === "text")?.text ?? "";
+    expect(chatText).toContain(`\`${transcriptPath}\` (16,400 UTF-8 bytes)`);
+
+    // Summary format also surfaces the transcript path and byte size.
+    const summaryRes = (await recallTool.execute("call-summary", { sessionKey: SELF, format: "summary" })) as {
+      content: Array<{ type: string; text?: string }>;
+    };
+    const summaryText = summaryRes.content.find((b) => b.type === "text")?.text ?? "";
+    expect(summaryText).toContain(transcriptPath);
+
+    // JSON format preserves the structured coordinates on `__playerOne.audioTranscript`.
+    const jsonRes = await recallTool.execute("call-json", { sessionKey: SELF, format: "json" });
+    const jsonPayload = parseResult(jsonRes as never) as {
+      messages: Array<{ __playerOne?: { audioTranscript?: { path: string; bytes: number } } }>;
+    };
+    expect(jsonPayload.messages[0]?.__playerOne?.audioTranscript).toEqual({
+      path: transcriptPath,
+      bytes: 16_400,
+    });
   });
 });

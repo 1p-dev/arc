@@ -5,7 +5,8 @@
  * CLIProxyAPI outside Arc's panel (CLIProxyAPI's own management page, CLI login,
  * or device/local-callback OAuth flows).
  *
- * - Runs on the gateway's sequential maintenance scheduler every 10 minutes.
+ * - Runs on the gateway's sequential maintenance scheduler: every router every 10 minutes, and every minute those whose
+ *   list is being re-read after a start (`isRereadingRouter`). A minute with none of them reads the store only.
  * - Reads `providers.db` only; never scans ports, networks, or filesystems.
  * - Does nothing at all when no router is connected.
  * - Reuses `syncRouterProviderBackground` (same discovery -> auto-name -> derived
@@ -18,7 +19,11 @@ import {
   resolveVirtualAccountAdapterForProvider,
   syncAdapterAccounts,
 } from "../../agents/auth-profiles/adapter-sync.js";
-import { isDiscoverableProvider, syncRouterProviderBackground } from "../../agents/providers/discovery-cache.js";
+import {
+  isDiscoverableProvider,
+  isRereadingRouter,
+  syncRouterProviderBackground,
+} from "../../agents/providers/discovery-cache.js";
 import { type ProviderRecord, readProviders } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { MaintenanceJob } from "../maintenance-scheduler.js";
@@ -28,6 +33,7 @@ const log = createSubsystemLogger("router-background-sync");
 
 export const ROUTER_BACKGROUND_SYNC_JOB = "router-account-sync";
 export const ROUTER_BACKGROUND_SYNC_INTERVAL_MS = 10 * 60_000;
+export const ROUTER_REREAD_INTERVAL_MS = 60_000;
 /** Covers `/v1/models` + 15 s management read + naming/sync across multiple routers without tripping the 30 s default. */
 export const ROUTER_BACKGROUND_SYNC_CEILING_MS = 2 * 60_000;
 
@@ -159,15 +165,22 @@ export function resetRouterBackgroundSyncForTests(): void {
 
 /** Maintenance job for the gateway's sequential scheduler (`gateway/server-maintenance.ts`). */
 export function routerBackgroundSyncJob(deps?: RouterBackgroundSyncDeps): MaintenanceJob {
+  let minutes = 0;
   return {
     name: ROUTER_BACKGROUND_SYNC_JOB,
     label: "Router account check",
     description:
-      "Checks connected routers every 10 minutes for new or changed accounts. Does nothing when no router is connected.",
-    intervalMs: ROUTER_BACKGROUND_SYNC_INTERVAL_MS,
+      "Checks connected routers for new or changed accounts and models: every minute for ten minutes after a start or a change, then every 10 minutes. Does nothing when no router is connected.",
+    intervalMs: ROUTER_REREAD_INTERVAL_MS,
     ceilingMs: ROUTER_BACKGROUND_SYNC_CEILING_MS,
-    run: async () => {
-      const result = await runRouterBackgroundSync(deps);
+    run: async ({ requested }) => {
+      minutes += 1;
+      const everyRouter = requested || minutes % (ROUTER_BACKGROUND_SYNC_INTERVAL_MS / ROUTER_REREAD_INTERVAL_MS) === 0;
+      const result = await runRouterBackgroundSync(
+        everyRouter
+          ? deps
+          : { ...deps, listRouterIds: () => listConnectedRouterIds().filter((id) => isRereadingRouter(id)) },
+      );
       if (result.failedIds.length > 0) {
         throw new Error(`router account sync failed for: ${result.failedIds.join(", ")}`);
       }

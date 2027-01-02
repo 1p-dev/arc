@@ -530,7 +530,7 @@ describe("/export-session channel and workspace path handling", () => {
     // Non-owner on Telegram keeps /whoami, /help, /commands, /status, /models
     const whoamiRes = await handleWhoamiCommand(otherTelegram("/whoami"), true);
     expect(whoamiRes?.shouldContinue).toBe(false);
-    expect(whoamiRes?.reply?.text).toContain("User id: 2002");
+    expect(whoamiRes?.reply?.text).toBe("🧭 Identity\nChannel: telegram\nUser id: 2002\nAllowFrom: 2002");
 
     const helpRes = await handleHelpCommand(otherTelegram("/help"), true);
     expect(helpRes?.shouldContinue).toBe(false);

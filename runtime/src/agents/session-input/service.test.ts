@@ -12,6 +12,7 @@ import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import {
   createSessionInputDeliveryService,
   RECEIPT_PRUNE_INTERVAL_MS,
+  SessionInputInboxHoldError,
   SessionInputPersistenceRepairError,
   type SessionInputSteerCallbacks,
 } from "./service.js";
@@ -900,7 +901,7 @@ describe("session input delivery service", () => {
     const stuck = {
       sessionKey: "agent:main:notice",
       idempotencyKey: "stuck-1",
-      input: { kind: "user" as const, text: "stuck" },
+      input: { kind: "system" as const, type: "system-notice" as const, text: "stuck" },
     };
     harness.service.deliver(stuck);
 
@@ -2067,5 +2068,327 @@ describe("pre-claim stream gate and restart durability", () => {
     harness.service.stop();
     await harness.service.waitForIdle();
     expect(cleanupFinished).toBe(true);
+  });
+});
+
+describe("uncertain Inbox persistence hold across all service callers", () => {
+  const UNCERTAIN_REASON =
+    "Arc couldn't check whether this reached the chat, so it wasn't sent again. If it isn't there, send it in the chat.";
+
+  const inboxReplyInput = (requestId: string, text: string) => ({
+    kind: "system" as const,
+    type: "operator-request" as const,
+    text: `Operator reply: ${text}`,
+    inboxThread: { requestId, start: 0, end: 0 },
+    data: { source: "operator-request", event: "reply", requestId, replyText: text },
+  });
+
+  const inboxAnswerInput = (requestId: string, answer: string) => ({
+    kind: "system" as const,
+    type: "operator-request" as const,
+    text: `The operator answered: ${answer}`,
+    data: { source: "operator-request", event: "answered", requestId, answerText: answer },
+  });
+
+  it("holds instead of dropping in discardedBeforeHalt when persistence cannot be checked", async () => {
+    const keep = vi.fn();
+    const harness = createHarness({
+      preHalt: {
+        heldSessions: () => [],
+        shouldDrop: () => true,
+        keep,
+      },
+      hasPersisted: vi.fn(() => {
+        throw new SessionInputInboxHoldError(UNCERTAIN_REASON);
+      }),
+    });
+    harnesses.push(harness);
+
+    harness.service.deliver({
+      sessionKey: "agent:main:uncertain-halt",
+      idempotencyKey: "uncertain-halt-1",
+      steerMode: "defer",
+      input: inboxReplyInput("req-halt-1", "Keep across halt check"),
+    });
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(keep).not.toHaveBeenCalled();
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    expect(harness.deps.trySteer).not.toHaveBeenCalled();
+    expect(
+      harness.service.deliveryStatus({ sessionKey: "agent:main:uncertain-halt", idempotencyKey: "uncertain-halt-1" })
+        .status,
+    ).toBe("queued");
+    expect(harness.store.listHeldInboxItems({ heldOnly: true })).toMatchObject([
+      { idempotencyKey: "uncertain-halt-1", deliveryIssue: UNCERTAIN_REASON },
+    ]);
+  });
+
+  it("holds in processOne preflight without sending or deleting, and a second Try again ends the same way without looping", async () => {
+    const hasPersisted = vi.fn(() => {
+      throw new SessionInputInboxHoldError(UNCERTAIN_REASON);
+    });
+    const harness = createHarness({ hasPersisted });
+    harnesses.push(harness);
+
+    harness.service.deliver({
+      sessionKey: "agent:main:uncertain-preflight",
+      idempotencyKey: "uncertain-preflight-1",
+      steerMode: "defer",
+      input: inboxReplyInput("req-preflight-1", "Keep on preflight"),
+    });
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    expect(harness.deps.appendFailureNotice).not.toHaveBeenCalled();
+    expect(
+      harness.service.deliveryStatus({
+        sessionKey: "agent:main:uncertain-preflight",
+        idempotencyKey: "uncertain-preflight-1",
+      }).status,
+    ).toBe("queued");
+    expect(harness.store.listHeldInboxItems({ heldOnly: true })).toMatchObject([
+      { idempotencyKey: "uncertain-preflight-1", deliveryIssue: UNCERTAIN_REASON },
+    ]);
+    const callsAfterFirst = hasPersisted.mock.calls.length;
+
+    const retried = harness.store.retryHeldInboxItem({
+      requestId: "req-preflight-1",
+      idempotencyKey: "uncertain-preflight-1",
+      now: 2_000,
+    });
+    expect(retried.retried).toBe(true);
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    expect(harness.store.listHeldInboxItems({ heldOnly: true })).toMatchObject([
+      { idempotencyKey: "uncertain-preflight-1", deliveryIssue: UNCERTAIN_REASON },
+    ]);
+    expect(hasPersisted.mock.calls.length).toBe(callsAfterFirst * 2);
+  });
+
+  it("holds immediately in processOne dispatch catch without retrying or deleting", async () => {
+    let checks = 0;
+    const hasPersisted = vi.fn(() => {
+      checks += 1;
+      if (checks === 1) {
+        return false;
+      }
+      throw new SessionInputInboxHoldError(UNCERTAIN_REASON);
+    });
+    const runTurn = vi.fn(async () => {
+      throw new Error("connection dropped mid-attempt");
+    });
+    const harness = createHarness({ hasPersisted, runTurn, maxAttempts: 5 });
+    harnesses.push(harness);
+
+    harness.service.deliver({
+      sessionKey: "agent:main:uncertain-catch",
+      idempotencyKey: "uncertain-catch-1",
+      steerMode: "defer",
+      input: inboxReplyInput("req-catch-1", "Keep on dispatch error"),
+    });
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(runTurn).toHaveBeenCalledOnce();
+    expect(harness.deps.appendFailureNotice).not.toHaveBeenCalled();
+    expect(
+      harness.service.deliveryStatus({ sessionKey: "agent:main:uncertain-catch", idempotencyKey: "uncertain-catch-1" })
+        .status,
+    ).toBe("queued");
+    expect(harness.store.listHeldInboxItems({ heldOnly: true })).toMatchObject([
+      { idempotencyKey: "uncertain-catch-1", deliveryIssue: UNCERTAIN_REASON },
+    ]);
+  });
+
+  it("holds an Inbox answer in processInterrupt without steering, sending, or deleting", async () => {
+    const firstRun = deferred();
+    const trySteer = vi.fn(() => true);
+    const hasPersisted = vi.fn((item: { idempotencyKey: string }) => {
+      if (item.idempotencyKey === "uncertain-answer-1") {
+        throw new SessionInputInboxHoldError(UNCERTAIN_REASON);
+      }
+      return false;
+    });
+    const runTurn = vi.fn(async (item: { idempotencyKey: string }) => {
+      if (item.idempotencyKey === "busy-turn-1") {
+        await firstRun.promise;
+      }
+    });
+    const harness = createHarness({
+      hasPersisted,
+      trySteer,
+      runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+
+    harness.service.deliver({
+      sessionKey: "agent:main:uncertain-interrupt",
+      idempotencyKey: "busy-turn-1",
+      steerMode: "defer",
+      input: { kind: "user", text: "Running turn" },
+    });
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(runTurn).toHaveBeenCalledOnce());
+
+    harness.advance(1);
+    harness.service.deliver({
+      sessionKey: "agent:main:uncertain-interrupt",
+      idempotencyKey: "uncertain-answer-1",
+      steerMode: "interrupt",
+      input: inboxAnswerInput("req-answer-1", "Approve"),
+    });
+    await vi.waitFor(() =>
+      expect(harness.store.listHeldInboxItems({ heldOnly: true })).toMatchObject([
+        { idempotencyKey: "uncertain-answer-1", deliveryIssue: UNCERTAIN_REASON },
+      ]),
+    );
+
+    expect(trySteer).not.toHaveBeenCalled();
+    expect(runTurn).toHaveBeenCalledOnce();
+    expect(
+      harness.service.deliveryStatus({
+        sessionKey: "agent:main:uncertain-interrupt",
+        idempotencyKey: "uncertain-answer-1",
+      }).status,
+    ).toBe("queued");
+
+    firstRun.resolve();
+    await harness.service.waitForIdle();
+    expect(runTurn).toHaveBeenCalledOnce();
+  });
+
+  it("holds in reconcileExpiredLease without releasing, resending, or deleting", async () => {
+    const first = createHarness({
+      runTurn: vi.fn(
+        async (_item, signal) =>
+          await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true })),
+      ),
+    });
+    harnesses.push(first);
+    const sessionKey = "agent:main:uncertain-reconcile";
+    first.service.deliver({
+      sessionKey,
+      idempotencyKey: "uncertain-reconcile-1",
+      steerMode: "defer",
+      input: inboxReplyInput("req-reconcile-1", "Keep across expired lease"),
+    });
+    await first.service.drainNow();
+    await vi.waitFor(() => expect(first.deps.runTurn).toHaveBeenCalledOnce());
+    first.service.stop();
+    await first.service.waitForIdle();
+
+    const secondRunTurn = vi.fn(async () => {});
+    const second = createSessionInputDeliveryService({
+      store: first.store,
+      hasPersisted: vi.fn(() => {
+        throw new SessionInputInboxHoldError(UNCERTAIN_REASON);
+      }),
+      trySteer: vi.fn(() => false),
+      runTurn: secondRunTurn,
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      now: () => 5_000,
+      leaseMs: 1_000,
+      pollMs: 60_000,
+    });
+    second.start();
+    try {
+      await second.drainNow();
+      await second.waitForIdle();
+
+      expect(secondRunTurn).not.toHaveBeenCalled();
+      expect(second.deliveryStatus({ sessionKey, idempotencyKey: "uncertain-reconcile-1" }).status).toBe("queued");
+      expect(first.store.listHeldInboxItems({ heldOnly: true })).toMatchObject([
+        { idempotencyKey: "uncertain-reconcile-1", deliveryIssue: UNCERTAIN_REASON },
+      ]);
+    } finally {
+      second.stop();
+    }
+  });
+
+  it("returns without sending or deleting if holding fails because the lease was lost", async () => {
+    let dbRef: ReturnType<typeof createHarness>["db"] | undefined;
+    const harness = createHarness({
+      hasPersisted: vi.fn((item: { deliveryId: string }) => {
+        dbRef
+          ?.prepare("UPDATE session_input_queue SET lease_owner = 'other-owner' WHERE delivery_id = ?")
+          .run(item.deliveryId);
+        throw new SessionInputInboxHoldError(UNCERTAIN_REASON);
+      }),
+    });
+    dbRef = harness.db;
+    harnesses.push(harness);
+
+    harness.service.deliver({
+      sessionKey: "agent:main:uncertain-lost-lease",
+      idempotencyKey: "uncertain-lost-lease-1",
+      steerMode: "defer",
+      input: inboxReplyInput("req-lost-lease-1", "Do not send when lease lost"),
+    });
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    expect(harness.deps.trySteer).not.toHaveBeenCalled();
+    expect(harness.deps.appendFailureNotice).not.toHaveBeenCalled();
+    expect(
+      harness.service.deliveryStatus({
+        sessionKey: "agent:main:uncertain-lost-lease",
+        idempotencyKey: "uncertain-lost-lease-1",
+      }).status,
+    ).toBe("processing");
+    expect(
+      harness.db
+        .prepare("SELECT lease_owner, delivery_issue FROM session_input_queue WHERE idempotency_key = ?")
+        .get("uncertain-lost-lease-1"),
+    ).toEqual({ lease_owner: "other-owner", delivery_issue: null });
+    expect(harness.store.listHeldInboxItems({ heldOnly: true })).toEqual([]);
+  });
+
+  it("holds with the approved uncertain reason in holdFailedInboxRow on terminal failure", async () => {
+    let checks = 0;
+    const hasPersisted = vi.fn(() => {
+      checks += 1;
+      if (checks === 1) {
+        return false;
+      }
+      throw new SessionInputInboxHoldError(UNCERTAIN_REASON);
+    });
+    const harness = createHarness({
+      hasPersisted,
+      streamGate: {
+        check: () => ({
+          kind: "wait",
+          wait: async () => ({ outcome: "timeout", error: new Error("stream refused before start") }),
+        }),
+      },
+    });
+    harnesses.push(harness);
+
+    harness.service.deliver({
+      sessionKey: "agent:main:uncertain-terminal-hold",
+      idempotencyKey: "uncertain-terminal-hold-1",
+      steerMode: "defer",
+      input: inboxReplyInput("req-terminal-1", "Keep on terminal hold"),
+    });
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    expect(harness.deps.appendFailureNotice).not.toHaveBeenCalled();
+    expect(
+      harness.service.deliveryStatus({
+        sessionKey: "agent:main:uncertain-terminal-hold",
+        idempotencyKey: "uncertain-terminal-hold-1",
+      }).status,
+    ).toBe("queued");
+    expect(harness.store.listHeldInboxItems({ heldOnly: true })).toMatchObject([
+      { idempotencyKey: "uncertain-terminal-hold-1", deliveryIssue: UNCERTAIN_REASON },
+    ]);
   });
 });

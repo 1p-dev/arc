@@ -44,6 +44,7 @@ import {
 } from "../../infra/domain-events/publishers.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { emptySessionContextUsage, getSessionContextUsage } from "../../sessions/context-usage.js";
+import { stripRuntimeLatenessBanner } from "../../sessions/lateness-banner-strip.js";
 import {
   hasModelWalkErrorText,
   redactScheduledTaskFailureTextForNonOwner,
@@ -56,6 +57,8 @@ import {
   changeSessionProjects,
 } from "../../sessions/session-project-change.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
+import { chatPictureFields } from "../../sidebar/chat-picture-fields.js";
+import { readStoredChatPicture } from "../../sidebar/chat-picture.js";
 import {
   ensurePrimaryOwnerAdoptedForClient,
   getOperatorLastAt,
@@ -83,10 +86,22 @@ const MAX_LIST_QUERY_CHARS = 200;
 const REINDEX_RESPONSE_WAIT_MS = 20_000;
 function toWireSessionRow(row: SessionIndexRow) {
   const { firstText: _firstText, ...rest } = row;
-  if (typeof rest.lastText === "string" && rest.lastText.length > LAST_TEXT_PREVIEW_CHARS) {
-    rest.lastText = `${rest.lastText.slice(0, LAST_TEXT_PREVIEW_CHARS).trimEnd()}…`;
+  if (typeof rest.lastText === "string") {
+    rest.lastText = stripRuntimeLatenessBanner(rest.lastText);
+    if (rest.lastText.length > LAST_TEXT_PREVIEW_CHARS) {
+      rest.lastText = `${rest.lastText.slice(0, LAST_TEXT_PREVIEW_CHARS).trimEnd()}…`;
+    }
   }
   return rest;
+}
+
+function stripSessionIndexRowLatenessBanners(row: SessionIndexRow): SessionIndexRow {
+  const nextLast = typeof row.lastText === "string" ? stripRuntimeLatenessBanner(row.lastText) : row.lastText;
+  const nextFirst = typeof row.firstText === "string" ? stripRuntimeLatenessBanner(row.firstText) : row.firstText;
+  if (nextLast === row.lastText && nextFirst === row.firstText) {
+    return row;
+  }
+  return { ...row, lastText: nextLast, firstText: nextFirst };
 }
 
 function redactSessionIndexRowForNonOwner<T extends { lastText?: unknown; firstText?: unknown }>(row: T): T {
@@ -924,12 +939,17 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       // How the chat draws its messages between agents, and the harness it runs on, from its own record.
       const entry = row ? loadSessionEntry(row.sessionKey).entry : undefined;
       const harness = row && !withholdsSessionTarget(client) ? harnessOfChat(row.sessionKey, entry) : undefined;
-      const visibleRow = row && !isOwnerVisibilityClient(client) ? redactSessionIndexRowForNonOwner(row) : row;
+      const visibleRow = row
+        ? stripSessionIndexRowLatenessBanners(
+            isOwnerVisibilityClient(client) ? row : redactSessionIndexRowForNonOwner(row),
+          )
+        : row;
       respond(true, {
         session: visibleRow
           ? {
               ...withChatTrashState(visibleRow),
               ...chatDisplayFacts(visibleRow.sessionKey, entry),
+              ...chatPictureFields(readStoredChatPicture(visibleRow.sessionKey)),
               ...(harness ? { harness } : {}),
               lastOperatorAt,
             }

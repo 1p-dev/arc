@@ -62,6 +62,13 @@ const CP_MV_VALUED_FLAGS = new Set([
 /** The gateway methods whose `1p gateway call` is confirmed once, as a direct write is. */
 const CONFIG_WRITE_METHODS: ReadonlySet<string> = new Set(["config.set", "config.patch", "config.apply"]);
 const SCHEDULE_WRITE_METHODS: ReadonlySet<string> = new Set(["cron.add", "cron.update"]);
+const UPDATES_OWNER_METHODS: ReadonlySet<string> = new Set([
+  "updates.setPolicy",
+  "updates.dismissChoicePrompt",
+  "updates.checkNow",
+  "updates.previewModels",
+  "updates.applyModels",
+]);
 const TRUNCATE_VALUED_FLAGS = new Set(["-s", "--size", "-r", "--reference"]);
 
 function wordOpaque(text: string): boolean {
@@ -112,6 +119,7 @@ function buildProtectedMatcher(env: NodeJS.ProcessEnv): ProtectedMatcher {
   const pluginStatePath = path.join(stateDir, "plugin-state.json");
   const pendingPermissionRequestsPath = path.join(stateDir, "permission-requests-pending.json");
   const takeOnCardsPath = path.join(stateDir, "take-on-cards.json");
+  const updatesDir = path.join(stateDir, "updates");
   const orchestrationDb = path.join(stateDir, "jobs", "orchestration.db");
   const exact: Array<{ path: string; label: string }> = [
     { path: approvalsPath, label: "the approvals file" },
@@ -147,6 +155,9 @@ function buildProtectedMatcher(env: NodeJS.ProcessEnv): ProtectedMatcher {
       (relState.startsWith("take-on-cards.json.") || relState.startsWith(".take-on-cards.json."))
     ) {
       return { label: "the waiting take-on cards", target: candidate };
+    }
+    if (isSamePath(candidate, updatesDir) || relativeWithin(updatesDir, candidate) !== null) {
+      return { label: "the updates state", target: candidate };
     }
     const relAgent = relativeWithin(agentsDir, candidate);
     if (relAgent) {
@@ -430,6 +441,10 @@ function checkDirectCliWrite(
     const scheduleWrite = subcommands.find((word) => SCHEDULE_WRITE_METHODS.has(word));
     if (scheduleWrite) {
       return { label: "the scheduled jobs", target: scheduleWrite };
+    }
+    const updatesWrite = subcommands.find((word) => UPDATES_OWNER_METHODS.has(word));
+    if (updatesWrite) {
+      return { label: "the updates state", target: updatesWrite };
     }
     if (subcommands.includes("exec.approvals.set")) {
       return { label: "the approvals file", target: matcher.approvalsPath };

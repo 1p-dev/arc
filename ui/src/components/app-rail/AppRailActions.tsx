@@ -2,6 +2,7 @@ import { forwardRef, type HTMLAttributes, type ReactNode } from "react";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { RAIL_ANCHOR, RAIL_NUB_PADDING, railMenuAlign, railMenuSideOffset } from "./app-rail-measures";
 import type { AppRailPresentation } from "./app-rail-types";
+import { RailLabelSuppress } from "./AppRailTile";
 import { useEntryMenuGestures } from "./useEntryMenuGestures";
 
 interface EntryAnchorProps {
@@ -34,9 +35,6 @@ export interface AppRailActionsProps {
 /**
  * An entry's own menu: by a right-click, a long press or the keyboard's menu key. It opens beside the entry with its
  * nub on it, wherever in the entry the press was, so it isn't the shared right-click menu, which opens at the pointer.
- *
- * It wraps the entry alone and not its small menu of pages: React would hand that menu's presses on to here, and a long
- * press on a page would open this one.
  */
 export function AppRailActions({ actions, presentation = "desktop", onOpenChange, children }: AppRailActionsProps) {
   const { open, setOpen, gestures } = useEntryMenuGestures(onOpenChange);
@@ -51,7 +49,11 @@ export function AppRailActions({ actions, presentation = "desktop", onOpenChange
       align={railMenuAlign(actions)}
       arrow
       arrowPadding={RAIL_NUB_PADDING}
-      trigger={<EntryAnchor gestures={gestures}>{children}</EntryAnchor>}
+      trigger={
+        <EntryAnchor gestures={gestures}>
+          <RailLabelSuppress suppressed={open}>{children}</RailLabelSuppress>
+        </EntryAnchor>
+      }
     />
   );
 }

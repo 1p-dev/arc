@@ -3,6 +3,7 @@ import path from "node:path";
 import { safeEqualSecret } from "../security/secret-equal.js";
 import { withoutControlOrInvisibleCharacters } from "../shared/text/control-characters.js";
 import { getPairedDevice } from "./device-pairing.js";
+import { normalizeDeviceSignInMethod, type DeviceSignInMethod } from "./device-sign-in-method.js";
 import { recordFailedPairingAttempt } from "./pairing-attempts.js";
 import {
   createAsyncLock,
@@ -232,6 +233,39 @@ export function deviceCodeGrantFor(params: {
   return toACompanion || toTheExtension || toThePhoneApp ? [...DEVICE_CODE_MINTS] : [...NODE_ONLY_GRANT];
 }
 
+export const DEVICE_CODE_DELIVERIES = ["page", "redirect"] as const;
+export type DeviceCodeDelivery = (typeof DEVICE_CODE_DELIVERIES)[number];
+
+function normalizeCodeDelivery(value: unknown): DeviceCodeDelivery | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  return (DEVICE_CODE_DELIVERIES as readonly string[]).includes(value) ? (value as DeviceCodeDelivery) : undefined;
+}
+
+function resolveDeviceCodeSignInMethod(params: {
+  redirectUri: string;
+  platform: DeviceCodePlatform;
+  ownOrigin: string | null;
+  approveAfterClaim?: boolean;
+  codeDelivery?: DeviceCodeDelivery;
+}): DeviceSignInMethod {
+  if (params.approveAfterClaim) {
+    return "phone-qr";
+  }
+  if (isPhonePlatform(params.platform) && isAppRedirect(params.redirectUri)) {
+    return "phone-app";
+  }
+  if (params.platform === "browser" && isSelfReturnRedirect(params.redirectUri, params.ownOrigin)) {
+    return params.codeDelivery === "page" ? "extension-page" : "extension-address";
+  }
+  const url = parseUrl(params.redirectUri);
+  if (url && isDesktopPlatform(params.platform) && isLoopbackUrl(url) && !landsOnInstance(url, params.ownOrigin)) {
+    return "loopback";
+  }
+  return "terminal-code";
+}
+
 export type DeviceCodeRecord = {
   code: string;
   /** Issue time in epoch ms; the field name the shared pruner reads. */
@@ -251,6 +285,10 @@ export type DeviceCodeRecord = {
   platform: DeviceCodePlatform;
   /** What the exchange may mint, recorded at issue (`deviceCodeGrantFor`). */
   grant: DeviceCodeMint[];
+  /** How a browser self-return code was delivered to the extension (`"page"` or `"redirect"`). */
+  codeDelivery?: DeviceCodeDelivery;
+  /** How this device signed in, recorded server-side when the code is issued. */
+  signInMethod?: DeviceSignInMethod;
   createdAt: string;
   attempts: number;
   /**
@@ -296,6 +334,8 @@ export type DeviceCodeIssueParams = {
   ownOrigin: string | null;
   /** Sign in only after the person approves the phone that claims it (see `DeviceCodeRecord.approval`). */
   approveAfterClaim?: boolean;
+  /** True when the browser extension takes the code in the approval page via `postMessage`. */
+  takenInPage?: boolean;
 };
 
 export type DeviceCodeRedeemParams = {
@@ -385,6 +425,8 @@ function normalizeRecord(entry: unknown, fallbackKey: string): DeviceCodeRecord 
   ) {
     return null;
   }
+  const codeDelivery = normalizeCodeDelivery(record.codeDelivery);
+  const signInMethod = normalizeDeviceSignInMethod(record.signInMethod);
   return {
     code,
     ts,
@@ -397,6 +439,8 @@ function normalizeRecord(entry: unknown, fallbackKey: string): DeviceCodeRecord 
     grant:
       readStoredGrant(record.grant) ??
       deviceCodeGrantFor({ redirectUri: record.redirectUri, platform: record.platform, ownOrigin: null }),
+    ...(codeDelivery ? { codeDelivery } : {}),
+    ...(signInMethod ? { signInMethod } : {}),
     createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date(ts).toISOString(),
     attempts: typeof record.attempts === "number" && record.attempts > 0 ? record.attempts : 0,
     ...(record.approval === "after-claim" ? { approval: "after-claim" as const } : {}),
@@ -476,6 +520,25 @@ export async function issueDeviceCode(params: DeviceCodeIssueParams): Promise<De
   if (params.approveAfterClaim && !(isPhonePlatform(params.platform) && isAppRedirect(params.redirectUri))) {
     throw new Error("Only a phone app's code can wait for approval");
   }
+  const isBrowserSelfReturn =
+    params.platform === "browser" && isSelfReturnRedirect(params.redirectUri, params.ownOrigin);
+  if (params.takenInPage !== undefined) {
+    if (typeof params.takenInPage !== "boolean" || !isBrowserSelfReturn) {
+      throw new Error("takenInPage is only valid for browser self-return sign-in requests");
+    }
+  }
+  const codeDelivery: DeviceCodeDelivery | undefined = isBrowserSelfReturn
+    ? params.takenInPage === true
+      ? "page"
+      : "redirect"
+    : undefined;
+  const signInMethod = resolveDeviceCodeSignInMethod({
+    redirectUri: params.redirectUri,
+    platform: params.platform,
+    ownOrigin: params.ownOrigin,
+    approveAfterClaim: params.approveAfterClaim,
+    codeDelivery,
+  });
   const now = params.now ?? Date.now;
   return await withLock(async () => {
     const issuedAtMs = now();
@@ -490,6 +553,8 @@ export async function issueDeviceCode(params: DeviceCodeIssueParams): Promise<De
       deviceName: params.deviceName,
       platform: params.platform,
       grant: deviceCodeGrantFor(params),
+      ...(codeDelivery ? { codeDelivery } : {}),
+      signInMethod,
       createdAt: new Date(issuedAtMs).toISOString(),
       attempts: 0,
       ...(params.approveAfterClaim ? { approval: "after-claim" as const } : {}),

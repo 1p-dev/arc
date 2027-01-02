@@ -6,14 +6,18 @@ import {
   clearDeviceBootstrapTokens,
   createManagedTempDir,
   definePluginEntry,
+  isCanonicalGatewayDeviceId,
   issueDeviceBootstrapToken,
   listDevicePairing,
   PAIRING_SETUP_BOOTSTRAP_PROFILE,
   renderQrPngBase64,
-  revokeDeviceBootstrapToken,
   resolveGatewayBindUrl,
+  resolveManualApprovalSignInMethod,
+  resolveSetupCodeSignInMethod,
   resolveTailnetHostWithRunner,
+  revokeDeviceBootstrapToken,
   runPluginCommandWithTimeout,
+  type DeviceSignInMethod,
   type PlayerOnePluginApi,
 } from "./api.js";
 import {
@@ -505,9 +509,50 @@ function resolveQrReplyTarget(ctx: QrCommandContext): string {
   return ctx.senderId?.trim() || ctx.from?.trim() || ctx.to?.trim() || "";
 }
 
-async function issueSetupPayload(url: string): Promise<SetupPayload> {
+type PairCallerProvenance = {
+  signInMethod: DeviceSignInMethod;
+  signedInUserId?: string;
+};
+
+async function resolvePairCallerProvenance(params: {
+  channel: string;
+  gatewayClientDeviceId?: string;
+  kind: "setup-code" | "manual";
+  paired?: readonly { deviceId: string; signInMethod?: DeviceSignInMethod; signedInUserId?: string }[];
+}): Promise<PairCallerProvenance> {
+  if (params.channel !== "webchat") {
+    return { signInMethod: params.kind };
+  }
+  const callerDeviceId = params.gatewayClientDeviceId?.trim();
+  if (!callerDeviceId) {
+    return { signInMethod: "unknown" };
+  }
+  let reserved = false;
+  try {
+    reserved = isCanonicalGatewayDeviceId(callerDeviceId);
+  } catch {
+    reserved = false;
+  }
+  if (reserved) {
+    return { signInMethod: params.kind };
+  }
+  const paired = params.paired ?? (await listDevicePairing()).paired ?? [];
+  const approver = paired.find((device) => device.deviceId === callerDeviceId);
+  const signInMethod =
+    params.kind === "setup-code"
+      ? resolveSetupCodeSignInMethod(approver?.signInMethod)
+      : resolveManualApprovalSignInMethod(approver?.signInMethod);
+  return {
+    signInMethod,
+    ...(approver?.signedInUserId ? { signedInUserId: approver.signedInUserId } : {}),
+  };
+}
+
+async function issueSetupPayload(url: string, provenance: PairCallerProvenance): Promise<SetupPayload> {
   const issuedBootstrap = await issueDeviceBootstrapToken({
     profile: PAIRING_SETUP_BOOTSTRAP_PROFILE,
+    signInMethod: provenance.signInMethod,
+    ...(provenance.signedInUserId ? { userId: provenance.signedInUserId } : {}),
   });
   return {
     url,
@@ -623,9 +668,17 @@ export default definePluginEntry({
           if (!pending) {
             return { text: "Pairing request not found." };
           }
-          const approved = callerScopes
-            ? await approveDevicePairing(pending.requestId, { callerScopes })
-            : await approveDevicePairing(pending.requestId);
+          const approvalProvenance = await resolvePairCallerProvenance({
+            channel: ctx.channel,
+            gatewayClientDeviceId: ctx.gatewayClientDeviceId,
+            kind: "manual",
+            paired: Array.isArray(list.paired) ? list.paired : [],
+          });
+          const approved = await approveDevicePairing(pending.requestId, {
+            ...(callerScopes ? { callerScopes } : {}),
+            signInMethod: approvalProvenance.signInMethod,
+            ...(approvalProvenance.signedInUserId ? { signedInUserId: approvalProvenance.signedInUserId } : {}),
+          });
           if (!approved) {
             return { text: "Pairing request not found." };
           }
@@ -660,6 +713,11 @@ export default definePluginEntry({
           return { text: `Error: ${urlResult.error ?? "Gateway URL unavailable."}` };
         }
         const authLabel = authLabelResult.label ?? "auth";
+        const setupProvenance = await resolvePairCallerProvenance({
+          channel: ctx.channel,
+          gatewayClientDeviceId: ctx.gatewayClientDeviceId,
+          kind: "setup-code",
+        });
 
         if (action === "qr") {
           const channel = ctx.channel;
@@ -676,7 +734,7 @@ export default definePluginEntry({
             }
           }
 
-          let payload = await issueSetupPayload(urlResult.url);
+          let payload = await issueSetupPayload(urlResult.url, setupProvenance);
           let setupCode = encodeSetupCode(payload);
 
           const infoLines = buildQrInfoLines({
@@ -712,7 +770,7 @@ export default definePluginEntry({
                 )})`,
               );
               await revokeDeviceBootstrapToken({ token: payload.bootstrapToken }).catch(() => {});
-              payload = await issueSetupPayload(urlResult.url);
+              payload = await issueSetupPayload(urlResult.url, setupProvenance);
               setupCode = encodeSetupCode(payload);
             } finally {
               if (qrFilePath) {
@@ -731,7 +789,7 @@ export default definePluginEntry({
                 `device-pair: webchat QR render failed, falling back (${String((err as Error)?.message ?? err)})`,
               );
               await revokeDeviceBootstrapToken({ token: payload.bootstrapToken }).catch(() => {});
-              payload = await issueSetupPayload(urlResult.url);
+              payload = await issueSetupPayload(urlResult.url, setupProvenance);
               return {
                 text:
                   "QR image delivery is not available on this channel right now, so I generated a pasteable setup code instead.\n\n" +
@@ -762,7 +820,7 @@ export default definePluginEntry({
         }
         const channel = ctx.channel;
         const target = ctx.senderId?.trim() || ctx.from?.trim() || ctx.to?.trim() || "";
-        const payload = await issueSetupPayload(urlResult.url);
+        const payload = await issueSetupPayload(urlResult.url, setupProvenance);
 
         if (channel === "telegram" && target) {
           try {

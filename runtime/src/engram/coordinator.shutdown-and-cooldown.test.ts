@@ -492,7 +492,12 @@ describe("EngramCoordinator scoped cooldowns and pre-run retries (Part 3, T-1211
     const first = startRunningRun({ coordinator, db, slug: "noisy-memory", now: BASE_TIME });
     const sibling = startRunningRun({ coordinator, db, slug: "healthy-sibling", now: BASE_TIME });
 
-    // No verified progress -> suspicious completion output -> parks ONLY noisy-memory for 24h.
+    // First zero-progress completion gives the run one extra chance; second faults and parks ONLY noisy-memory for 24h.
+    const firstAttempt = await coordinator.completeSleep({
+      caller: { agentId: "engram", sessionKey: first.sessionKey },
+      toolCallId: "complete-no-progress-retry",
+    });
+    expect(firstAttempt.status).toBe("retry");
     const completion = await coordinator.completeSleep({
       caller: { agentId: "engram", sessionKey: first.sessionKey },
       toolCallId: "complete-no-progress",

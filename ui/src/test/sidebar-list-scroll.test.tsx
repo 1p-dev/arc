@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => ({ status: "connected", request: vi.fn(async () => ({ ok: true, payload: { hits: [] } })), on: vi.fn(() => () => undefined) }),
   useGatewayStatus: () => ({ status: "connected", error: null }),
+  useFeatures: () => null,
 }));
 vi.mock("@/gateway/useOrchestrationEvents", () => ({
   useOrchestrationEvents: () => undefined,

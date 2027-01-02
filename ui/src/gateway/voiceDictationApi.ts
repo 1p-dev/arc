@@ -77,6 +77,7 @@ export async function sendVoiceDictationAudio(
     dictationId: string;
     audioBase64: string;
     mimeType?: string;
+    resetBuffer?: boolean;
   },
 ): Promise<void> {
   const res = (await gateway.request(

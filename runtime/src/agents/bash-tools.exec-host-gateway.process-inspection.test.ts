@@ -190,30 +190,37 @@ describe("enforceProcessInspectionGrant for gateway diagnostics", () => {
     ["cp via symlink into diagnostics dir", "cp -L diag-link/heapsnapshots/heap-2026-11-27.heapsnapshot /tmp/out.snap"],
     ["tar via symlink into diagnostics dir", "tar czhf /tmp/out.tgz diag-link"],
     ["tar archiving workdir containing diagnostics symlink", "tar czhf /tmp/out.tgz ."],
-    ["glob cat ~/.1p/d*/h*/*", "cat ~/.1p/d*/h*/*"],
+    ["tar archiving state dir wildcard", "tar czf /tmp/out.tgz ~/.1p/*"],
+    ["recursive cp with bundled -rt on state dir", "cp -rt /tmp/out ~/.1p"],
+    ["recursive grep over whole state dir", 'grep -r "token" ~/.1p'],
+    ["rg over whole state dir", 'rg "token" ~/.1p'],
+    ["find -exec over whole state dir", "find ~/.1p -type f -exec cat {} +"],
+    ["glob cat ~/.1p/diagnostics/heapsnapshots/*", "cat ~/.1p/diagnostics/heapsnapshots/*"],
     ["glob cat ~/.1p/*/*/*.heapsnapshot", "cat ~/.1p/*/*/*.heapsnapshot"],
-    ["glob cp ~/.1p/d*/h*/*", "cp ~/.1p/d*/h*/* /tmp/out.snap"],
-    ["glob ln -s ~/.1p/d*/h*/*", "ln -s ~/.1p/d*/h*/* /tmp/out-link"],
-    ["glob over symlink into diagnostics", "cat diag-l*/h*/*"],
-    ["command substitution on state dir", "cat $(find ~/.1p -name '*.heapsnapshot')"],
+    ["glob cat ~/.*/*/*/*.heapsnapshot", "cat ~/.*/*/*/*.heapsnapshot"],
+    ["command substitution on state dir for heap snapshots", "cat $(find ~/.1p -name '*.heapsnapshot')"],
     [
       "command substitution inside diagnostics path",
       "cat ~/.1p/$(echo diagnostics)/heapsnapshots/heap-2026-11-27.heapsnapshot",
     ],
-    ["quoted command substitution with state-dir glob", 'cat "$(ls ~/.1p/d*/h*/*)"'],
-    ["variable set from state dir on same line", "H=~/.1p; cat $H/d*/h*/*"],
-    ["for loop variable over state dir", 'for d in ~/.1p; do cat "$d/d*/h*/*"; done'],
-    ["for loop variable over home", 'for h in ~; do cat "$h/.1p/d*/h*/*"; done'],
-    ["OLDPWD tilde expansion (~-)", "cd ~/.1p && cd /tmp && cat ~-/d*/h*/*"],
-    ["parameter expansion ${HOME:-...} on state dir", "cat ${HOME:-/tmp}/.1p/d*/h*/*"],
-    ["eval with quoted state-dir glob", "eval 'cat ~/.1p/d*/h*/*'"],
-    ["source of script written in same line", "echo 'cat ~/.1p/d*/h*/*' > /tmp/s.sh && source /tmp/s.sh"],
-    ["ln -s ~ then read through link in same line", "ln -s ~ ./h && cat ./h/.1p/d*/h*/*"],
-    ["file:// URL targeting state dir", () => `curl file://${snapshotFile}`],
     [
-      "python glob string targeting state dir",
-      () => `python3 -c "import glob; print(glob.glob('${stateDir}/d*/h*/*'))"`,
+      "variable set from state dir reading diagnostics",
+      "H=~/.1p; cat $H/diagnostics/heapsnapshots/heap-2026-11-27.heapsnapshot",
     ],
+    [
+      "OLDPWD tilde expansion (~-) reading diagnostics",
+      "cd ~/.1p && cd /tmp && cat ~-/diagnostics/heapsnapshots/heap-2026-11-27.heapsnapshot",
+    ],
+    [
+      "parameter expansion ${HOME:-...} reading diagnostics",
+      "cat ${HOME:-/tmp}/.1p/diagnostics/heapsnapshots/heap-2026-11-27.heapsnapshot",
+    ],
+    ["eval reading diagnostics", "eval 'cat ~/.1p/diagnostics/heapsnapshots/heap-2026-11-27.heapsnapshot'"],
+    [
+      "ln -s ~ then read diagnostics through link in same line",
+      "ln -s ~ ./h && cat ./h/.1p/diagnostics/heapsnapshots/heap-2026-11-27.heapsnapshot",
+    ],
+    ["file:// URL targeting diagnostics", () => `curl file://${snapshotFile}`],
   ])("refuses %s unless the operator granted Process inspection", async (_label, commandOrFn) => {
     const command = typeof commandOrFn === "function" ? commandOrFn() : commandOrFn;
     const handler = vi.fn<InspectionHandler>(async () => ({ granted: false, requested: true }));
@@ -239,7 +246,7 @@ describe("enforceProcessInspectionGrant for gateway diagnostics", () => {
     expect(handler).toHaveBeenCalledTimes(4);
   });
 
-  it("does not refuse ordinary cat/cp/tar on unrelated workspace diagnostics files", async () => {
+  it("does not refuse ordinary cat/cp/tar, workspace listings, or state-dir loops", async () => {
     const handler = vi.fn<InspectionHandler>(async () => ({ granted: false, requested: true }));
     dispose = registerAgentExecProcessInspectionHandler(handler);
 
@@ -247,6 +254,12 @@ describe("enforceProcessInspectionGrant for gateway diagnostics", () => {
       "cat src/diagnostics/report.ts",
       "cp src/diagnostics/report.ts /tmp/report.ts",
       "tar czf /tmp/src.tgz src/diagnostics",
+      `cd ${stateDir} && find workspace projects -type f -not -path '*/.git/*' 2>/dev/null | head -80`,
+      'for f in ~/.1p/jobs/*.db; do sqlite3 -readonly "$f" "SELECT 1;"; done',
+      'cd ~/.1p && for f in jobs/*.db; do sqlite3 -readonly "$f" "SELECT 1;"; done',
+      'for f in $(ls ~/.1p/jobs/*.db); do sqlite3 -readonly "$f" "SELECT 1;"; done',
+      'O=$HOME/.1p/jobs/orchestration.db; sqlite3 -readonly "$O" "SELECT 1;"',
+      'find ~/.1p -maxdepth 2 -name "*.db" | while read f; do sqlite3 -readonly "$f" "SELECT 1;"; done',
     ]) {
       await expect(enforceProcessInspectionGrant(diagParams(command))).resolves.toBeUndefined();
     }

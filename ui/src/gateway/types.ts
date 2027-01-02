@@ -146,7 +146,7 @@ export interface HelloPayload {
   type: "hello-ok";
   protocol: number;
   server: ServerInfo;
-  features: { methods: string[]; events: string[] };
+  features: { methods: string[]; events: string[]; capabilities?: string[] };
   snapshot: GatewaySnapshot;
   policy: GatewayPolicy;
   canvasHostUrl?: string;
@@ -193,6 +193,7 @@ export interface GatewaySnapshot {
     canRestoreBeforeAccount?: boolean;
     pendingRestoreImportId?: string;
   };
+  starRequestEligible?: boolean;
   sessionDefaults?: {
     defaultAgentId: string;
     mainKey: string;

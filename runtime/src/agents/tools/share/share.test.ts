@@ -10,6 +10,7 @@ import { isA2aPeerSendRecord } from "../../../a2a/conversation/peer-send.js";
 import { db } from "../../../a2a/store/rows.js";
 import { sessionIndexEnsureRow } from "../../../chat-catalog/session-index.js";
 import { registerAgentRunContext, resetAgentRunContextForTest } from "../../../infra/agent-events.js";
+import { TimeoutError } from "../../../infra/timeout.js";
 import { writePanels } from "../../../panels/store.js";
 import { createPermissionRequestHost } from "../../../permission-requests/host.js";
 import {
@@ -26,6 +27,7 @@ import {
   isTeamChatOutgoingMirror,
 } from "../../../sessions/team-chat.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../../sessions/team-chat.js";
+import { setShareTransportForTests } from "../../../sharing/client.js";
 import { readShareChatBudget, writeShareChatChain } from "../../../sharing/files/budget-store.js";
 import { setShareFilesConsumer, shareFilesConsumer } from "../../../sharing/files/consumer-instance.js";
 import { installShareFiles, uninstallShareFiles } from "../../../sharing/files/install.js";
@@ -328,6 +330,62 @@ describe("the share tool's words in the sender's chat", () => {
     expect(extractTeamChatMessageDescriptors({ role: "toolResult", ...result } as never).descriptors).toEqual([]);
     const text = JSON.parse((result.content[0] as { text: string }).text) as { recipients: Array<{ outcome: string }> };
     expect(text.recipients).toEqual([expect.objectContaining({ outcome: "refused" })]);
+  });
+
+  it("words that time out report unconfirmed with the wait-before-resending note and draw no card", async () => {
+    await setup();
+    setShareTransportForTests(async () => {
+      throw new TimeoutError("fetch member.example", 30_000);
+    });
+    const result = await tool().execute("call-1", { action: "send", share: world.share().shareId, text: "hello" });
+    expect(extractTeamChatMessageDescriptors({ role: "toolResult", ...result } as never).descriptors).toEqual([]);
+    const parsed = JSON.parse((result.content[0] as { text: string }).text) as {
+      recipients: Array<{ outcome: string; reason?: string }>;
+      note?: string;
+    };
+    expect(parsed.recipients).toEqual([
+      expect.objectContaining({ participantId: MEMBER_ID, outcome: "unconfirmed", reason: "unconfirmed" }),
+    ]);
+    expect(parsed.note).toBe(
+      "An unconfirmed send got no answer and may have arrived. Do not wait or send it again unless that member or your operator says it did not arrive.",
+    );
+  });
+
+  it("words whose connection is refused report unreachable without the unconfirmed note", async () => {
+    await setup();
+    setShareTransportForTests(async () => {
+      throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+    });
+    const result = await tool().execute("call-1", { action: "send", share: world.share().shareId, text: "hello" });
+    expect(extractTeamChatMessageDescriptors({ role: "toolResult", ...result } as never).descriptors).toEqual([]);
+    const parsed = JSON.parse((result.content[0] as { text: string }).text) as {
+      recipients: Array<{ outcome: string; reason?: string }>;
+      note?: string;
+    };
+    expect(parsed.recipients).toEqual([
+      expect.objectContaining({ participantId: MEMBER_ID, outcome: "unreachable", reason: "unreachable" }),
+    ]);
+    expect(parsed.note).toBeUndefined();
+  });
+
+  it("a document send that times out reports unconfirmed with the wait-before-resending note", async () => {
+    await setup();
+    setShareTransportForTests(async () => {
+      throw new TimeoutError("fetch member.example", 30_000);
+    });
+    const answer = await run({
+      action: "send",
+      share: world.share().shareId,
+      document: "agreement.md",
+      note: "updated clause",
+    });
+    expect(answer).toMatchObject({
+      status: "done",
+      recipients: [
+        expect.objectContaining({ participantId: MEMBER_ID, outcome: "unconfirmed", reason: "unconfirmed" }),
+      ],
+      note: "Delivered as each recipient says: taken_up runs now, waiting waits for their operator. An unconfirmed send got no answer and may have arrived. Do not wait or send it again unless that member or your operator says it did not arrive.",
+    });
   });
 });
 

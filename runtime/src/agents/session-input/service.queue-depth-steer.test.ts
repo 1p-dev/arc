@@ -64,6 +64,14 @@ const incoming: TeamChatRecord = {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve: () => void = () => {};
+  const promise = new Promise<void>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 /** What pi's steering queue was handed, in the order the model would read it. */
 type Injected = { runLabel: string; content: string };
 
@@ -118,9 +126,7 @@ function createRun(
 
 type Harness = ReturnType<typeof createHarness>;
 
-function createHarness(options: { prepareMs?: number; runMs?: number; heldOrigin?: MessageOrigin } = {}) {
-  const prepareMs = options.prepareMs ?? 30;
-  const runMs = options.runMs ?? 220;
+function createHarness(options: { holdPrepare?: boolean; holdRun?: boolean; heldOrigin?: MessageOrigin } = {}) {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   migratePlayerOneDb(db);
   const store = createSessionInputQueueStore(db);
@@ -128,6 +134,8 @@ function createHarness(options: { prepareMs?: number; runMs?: number; heldOrigin
   const dispatched: string[] = [];
   let turnNo = 0;
   const live = { streaming: false };
+  const prepareGate = deferred();
+  const runGate = deferred();
 
   const service = createSessionInputDeliveryService({
     store,
@@ -169,7 +177,9 @@ function createHarness(options: { prepareMs?: number; runMs?: number; heldOrigin
       onDispatchStart();
       dispatched.push(item.idempotencyKey);
       try {
-        await sleep(prepareMs);
+        if (turnNo === 0 && options.holdPrepare) {
+          await prepareGate.promise;
+        }
         turnNo += 1;
         const label = `turn-${turnNo}`;
         await enqueueCommandInLane(resolveSessionLane(item.sessionKey), async () => {
@@ -184,7 +194,9 @@ function createHarness(options: { prepareMs?: number; runMs?: number; heldOrigin
           run.start();
           await sleep(20); // warming up: registered, not yet steerable
           run.stream();
-          await sleep(runMs);
+          if (turnNo === 1 && options.holdRun) {
+            await runGate.promise;
+          }
           run.end();
         });
       } finally {
@@ -204,6 +216,8 @@ function createHarness(options: { prepareMs?: number; runMs?: number; heldOrigin
     service,
     injected,
     dispatched,
+    releasePrepare: prepareGate.resolve,
+    releaseRun: runGate.resolve,
     get streaming() {
       return live.streaming;
     },
@@ -215,6 +229,9 @@ const harnesses: Harness[] = [];
 afterEach(async () => {
   for (const harness of harnesses.splice(0)) {
     harness.service.stop();
+    harness.releasePrepare();
+    harness.releaseRun();
+    await harness.service.waitForIdle();
     harness.db.close();
   }
   __testingArmedSteers.reset();
@@ -254,9 +271,20 @@ function deliverReply(harness: Harness, text = "verdict: 2.1 passed", idempotenc
   });
 }
 
+async function waitForProcessed(harness: Harness, ...idempotencyKeys: string[]) {
+  await vi.waitFor(
+    () => {
+      for (const idempotencyKey of idempotencyKeys) {
+        expect(harness.service.deliveryStatus({ sessionKey: SESSION_KEY, idempotencyKey }).status).toBe("processed");
+      }
+    },
+    { timeout: 5_000 },
+  );
+}
+
 describe("a teammate reply into a receiver with several queued turns", () => {
   it("reaches the receiver's live run instead of waiting out the queue", async () => {
-    const harness = createHarness({ runMs: 400 });
+    const harness = createHarness({ holdRun: true });
     harnesses.push(harness);
 
     deliverWork(harness, 1);
@@ -265,10 +293,12 @@ describe("a teammate reply into a receiver with several queued turns", () => {
     await harness.service.drainNow();
     // Turn 1 is running and turns 2 and 3 are still queued behind it: the
     // finding's shape, and the state the receiver was in on the tenant.
-    await vi.waitFor(() => expect(harness.streaming).toBe(true));
+    await vi.waitFor(() => expect(harness.streaming).toBe(true), { timeout: 5_000 });
     expect(harness.store.countQueued()).toBe(3);
 
     deliverReply(harness);
+    await waitForProcessed(harness, "teammate-reply");
+    harness.releaseRun();
     await harness.service.waitForIdle();
 
     const reply = harness.injected.filter((row) => row.content.includes("verdict: 2.1 passed"));
@@ -289,7 +319,7 @@ describe("a teammate reply into a receiver with several queued turns", () => {
     // nor the run registry. Without `beginPendingSessionTurn` this reads as a
     // quiet lane, the handler refuses, and the reply falls back to a turn at
     // the tail of the queue.
-    const harness = createHarness({ prepareMs: 200, runMs: 200 });
+    const harness = createHarness({ holdPrepare: true, holdRun: true });
     harnesses.push(harness);
 
     deliverWork(harness, 1);
@@ -300,6 +330,9 @@ describe("a teammate reply into a receiver with several queued turns", () => {
 
     deliverReply(harness);
     await vi.waitFor(() => expect(__testingArmedSteers.size()).toBe(1));
+    harness.releasePrepare();
+    await waitForProcessed(harness, "teammate-reply");
+    harness.releaseRun();
     await harness.service.waitForIdle();
 
     const reply = harness.injected.filter((row) => row.content.includes("verdict: 2.1 passed"));
@@ -309,21 +342,24 @@ describe("a teammate reply into a receiver with several queued turns", () => {
   });
 
   it("keeps rowid order when two replies arrive a moment apart", async () => {
-    const harness = createHarness({ runMs: 400 });
+    const harness = createHarness({ holdRun: true });
     harnesses.push(harness);
 
     deliverWork(harness, 1);
     await harness.service.drainNow();
-    await vi.waitFor(() => expect(harness.streaming).toBe(true));
+    await vi.waitFor(() => expect(harness.streaming).toBe(true), { timeout: 5_000 });
 
     deliverReply(harness, "first reply");
     deliverReply(harness, "second reply", "teammate-reply-2");
+    await waitForProcessed(harness, "teammate-reply", "teammate-reply-2");
+    harness.releaseRun();
     await harness.service.waitForIdle();
 
     expect(harness.injected.map((row) => row.content.match(/first reply|second reply/)?.[0])).toEqual([
       "first reply",
       "second reply",
     ]);
+    expect(harness.dispatched).toEqual(["work-1"]);
   });
 
   it("still takes its own turn on an idle receiver, released back into FIFO order", async () => {
@@ -396,16 +432,18 @@ describe("the owner's message in a chat a peer's turn is running in", () => {
   it("joins the running turn instead of waiting behind the peer's row", async () => {
     // The turn a peer's message started in the chat its instance opened holds that side's origin (`remote`): the
     // owner's message, which carries no stamp, joins that outside turn (T-inside-rule).
-    const harness = createHarness({ runMs: 400, heldOrigin: "remote" });
+    const harness = createHarness({ holdRun: true, heldOrigin: "remote" });
     harnesses.push(harness);
 
     deliverPeer(harness);
     await harness.service.drainNow();
-    await vi.waitFor(() => expect(harness.streaming).toBe(true));
+    await vi.waitFor(() => expect(harness.streaming).toBe(true), { timeout: 5_000 });
     // The peer's row is still the head: its turn is what is running.
     expect(harness.store.countQueued()).toBe(1);
 
     deliverOwner(harness);
+    await waitForProcessed(harness, "owner-1");
+    harness.releaseRun();
     await harness.service.waitForIdle();
 
     const owner = harness.injected.filter((row) => row.content.includes("tell me what they're asking about now"));

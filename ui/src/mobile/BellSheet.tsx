@@ -57,6 +57,11 @@ export interface BellSheetProps {
   children: ReactNode;
   readouts: readonly BellReadout[];
   onSheetOpenChange?: (open: boolean) => void;
+  /**
+   * True when the child owns its own scrolling inside a bounded 85% sheet (an open Inbox entry with a docked
+   * message box): the sheet drops its outer scroll box and hides the Status rows until the list returns.
+   */
+  bounded?: boolean;
 }
 
 const ROW_CLASS =
@@ -69,10 +74,10 @@ const ROW_CLASS =
  * resources) opens it in the sheet's place, with a way back; one with a page opens the page; notes opens its own
  * sheet in this one's place. A swipe down, a press outside, Escape and the phone's Back close it (`Drawer`).
  */
-export function BellSheet({ open, onOpenChange, trigger, title, head, children, readouts, onSheetOpenChange }: BellSheetProps) {
+export function BellSheet({ open, onOpenChange, trigger, title, head, children, readouts, onSheetOpenChange, bounded = false }: BellSheetProps) {
   const navigate = useNavigate();
   const [view, setView] = useState<string | null>(null);
-  const shown = view === null ? null : (readouts.find((readout) => readout.key === view) ?? null);
+  const shown = view === null || bounded ? null : (readouts.find((readout) => readout.key === view) ?? null);
   const panel = shown?.open.kind === "panel" ? shown.open : null;
   // The panel on show is told when it leaves, however it leaves: kept apart from `readouts`, since its readout can
   // drop out of them while it shows (provider status until the accounts are read again, resources gone stale).
@@ -119,6 +124,7 @@ export function BellSheet({ open, onOpenChange, trigger, title, head, children, 
       <DrawerContent
         data-bell-sheet={panel && shown ? shown.key : ""}
         aria-describedby={undefined}
+        className={bounded ? "h-[85%]" : undefined}
         // A toast's press (the Inbox's Undo after Dismiss) is not a press outside the sheet: it stays open under it.
         onPointerDownOutside={(event) => {
           if (isToastPress(event.target)) event.preventDefault();
@@ -145,17 +151,21 @@ export function BellSheet({ open, onOpenChange, trigger, title, head, children, 
         ) : (
           <>
             <div className="shrink-0">{head}</div>
-            {/* One scroll: the Inbox's rows first, then the corner's readouts below the last row. */}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            {children}
-            {readouts.length > 0 ? (
-              <section data-bell-sheet-status className="border-t border-border pb-1">
-                <h3 className="px-4 pb-1 pt-2.5 text-xs font-semibold text-muted-foreground">Status</h3>
-                {readouts.map((readout) => (
-                  <BellReadoutRow key={readout.key} readout={readout} onPress={() => press(readout)} />
-                ))}
-              </section>
-            ) : null}
+            {/* On the list, one scroll holds the Inbox's rows then the corner's readouts; while bounded (an open entry),
+                the child owns its own scroll in a fixed-height column and the readouts return with the list. */}
+            <div
+              data-bell-sheet-body={bounded ? "bounded" : "scroll"}
+              className={bounded ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto overscroll-contain"}
+            >
+              {children}
+              {!bounded && readouts.length > 0 ? (
+                <section data-bell-sheet-status className="border-t border-border pb-1">
+                  <h3 className="px-4 pb-1 pt-2.5 text-xs font-semibold text-muted-foreground">Status</h3>
+                  {readouts.map((readout) => (
+                    <BellReadoutRow key={readout.key} readout={readout} onPress={() => press(readout)} />
+                  ))}
+                </section>
+              ) : null}
             </div>
           </>
         )}

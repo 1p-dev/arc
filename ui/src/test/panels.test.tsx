@@ -19,6 +19,7 @@ vi.mock("@/components/right-panel/UrlPreviewPane", () => ({
 }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ httpBaseUrl: "https://gateway.test" }) }));
 vi.mock("@/components/team-view/TeamTabBody", () => ({ TeamTabBody: ({ teamId }: { teamId: string }) => <div data-testid="team-tab">{teamId}</div> }));
+vi.mock("@/components/panels/TodoTabBody", () => ({ TodoTabBody: ({ list }: { list?: string }) => <div data-testid="todo-tab">{list ?? "the unnamed list"}</div> }));
 const pageTabMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock("@/components/panels/PageTabBody", async () => {
   const react = await vi.importActual<typeof import("react")>("react");
@@ -579,6 +580,14 @@ describe("a team tab", () => {
     render(<PanelHost panels={panels} />);
     expect(screen.queryByTestId("team-tab")).toBeNull();
     expect(screen.getByText("This tab (team) cannot be shown here.")).toBeTruthy();
+  });
+});
+
+describe("a to-do list's tab", () => {
+  it("draws the list it names, and the chat's unnamed one when it names none", () => {
+    const listTab = (id: string, source: PanelTab["source"]): PanelTab => ({ id, kind: "todo", title: "List", source, openedBy: "operator", openedAt: 1 });
+    render(<PanelHost panels={api({ tabs: [listTab("t1", {}), listTab("t2", { list: "Winter market stall" })], activeTabId: "t1", rev: 1 })} />);
+    expect(screen.getAllByTestId("todo-tab").map((body) => body.textContent)).toEqual(["the unnamed list", "Winter market stall"]);
   });
 });
 

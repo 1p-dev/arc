@@ -20,6 +20,7 @@ import { sleepWithAbort } from "../infra/backoff.js";
 import { foldEndpointKey } from "../knowledge/fold-instance-endpoints.js";
 import { sourceBackendKind } from "./source-backend.js";
 import {
+  formatFoldUnreachableReason,
   listFoldSources,
   listMissingFoldSources,
   removeStaleMissingFoldSources,
@@ -36,10 +37,11 @@ export const FOLD_SOURCE_STALE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
  * How many consecutive unanswered sweeps an endpoint must have before its
  * rows are marked `unreachable` (T-1210).
  *
- * One missed answer (for example, Fold busy with boot reindex jobs) must not
- * flip previously healthy sources to `unreachable` and drop every memory space
- * from `context_search`. Rows keep their last persisted state until repeated
- * misses confirm the endpoint is actually down.
+ * Counts sweeps rather than elapsed time, shared between
+ * `reconcileFoldSourceAvailability` and `syncSources` (so a boot-time heal
+ * sync plus the boot availability sweep during one outage moment can count as
+ * two misses before the first 30 s retry). Rows keep their last persisted
+ * state until repeated misses confirm the endpoint is actually down.
  */
 export const FOLD_SOURCE_UNREACHABLE_MISS_THRESHOLD = 3;
 
@@ -163,7 +165,7 @@ export function classifyFoldSourceAvailability(
     return {
       id: source.id,
       availability: "unreachable",
-      reason: `the endpoint did not answer${reading.detail ? ` (${reading.detail})` : ""}`,
+      reason: formatFoldUnreachableReason(reading.detail),
     };
   }
   const { id, slug } = sourceRefs(source);

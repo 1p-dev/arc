@@ -1,6 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it } from "vitest";
+import { flowInputProvenance } from "../../../flowdown/builds/maker-origin.js";
+import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { TeamChatRecord, TeamChatRunContext } from "../../../sessions/team-chat.js";
 import { guardSessionManager } from "../../session-tool-result-guard-wrapper.js";
 import { installIncomingTeamChatRunInputRecord } from "./team-chat-run-input.js";
@@ -235,6 +237,12 @@ describe("the run input's own team-chat record", () => {
  * peer's message would have gone out with no attribution on it at all.
  */
 describe("the run input's own remote-peer provenance", () => {
+  const HOSTED_OWNER: InputProvenance = {
+    kind: "external_user",
+    sourceChannel: "webchat",
+    localAuthor: { kind: "owner" },
+  };
+
   it("stamps the peer's author onto the message pi is about to take", async () => {
     const { agent, seen } = fakeAgent();
     const remove = installIncomingTeamChatRunInputRecord({
@@ -250,15 +258,45 @@ describe("the run input's own remote-peer provenance", () => {
     remove?.();
   });
 
-  it("does not install itself for an ordinary local turn", () => {
-    const { agent } = fakeAgent();
-    expect(
-      installIncomingTeamChatRunInputRecord({
-        agent,
-        teamChat: undefined,
-        inputProvenance: { kind: "external_user" },
-      }),
-    ).toBeUndefined();
+  it.each<[string, InputProvenance]>([
+    ["an app", { kind: "external_user", sourceChannel: "openai-http", app: { name: "Raycast" } }],
+    ["a flow", flowInputProvenance({ runId: "r1", flowName: "Digest", origin: "operator" })],
+    ["the owner, privately, in a chat another instance opened", HOSTED_OWNER],
+  ])("stamps the provenance of %s, and the transcript entry is the one persistence writes", async (name, from) => {
+    const persist = async (stamp: boolean) => {
+      const sessionManager = SessionManager.inMemory(`run-input-sender-${stamp ? "stamped" : "bare"}`);
+      guardSessionManager(sessionManager, {
+        // A chat of its own each time: a stored message carries its number in the chat.
+        sessionKey: `agent:main:dashboard:${name}-${stamp ? "stamped" : "bare"}`,
+        clientMessageId: "message-1",
+        inputProvenance: from,
+      });
+      const { agent, seen } = fakeAgent();
+      const remove = stamp
+        ? installIncomingTeamChatRunInputRecord({ agent, teamChat: undefined, inputProvenance: from })
+        : undefined;
+      await agent.prompt([userMessage("the numbers are in")]);
+      remove?.();
+      const [messages] = seen[0] as [AgentMessage[]];
+      expect(provenanceOf(messages[0])).toEqual(stamp ? from : undefined);
+      sessionManager.appendMessage(messages[0] as never);
+      const [entry] = sessionManager.getEntries().filter((candidate) => candidate.type === "message");
+      return (entry as { message: unknown }).message;
+    };
+    const bare = await persist(false);
+    expect(provenanceOf(bare)).toEqual(from);
+    expect(await persist(true)).toEqual(bare);
+  });
+
+  it.each<[string, InputProvenance]>([
+    ["the operator's own message", { kind: "external_user", sourceChannel: "webchat" }],
+    ["a scheduled task", { kind: "internal_system", sourceChannel: "cron" }],
+    ["the runtime's own entry", { kind: "internal_system", sourceTool: "restart-resume" }],
+    ["another session's message", { kind: "inter_session", sourceSessionKey: "agent:main:main" }],
+  ])("does not install itself for %s", (_name, inputProvenance) => {
+    const { agent, original } = fakeAgent();
+    expect(installIncomingTeamChatRunInputRecord({ agent, teamChat: undefined, inputProvenance })).toBeUndefined();
+    expect(agent.prompt).toBe(original);
   });
 
   it("leaves a provenance the message already carries alone", async () => {

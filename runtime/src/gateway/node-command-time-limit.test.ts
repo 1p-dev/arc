@@ -287,7 +287,8 @@ describe("a command that needs no approval on a paired computer", () => {
     expect(call.state).toEqual({});
     await vi.advanceTimersByTimeAsync(2 * SECOND);
     await call.settled;
-    expect(call.state.error).toContain("node invoke timed out");
+    expect(call.state.error).toContain("did not answer within 45s");
+    expect(call.state.error).not.toContain("gateway timeout");
   });
 
   it.each([
@@ -300,7 +301,8 @@ describe("a command that needs no approval on a paired computer", () => {
     expect(call.state).toEqual({});
     await vi.advanceTimersByTimeAsync(4 * SECOND);
     await call.settled;
-    expect(call.state.error).toContain("node invoke timed out");
+    expect(call.state.error).toContain("did not answer within 30s");
+    expect(call.state.error).not.toContain("gateway timeout");
   });
 });
 
@@ -358,7 +360,7 @@ describe("how often a command on a paired computer is reported", () => {
     const invoke = await asked();
     await vi.advanceTimersByTimeAsync(32 * SECOND);
     await call.settled;
-    expect(call.state.error).toContain("node invoke timed out");
+    expect(call.state.error).toContain("did not answer within 30s");
     expect(commandNotices()).toEqual([]);
 
     await tellFinished(invoke);

@@ -518,6 +518,113 @@ describe("a narrow room shows the model alone (B63)", () => {
       globalThis.ResizeObserver = OriginalRO;
     }
   });
+
+  // The billing words get a second line of their own in a narrow room, whole or not drawn at all (phone model button).
+  const runOf = () => trigger().querySelector<HTMLElement>("[data-composer-model-text]")!;
+  const billingPart = () => trigger().querySelector<HTMLElement>('[data-composer-model-part="billing"]');
+  const bills = () => {
+    mocks.models = [{ ...FLAGSHIP, billing: "pay_per_use" }, MINI, THINKER, PLAN];
+  };
+
+  it("gives the billing words a second line of their own, 11px, left-aligned, in any room up to a phone's widest", async () => {
+    bills();
+    renderInRoom();
+    const part = billingPart()!;
+    const words = part.querySelector<HTMLElement>("[data-composer-model-billing]")!;
+    const stacked = "@container model-picker-room (width<250px)";
+    const second = await compiled(part);
+    expect(second.queries).toEqual([stacked]);
+    expect(second.narrow).toMatchObject({ display: "block", "font-size": "11px" });
+    expect(second.always.display).toBeUndefined();
+    expect(second.always["font-size"]).toBeUndefined();
+    const lines = await compiled(runOf());
+    expect(lines.queries).toEqual([stacked]);
+    expect(lines.narrow).toMatchObject({ "line-height": "13px", "text-align": "left" });
+    expect(lines.always["line-height"]).toBeUndefined();
+    expect(lines.always["text-align"]).toBeUndefined();
+    // No dot before the words on their own line, in the same rooms.
+    const dotBefore = await compiled(part.querySelector<HTMLElement>("[aria-hidden]")!);
+    expect(dotBefore.queries).toEqual([stacked]);
+    expect(dotBefore.narrow).toEqual({ display: "none" });
+    // The room no longer hides the words; only a clip can, and a clip keeps them in the accessible name.
+    expect(classes(words).join(" ")).not.toContain("sr-only");
+    expect(classes(part)).toContain("data-[part-clipped=true]:sr-only");
+    expect(trigger()).toHaveAccessibleName(/, Pay per use$/);
+  });
+
+  it("stays one line, as before, for a model that does not bill", async () => {
+    mocks.models = [{ ...FLAGSHIP, billing: "in_your_plan" }, MINI, THINKER, PLAN];
+    renderInRoom();
+    expect(billingPart()).toBeNull();
+    expect((await compiled(runOf())).narrow).toEqual({});
+    expect(classes(runOf()).join(" ")).not.toContain("leading-");
+  });
+
+  it("keeps the warning sign before the name when the words get their line", () => {
+    bills();
+    mocks.ctx = chatModel({
+      effectiveModel: ref(MINI),
+      modelFallback: { selected: ref(MINI), active: ref(FLAGSHIP), reason: "rate limited" },
+    });
+    renderInRoom();
+    const sign = trigger().querySelector("svg")!;
+    expect(runOf().contains(sign)).toBe(false);
+    expect(sign.compareDocumentPosition(runOf()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(classes(sign).join(" ")).not.toContain("@container");
+    expect(trigger().className).toContain("tone-warning-fg");
+    expect(billingPart()).not.toBeNull();
+  });
+
+  it("shows the second line whole or not at all, and a clipped one is still in the accessible name", () => {
+    const callbacks: Array<() => void> = [];
+    const OriginalRO = globalThis.ResizeObserver;
+    class FakeRO {
+      constructor(cb: ResizeObserverCallback) {
+        callbacks.push(() => cb([], this as unknown as ResizeObserver));
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = FakeRO as unknown as typeof ResizeObserver;
+    // jsdom has no Tailwind: this stands in for the narrow room's rule that makes the words a block of their own.
+    const narrow = document.createElement("style");
+    narrow.textContent = '[data-composer-model-part="billing"] { display: block; }';
+    try {
+      bills();
+      renderInRoom();
+      const run = runOf();
+      const part = billingPart()!;
+      const words = part.querySelector<HTMLElement>("[data-composer-part-text]")!;
+      const rect = (left: number, width: number) =>
+        ({ left, right: left + width, width, top: 0, bottom: 13, height: 13, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+      let width = 107;
+      Object.defineProperty(run, "clientWidth", { configurable: true, get: () => width });
+      // The name is cut in every case below; the words are what is under test.
+      Object.defineProperty(run, "scrollWidth", { configurable: true, get: () => 164 });
+      run.getBoundingClientRect = () => rect(61, width);
+      words.getBoundingClientRect = () => rect(140, 60);
+      const clipped = () => part.getAttribute("data-part-clipped");
+
+      // A wide room has no block rule: the few-letters rule still decides, as before.
+      for (const cb of callbacks) cb();
+      expect(clipped()).toBe("true");
+
+      document.head.appendChild(narrow);
+      for (const cb of callbacks) cb();
+      expect(clipped()).toBeNull();
+      width = 61;
+      for (const cb of callbacks) cb();
+      expect(clipped()).toBeNull();
+      width = 37;
+      for (const cb of callbacks) cb();
+      expect(clipped()).toBe("true");
+      expect(trigger()).toHaveAccessibleName(/, Pay per use$/);
+    } finally {
+      narrow.remove();
+      globalThis.ResizeObserver = OriginalRO;
+    }
+  });
 });
 
 describe("the panel", () => {

@@ -306,6 +306,82 @@ describe("a chat already marked as the owner's keeps its mark", () => {
   });
 });
 
+describe("a stored mark in a chat where other people write", () => {
+  const GROUP = "agent:general:telegram:group:-100200";
+  const CONTACT = "agent:general:telegram:default:direct:999";
+  /** The runtime's own dispatch of an agent's message or a notice, which carries the origin the runtime gave it. */
+  const RUNTIME_DISPATCH = {
+    connect: { role: "operator", scopes: ["operator.write"] },
+    internal: { allowMessageOrigin: true, allowInternalSystemEntry: true },
+  };
+  /** The queue's dispatch of a message the operator's own connection queued (`isOperatorQueuedMessage`). */
+  const OWNERS_QUEUED_MESSAGE = {
+    connect: { role: "operator", scopes: ["operator.write"] },
+    internal: { allowRemoteAuthorAttribution: true, allowMessageOrigin: true, operatorQueuedMessage: true },
+  };
+  const AGENTS_MESSAGE = {
+    inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:general:main", origin: "operator" },
+  };
+  const NOTICE = {
+    inputProvenance: { kind: "internal_system", sourceTool: "job-completion", origin: "operator" },
+    inputSystemEntry: { type: "job-completion", text: "The job finished.", idempotencyKey: "notice-1" },
+  };
+  const CHATS: Array<[string, string, Partial<SessionEntry>]> = [
+    ["a group", GROUP, { chatType: "group" }],
+    ["a contact's direct chat", CONTACT, { chatType: "direct" }],
+  ];
+
+  describe.each(CHATS)("%s", (_name, sessionKey, fields) => {
+    it.each([
+      ["an agent's message", AGENTS_MESSAGE],
+      ["a notice", NOTICE],
+    ])("does not decide a turn started by %s, and stays on the row", async (_starter, params) => {
+      await seedChat(sessionKey, { ownerAuthority: true, ...fields });
+
+      const run = await takeTurn(sessionKey, RUNTIME_DISPATCH, params);
+
+      expect(run).toMatchObject({ senderIsOwner: false, ownerAuthoritySource: "none" });
+      expect(storedMark(sessionKey)).toBe(true);
+    });
+
+    it("leaves the owner's own message there the owner's, by his connection", async () => {
+      await seedChat(sessionKey, { ownerAuthority: true, ...fields });
+
+      const run = await takeTurn(sessionKey, OPERATOR_CONNECTION);
+
+      expect(run).toMatchObject({ senderIsOwner: true, ownerAuthoritySource: "connection" });
+    });
+
+    it("leaves the owner's own message the owner's when it waited in the queue", async () => {
+      await seedChat(sessionKey, { ownerAuthority: true, ...fields });
+
+      const run = await takeTurn(sessionKey, OWNERS_QUEUED_MESSAGE);
+
+      expect(run).toMatchObject({ senderIsOwner: true, ownerAuthoritySource: "session-stamp" });
+    });
+
+    it("is not set by the owner's queued message where there is none", async () => {
+      await seedChat(sessionKey, fields);
+
+      const run = await takeTurn(sessionKey, OWNERS_QUEUED_MESSAGE);
+
+      expect(run).toMatchObject({ senderIsOwner: false, ownerAuthoritySource: "none" });
+      expect(storedMark(sessionKey)).toBeUndefined();
+    });
+  });
+
+  it.each([
+    ["an agent's message", AGENTS_MESSAGE],
+    ["a notice", NOTICE],
+  ])("still decides a turn started by %s in the owner's own chat", async (_starter, params) => {
+    await seedChat(CHAT, { ownerAuthority: true });
+
+    const run = await takeTurn(CHAT, RUNTIME_DISPATCH, params);
+
+    expect(run).toMatchObject({ senderIsOwner: true, ownerAuthoritySource: "session-stamp" });
+  });
+});
+
 describe("a helper", () => {
   it("started by the operator's own turn is marked, and stays marked after its own turn", async () => {
     await seedChat(CHAT);

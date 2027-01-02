@@ -236,6 +236,18 @@ function selectFoldSourceSql(where = ""): string {
             FROM fold_sources ${where}`;
 }
 
+export const FOLD_ENDPOINT_ERROR_CODE_RE =
+  /^(?:E[A-Z]{2,18}|EAI_[A-Z]{3,12}|UND_ERR_[A-Z_]{3,32}|ERR_(?:TLS|SSL)_[A-Z_]{3,40}|(?:CERT|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO_VERIFY)_[A-Z_]{3,40}|ABORT_ERR)$/;
+const FOLD_UNREACHABLE_PREFIX = "the endpoint did not answer";
+const FOLD_UNREACHABLE_REASON_RE = new RegExp(
+  `^${FOLD_UNREACHABLE_PREFIX}(?: \\((?:fetch failed(?: \\(${FOLD_ENDPOINT_ERROR_CODE_RE.source.slice(1, -1)}\\))?|HTTP [1-5]\\d{2}|request timed out|credential resolution failed|no credential for this endpoint)\\))?$`,
+);
+
+export function formatFoldUnreachableReason(detail?: string): string {
+  const reason = detail ? `${FOLD_UNREACHABLE_PREFIX} (${detail})` : FOLD_UNREACHABLE_PREFIX;
+  return FOLD_UNREACHABLE_REASON_RE.test(reason) ? reason : FOLD_UNREACHABLE_PREFIX;
+}
+
 function rowToFoldSource(row: FoldSourceRow): FoldSource {
   let config: Record<string, unknown>;
   try {
@@ -243,6 +255,7 @@ function rowToFoldSource(row: FoldSourceRow): FoldSource {
   } catch (error) {
     throw new Error(`fold_source_config_invalid:${row.id}`, { cause: error });
   }
+  const availability = normalizeFoldSourceAvailability(row.availability);
   return {
     id: row.id,
     name: row.name,
@@ -253,9 +266,14 @@ function rowToFoldSource(row: FoldSourceRow): FoldSource {
     config,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    availability: normalizeFoldSourceAvailability(row.availability),
+    availability,
     availabilityCheckedAt: row.availability_checked_at,
-    availabilityReason: row.availability_reason,
+    availabilityReason:
+      availability === "unreachable" &&
+      typeof row.availability_reason === "string" &&
+      !FOLD_UNREACHABLE_REASON_RE.test(row.availability_reason)
+        ? FOLD_UNREACHABLE_PREFIX
+        : row.availability_reason,
   };
 }
 

@@ -153,11 +153,9 @@ function claudeSignInVerdict(
   if (mayServe || !REFUSED_WITHOUT_EXTRA_USAGE.has(harness)) {
     return { ok: true, warning: CLAUDE_SIGN_IN_WARNING };
   }
-  // Who would pay with Chat on. A key that waits for its own list's yes is not helped by it, and is left as it is.
+  // Who would pay with Chat on.
   const withChatOn = params.list?.map((account) =>
-    account.needsOk && (account.yesIsChatPlace || account.yesElsewhere) && !accountUseRefusal(store, account.profileId)
-      ? { ...account, needsOk: undefined }
-      : account,
+    account.needsOk && !accountUseRefusal(store, account.profileId) ? { ...account, needsOk: undefined } : account,
   );
   const keyIsOff =
     withChatOn !== undefined &&

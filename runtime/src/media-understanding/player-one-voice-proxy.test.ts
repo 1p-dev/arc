@@ -5,6 +5,7 @@ import { isFailoverError } from "../agents/failover-error.js";
 import type { AccountTestOutcome } from "../agents/providers/account-test/contract.js";
 import { runAccountTest } from "../agents/providers/account-test/run.js";
 import { providerAccessStatus, type ProviderAccessDeps } from "../agents/providers/provider-access.js";
+import { setVaultManagedOidcClientSecretId } from "../canon/platform-oidc-custody-state.js";
 import {
   hasPlayerOneVoiceInstanceOidcEnv,
   isPlayerOneVoiceProxyReady,
@@ -180,6 +181,24 @@ describe("PLAYER_ONE_VOICE_BASE_URL configuration (T-1211)", () => {
     expect(isPlayerOneVoiceProxyReady({ [PLAYER_ONE_VOICE_BASE_URL_ENV]: PROXY_URL })).toBe(false);
     expect(isPlayerOneVoiceProxyReady({ ...OIDC_ENV, [PLAYER_ONE_VOICE_BASE_URL_ENV]: PROXY_URL })).toBe(true);
     expect(isPlayerOneVoiceProxyReady({ ...OIDC_ENV, [PLAYER_ONE_VOICE_BASE_URL_ENV]: "ftp://bad" })).toBe(false);
+  });
+
+  it("reports ready when the OIDC client secret is held in Vault rather than process.env", () => {
+    vi.stubEnv("PLAYER_ONE_OIDC_ISSUER", ISSUER);
+    vi.stubEnv("PLAYER_ONE_OIDC_CLIENT_ID", OIDC_ENV.PLAYER_ONE_OIDC_CLIENT_ID);
+    vi.stubEnv("PLAYER_ONE_OIDC_CLIENT_SECRET", "");
+    vi.stubEnv(PLAYER_ONE_VOICE_BASE_URL_ENV, PROXY_URL);
+    try {
+      setVaultManagedOidcClientSecretId(null);
+      expect(hasPlayerOneVoiceInstanceOidcEnv()).toBe(false);
+      expect(isPlayerOneVoiceProxyReady()).toBe(false);
+      setVaultManagedOidcClientSecretId("vault-item-oidc");
+      expect(hasPlayerOneVoiceInstanceOidcEnv()).toBe(true);
+      expect(isPlayerOneVoiceProxyReady()).toBe(true);
+    } finally {
+      setVaultManagedOidcClientSecretId(null);
+      vi.unstubAllEnvs();
+    }
   });
 });
 

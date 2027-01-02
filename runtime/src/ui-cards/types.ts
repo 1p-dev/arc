@@ -136,3 +136,9 @@ export type UiResponseMarkerBody = {
  * declares either).
  */
 export { DISMISS_ACTION, REOPEN_ACTION } from "../canon/a2ui-chat-catalogue.mjs";
+
+/**
+ * A button's action that opens the Add account window over the chat and answers nothing: the page acts on the name
+ * alone (`ui/src/components/add-account/AddAccountFromChat.tsx`), and a channel gets plain words for it.
+ */
+export const OPEN_ADD_ACCOUNT_ACTION = "open_add_account";

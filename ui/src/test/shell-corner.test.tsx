@@ -115,6 +115,7 @@ vi.mock("@/gateway/jobsApi", async (importOriginal) => ({
 }));
 
 import { ShellCorner } from "@/components/shell/ShellCorner";
+import { setCornerInbox } from "@/components/shell/corner-page-slot";
 import {
   ACTIVE_AGENTS_ROUTE,
   ACTIVE_JOBS_ROUTE,
@@ -690,18 +691,17 @@ describe("ShellCorner", () => {
     expect(resources.dataset.activeJobs).toBe("3");
     expect(resources.dataset.scheduledTasks).toBe("2");
 
-    // The bell follows the pill as a round control, always (B35); notes,
+    // On a desktop with the ribbon on screen the Inbox icon is absent; notes,
     // tokens and scheduled are off by default.
-    expect(renderedOrder()).toEqual(["item-providers", "item-resources", "item-bell"]);
-    // The bell has one form now that the bar's is gone (B1 as overturned).
-    expect(screen.getByTestId("item-bell").dataset.variant).toBeUndefined();
+    expect(renderedOrder()).toEqual(["item-providers", "item-resources"]);
+    expect(screen.queryByTestId("item-bell")).toBeNull();
     expect(screen.queryByTestId("item-notes")).toBeNull();
     expect(screen.queryByText("scheduled")).toBeNull();
-    // Then the page's empty slot (corner-page-slot.ts, #341), then the bell.
+    // Then the page's empty slot (corner-page-slot.ts), then the chevron.
     const slot = pill()!.nextElementSibling as HTMLElement;
     expect(slot.hasAttribute("data-shell-corner-page-slot")).toBe(true);
     expect(slot.childElementCount).toBe(0);
-    expect(slot.nextElementSibling).toBe(screen.getByTestId("item-bell"));
+    expect(slot.nextElementSibling).toBe(chevron());
 
     const corner = root()!;
     expect(corner.dataset.shellCornerMode).toBe("full");
@@ -739,7 +739,7 @@ describe("ShellCorner", () => {
     expect(screen.queryByText("tok")).toBeNull();
     expect(screen.queryByTestId("item-resources")).toBeNull();
     expect(screen.queryByTestId("item-notes")).toBeNull();
-    expect(screen.getByTestId("item-bell")).toBeTruthy();
+    expect(screen.queryByTestId("item-bell")).toBeNull();
     expect(stubs.usageCalls[stubs.usageCalls.length - 1]?.enabled).toBe(false);
   });
 
@@ -762,8 +762,8 @@ describe("ShellCorner", () => {
     await waitFor(() => expect(pill()).not.toBeNull());
     expect(pill()!.childElementCount).toBe(0);
     expect(pill()!.className).toContain("empty:hidden");
-    // The bell does not depend on the readouts.
-    expect(screen.getByTestId("item-bell")).toBeTruthy();
+    // The chevron still shows on a full-corner route.
+    expect(chevron()).toBeTruthy();
   });
 
   it("the running segment opens the active agents page the resources panel's row opens", async () => {
@@ -953,7 +953,7 @@ describe("ShellCorner", () => {
     await settle(gateway);
     await waitFor(() => expect(within(pill()!).getByRole("button", { name: "3 active jobs" })).toBeTruthy());
     expect(document.querySelectorAll("[data-active-jobs-count]")).toHaveLength(1);
-    expect(cornerRow()).toEqual(["div", "item-bell", "chevron"]);
+    expect(cornerRow()).toEqual(["div", "chevron"]);
   });
 
   it("the jobs count never turns at rest: no ring at zero, and the ring stands still under reduced motion (B50)", () => {
@@ -997,35 +997,54 @@ describe("ShellCorner", () => {
   });
 
   describe("the route rule (B33)", () => {
-    it("names the new-chat page, chat sessions, and the Dashboard page and its tabs, and nothing else", () => {
-      for (const path of ["/", "/chat", "/chat/abc", "/chat/abc/def", "/dashboard", "/dashboard/tasks", "/dashboard/activity"]) {
+    it("names the new-chat page, chat sessions, the Dashboard and its tabs, and the whole Inbox, and nothing else", () => {
+      for (const path of [
+        "/",
+        "/chat",
+        "/chat/abc",
+        "/chat/abc/def",
+        "/dashboard",
+        "/dashboard/tasks",
+        "/dashboard/activity",
+        "/inbox",
+        "/inbox/history",
+        "/inbox/others",
+        "/inbox/req-1",
+      ]) {
         expect(isFullCornerRoute(path), path).toBe(true);
       }
-      for (const path of ["/chatty", "/jobs", "/search", "/cron", "/manage/agents", "/admin", "/dashboards"]) {
+      for (const path of ["/chatty", "/jobs", "/search", "/cron", "/manage/agents", "/admin", "/dashboards", "/inboxes"]) {
         expect(isFullCornerRoute(path), path).toBe(false);
       }
     });
 
-    it("shows the full set and the chevron in a chat session", async () => {
-      const gateway = new MockGatewayClient();
-      renderCorner(gateway, { path: "/chat/session-1" });
-      await settle(gateway);
-      expect(root()!.dataset.shellCornerMode).toBe("full");
-      expect(pill()).not.toBeNull();
-      expect(renderedOrder()).toEqual(["item-providers", "item-resources", "item-bell"]);
-      expect(chevron()).toBeTruthy();
+    it("shows the full set and the chevron in a chat session and on the Inbox", async () => {
+      for (const path of ["/chat/session-1", "/inbox", "/inbox/history", "/inbox/others", "/inbox/req-1"]) {
+        const gateway = new MockGatewayClient();
+        renderCorner(gateway, { path, onSearch: vi.fn() });
+        await settle(gateway);
+        expect(root()!.dataset.shellCornerMode, path).toBe("full");
+        expect(pill(), path).not.toBeNull();
+        expect(renderedOrder(), path).toEqual(["item-providers", "item-resources"]);
+        expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
+        expect(chevron(), path).toBeTruthy();
+        cleanup();
+      }
     });
 
-    it("shows only the bell on every other page, with no pill and no chevron, leaving the layout alone", async () => {
+    it("draws nothing on every other page while the ribbon is on screen, setting --shell-corner-w to 0px, leaving the layout alone", async () => {
       const gateway = new MockGatewayClient({ [SHELL_CORNER_PREFS_KEY]: { items: [...ALL] } });
       stubs.usageCalls.length = 0;
-      renderCorner(gateway, { path: "/jobs" });
+      renderCorner(gateway, { path: "/jobs", onSearch: vi.fn() });
       await settle(gateway);
       await waitFor(() => expect(root()!.dataset.shellCornerMode).toBe("bell"));
       expect(pill()).toBeNull();
-      expect(renderedOrder()).toEqual(["item-bell"]);
-      expect(screen.getByTestId("item-bell").dataset.variant).toBeUndefined();
+      expect(renderedOrder()).toEqual([]);
+      expect(screen.queryByTestId("item-bell")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
       expect(document.querySelector("[data-shell-corner-chevron]")).toBeNull();
+      const column = document.querySelector<HTMLElement>("[data-shell-page-column]")!;
+      expect(column.style.getPropertyValue("--shell-corner-w")).toBe("0px");
       // The token figure is not fetched where it cannot show.
       expect(stubs.usageCalls[stubs.usageCalls.length - 1]?.enabled).toBe(false);
       // A display rule only: nothing was written.
@@ -1033,16 +1052,22 @@ describe("ShellCorner", () => {
       expect(mirror()).toEqual({ items: ALL });
     });
 
-    it("keeps the bell away from chat whatever the layout says, and even when the layout is empty (B35)", async () => {
-      const gateway = new MockGatewayClient({ [SHELL_CORNER_PREFS_KEY]: { items: [] } });
-      renderCorner(gateway, { path: "/search" });
-      await settle(gateway);
-      expect(root()!.dataset.shellCornerMode).toBe("bell");
-      expect(renderedOrder()).toEqual(["item-bell"]);
-      expect(screen.queryByTestId("item-notes")).toBeNull();
-      expect(pill()).toBeNull();
-      const column = document.querySelector<HTMLElement>("[data-shell-page-column]")!;
-      expect(column.style.getPropertyValue("--shell-corner-w")).toMatch(/^\d+px$/);
+    it("keeps the Inbox icon on other pages when the sidebar or ribbon is off screen, with a non-zero --shell-corner-w", async () => {
+      setCornerInbox(true);
+      try {
+        const gateway = new MockGatewayClient({ [SHELL_CORNER_PREFS_KEY]: { items: [] } });
+        renderCorner(gateway, { path: "/search", onSearch: vi.fn() });
+        await settle(gateway);
+        expect(root()!.dataset.shellCornerMode).toBe("bell");
+        expect(renderedOrder()).toEqual(["item-bell"]);
+        expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+        expect(screen.queryByTestId("item-notes")).toBeNull();
+        expect(pill()).toBeNull();
+        const column = document.querySelector<HTMLElement>("[data-shell-page-column]")!;
+        expect(column.style.getPropertyValue("--shell-corner-w")).toBe("12px");
+      } finally {
+        setCornerInbox(false);
+      }
     });
   });
 
@@ -1063,7 +1088,7 @@ describe("ShellCorner", () => {
         renderCorner(gateway, { path });
         await settle(gateway);
         expect(cornerRow(), path).toEqual(["item-bell"]);
-        // The page's slot stands empty just before the bell (an app's page draws its menu there, #341).
+        // The page's slot stands empty just before the bell (an app's page draws its menu there).
         const slot = root()!.querySelector("[data-shell-corner-page-slot]");
         expect(slot?.childElementCount, path).toBe(0);
         expect(slot?.nextElementSibling?.getAttribute("data-testid"), path).toBe("item-bell");
@@ -1158,7 +1183,7 @@ describe("ShellCorner", () => {
     // A button in the mock, so normal tracking.
     expect(reset.className).toContain("tracking-normal");
     const foot = within(menu).getByText(/Pick what you want to glance at/);
-    expect(foot.textContent).toBe("Pick what you want to glance at. Everything else stays one click away under the bell or in Admin.");
+    expect(foot.textContent).toBe("Pick what you want to glance at. Everything else stays one click away in Admin.");
     expect(foot.className).toContain("text-[11px]");
     expect(foot.className).toContain("text-muted-foreground");
     expect(foot.className).toContain("leading-[1.45]");
@@ -1245,7 +1270,7 @@ describe("ShellCorner", () => {
     await waitFor(() => expect(screen.getByTestId("item-notes")).toBeTruthy());
     expect(gateway.lastWrite()?.prefs).toEqual({ [SHELL_CORNER_PREFS_KEY]: { items: ["running", "tokens", "notes"] } });
     // Notes sits before the always-on bell.
-    expect(renderedOrder()).toEqual(["item-notes", "item-bell"]);
+    expect(renderedOrder()).toEqual(["item-notes"]);
   });
 
   it("Reset in the menu restores the defaults", async () => {
@@ -1259,7 +1284,7 @@ describe("ShellCorner", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Reset" }));
     await waitFor(() => expect(screen.queryByTestId("item-notes")).toBeNull());
     expect(screen.getByTestId("item-providers")).toBeTruthy();
-    expect(screen.getByTestId("item-bell")).toBeTruthy();
+    expect(screen.queryByTestId("item-bell")).toBeNull();
     expect(gateway.lastWrite()?.prefs).toEqual({ [SHELL_CORNER_PREFS_KEY]: { items: DEFAULTS } });
     expect(mirror()).toEqual({ items: DEFAULTS });
     expect(screen.getByRole("menu")).toBeTruthy();
@@ -1276,7 +1301,7 @@ describe("ShellCorner", () => {
     // The readout sits in the pill after the running segment; the icon widget
     // follows the pill in the stored order, before the bell.
     expect(within(pill()!).getAllByRole("button").map((segment) => segment.textContent)).toEqual(["4 running", "21°"]);
-    expect(renderedOrder()).toEqual(["item-weather", "item-radio", "item-bell"]);
+    expect(renderedOrder()).toEqual(["item-weather", "item-radio"]);
     expect(pill()!.nextElementSibling).toBe(screen.getByTestId("item-radio"));
 
     const menu = openMenu();
@@ -1306,7 +1331,7 @@ describe("ShellCorner", () => {
     expect(items[7].getAttribute("aria-checked")).toBe("false");
     fireEvent.click(items[7]);
     await waitFor(() => expect(screen.getByTestId("item-radio")).toBeTruthy());
-    expect(renderedOrder()).toEqual(["item-providers", "item-resources", "item-radio", "item-bell"]);
+    expect(renderedOrder()).toEqual(["item-providers", "item-resources", "item-radio"]);
   });
 
   it("tells the page column how wide it is through --shell-corner-w", async () => {
@@ -1350,11 +1375,12 @@ describe("the room in the page column", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    setCornerInbox(false);
     setPanelsOpen(false);
     setPanelsToggle(null);
   });
 
-  it("leaves the bell alone, with search, where the full corner has no room, from the first render, and the layout as it was", async () => {
+  it("leaves search alone where the full corner has no room, from the first render, and the layout as it was", async () => {
     columnPx = NEED - 1;
     const gateway = new MockGatewayClient();
     renderCorner(gateway, { path: "/chat/main", onSearch: vi.fn() });
@@ -1363,7 +1389,7 @@ describe("the room in the page column", () => {
     expect(mode()).toBe("bell");
     expect(pill()).toBeNull();
     expect(chevron()).toBeNull();
-    expect(renderedOrder()).toEqual(["item-bell"]);
+    expect(renderedOrder()).toEqual([]);
     expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
     expect(gateway.request.mock.calls.filter(([method]) => method === "ui.prefs.set")).toHaveLength(0);
   });
@@ -1385,7 +1411,7 @@ describe("the room in the page column", () => {
   it("keeps its own menu while a widget ticked there asks for more room than there is, and gives way when the menu closes", async () => {
     columnPx = NEED;
     const gateway = new MockGatewayClient();
-    renderCorner(gateway, { path: "/chat/main" });
+    renderCorner(gateway, { path: "/chat/main", onSearch: vi.fn() });
     await settle(gateway);
     const tokens = () => within(screen.getByRole("menu")).getAllByRole("menuitemcheckbox").find((row) => row.dataset.shellCornerMenuItem === "tokens")!;
     openMenu();
@@ -1395,7 +1421,22 @@ describe("the room in the page column", () => {
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     await waitFor(() => expect(mode()).toBe("bell"));
     expect(screen.queryByRole("menu")).toBeNull();
-    // The chevron went with the menu, so the keyboard goes on from the bell.
+    // With no Inbox icon in the corner, focus moves on to Search; when the Inbox icon is drawn it goes there instead.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Search" })).toHaveFocus());
+  });
+
+  it("returns focus to the Inbox icon when the menu closes with the chevron gone and the icon is drawn", async () => {
+    setCornerInbox(true);
+    columnPx = fullCornerNeedPx(picked, { suffixes: true, liveCall: false, hasBell: true });
+    const gateway = new MockGatewayClient();
+    renderCorner(gateway, { path: "/chat/main", onSearch: vi.fn() });
+    await settle(gateway);
+    const tokens = () => within(screen.getByRole("menu")).getAllByRole("menuitemcheckbox").find((row) => row.dataset.shellCornerMenuItem === "tokens")!;
+    openMenu();
+    fireEvent.click(tokens());
+    await waitFor(() => expect(tokens()).toHaveAttribute("aria-checked", "true"));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(mode()).toBe("bell"));
     await waitFor(() => expect(screen.getByTestId("item-bell")).toHaveFocus());
   });
 
@@ -1508,10 +1549,12 @@ describe("the room in the page column", () => {
     expect(mode()).toBe("bell");
   });
 
-  it("needs more for more widgets, for their suffixes, and for a call's badge beside the chat's buttons", () => {
-    const need = (keys: string[], suffixes = false, liveCall = false) => fullCornerNeedPx(keys.map((key) => findCornerWidget(key)!), { suffixes, liveCall });
+  it("needs more for more widgets, for their suffixes, for a call's badge, and for the Inbox icon only when drawn", () => {
+    const need = (keys: string[], suffixes = false, liveCall = false, hasBell = false) =>
+      fullCornerNeedPx(keys.map((key) => findCornerWidget(key)!), { suffixes, liveCall, hasBell });
     expect(need(["providers"])).toBeGreaterThan(need([]));
     expect(need(["notes"])).toBe(need([]) + 40);
+    expect(need(DEFAULTS, false, false, true)).toBe(need(DEFAULTS, false, false, false) + 40);
     expect(need(DEFAULTS, true)).toBeGreaterThan(need(DEFAULTS));
     expect(need(DEFAULTS, false, true)).toBeGreaterThan(need(DEFAULTS));
     registerForTest(weather);
@@ -1534,11 +1577,11 @@ describe("the corner's search (B75)", () => {
     expect(onSearch).toHaveBeenCalledTimes(1);
   });
 
-  it("stays in the bell-only corner away from chat", async () => {
+  it("is absent away from full-corner routes (Ctrl K still opens search)", async () => {
     const gateway = new MockGatewayClient();
     renderCorner(gateway, { path: "/jobs", onSearch: vi.fn() });
     await settle(gateway);
-    expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
   });
 
   it("is absent where the page has the launcher pill, and on a phone, which keeps it in the drawer", async () => {

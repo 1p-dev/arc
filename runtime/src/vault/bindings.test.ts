@@ -71,13 +71,13 @@ describe("vault use bindings", () => {
       expiresAt: 20_000,
     });
     expect(binding).toMatchObject({
-      policyEpoch: 2,
+      policyEpoch: 1,
       revision: 1,
       limits: { maxConcurrentRequests: 1 },
       idleTimeoutMs: 300_000,
       absoluteTimeoutMs: 900_000,
     });
-    await expect(first.getItem(item.id)).resolves.toMatchObject({ policyEpoch: 2 });
+    await expect(first.getItem(item.id)).resolves.toMatchObject({ policyEpoch: 1 });
     first.close();
 
     const second = open();
@@ -104,7 +104,7 @@ describe("vault use bindings", () => {
       revision: binding.revision + 1,
       revokedAt: 10_000,
     });
-    await expect(store.getItem(item.id)).resolves.toMatchObject({ policyEpoch: 3 });
+    await expect(store.getItem(item.id)).resolves.toMatchObject({ policyEpoch: 1 });
     expect(store.listUseBindings({ itemId: item.id, activeOnly: true })).toEqual([]);
     expect(store.listUseBindings({ itemId: item.id })).toEqual([
       { ...binding, revision: binding.revision + 1, revokedAt: 10_000 },

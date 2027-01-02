@@ -7,6 +7,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import type { SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { SCHEDULED_TASK_POST_FIELD } from "../../sessions/scheduled-task-post.js";
+import { REMOTE_LIVE_VOICE_FIELD } from "../../voice/remote-live-voice.js";
 import { parseProvisionalCompactionEntryMarkers, validateCheckpointStructure } from "../compaction-prompt.js";
 import { resolveCompactionSettings } from "../compaction-settings.js";
 import * as compactionModule from "../compaction.js";
@@ -2765,5 +2767,149 @@ describe("the retained-trail continuity hint on appended rows", () => {
       { role: "assistant", content: "A lighthouse.", timestamp: 2 },
     ] as unknown as AgentMessage[]);
     expect(hint).toContain("[Assistant]: A lighthouse.");
+  });
+
+  it("keeps model-fallback and account-pools notices in owner compaction source and omits them when omitOutside is true", () => {
+    const userMsg = { role: "user", content: "Hello", timestamp: 1 } as unknown as AgentMessage;
+    const fallbackMsg = {
+      role: "user",
+      content: "[system] Fallback model notice",
+      timestamp: 2,
+      playerOneSystem: { type: "model-fallback", severity: "warn" },
+    } as unknown as AgentMessage;
+    const poolNoticeMsg = {
+      role: "user",
+      content: "[system] Account pool notice",
+      timestamp: 3,
+      playerOneSystem: { type: "system-notice", severity: "info", data: { source: "account-pools", event: "moved" } },
+    } as unknown as AgentMessage;
+    const checkpointMsg = {
+      role: "user",
+      content: "[system] Checkpoint notice",
+      timestamp: 4,
+      playerOneSystem: { type: "system-notice", severity: "info", data: { source: "session-checkpoint" } },
+    } as unknown as AgentMessage;
+    const keptMsg = {
+      role: "assistant",
+      content: [{ type: "text", text: "Kept reply" }],
+      timestamp: 5,
+    } as unknown as AgentMessage;
+    const branchEntries = [
+      { type: "message", id: "e1", parentId: null, timestamp: "2026-12-28T00:00:01Z", message: userMsg },
+      { type: "message", id: "e2", parentId: "e1", timestamp: "2026-12-28T00:00:02Z", message: fallbackMsg },
+      { type: "message", id: "e3", parentId: "e2", timestamp: "2026-12-28T00:00:03Z", message: poolNoticeMsg },
+      { type: "message", id: "e4", parentId: "e3", timestamp: "2026-12-28T00:00:04Z", message: checkpointMsg },
+      { type: "message", id: "e5", parentId: "e4", timestamp: "2026-12-28T00:00:05Z", message: keptMsg },
+    ] as unknown as Parameters<typeof __testing.buildMarkedCompactionSource>[0]["branchEntries"];
+    const preparation = {
+      messagesToSummarize: [userMsg, fallbackMsg, poolNoticeMsg, checkpointMsg],
+      turnPrefixMessages: [],
+      firstKeptEntryId: "e5",
+      tokensBefore: 1000,
+    } as unknown as Parameters<typeof __testing.buildMarkedCompactionSource>[0]["preparation"];
+
+    // Owner compaction keeps model-fallback and account-pools notices.
+    const ownerSource = __testing.buildMarkedCompactionSource({
+      preparation,
+      branchEntries,
+      operationId: "op-owner",
+      omitOutside: false,
+    });
+    expect(ownerSource.ok).toBe(true);
+    if (ownerSource.ok) {
+      const text = JSON.stringify(ownerSource.source.preparation.messagesToSummarize);
+      expect(text).toContain("Fallback model notice");
+      expect(text).toContain("Account pool notice");
+      expect(text).toContain("Checkpoint notice");
+    }
+
+    // Outside compaction omits model-fallback and account-pools notices while keeping checkpoint notices and entry coverage.
+    const outsideSource = __testing.buildMarkedCompactionSource({
+      preparation,
+      branchEntries,
+      operationId: "op-outside",
+      omitOutside: true,
+    });
+    expect(outsideSource.ok).toBe(true);
+    if (outsideSource.ok) {
+      const text = JSON.stringify(outsideSource.source.preparation.messagesToSummarize);
+      expect(text).not.toContain("Fallback model notice");
+      expect(text).not.toContain("Account pool notice");
+      expect(text).toContain("Checkpoint notice");
+    }
+  });
+
+  it("projects scheduled-task posts and remote live-voice rows in buildMarkedCompactionSource and retained trail", () => {
+    const userMsg = { role: "user", content: "Morning", timestamp: 1 } as unknown as AgentMessage;
+    const assistantMsg = {
+      role: "assistant",
+      content: [{ type: "text", text: "Hello there." }],
+      timestamp: 2,
+    } as unknown as AgentMessage;
+    const scheduledPost = {
+      role: "assistant",
+      content: [{ type: "text", text: "External cron digest." }],
+      timestamp: 3,
+      idempotencyKey: "cron:job-7:chat:3",
+      [SCHEDULED_TASK_POST_FIELD]: { jobId: "job-7", jobName: "Daily check", runAtMs: 3, status: "ok" },
+    } as unknown as AgentMessage;
+    const voiceModelRow = {
+      role: "assistant",
+      content: [{ type: "text", text: "Booked for 3pm." }],
+      timestamp: 4,
+      [REMOTE_LIVE_VOICE_FIELD]: { speaker: "voice-model", provider: "openai", spokenAt: "10:04" },
+    } as unknown as AgentMessage;
+    const keptUser = { role: "user", content: "Thanks", timestamp: 5 } as unknown as AgentMessage;
+
+    const branchEntries: SessionEntry[] = [
+      { type: "message", id: "e1", parentId: null, timestamp: "2026-08-11T10:00:00.000Z", message: userMsg },
+      { type: "message", id: "e2", parentId: "e1", timestamp: "2026-08-11T10:00:01.000Z", message: assistantMsg },
+      { type: "message", id: "e3", parentId: "e2", timestamp: "2026-08-11T10:00:02.000Z", message: scheduledPost },
+      { type: "message", id: "e4", parentId: "e3", timestamp: "2026-08-11T10:00:03.000Z", message: voiceModelRow },
+      { type: "message", id: "e5", parentId: "e4", timestamp: "2026-08-11T10:00:04.000Z", message: keptUser },
+    ];
+
+    const marked = __testing.buildMarkedCompactionSource({
+      preparation: {
+        firstKeptEntryId: "e5",
+        messagesToSummarize: [userMsg, assistantMsg, scheduledPost, voiceModelRow],
+        turnPrefixMessages: [],
+        isSplitTurn: false,
+        tokensBefore: 100,
+        fileOps: { read: new Set(), edited: new Set(), written: new Set() },
+        settings: { enabled: true, reserveTokens: 4_000, keepRecentTokens: 1_000 },
+      },
+      branchEntries,
+      operationId: "op-projected-1",
+    });
+
+    expect(marked.ok).toBe(true);
+    if (!marked.ok) {
+      return;
+    }
+    const projectedPost = marked.source.preparation.messagesToSummarize[2];
+    const projectedVoice = marked.source.preparation.messagesToSummarize[3];
+    expect(projectedPost?.role).toBe("user");
+    expect(projectedVoice?.role).toBe("user");
+    const postBlocks = ((projectedPost as { content?: unknown } | undefined)?.content ?? []) as Array<{
+      type: string;
+      text?: string;
+    }>;
+    // Entry citation marker sits outside the external-content fence.
+    expect(postBlocks[0]?.text).toContain("<player-one-entry ");
+    expect(postBlocks[0]?.text).not.toContain("EXTERNAL_UNTRUSTED_CONTENT");
+    expect(postBlocks[1]?.text).toContain('[Scheduled task output · "Daily check" (job job-7) · ok');
+    expect(postBlocks[1]?.text).toContain('<<<EXTERNAL_UNTRUSTED_CONTENT id="');
+    expect(postBlocks[1]?.text).toContain("External cron digest.");
+
+    const hint = __testing.buildRetainedTrailContinuityHint([scheduledPost, voiceModelRow]);
+    expect(hint).toContain('[User]: [Scheduled task output · "Daily check" (job job-7) · ok');
+    // wrapUntrustedPromptDataBlock HTML-escapes angle brackets inside <untrusted-text>.
+    expect(hint).toContain('&lt;&lt;&lt;EXTERNAL_UNTRUSTED_CONTENT id="');
+    expect(hint).toContain('&lt;&lt;&lt;END_EXTERNAL_UNTRUSTED_CONTENT id="');
+    expect(hint).toContain("External cron digest.");
+    expect(hint).toContain("[User]: [Remote live voice · the OpenAI voice model, not you · 10:04]");
+    expect(hint).not.toContain("[Assistant]: External cron digest.");
+    expect(hint).not.toContain("[Assistant]: Booked for 3pm.");
   });
 });

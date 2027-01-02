@@ -364,3 +364,101 @@ export async function prepareAudioForTranscription(params: {
   }
   return { kind: "original", durationMs: analysis.durationMs };
 }
+
+/**
+ * Split 16 kHz mono PCM16 dictation audio at every earliest pause >= 500 ms (midpoint in [2.5 s, 20 s])
+ * when speech is >= 12 dB above room floor and pause and the rest is silent or spans >= 1 s of speech;
+ * past 20 s without a pause, split at the lowest-energy 350 ms window in [12 s, 20 s].
+ */
+export function splitDictationPcm16(pcm16: Buffer): { parts: Buffer[]; rest: Buffer } {
+  const spf = 320;
+  const bpf = 640;
+  const n = Math.floor(pcm16.byteLength / bpf);
+  if (n <= 0) {
+    return { parts: [], rest: pcm16 };
+  }
+  const rms = new Float64Array(n);
+  for (let f = 0; f < n; f += 1) {
+    let sum = 0;
+    for (let i = 0; i < spf; i += 1) {
+      sum += (pcm16.readInt16LE(f * bpf + i * 2) / 32_768) ** 2;
+    }
+    rms[f] = Math.sqrt(sum / spf);
+  }
+  const restReady = (from: number, thr: number) => {
+    const voiced: number[] = [];
+    for (let f = from; f < n; f += 1) {
+      if ((rms[f] ?? 0) >= thr) {
+        voiced.push(f);
+      }
+    }
+    return voiced.length < AUDIO_SILENCE_MIN_VOICED_FRAMES || voiced[voiced.length - 1] - voiced[0] + 1 >= 50;
+  };
+  const parts: Buffer[] = [];
+  let offset = 0;
+  while (offset < n) {
+    const rem = n - offset;
+    const slice = rms.subarray(offset);
+    const sorted = slice.toSorted();
+    const rawFloor = sorted[Math.min(rem - 1, Math.min(Math.floor(rem * 0.1), 10))] ?? 0;
+    const speech = sorted[Math.floor(rem * 0.75)] ?? 0;
+    const thr = Math.max(
+      AUDIO_SILENCE_MIN_SPEECH_RMS,
+      Math.min(rawFloor, AUDIO_SILENCE_MAX_NOISE_FLOOR) * AUDIO_SILENCE_NOISE_MULTIPLIER + AUDIO_SILENCE_NOISE_MARGIN,
+    );
+    let cut = -1;
+    if (rawFloor <= AUDIO_SILENCE_MAX_NOISE_FLOOR && speech >= Math.max(rawFloor, 0.0005) * 4) {
+      let seen = false;
+      let sRun = 0;
+      let rStart = -1;
+      let rSum = 0;
+      const check = (end: number) => {
+        const len = end - rStart;
+        const mid = Math.round((rStart + end) / 2);
+        const ok = len >= 25 && rSum / len <= speech / 4 && mid >= 125 && mid <= 1_000;
+        return ok && restReady(offset + mid, thr) ? mid : -1;
+      };
+      for (let f = 0; f < rem && cut < 0; f += 1) {
+        const v = slice[f] ?? 0;
+        if (v >= thr) {
+          if (rStart >= 0 && seen) {
+            cut = check(f);
+          }
+          rStart = -1;
+          rSum = 0;
+          if ((sRun += 1) >= AUDIO_SILENCE_MIN_CONSECUTIVE_FRAMES) {
+            seen = true;
+          }
+        } else if (seen) {
+          sRun = 0;
+          rStart = rStart < 0 ? f : rStart;
+          rSum += v;
+        } else {
+          sRun = 0;
+        }
+      }
+      if (cut < 0 && rStart >= 0 && seen) {
+        cut = check(rem);
+      }
+    }
+    if (cut < 0 && rem >= 1_000) {
+      const end = Math.min(rem, 1_000);
+      let best = Math.min(Math.max(0, end - 18), 600);
+      let bestE = Infinity;
+      for (let f = best; f + 18 <= end; f += 1) {
+        const e = slice.subarray(f, f + 18).reduce((s, v) => s + v * v, 0);
+        if (e < bestE) {
+          bestE = e;
+          best = f;
+        }
+      }
+      cut = best + 9;
+    }
+    if (cut <= 0) {
+      break;
+    }
+    parts.push(pcm16.subarray(offset * bpf, (offset + cut) * bpf));
+    offset += cut;
+  }
+  return { parts, rest: pcm16.subarray(offset * bpf) };
+}

@@ -2,6 +2,7 @@ import { jobCallbackTurnOrigin } from "../../agents/turn-origin.js";
 import type { Job } from "../../orchestration/types.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { resolveJobOperatorSession } from "../model/operator-address.js";
+import { readJobOwnerAuthorityWithheldIfStoreOpen } from "../store/job-owner-authority.js";
 
 export type SessionInputDeliver = (params: {
   sessionKey: string;
@@ -19,6 +20,7 @@ export type SessionInputDeliver = (params: {
     text: string;
     severity: "info";
     origin?: MessageOrigin;
+    ownerAuthorityWithheld?: true;
     data: Record<string, unknown>;
   };
 }) => Promise<{
@@ -109,6 +111,17 @@ function lifecycleKey(prefix: string, job: Job): string {
   return jobCallbackIdempotencyKey(prefix, job.id, job.orchestrator?.notifyGeneration ?? 0);
 }
 
+function jobOwnerAuthorityWithheld(job: Job): boolean {
+  if (job.ownerAuthorityWithheld === true) {
+    return true;
+  }
+  try {
+    return readJobOwnerAuthorityWithheldIfStoreOpen(job.id);
+  } catch {
+    return true;
+  }
+}
+
 export function buildJobCompletionTurn(job: Job, summary: string) {
   const operatorSession = resolveJobOperatorSession(job);
   if (!operatorSession) {
@@ -116,6 +129,7 @@ export function buildJobCompletionTurn(job: Job, summary: string) {
   }
   const jobPath = `/jobs/${job.id}`;
   const origin = jobCallbackTurnOrigin(job.id, operatorSession);
+  const ownerAuthorityWithheld = jobOwnerAuthorityWithheld(job);
   return {
     sessionKey: operatorSession,
     idempotencyKey: lifecycleKey("job-completion", job),
@@ -124,6 +138,7 @@ export function buildJobCompletionTurn(job: Job, summary: string) {
       type: "job-completion" as const,
       severity: "info" as const,
       ...(origin ? { origin } : {}),
+      ...(ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
       text:
         `The delegated job "${job.title}" has finished.\n\n` +
         `Job: ${jobPath}\n` +
@@ -137,6 +152,7 @@ export function buildJobCompletionTurn(job: Job, summary: string) {
         jobTitle: job.title,
         jobPath,
         summary,
+        ...(ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
       },
     },
   };
@@ -201,6 +217,7 @@ export function buildJobCancellationTurn(job: Job, reason: string) {
   }
   const jobPath = `/jobs/${job.id}`;
   const origin = jobCallbackTurnOrigin(job.id, operatorSession);
+  const ownerAuthorityWithheld = jobOwnerAuthorityWithheld(job);
   return {
     sessionKey: operatorSession,
     idempotencyKey: lifecycleKey("job-cancelled", job),
@@ -209,6 +226,7 @@ export function buildJobCancellationTurn(job: Job, reason: string) {
       type: "job-cancelled" as const,
       severity: "info" as const,
       ...(origin ? { origin } : {}),
+      ...(ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
       text:
         `The delegated job "${job.title}" was cancelled.\n\n` +
         `Job: ${jobPath}\n` +
@@ -222,6 +240,7 @@ export function buildJobCancellationTurn(job: Job, reason: string) {
         jobTitle: job.title,
         jobPath,
         reason,
+        ...(ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
       },
     },
   };

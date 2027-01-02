@@ -10,6 +10,7 @@ import {
   VaultBrokerControlClient,
 } from "./broker-control.js";
 import type { VaultUseBinding, VaultUseSession } from "./types.js";
+import { VaultUseSessionError } from "./use-sessions.js";
 
 /**
  * ── The pin ───────────────────────────────────────────────────────────────────
@@ -290,7 +291,15 @@ describe("player-one-vault broker registration over the socket", () => {
 
   const MAGIC = Buffer.from("EVLT", "ascii");
   const HEADER_BYTES = 20;
-  const KIND = { controlHello: 0x01, registerSession: 0x02, capability: 0x20, ack: 0x3e, error: 0x3f } as const;
+  const KIND = {
+    controlHello: 0x01,
+    registerSession: 0x02,
+    authorizeRequest: 0x04,
+    authorizeResult: 0x05,
+    capability: 0x20,
+    ack: 0x3e,
+    error: 0x3f,
+  } as const;
 
   function encode(kind: number, streamId: bigint, value: unknown): Buffer {
     const payload = Buffer.from(JSON.stringify(value), "utf8");
@@ -325,11 +334,15 @@ describe("player-one-vault broker registration over the socket", () => {
 
   async function connectedClient(options: {
     onRegister: (payload: unknown, reply: (frame: Buffer) => void, streamId: bigint) => void;
+    onAuthorizeResult?: (payload: unknown, streamId: bigint) => void;
+    onServerSocket?: (socket: Socket) => void;
+    service?: unknown;
     logger?: { info?: (m: string) => void; warn?: (m: string) => void; error?: (m: string) => void };
   }): Promise<VaultBrokerControlClient> {
     let serverSocket: Socket | undefined;
     const server = net.createServer((socket) => {
       serverSocket = socket;
+      options.onServerSocket?.(socket);
       socket.on("error", () => undefined);
       socket.on(
         "data",
@@ -340,6 +353,10 @@ describe("player-one-vault broker registration over the socket", () => {
           }
           if (kind === KIND.registerSession) {
             options.onRegister(JSON.parse(payload.toString("utf8")), (frame) => socket.write(frame), streamId);
+            return;
+          }
+          if (kind === KIND.authorizeResult) {
+            options.onAuthorizeResult?.(JSON.parse(payload.toString("utf8")), streamId);
           }
         }),
       );
@@ -355,7 +372,7 @@ describe("player-one-vault broker registration over the socket", () => {
     const port = (server.address() as AddressInfo).port;
     const client = new VaultBrokerControlClient({
       platform: "linux",
-      service: {} as never,
+      service: (options.service ?? {}) as never,
       logger: options.logger,
       connect: () => net.createConnection({ host: "127.0.0.1", port }),
     });
@@ -409,5 +426,70 @@ describe("player-one-vault broker registration over the socket", () => {
     expect(error).toHaveBeenCalledWith(
       "[vault] player-one-vault broker refused the registerSession frame (registration_invalid: the vault use session registration is invalid)",
     );
+  });
+
+  it("reports session_expired on the wire when authorization fails from expiry, and authorization_denied otherwise", async () => {
+    const encodeRaw = (kind: number, streamId: bigint, payload: Buffer): Buffer => {
+      const result = Buffer.alloc(HEADER_BYTES + payload.byteLength);
+      MAGIC.copy(result);
+      result[4] = 1;
+      result[5] = kind;
+      result.writeBigUInt64BE(streamId, 8);
+      result.writeUInt32BE(payload.byteLength, 16);
+      payload.copy(result, HEADER_BYTES);
+      return result;
+    };
+
+    const authorizeUseSession = vi
+      .fn()
+      .mockRejectedValueOnce(new VaultUseSessionError("session_expired", "Vault use session has expired"))
+      .mockRejectedValueOnce(new VaultUseSessionError("session_released", "Vault use session is invalid or released"));
+
+    let serverSocket: Socket | undefined;
+    const results: Array<Record<string, unknown>> = [];
+    let notifyResult: (() => void) | undefined;
+    const nextResult = () =>
+      new Promise<Record<string, unknown>>((resolve) => {
+        notifyResult = () => resolve(results.at(-1)!);
+      });
+
+    const client = await connectedClient({
+      service: { authorizeUseSession },
+      onServerSocket: (socket) => {
+        serverSocket = socket;
+      },
+      onRegister: (_payload, reply, streamId) => {
+        reply(encode(KIND.ack, streamId, { ok: true }));
+      },
+      onAuthorizeResult: (payload) => {
+        results.push(payload as Record<string, unknown>);
+        notifyResult?.();
+      },
+    });
+    await client.register(opened, context);
+
+    const request = {
+      sessionId: session.id,
+      bindingId: session.bindingId,
+      itemId: session.itemId,
+      itemVersion: session.itemVersion,
+      policyEpoch: session.policyEpoch,
+      bindingRevision: session.bindingRevision,
+      principalId: session.principalId,
+      runtimeIdentity: session.runtimeIdentity,
+      projectId: session.projectId,
+      consumer: session.consumer,
+      purpose: session.purpose,
+    };
+
+    const first = nextResult();
+    serverSocket!.write(encode(KIND.authorizeRequest, 100n, request));
+    serverSocket!.write(encodeRaw(KIND.capability, 100n, Buffer.from(opened.capability, "utf8")));
+    expect(await first).toMatchObject({ allowed: false, denialCode: "session_expired" });
+
+    const second = nextResult();
+    serverSocket!.write(encode(KIND.authorizeRequest, 101n, request));
+    serverSocket!.write(encodeRaw(KIND.capability, 101n, Buffer.from(opened.capability, "utf8")));
+    expect(await second).toMatchObject({ allowed: false, denialCode: "authorization_denied" });
   });
 });

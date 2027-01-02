@@ -901,7 +901,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
         "system.resources.posture",
         "instance.overview.changed",
         "platform.upgrade.changed",
-        "update.available",
+        "updates.status.changed",
         "cooldowns.changed",
         "teams.changed",
       ] as const;

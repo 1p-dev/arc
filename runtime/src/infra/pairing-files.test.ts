@@ -8,6 +8,7 @@ import { writeTextFileAtomicSync } from "./json-file.js";
 import { writeTextAtomic } from "./json-files.js";
 import {
   pruneExpiredPending,
+  readJsonFileStrict,
   removeOldPairingCopies,
   removeOldStateCopies,
   resolvePairingPaths,
@@ -367,5 +368,85 @@ describe("old temporary copies of state files", () => {
     await expect(fs.lstat(liveNode)).resolves.toBeDefined();
     await expect(fs.lstat(customConfig)).resolves.toBeDefined();
     await expect(fs.lstat(`${customConfig}.bak`)).resolves.toBeDefined();
+  });
+});
+
+describe("readJsonFileStrict", () => {
+  let baseDir: string;
+
+  beforeEach(async () => {
+    baseDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-strict-read-"));
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await fs.rm(baseDir, { recursive: true, force: true });
+  });
+
+  function makeErrno(code: string, filePath: string): NodeJS.ErrnoException {
+    const err = new Error(`${code}: ${filePath}`) as NodeJS.ErrnoException;
+    err.code = code;
+    err.path = filePath;
+    return err;
+  }
+
+  it("returns null for a missing file and for invalid JSON", async () => {
+    expect(await readJsonFileStrict(path.join(baseDir, "missing.json"))).toBeNull();
+
+    const invalidPath = path.join(baseDir, "invalid.json");
+    await fs.writeFile(invalidPath, "{not-valid-json", "utf8");
+    expect(await readJsonFileStrict(invalidPath)).toBeNull();
+  });
+
+  it.each(["EMFILE", "EACCES"] as const)("retries once and succeeds on a transient %s read error", async (code) => {
+    const targetPath = path.join(baseDir, "state.json");
+    await fs.writeFile(targetPath, JSON.stringify({ ok: true }), "utf8");
+
+    const originalReadFile = fs.readFile.bind(fs);
+    let attempts = 0;
+    const readSpy = vi.spyOn(fs, "readFile").mockImplementation(((
+      filePath: Parameters<typeof fs.readFile>[0],
+      options?: Parameters<typeof fs.readFile>[1],
+    ) => {
+      if (typeof filePath === "string" && filePath === targetPath) {
+        attempts += 1;
+        if (attempts === 1) {
+          return Promise.reject(makeErrno(code, targetPath));
+        }
+      }
+      return originalReadFile(filePath, options);
+    }) as typeof fs.readFile);
+
+    try {
+      await expect(readJsonFileStrict<{ ok: boolean }>(targetPath)).resolves.toEqual({ ok: true });
+      expect(attempts).toBe(2);
+    } finally {
+      readSpy.mockRestore();
+    }
+  });
+
+  it.each(["EMFILE", "EACCES"] as const)("throws after one retry on a lasting %s read error", async (code) => {
+    const targetPath = path.join(baseDir, "state.json");
+    await fs.writeFile(targetPath, JSON.stringify({ ok: true }), "utf8");
+
+    const originalReadFile = fs.readFile.bind(fs);
+    let attempts = 0;
+    const readSpy = vi.spyOn(fs, "readFile").mockImplementation(((
+      filePath: Parameters<typeof fs.readFile>[0],
+      options?: Parameters<typeof fs.readFile>[1],
+    ) => {
+      if (typeof filePath === "string" && filePath === targetPath) {
+        attempts += 1;
+        return Promise.reject(makeErrno(code, targetPath));
+      }
+      return originalReadFile(filePath, options);
+    }) as typeof fs.readFile);
+
+    try {
+      await expect(readJsonFileStrict(targetPath)).rejects.toMatchObject({ code });
+      expect(attempts).toBe(2);
+    } finally {
+      readSpy.mockRestore();
+    }
   });
 });

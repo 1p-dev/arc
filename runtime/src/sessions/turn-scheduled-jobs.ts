@@ -131,6 +131,17 @@ export function normalizeScheduledJobMakerStamp(value: unknown): ScheduledJobMak
 const sameStamp = (a: ScheduledJobMakerStamp, b: ScheduledJobMakerStamp) =>
   a.writtenBy === b.writtenBy && a.makerSessionKey === b.makerSessionKey && a.timer === b.timer;
 
+/** Pure. Whether two optional maker stamps are both absent or carry the exact same fields. */
+export function sameScheduledJobMakerStamp(
+  a: ScheduledJobMakerStamp | undefined,
+  b: ScheduledJobMakerStamp | undefined,
+): boolean {
+  if (a === undefined || b === undefined) {
+    return a === b;
+  }
+  return sameStamp(a, b);
+}
+
 /** Each id's stamp, where every map that stamps it agrees; stamps that disagree leave the id unstamped. */
 function agreedStamps(maps: ReadonlyArray<unknown>): Map<string, ScheduledJobMakerStamp | "disagree"> {
   const stamps = new Map<string, ScheduledJobMakerStamp | "disagree">();

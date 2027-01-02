@@ -49,7 +49,7 @@ const gateway = vi.hoisted(() => ({
   on: vi.fn(() => () => {}),
 }));
 
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway, useFeatures: () => null }));
 vi.mock("@/contexts/SessionContext", () => ({
   parseAgentIdFromKey: (key: string) => key.split(":")[1] ?? null,
   useSession: () => ({ setChatActive: vi.fn() }),

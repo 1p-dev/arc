@@ -90,6 +90,8 @@ export type SessionRowPoolFields = {
   importedAt?: number;
   /** When this build wrote the inherited pool; such a row is never dated as older. */
   poolInheritedAt?: number;
+  /** False when the parent's explicit pool isn't passed on to the chats it starts. */
+  poolCoversChildren?: boolean;
   /** A coding-harness session's runtime meta; such a row reads its stored mark only. */
   acp?: unknown;
   /** Where the session runs; a harness target reads its stored mark only. */

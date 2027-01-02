@@ -138,6 +138,11 @@ export const SessionsSendParamsSchema = Type.Object(
 export const SessionsMessagesSubscribeParamsSchema = Type.Object(
   {
     key: NonEmptyString,
+    /**
+     * The caller is a window that shows one item of the chat, a card or a to-do list, and not the chat. It gets the
+     * chat's messages like any subscriber and does not count as someone looking at the chat, so a reply still alerts.
+     */
+    itemWindow: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

@@ -3,8 +3,7 @@ import * as fs from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as nodePath from "node:path";
 import { AVATAR_NOSNIFF_HEADERS, AVATAR_OPEN_FLAGS, AVATAR_SVG_SECURITY_HEADERS } from "../agents/avatar-cache.js";
-import { PROJECT_PICTURE_MAX_EDGE } from "../agents/avatar-sizes.js";
-import { encodeAvatarWebp } from "../branding/transcode.js";
+import { checkAndEncodePictureImage, PictureImageError, type PictureImageReader } from "../agents/picture-image.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getProject, updateProject, type Project, type ProjectAvatar } from "./store.js";
 
@@ -136,38 +135,12 @@ async function writeAtomic(file: string, data: Buffer | string): Promise<void> {
   await fs.rename(temporary, file);
 }
 
-function isWebp(buffer: Buffer): boolean {
-  return buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP";
-}
-
 function avatarRevision(): string {
   return `${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
 }
 
-function validateAvatarImage(buffer: Buffer): void {
-  if (buffer.length === 0 || !isWebp(buffer)) {
-    throw new Error("invalid_project_avatar_image");
-  }
-  if (buffer.length > PROJECT_AVATAR_MAX_BYTES) {
-    throw new Error("project_avatar_too_large");
-  }
-}
-
-/**
- * A project picture as it is kept: the bytes checked to be a WebP within the
- * cap, then decoded and written again at no more than `PROJECT_PICTURE_MAX_EDGE`,
- * turned upright. What was sent is never stored as sent: a trailing payload, a
- * picture that claims a huge canvas, and a photo's EXIF and GPS tags do not
- * survive the re-encode, and bytes that do not decode are refused. The route
- * answers without sign-in, so what it serves is a picture this runtime made.
- */
-async function encodeProjectAvatar(buffer: Buffer): Promise<Buffer> {
-  validateAvatarImage(buffer);
-  try {
-    return await encodeAvatarWebp(buffer, PROJECT_PICTURE_MAX_EDGE);
-  } catch {
-    throw new Error("invalid_project_avatar_image");
-  }
+function isWebp(buffer: Buffer): boolean {
+  return buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP";
 }
 
 async function readSafeRegularFile(file: string, maxBytes: number): Promise<Buffer | null> {
@@ -212,13 +185,16 @@ export async function removeProjectAvatarImage(projectId: string): Promise<void>
   await fs.rm(projectAvatarImagePath(projectId), { force: true });
 }
 
-export async function installProjectAvatarImage(projectIdValue: string, data: Buffer): Promise<Project> {
+export async function installProjectAvatarImage(
+  projectIdValue: string,
+  data: Buffer | PictureImageReader,
+): Promise<Project> {
   const projectId = validateProjectId(projectIdValue);
   const existing = getProject(projectId);
   if (!existing) {
     throw new Error("project_not_found");
   }
-  const encoded = await encodeProjectAvatar(data);
+  const encoded = await checkAndEncodePictureImage(typeof data === "function" ? data : async () => data);
   const file = projectAvatarImagePath(projectId);
   const previous = await readFileOrNull(file);
   await writeAtomic(file, encoded);
@@ -374,7 +350,13 @@ export async function installImportedProjectAvatar(
   sourceFile: string,
   targetProjectId: string,
 ): Promise<() => Promise<void>> {
-  const encoded = await encodeProjectAvatar(await fs.readFile(sourceFile));
+  const encoded = await checkAndEncodePictureImage(async (maxBytes) => {
+    const stat = await fs.stat(sourceFile);
+    if (stat.size > maxBytes) {
+      return null;
+    }
+    return fs.readFile(sourceFile);
+  });
   const destination = projectAvatarImagePath(targetProjectId);
   const previous = await readFileOrNull(destination);
   await writeAtomic(destination, encoded);
@@ -403,18 +385,18 @@ function sendAsset(
   res.end(method === "HEAD" ? undefined : asset.data);
 }
 
-async function readAvatarBody(req: IncomingMessage): Promise<Buffer> {
+async function readAvatarBody(req: IncomingMessage, maxBytes: number): Promise<Buffer | null> {
   const declaredLength = Number(req.headers["content-length"] ?? 0);
-  if (Number.isFinite(declaredLength) && declaredLength > PROJECT_AVATAR_MAX_BYTES) {
-    throw new Error("project_avatar_too_large");
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    return null;
   }
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buffer.length;
-    if (total > PROJECT_AVATAR_MAX_BYTES) {
-      throw new Error("project_avatar_too_large");
+    if (total > maxBytes) {
+      return null;
     }
     chunks.push(buffer);
   }
@@ -454,12 +436,9 @@ export async function handleProjectAvatarHttpRequest(
     }
     try {
       if (req.method === "PUT") {
-        const contentType = (req.headers["content-type"] ?? "").split(";", 1)[0]?.trim();
-        if (contentType !== "image/webp") {
-          sendJson(res, 415, { error: "project_avatar_must_be_webp" });
-          return true;
-        }
-        const project = await installProjectAvatarImage(projectId, await readAvatarBody(req));
+        // Never trust the Content-Type header: `checkAndEncodePictureImage`
+        // judges the upload from its bytes and re-encodes to WebP.
+        const project = await installProjectAvatarImage(projectId, (maxBytes) => readAvatarBody(req, maxBytes));
         sendJson(res, 200, { project });
         return true;
       }
@@ -476,7 +455,14 @@ export async function handleProjectAvatarHttpRequest(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       api.logger.warn(`[project-avatar] request failed: ${message}`);
-      sendJson(res, message === "project_avatar_too_large" ? 413 : 400, { error: message });
+      if (error instanceof PictureImageError) {
+        const status = error.code === "too_large" ? 413 : error.code === "busy" ? 429 : 400;
+        sendJson(res, status, { error: error.message });
+      } else if (message === "project_not_found") {
+        sendJson(res, 404, { error: "That project could not be found." });
+      } else {
+        sendJson(res, 400, { error: "The project image could not be saved." });
+      }
     }
     return true;
   }

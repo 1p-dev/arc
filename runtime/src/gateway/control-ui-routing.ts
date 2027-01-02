@@ -124,6 +124,8 @@ export const KNOWN_UI_ROUTE_PREFIXES = [
   "/dashboard",
   "/debug",
   "/inbox",
+  // A card or a to-do list of a chat in a window of its own (/items/window/...).
+  "/items",
   "/jobs",
   "/login",
   "/manage",

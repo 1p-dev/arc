@@ -32,8 +32,11 @@ import { ChatCooldownWaitProvider } from "@/components/chat/WaitingForResetNotic
 import { convertToThreadMessages } from "@/lib/message-converter";
 import {
   SendPreAcceptError,
+  type ComposerQueueWaitReason,
   type QueuePauseReason,
 } from "@/lib/server-composer-queue";
+import { WAITING_FOR_OTHER_CHAT } from "@/lib/queue-wait-words";
+import { ReplyWaitingLabelContext } from "@/components/assistant-ui/thread/reply-waiting-label";
 import { INITIAL_WINDOW, WINDOW_STEP, sliceTailWindow } from "@/lib/message-window";
 import { withoutModelOnlyRows } from "@/lib/model-only-rows";
 import { usePageToDrawnRow } from "@/components/assistant-ui/usePageToDrawnRow";
@@ -319,6 +322,8 @@ export interface ChatComposerCtx {
   isQueuePaused: boolean;
   /** Why the server paused the queue: `"user"` (Stop / Pause) or `"error"`. */
   queuePauseReason: QueuePauseReason | null;
+  /** Present while this chat waits on a command-line backend (`other_chat` or `after_reply`). */
+  cliWaitReason?: ComposerQueueWaitReason | null;
   /** True while the WebSocket is disconnected; header shows Reconnecting. */
   isQueueReconnecting: boolean;
   removeQueuedMessage: (id: string) => void;
@@ -348,6 +353,10 @@ export interface ChatComposerCtx {
     displayText?: string,
     options?: SendMessageOptions,
   ) => Promise<SendOutcome>;
+  /** The chat is only read here: `sendMessage` answers "refused", and nothing in the chat says so. */
+  readOnly?: boolean;
+  /** Whether the chat this was read in is still the one open here, for a send that had to wait. */
+  chatIsOpen?: () => boolean;
 }
 
 const DEFAULT_CHAT_COMPOSER_CTX: ChatComposerCtx = {
@@ -358,6 +367,7 @@ const DEFAULT_CHAT_COMPOSER_CTX: ChatComposerCtx = {
   queuedCount: 0,
   isQueuePaused: false,
   queuePauseReason: null,
+  cliWaitReason: null,
   isQueueReconnecting: false,
   removeQueuedMessage: () => {},
   updateQueuedMessage: async () => false,
@@ -441,6 +451,10 @@ export interface AutoSendMessageConfig {
   onlyWhenEmpty?: boolean;
   /** Start-time settings for the new session, such as the skills it starts with (lib/startChat.ts). */
   sessionOverrides?: Record<string, unknown>;
+  /** Called once the first send is accepted by the runtime (not refused and not rejected pre-accept). */
+  onAccepted?: (sessionKey: string) => void;
+  /** Called if the first send is refused or rejects pre-accept. */
+  onRefused?: () => void;
 }
 
 export interface ChatUploadProgressState {
@@ -611,6 +625,7 @@ export function ChatRuntimeContextStack({
   presenceSurface,
   remoteAgent,
   remoteReplyWaitingFor,
+  replyWaitingLabel = null,
   cooldownWait = null,
   replyStuck,
   isRunning,
@@ -635,6 +650,7 @@ export function ChatRuntimeContextStack({
   presenceSurface: PresenceSurface | null;
   remoteAgent: boolean;
   remoteReplyWaitingFor: string | null;
+  replyWaitingLabel?: string | null;
   cooldownWait?: CooldownWaitInfo | null;
   replyStuck: ReplyStuck;
   isRunning: boolean;
@@ -664,6 +680,7 @@ export function ChatRuntimeContextStack({
       <ChatPresenceSurfaceContext.Provider value={presenceSurface ?? "webchat"}>
       <ChatAgentIsRemoteContext.Provider value={remoteAgent}>
       <ChatRemoteReplyWaitingContext.Provider value={remoteReplyWaitingFor}>
+      <ReplyWaitingLabelContext.Provider value={replyWaitingLabel}>
       <ChatCooldownWaitProvider value={readOnly || isRunning ? null : cooldownWait}>
       <ChatReplyStuckContext.Provider value={isRunning ? replyStuck : false}>
       <HostedChatContext.Provider value={hostedChatView}>
@@ -683,6 +700,7 @@ export function ChatRuntimeContextStack({
       </HostedChatContext.Provider>
       </ChatReplyStuckContext.Provider>
       </ChatCooldownWaitProvider>
+      </ReplyWaitingLabelContext.Provider>
       </ChatRemoteReplyWaitingContext.Provider>
       </ChatAgentIsRemoteContext.Provider>
       </ChatPresenceSurfaceContext.Provider>
@@ -728,6 +746,8 @@ export type AgentRuntimeProviderProps = {
    *  Defaults to "webchat"; the site-assist panel passes "site-assist";
    *  pass null to opt out. */
   presenceSurface?: PresenceSurface | null;
+  /** The page is a window with one item of the chat and not the chat: it does not count as reading it (`useChatSync`). */
+  itemWindow?: boolean;
   /**
    * Entry mode: the Inbox entry this runtime answers. Its messages are the entry's own thread, and every send (typed,
    * dictated, attached, a voice note, a card press) goes only through `operator.replyToRequest` with its requestId.
@@ -778,6 +798,7 @@ function ChatSessionRuntime({
   onRunComplete,
   onChatStarted,
   presenceSurface = "webchat",
+  itemWindow = false,
   children,
 }: AgentRuntimeProviderProps) {
   const { setChatActive } = useSession();
@@ -1071,6 +1092,7 @@ function ChatSessionRuntime({
     seededFromRevisitCache,
     isQueuePaused,
     queuePauseReason,
+    cliWaitReason = null,
     isQueueReconnecting = false,
     modelOverride,
     modelInitiatedBy,
@@ -1113,6 +1135,7 @@ function ChatSessionRuntime({
     uploadAgentId: uploadAgentId || undefined,
     remoteAgent,
     hostedChat,
+    itemWindow,
     transformAssistantText,
     stripAssistantText,
     onToolComplete,
@@ -1223,11 +1246,13 @@ function ChatSessionRuntime({
     displayText,
     options,
   ) => {
-    if (readOnly) return;
+    if (readOnly) return "refused";
     // In a task of its own, so the emptied composer never paints before the message (see afterSendFlush).
     afterSendFlush(() => setStoppedChat(null));
     return await sendMessage(text, extraSystemPrompt, attachments, displayText, options);
   }, [readOnly, sendMessage]);
+
+  const chatIsOpen = useCallback(() => !leftRef.current && latestStartRef.current.effectiveKey === effectiveKey, [effectiveKey]);
 
   useEffect(() => {
     chatSessionSettingsQueueRef.current = readOnly ? null : enqueueSessionSettingsChange;
@@ -1273,7 +1298,7 @@ function ChatSessionRuntime({
       void submitMessage(autoSendMessage);
       return;
     }
-    void submitMessage(
+    const sendPromise = submitMessage(
       autoSendMessage.text,
       autoSendMessage.extraSystemPrompt,
       undefined,
@@ -1281,6 +1306,19 @@ function ChatSessionRuntime({
       {
         suppressPreview: autoSendMessage.suppressPreview,
         ...(autoSendMessage.sessionOverrides ? { sessionOverrides: autoSendMessage.sessionOverrides } : {}),
+      },
+    );
+    const { onAccepted, onRefused } = autoSendMessage;
+    if (!onAccepted && !onRefused) return;
+    const startKey = latestStartRef.current.effectiveKey;
+    void sendPromise.then(
+      (outcome) => {
+        const acceptedKey = latestStartRef.current.effectiveKey || startKey;
+        if (outcome !== "refused" && acceptedKey) onAccepted?.(acceptedKey);
+        else onRefused?.();
+      },
+      () => {
+        onRefused?.();
       },
     );
   }, [autoSendMessage, readOnly, submitMessage]);
@@ -2145,6 +2183,7 @@ function ChatSessionRuntime({
     queuedCount,
     isQueuePaused,
     queuePauseReason,
+    cliWaitReason,
     isQueueReconnecting,
     removeQueuedMessage: readOnly ? ignoreChatMutation : removeQueuedMessage,
     updateQueuedMessage: readOnly ? ignoreAsyncChatMutation : updateQueuedMessage,
@@ -2159,6 +2198,8 @@ function ChatSessionRuntime({
     runOnBlocked: Boolean(readOnly || remoteAgent || hostedChat),
     isDraft: !sessionKey && startedNewKey === null,
     sendMessage: submitMessage,
+    readOnly,
+    chatIsOpen,
   }), [
     effectiveKey,
     draftId,
@@ -2167,6 +2208,7 @@ function ChatSessionRuntime({
     queuedCount,
     isQueuePaused,
     queuePauseReason,
+    cliWaitReason,
     isQueueReconnecting,
     removeQueuedMessage,
     updateQueuedMessage,
@@ -2181,6 +2223,7 @@ function ChatSessionRuntime({
     remoteAgent,
     hostedChat,
     submitMessage,
+    chatIsOpen,
     readOnly,
     sessionKey,
     startedNewKey,
@@ -2219,6 +2262,7 @@ function ChatSessionRuntime({
       presenceSurface={presenceSurface}
       remoteAgent={remoteAgent}
       remoteReplyWaitingFor={remoteReplyWaitingFor}
+      replyWaitingLabel={cliWaitReason === "other_chat" ? WAITING_FOR_OTHER_CHAT.label : null}
       cooldownWait={readOnly || isRunning ? null : cooldownWait}
       replyStuck={replyStuck}
       isRunning={isRunning}

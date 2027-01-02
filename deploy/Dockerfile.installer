@@ -1,0 +1,11 @@
+# Minimal Linux helper image for Arc's self-host deploy scripts on Windows (amd64/arm64).
+# Build: docker build -f deploy/Dockerfile.installer deploy
+FROM docker:28.5-cli@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d
+RUN apk add --no-cache \
+    bash ca-certificates coreutils curl findutils grep gzip jq openssl tar
+ENV DOCKER_TLS_CERTDIR="" \
+    TAR_OPTIONS="--no-same-owner"
+COPY install.sh /opt/arc/install.sh
+RUN chmod 755 /opt/arc/install.sh
+WORKDIR /arc
+ENTRYPOINT []

@@ -1,5 +1,11 @@
 import { readBracedQuote, saysCredential } from "../logging/braced-credential.js";
-import { isCredentialReference, isPlainKeyFieldValue, readListKeyExpression } from "../logging/plain-key-value.js";
+import {
+  isCredentialReference,
+  isNoPasswordFlagValue,
+  isPlainKeyFieldValue,
+  isPrintfPlaceholderValue,
+  readListKeyExpression,
+} from "../logging/plain-key-value.js";
 import { isCredentialEnvironmentKey, isCredentialShapedEnvironmentKey } from "../vault/platform-credential-env.js";
 
 /**
@@ -129,6 +135,9 @@ const BRACED_GROUPS = /^\{[A-Za-z0-9]+-/u;
 const VAULT_REF_VALUE =
   /^vault:(?:\{[^{}\r\n]{1,200}\}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[A-Za-z0-9._:/-]{1,200})$/iu;
 const SHELL_VAR_EXPANSION_VALUE = /^\$(?:\{[^}\r\n]+\}$|\(|env:[A-Za-z_][A-Za-z0-9_]*$|[A-Z][A-Z0-9]*_[A-Z0-9_]+$)/u;
+const GITHUB_EXPR_REF_VALUE =
+  /^\$\{\{[ \t]{0,8}(?:secrets|env|vars|github|inputs|steps)(?:\.[A-Za-z_][A-Za-z0-9_-]{0,63}){1,6}[ \t]{0,8}\}\}$/u;
+const PARTIAL_GITHUB_EXPR_REF = /^\$\{\{[ \t]{0,8}[A-Za-z0-9_.-]{0,110}[ \t]{0,8}\}{0,2}$/u;
 /** A script's own variable (`$bad_key`) or argument (`$1`). Single quotes make either one literal text. */
 const SCRIPT_VARIABLE_VALUE = /^\$(?:[0-9@*#]|\{[0-9]\}|([a-z][a-z0-9_]*))$/u;
 const ANGLE_PLACEHOLDER_VALUE = /^<[A-Za-z][A-Za-z0-9_ .:-]{0,63}>$/u;
@@ -662,6 +671,19 @@ function isStrictUiProseSentence(value: string): boolean {
   return grammarCount >= 2 && contentCount >= 3;
 }
 
+function isPassCheckSentence(value: string, partial = false): boolean {
+  const words = (partial ? value.trimEnd() : value).split(" ");
+  if (!value || value.length > MAX_DEFERRED_REF_TAIL || (!partial && words.length < 3)) {
+    return false;
+  }
+  const clean = words.map((raw, i) => raw.replace(i === words.length - 1 ? /[.,]$/u : /,$/u, ""));
+  if (clean.some((w, i) => !(i ? /^[a-z]{1,12}$/u : /^(?:A|[A-Z]?[a-z]{1,12})$/u).test(w) || CONSONANT_RUN.test(w))) {
+    return false;
+  }
+  const grammar = clean.filter((w) => UI_PROSE_GRAMMAR_WORDS.has(w.toLowerCase())).length;
+  return partial || (grammar >= 1 && clean.length - grammar >= 2);
+}
+
 /** Pure-alpha JSX prop expression for non-credential camelCase props (`tokenForms={...}`). */
 function isStrictPureAlphaJsxExpr(body: string): boolean {
   if (!body || body.length > MAX_BRACE_EXPR_LENGTH || !/^[A-Za-z_ .(),=>?:]+$/u.test(body)) {
@@ -861,7 +883,13 @@ function isRedactedMarkerOrCompleteRef(value: string): boolean {
   ) {
     return true;
   }
-  return VAULT_REF_VALUE.test(value) || SHELL_VAR_EXPANSION_VALUE.test(value) || ANGLE_PLACEHOLDER_VALUE.test(value);
+  return (
+    VAULT_REF_VALUE.test(value) ||
+    SHELL_VAR_EXPANSION_VALUE.test(value) ||
+    GITHUB_EXPR_REF_VALUE.test(value) ||
+    ANGLE_PLACEHOLDER_VALUE.test(value) ||
+    isPrintfPlaceholderValue(value)
+  );
 }
 
 /**
@@ -876,7 +904,10 @@ function isDeferrableRefPrefix(value: string): boolean {
   }
   const ch = value[0];
   if (ch === "$") {
-    return PARTIAL_SHELL_VAR_REF.test(value);
+    return PARTIAL_SHELL_VAR_REF.test(value) || PARTIAL_GITHUB_EXPR_REF.test(value);
+  }
+  if (ch === "%" || ch === '"' || ch === "'" || ch === "\\") {
+    return isPrintfPlaceholderValue(value, true);
   }
   if (ch === "<") {
     return PARTIAL_ANGLE_PLACEHOLDER.test(value);
@@ -901,11 +932,15 @@ function shouldPreserveBearerValue(value: string): boolean {
   return isRedactedMarkerOrCompleteRef(value);
 }
 
-function shouldPreserveQuotedSecretValue(value: string): boolean {
+function shouldPreserveQuotedSecretValue(value: string, name?: string): boolean {
   if (!value) {
     return true;
   }
-  return isRedactedMarkerOrCompleteRef(value) || SESSION_KEY_VALUE.test(value);
+  return (
+    isRedactedMarkerOrCompleteRef(value) ||
+    SESSION_KEY_VALUE.test(value) ||
+    (name ? isNoPasswordFlagValue(name, value) : false)
+  );
 }
 
 /** `$name` counts only when the name itself says it holds a credential, so a password starting with `$` is masked. */
@@ -920,6 +955,7 @@ function shouldPreserveAssignmentValue(value: string, name: string, quote: '"' |
   }
   if (
     isRedactedMarkerOrCompleteRef(value) ||
+    isNoPasswordFlagValue(name, value) ||
     isScriptVariable(value, quote) ||
     SESSION_KEY_VALUE.test(value) ||
     FILESYSTEM_PATH_VALUE.test(value) ||
@@ -962,7 +998,7 @@ function shouldPreserveYamlValue(value: string, name: string, quote: '"' | "'" |
     return true;
   }
   if (quote !== null) {
-    return shouldPreserveQuotedSecretValue(value);
+    return shouldPreserveQuotedSecretValue(value, name);
   }
   const first = value[0];
   if (first === "{" || first === "[" || first === "#" || first === "*" || first === "&") {
@@ -990,6 +1026,9 @@ function shouldPreserveYamlValue(value: string, name: string, quote: '"' | "'" |
     return true;
   }
   if (isTypeScriptTypeAnnotation(core) || NUMERIC_LITERAL.test(core)) {
+    return true;
+  }
+  if (name === "PASS" && isPassCheckSentence(value)) {
     return true;
   }
   return shouldPreserveAssignmentValue(core, name, null);
@@ -1159,7 +1198,7 @@ export function consumeOpenCredentialAssignment(
         : open.name === "BEARER"
           ? shouldPreserveBearerValue(consumed)
           : quote !== null
-            ? shouldPreserveQuotedSecretValue(consumed)
+            ? shouldPreserveQuotedSecretValue(consumed, open.name)
             : shouldPreserveAssignmentValue(consumed, open.name, quote);
   if (!open.emittedMarker && !reachedEof && shouldPreserve) {
     return { text, openAssignment: null };
@@ -1413,9 +1452,10 @@ function runValueRedactionPass(
     if (
       reachedEof &&
       canDefer &&
-      !pendingSingleQuote &&
       ((config.deferShortUnquoted === true && quote === null && value.length < MIN_ASSIGNMENT_SECRET_LENGTH) ||
         isDeferrableRefPrefix(value) ||
+        isNoPasswordFlagValue(name, value, true) ||
+        (mode === "yaml" && quote === null && name === "PASS" && isPassCheckSentence(value, true)) ||
         // A plain start can still grow into a secret in the next chunk.
         (plainKeyField && value.length <= MAX_DEFERRED_REF_TAIL) ||
         deferKnown.some((credential) => credential.value.startsWith(value)))
@@ -1479,7 +1519,7 @@ const BEARER_PASS: ValuePassConfig = {
 const JSON_PASS: ValuePassConfig = {
   regex: JSON_SECRET_FIELD_RE,
   deferShortUnquoted: false,
-  preserve: (value) => shouldPreserveQuotedSecretValue(value),
+  preserve: shouldPreserveQuotedSecretValue,
   extract: (text, match) => {
     const prev = match.index > 0 ? text[match.index - 1] : "";
     if (prev !== "" && !JSON_KEY_BOUNDARY_BEFORE.test(prev)) {

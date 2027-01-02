@@ -151,16 +151,20 @@ function toolNameRefusal(
   agentId: string | undefined,
   toolName: string,
 ): AgentToolDoorRefusal | null {
+  const normalized = normalizeToolName(toolName);
   // Operator-only Vault administration is never agent-invokable, including by
   // the default agent or through a stale explicit allowlist. The authenticated
   // operator UI uses its own internal route and context.
-  if (toolName === VAULT_MANAGE_TOOL_NAME) {
+  if (normalized === normalizeToolName(VAULT_MANAGE_TOOL_NAME)) {
     return refusal(403, "vault_boundary", "Vault administration is available only through the operator UI");
   }
   // The ordinary Vault tool carries a hard role boundary independent of
   // configurable tool policy. A stale or wildcard allowlist must never expose
   // secure-item metadata to a sandbox or passthrough caller.
-  if (toolName === VAULT_TOOL_NAME && isHardExcludedVaultCaller(cfg, agentId ?? resolveDefaultAgentId(cfg))) {
+  if (
+    normalized === normalizeToolName(VAULT_TOOL_NAME) &&
+    isHardExcludedVaultCaller(cfg, agentId ?? resolveDefaultAgentId(cfg))
+  ) {
     return refusal(403, "vault_boundary", "Vault tool is not available to this caller");
   }
   return null;
@@ -225,10 +229,10 @@ function openDoorInTurn(input: AgentToolDoorInput): AgentToolDoor {
     return sandboxRefusal(toolName);
   }
   const tools = buildDoorTools(input, policy);
-  if (toolName) {
-    return { ok: true, agentId, tools };
-  }
-  // No one name was asked for: the per-name boundaries filter the list instead.
+  // Always apply the per-name boundaries to the built tools too, even when
+  // `toolName` was checked up front: a caller may name an alias (such as
+  // `browser` for `oc_browser`), so the boundaries must hold on the tool
+  // that really runs as well as on the spelling requested.
   const reachable = tools.filter(
     (tool) => !toolNameRefusal(cfg, agentId, tool.name) && isToolReachableBySandboxAgent(cfg, agentId, tool.name),
   );

@@ -29,10 +29,18 @@ export type AnsweredTagProps = {
  * mount says the word through the card's footer region, there before it.
  */
 export default function AnsweredTag({ text, reopenable = true, ghost, onAction, readOnly }: ComponentProps<AnsweredTagProps>) {
+  const word = typeof text === "string" && text ? text : "Answered";
   return (
     <span className="uc-answered" data-view={ghost ? undefined : "AnsweredTag"} aria-hidden={ghost ? "true" : undefined}>
       <ChromeIcon name="check" size="sm" />
-      {ghost ? <span data-word={typeof text === "string" && text ? text : "Answered"} /> : typeof text === "string" && text ? text : "Answered"}
+      {/* A long word may be cut at its end on a phone: the whole of it shows on hover. */}
+      {ghost ? (
+        <span className="uc-answered-word" data-word={word} />
+      ) : (
+        <span className="uc-answered-word" title={word}>
+          {word}
+        </span>
+      )}
       {reopenable && !readOnly && ghost ? (
         <span className="uc-answered-change" />
       ) : reopenable && !readOnly ? (

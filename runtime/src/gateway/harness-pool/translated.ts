@@ -35,6 +35,7 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
 import { prepareProviderDispatch } from "../../agents/providers/provider-dispatch-prepare.js";
+import { switchedOffRouterOf } from "../../agents/providers/switched-off.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -43,7 +44,7 @@ import { carriesNonApiKeyCredential } from "../protocol-proxy-carried-credential
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
 import { priceProtocolProxyModel } from "../protocol-proxy-pricing.js";
-import { refuseSwitchedOffProvider, switchedOffRouterOf } from "../protocol-proxy-provider-off.js";
+import { refuseSwitchedOffProvider } from "../protocol-proxy-provider-off.js";
 import { poolLimitAnswer } from "./answer.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import type { HarnessRequestView } from "./conversation.js";
@@ -141,6 +142,8 @@ export async function servedFromHarnessList(params: {
     !pool.walkOptions.holdTo &&
     account !== undefined &&
     listed?.includes(account) &&
+    // The lookup can find an account that is turned off, as the last one left: the walk passes over it.
+    !isOperatorDisableActive(storeOf(pool).operatorDisabled?.[account], Date.now()) &&
     switchedOffRouterOf(storeOf(pool), account) === undefined
   ) {
     params.onPool?.(pool);

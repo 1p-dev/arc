@@ -9,10 +9,11 @@
 import { narrowNoticeOriginForSession } from "../agents/turn-origin.js";
 import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
 import { checkRunNoticeSessionLive } from "../gateway/run-notice-liveness.js";
-import { listExpiredUnrevokedEndpoints, revokeEndpoint } from "../infra/webhook-endpoints.js";
+import { getEndpointById, listExpiredUnrevokedEndpoints, revokeEndpoint } from "../infra/webhook-endpoints.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { RUN_NOTICE_EXPIRY_SWEEP, sweepExpiredRunNotices, type RunNoticeExpiryDeps } from "./expiry-sweep.js";
 import { SESSION_NOTICE_KIND } from "./mint.js";
+import { sweepRunNoticeUrlFiles } from "./url-file.js";
 
 const log = createSubsystemLogger("run-notice");
 
@@ -32,6 +33,29 @@ function liveDeps(): RunNoticeExpiryDeps {
   };
 }
 
+/** Is this endpoint still a usable run notice, so its URL file stays? */
+export function isRunNoticeEndpointActive(id: string, now: number = Date.now()): boolean {
+  const endpoint = getEndpointById(id);
+  return Boolean(
+    endpoint &&
+    endpoint.kind === SESSION_NOTICE_KIND &&
+    endpoint.revokedAt === null &&
+    (endpoint.expiresAt === null || endpoint.expiresAt > now),
+  );
+}
+
+/** Removes the URL files of notices that are spent, revoked, expired or gone (`url-file.ts`). Never throws. */
+function sweepUrlFiles(): void {
+  try {
+    const removed = sweepRunNoticeUrlFiles((id) => isRunNoticeEndpointActive(id));
+    if (removed > 0) {
+      log.info(`evt=run-notice-url-files-swept count=${removed}`);
+    }
+  } catch (error) {
+    log.warn(`evt=run-notice-url-file-sweep-failed error=${String(error)}`);
+  }
+}
+
 let unregister: (() => void) | null = null;
 
 /**
@@ -41,6 +65,8 @@ let unregister: (() => void) | null = null;
  * name.
  */
 export function registerRunNoticeExpirySweep(): () => void {
+  // At gateway start: a file whose endpoint ended while the gateway was down.
+  sweepUrlFiles();
   unregister ??= registerMaintenanceJob({
     name: "run-notice-expiry",
     label: "Run notice expiry",
@@ -48,7 +74,11 @@ export function registerRunNoticeExpirySweep(): () => void {
       "Tells a chat when a result link it handed to a run on another machine expires without the run reporting back.",
     intervalMs: RUN_NOTICE_EXPIRY_SWEEP.intervalMs,
     run: async () => {
-      await sweepExpiredRunNotices(liveDeps());
+      try {
+        await sweepExpiredRunNotices(liveDeps());
+      } finally {
+        sweepUrlFiles();
+      }
     },
     onError: (err) => log.warn(`evt=run-notice-expiry-sweep-failed error=${String(err)}`),
   });

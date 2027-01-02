@@ -211,6 +211,16 @@ export function HarnessPoolChip({
   const unknown = !named && !read && !fault && !noneAbove;
   // A coder set up on a harness with its own sign-in has no harness pool to fall back to.
   const noHarnessPool = harnessTransportMode(payerHarness, payerView) === "machine-signed-in";
+  // Settings read well, but looking up the harness's bound pool failed: never guess Default Pool.
+  // In a started chat on an unbound harness, harnesses.pool.effective answers source "legacy" with no pool id.
+  const legacyNoPool = read !== null && !read.unreadable && read.source === "legacy" && !read.poolId?.trim();
+  const harnessPoolUnavailable =
+    !ordinaryAgent &&
+    !named &&
+    !fault &&
+    !noHarnessPool &&
+    payerView?.poolUnreadable === true &&
+    ((!read && noneAbove) || legacyNoPool);
   // The reads are done and none could tell which pool pays: said, so the icon doesn't stay away without a word.
   const harnessPoolUnread =
     noneAbove && !named && !read && !loading && !noHarnessPool && !payerView && Boolean(payerViewError);
@@ -219,19 +229,39 @@ export function HarnessPoolChip({
     !picked &&
     (harnessPoolUnread || (unknown && !loading && (routeFailed || (coderRoute !== null && !routeOfOtherProject))));
   const warns =
-    payerUnread || (named ? !named.exists || isActivePoolUnreadable(named) : unreadable || fault !== null);
+    payerUnread ||
+    harnessPoolUnavailable ||
+    (named ? !named.exists || isActivePoolUnreadable(named) : unreadable || fault !== null);
 
   if (!supported) return null;
   if (!picked && routeOfOtherProject) return null;
   // While the pools can't be read, the list holds the Default Pool alone, however many there are.
   const poolsUnread = !answered && coderRoute !== null && isActivePoolUnreadable(coderRoute);
-  if (!picked && (ownSignIn || (pools.length <= 1 && !unreadable && !fault && !poolsUnread))) return null;
+  if (
+    !picked &&
+    (ownSignIn || (pools.length <= 1 && !unreadable && !fault && !poolsUnread && !harnessPoolUnavailable))
+  ) {
+    return null;
+  }
   if (unknown && !payerUnread) return null;
   // No read has named a pool, so there is none to say it pays with.
-  if (!payerUnread && !named && !payerView && !unreadable && !read?.poolId?.trim()) return null;
+  if (
+    !payerUnread &&
+    !harnessPoolUnavailable &&
+    !named &&
+    (!payerView || payerView.poolUnreadable) &&
+    !unreadable &&
+    !read?.poolId?.trim()
+  ) {
+    return null;
+  }
   // Being read again after the harness's settings changed, or for the first time while they are damaged.
-  if (!payerUnread && !named && !fault && (outdated || (!read && waiting && payerFault))) return null;
-  if (!payerUnread && !named && !fault && !unreadable && !read?.poolId?.trim() && noHarnessPool) return null;
+  if (!payerUnread && !harnessPoolUnavailable && !named && !fault && (outdated || (!read && waiting && payerFault))) {
+    return null;
+  }
+  if (!payerUnread && !harnessPoolUnavailable && !named && !fault && !unreadable && !read?.poolId?.trim() && noHarnessPool) {
+    return null;
+  }
 
   // The harness whose pool the words are about.
   const harnessName = acpHarnessDisplayName(payerHarness);
@@ -271,6 +301,15 @@ export function HarnessPoolChip({
     title = settingsFaultTitle(harnessName, fault, usesPool);
     description = settingsFaultStops(harnessName, fault, usesPool);
     sourceAttr = read?.source;
+    to = harnessPath(payerHarness);
+  } else if (harnessPoolUnavailable) {
+    poolId = "unreadable";
+    name = "Pool unavailable";
+    tag = "Unavailable";
+    quiet = false;
+    title = "Pool unavailable";
+    description = `If you send a message, an account you can't see here may pay for it. Reload the page to try again. ${RESTART_IF_IT_KEEPS_HAPPENING}`;
+    sourceAttr = read?.source ?? "harness";
     to = harnessPath(payerHarness);
   } else if (read) {
     sourceAttr = read.source;
@@ -359,7 +398,7 @@ export function HarnessPoolChip({
           data-pool-name={name}
           className={cn(
             "relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] transition-colors",
-            "hover:bg-accent hover:text-foreground dark:hover:bg-sidebar-primary",
+            "hover:bg-accent hover:text-foreground",
             warns ? WARN_TEXT : quiet ? "text-muted-foreground" : "text-foreground",
           )}
         >

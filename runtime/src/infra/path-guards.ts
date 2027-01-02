@@ -26,6 +26,14 @@ export function isNotFoundPathError(value: unknown): boolean {
   return isNodeError(value) && typeof value.code === "string" && NOT_FOUND_CODES.has(value.code);
 }
 
+/** For the `catch` of a check whether a file is there: any other failure is no answer, and is thrown on. */
+export function falseIfNotFound(error: unknown): false {
+  if (isNotFoundPathError(error)) {
+    return false;
+  }
+  throw error;
+}
+
 export function isSymlinkOpenError(value: unknown): boolean {
   return isNodeError(value) && typeof value.code === "string" && SYMLINK_OPEN_CODES.has(value.code);
 }

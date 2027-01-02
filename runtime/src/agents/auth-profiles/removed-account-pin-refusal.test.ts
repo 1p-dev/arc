@@ -222,7 +222,7 @@ describe("user pin on a removed account stops and asks", () => {
     expect(failover.code).toBe(REMOVED_ACCOUNT_ERROR_CODE);
     expect(failover.reason).toBe("no_usable_account");
     expect(failover.message).toBe(
-      "This chat is pinned to Claude, which was removed on 2026-12-21. Nothing else was tried. Pick another account or model for this chat, or reconnect Claude.",
+      "This chat is pinned to Claude, which was removed on 2026-12-21. Nothing else was tried. Pick another account or model for this chat.",
     );
 
     // 4. model-fallback never walks to fallback candidate and never promotes a new model.
@@ -835,7 +835,7 @@ describe("user pin on a removed account stops and asks", () => {
 
   it("presentTerminalModelFailure renders the removed-account refusal in its own words", () => {
     const message =
-      "This chat is pinned to Claude, which was removed on 2026-12-21. Nothing else was tried. Pick another account or model for this chat, or reconnect Claude.";
+      "This chat is pinned to Claude, which was removed on 2026-12-21. Nothing else was tried. Pick another account or model for this chat.";
     const presented = presentTerminalModelFailure({
       attempts: [
         {

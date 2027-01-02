@@ -30,7 +30,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -408,8 +408,16 @@ function mergeAllowlists(a, b) {
 function discoverPrivateRulePaths(root, opts) {
   const candidates = [];
   const seen = new Set();
-  const add = (p, explicit) => {
+  const canonical = (p) => {
     const resolved = path.resolve(p);
+    try {
+      return realpathSync(resolved);
+    } catch {
+      return resolved;
+    }
+  };
+  const add = (p, explicit) => {
+    const resolved = canonical(p);
     if (seen.has(resolved)) return;
     seen.add(resolved);
     candidates.push({ path: resolved, explicit });

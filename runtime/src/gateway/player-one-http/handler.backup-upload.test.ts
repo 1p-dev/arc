@@ -213,7 +213,7 @@ afterEach(async () => {
 describe("a backup part's upload", () => {
   it("needs a signed-in admin browser device token with operator.admin, or the shared runtime token", async () => {
     const importId = createImportRecord("operator").id;
-    expect((await startPart(importId, bearer(WRITER.token))).status).toBe(403);
+    expect((await startPart(importId, bearer(WRITER.token))).status).toBe(401);
     expect((await startPart(importId, bearer(MEMBER.token))).status).toBe(403);
     expect((await startPart(importId, bearer(OIDC_MEMBER.token))).status).toBe(403);
     expect((await startPart(importId, bearer(PLATFORM_PHONE.token))).status).toBe(403);
@@ -234,7 +234,8 @@ describe("a backup part's upload", () => {
       ["POST", "/__jobs__/workspace-upload/cancel", { uploadId }],
     ];
     for (const [method, url, body] of steps) {
-      for (const denied of [WRITER, MEMBER, OIDC_MEMBER, PLATFORM_PHONE, UNSIGNED_PHONE]) {
+      expect((await call(method, url, bearer(WRITER.token), body)).status, `${WRITER.id} ${url}`).toBe(401);
+      for (const denied of [MEMBER, OIDC_MEMBER, PLATFORM_PHONE, UNSIGNED_PHONE]) {
         expect((await call(method, url, bearer(denied.token), body)).status, `${denied.id} ${url}`).toBe(403);
       }
     }

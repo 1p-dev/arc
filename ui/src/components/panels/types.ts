@@ -5,7 +5,7 @@
  * than dropped, so a newer runtime never makes a tab vanish.
  */
 
-export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card", "team", "app", "page"] as const;
+export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card", "todo", "team", "app", "page"] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
 export type PanelTabView = Record<string, string | number | boolean | null>;
@@ -25,6 +25,10 @@ export type PanelTab = {
     blocked?: { reason: string; header?: string };
     /** A card tab's card: the id `ui_show` returned (phase 3). */
     uiId?: string;
+    /** A to-do list's tab: the list's name, absent for the chat's unnamed list. */
+    list?: string;
+    /** The `todo` call the list was moved from, where the transcript keeps its line. */
+    from?: string;
     /** A team tab's team, drawn live as its managers and workers. */
     teamId?: string;
     /** An app tab's app: one of Arc's own by name, or a project's by name and `projectId` (AppTabBody). */

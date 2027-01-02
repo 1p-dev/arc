@@ -69,6 +69,7 @@ import {
   UPDATE_LOCK_STALE_MS,
   type UpdateCompletionOutcome,
 } from "../../update-gate/index.js";
+import { UPDATE_AGENT_WRITE_REFUSAL } from "../../updates/config-write-guard.js";
 import { agentNameFrom, isImportedAgentEntry } from "../agent-name.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
 import {
@@ -1204,6 +1205,13 @@ export function applyConfigOp(
       ok: false,
       error: "operator_only",
       message: `Refusing update_config: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL}.`,
+    };
+  }
+  if (section === "update") {
+    return {
+      ok: false,
+      error: "operator_only",
+      message: `Refusing update_config: ${UPDATE_AGENT_WRITE_REFUSAL}.`,
     };
   }
   // Which projects are pretend is the operator's (`arc-live/pretend-guard.ts`); a single update_config on it asks for a

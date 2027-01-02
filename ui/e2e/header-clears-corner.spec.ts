@@ -36,8 +36,8 @@ for (const [route, what] of ROUTES) {
     test(`${route} at ${width}px draws nothing under the corner (${what})`, async ({ page }) => {
       await open(page, route, width);
       const { corner, hits } = await page.evaluate(hitsUnderCorner);
-      // The search button and the bell are both there, so a clear page is a measured one.
-      expect(corner).toBe(2);
+      // Away from chat, Dashboard and Inbox, the top right is empty while the ribbon is on screen.
+      expect(corner).toBe(0);
       expect(hits).toEqual([]);
     });
   }

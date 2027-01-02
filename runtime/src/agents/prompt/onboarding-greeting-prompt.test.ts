@@ -122,6 +122,15 @@ describe("slim onboarding greeting prompt (T-1208)", () => {
     expect(result.appendFinalSystemContext).toContain("Europe/Rome");
   });
 
+  it("falls back to the skill's own opening, word for word", () => {
+    const skill = renderOnboardingSkill(FIRST_RUN_GREETING_SKILL) ?? "";
+    const opening = skill.slice(skill.indexOf("Hi, amongst"), skill.indexOf("\n\n- **If the kickoff"));
+    // One question, alone on the last line.
+    expect(opening.endsWith("\n\nWhat should I call you?")).toBe(true);
+    expect(opening.split("?")).toHaveLength(2);
+    expect(ONBOARDING_GREETING_FALLBACK).toContain(opening);
+  });
+
   it("still asks for a greeting when the image's skill cannot be read", () => {
     const empty = makeWorkspace();
     vi.stubEnv("PLAYER_ONE_BUNDLED_SKILLS_DIR", join(empty, "skills"));

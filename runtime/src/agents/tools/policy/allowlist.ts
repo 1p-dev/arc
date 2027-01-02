@@ -23,12 +23,21 @@
  * agent.
  */
 
-import { resolvePlayerOneConfigPath } from "../../../canon/paths.js";
+import { agentRuntimeGrantsLocalResourcePrincipal } from "../../../canon/agent-execution-kind.js";
+import { resolveEffectiveSandboxBlock } from "../../../canon/agent-local-resource-principal.js";
+import { isSamePath, resolvePlayerOneConfigPath } from "../../../canon/paths.js";
 import { TOOLS_LOAD_NAME } from "../../../canon/tools-load-call.js";
-import { configSourceCacheKey } from "../../../config/config-source-key.js";
+import {
+  configSourceCacheKey,
+  getConfigSourcesGeneration,
+  onConfigCommitted,
+} from "../../../config/config-source-key.js";
 import { readConfigSourceForProjection } from "../../../config/io.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
-import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
+import {
+  agentHasLocalResourcePrincipal,
+  warmAgentLocalResourcePrincipalCache,
+} from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
 import { isEffectiveSandboxActive } from "../../sandbox/sandboxed-agents.js";
 import { currentToolNames } from "../../tool-policy-shared.js";
@@ -38,6 +47,18 @@ import type { AgentToolPolicy } from "./visibility.js";
 
 const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 
+/**
+ * Caller-supplied eligibility callback deciding whether an unreadable settings
+ * file may fall back to the last good in-memory tool policy. Omitting it (the
+ * default for every bare caller) always fails closed.
+ */
+export type AllowlistReadOptions = {
+  allowLastGood?: () => boolean;
+};
+
+export const SETTINGS_UNREADABLE_WARNING_LINE =
+  "Arc can't read its settings, so it is using the last good ones. Ask me to repair them.";
+
 type ConfigShape = {
   agents?: {
     defaults?: {
@@ -45,6 +66,7 @@ type ConfigShape = {
     };
     list?: Array<{
       id?: string;
+      runtime?: { type?: unknown } | null;
       sandbox?: unknown;
       tools?: AgentToolPolicy;
     }>;
@@ -52,6 +74,16 @@ type ConfigShape = {
 };
 
 type AgentEntry = NonNullable<NonNullable<ConfigShape["agents"]>["list"]>[number];
+
+type LastGoodSnapshot = {
+  config: ConfigShape;
+  generation: number;
+};
+
+type AllowlistCacheState = {
+  configCache: { key: string; config: ConfigShape } | null;
+  lastGoodConfig?: LastGoodSnapshot | null;
+};
 
 /** The stored per-agent policy shape, one owner: `visibility.ts` (the plugin's
  *  structural twin was deleted with its reader). Re-exported here because the
@@ -126,7 +158,7 @@ export function allowlistFromConfig(config: ConfigShape | null, agentId: string)
     return new Set();
   }
   const entry = agentEntryFromConfig(config, agentId);
-  if (!entry) {
+  if (!entry || !agentRuntimeGrantsLocalResourcePrincipal(entry.runtime)) {
     return new Set();
   }
   const tools = entry.tools;
@@ -163,8 +195,11 @@ export function allowlistFromConfig(config: ConfigShape | null, agentId: string)
  * fail closed with an empty allowlist. Null remains reserved for a readable
  * config with no policy for this agent.
  */
-export async function readAgentToolAllowlist(agentId: string): Promise<Set<string> | null> {
-  return (await readAgentToolAllowlistDetailed(agentId)).allowlist;
+export async function readAgentToolAllowlist(
+  agentId: string,
+  opts?: AllowlistReadOptions,
+): Promise<Set<string> | null> {
+  return (await readAgentToolAllowlistDetailed(agentId, opts)).allowlist;
 }
 
 export type AgentToolAllowlistRead = {
@@ -184,13 +219,33 @@ export type AgentToolAllowlistRead = {
  * distinction exists so a caller explaining itself to an agent can say the
  * policy could not be read instead of asserting the agent lacks a tool.
  */
-export async function readAgentToolAllowlistDetailed(agentId: string): Promise<AgentToolAllowlistRead> {
+export async function readAgentToolAllowlistDetailed(
+  agentId: string,
+  opts?: AllowlistReadOptions,
+): Promise<AgentToolAllowlistRead> {
+  const state = cacheSlot();
   try {
+    const p = resolvePlayerOneConfigPath();
+    const key = configSourceCacheKey(p);
+    const generation = getConfigSourcesGeneration();
+    const config = readComposedConfig(p);
+    if (key !== null) {
+      state.configCache = { key, config };
+    }
+    state.lastGoodConfig = { config, generation };
     return {
-      allowlist: allowlistFromConfig(readComposedConfig(resolvePlayerOneConfigPath()), agentId),
+      allowlist: allowlistFromConfig(config, agentId),
       policyAvailable: true,
     };
   } catch {
+    state.configCache = null;
+    const lastGood = state.lastGoodConfig ?? null;
+    if (lastGood && canUseLastGoodConfig(lastGood, agentId, opts)) {
+      return {
+        allowlist: allowlistFromConfig(lastGood.config, agentId),
+        policyAvailable: true,
+      };
+    }
     return { allowlist: new Set(), policyAvailable: false };
   }
 }
@@ -223,34 +278,131 @@ function readComposedConfig(configPath: string): ConfigShape {
 // ONE cache per process: the plugin loader evaluates this module a second time
 // behind the seam, and a module-scoped `let` would let one graph serve a config
 // the other has already re-read (allowlist.plugin-graph-singleton.test.ts
-// proves the two share this).
+// proves the two share this). Resolved lazily on first use, never at module
+// evaluation.
 
-const cacheState = resolveGlobalSingleton<{
-  configCache: { key: string; config: ConfigShape } | null;
-}>(Symbol.for("player-one.tool-policy.allowlist-config-cache"), () => ({ configCache: null }));
+const ALLOWLIST_CACHE_KEY = Symbol.for("player-one.tool-policy.allowlist-config-cache");
 
-function loadComposedConfigSync(): ConfigShape | null {
+function cacheSlot(): AllowlistCacheState {
+  const state = resolveGlobalSingleton<AllowlistCacheState>(ALLOWLIST_CACHE_KEY, () => ({
+    configCache: null,
+    lastGoodConfig: null,
+  }));
+  onConfigCommitted(ALLOWLIST_CACHE_KEY, (committedPath, committed, generation, options) => {
+    const configPath = resolvePlayerOneConfigPath();
+    if (!isSamePath(committedPath, configPath)) {
+      return;
+    }
+    if (!options.seedWhenCold && !state.lastGoodConfig) {
+      return;
+    }
+    if (configSourceCacheKey(configPath) === null) {
+      return;
+    }
+    state.configCache = null;
+    state.lastGoodConfig = { config: committed as ConfigShape, generation };
+  });
+  return state;
+}
+
+function entryPermitsLastGoodFallback(config: ConfigShape, agentId: string): boolean {
+  const entry = agentEntryFromConfig(config, agentId);
+  if (!entry || !agentRuntimeGrantsLocalResourcePrincipal(entry.runtime)) {
+    return false;
+  }
+  const defaultSandbox = config.agents?.defaults?.sandbox;
+  if (!isEffectiveSandboxActive(entry, defaultSandbox)) {
+    return true;
+  }
+  const effective = resolveEffectiveSandboxBlock(entry.sandbox, defaultSandbox);
+  const mode = effective && typeof effective === "object" ? (effective as { mode?: unknown }).mode : undefined;
+  return typeof mode === "string" && mode.trim() === "non-main";
+}
+
+function canUseLastGoodConfig(
+  lastGood: LastGoodSnapshot,
+  agentId: string,
+  opts: AllowlistReadOptions | undefined,
+): boolean {
+  if (!opts?.allowLastGood) {
+    return false;
+  }
+  if (lastGood.generation !== getConfigSourcesGeneration()) {
+    return false;
+  }
+  if (!entryPermitsLastGoodFallback(lastGood.config, agentId)) {
+    return false;
+  }
+  return opts.allowLastGood() === true;
+}
+
+function loadComposedConfigSyncWithStatus(): {
+  config: ConfigShape | null;
+  lastGood: LastGoodSnapshot | null;
+  stale: boolean;
+} {
+  const state = cacheSlot();
   try {
     const p = resolvePlayerOneConfigPath();
     const key = configSourceCacheKey(p);
     if (key === null) {
-      // The config cannot be statted: the policy authority is unavailable.
-      cacheState.configCache = null;
-      return null;
+      // The config cannot be statted: drop the fresh entry so a restored file
+      // always re-reads, while preserving lastGoodConfig for eligible turns.
+      state.configCache = null;
+      return { config: null, lastGood: state.lastGoodConfig ?? null, stale: true };
     }
-    if (!cacheState.configCache || cacheState.configCache.key !== key) {
-      cacheState.configCache = { key, config: readComposedConfig(p) };
+    const generation = getConfigSourcesGeneration();
+    if (!state.configCache || state.configCache.key !== key) {
+      const config = readComposedConfig(p);
+      state.configCache = { key, config };
+      state.lastGoodConfig = { config, generation };
+    } else if (!state.lastGoodConfig || state.lastGoodConfig.generation !== generation) {
+      state.lastGoodConfig = { config: state.configCache.config, generation };
     }
-    return cacheState.configCache.config;
+    return { config: state.configCache.config, lastGood: state.lastGoodConfig ?? null, stale: false };
   } catch {
-    cacheState.configCache = null;
-    return null;
+    state.configCache = null;
+    return { config: null, lastGood: state.lastGoodConfig ?? null, stale: true };
   }
 }
 
+function resolveComposedConfigSync(agentId: string, opts?: AllowlistReadOptions): ConfigShape | null {
+  const { config, lastGood } = loadComposedConfigSyncWithStatus();
+  if (config) {
+    return config;
+  }
+  if (lastGood && canUseLastGoodConfig(lastGood, agentId, opts)) {
+    return lastGood.config;
+  }
+  return null;
+}
+
+/** Prime the in-memory last-good config and principal caches after a clean boot read. */
+export function warmAgentToolAllowlistCache(): void {
+  warmAgentLocalResourcePrincipalCache();
+  loadComposedConfigSyncWithStatus();
+}
+
+/**
+ * One-line warning for the operator's own agent in his own chat while the
+ * settings file cannot be read and Arc is actually serving the last good read.
+ * Returns an empty string on clean reads, when no usable last-good snapshot is
+ * held, and for every other agent or chat.
+ */
+export function readSettingsUnreadableWarning(agentId: string, opts?: AllowlistReadOptions): string {
+  const { stale, lastGood } = loadComposedConfigSyncWithStatus();
+  if (!stale || !lastGood) {
+    return "";
+  }
+  if (!canUseLastGoodConfig(lastGood, agentId, opts)) {
+    return "";
+  }
+  return SETTINGS_UNREADABLE_WARNING_LINE;
+}
+
 /** Sync counterpart of readAgentToolAllowlist, cached on the config sources and fail-closed. */
-export function readAgentToolAllowlistSync(agentId: string): Set<string> | null {
-  const config = loadComposedConfigSync();
+export function readAgentToolAllowlistSync(agentId: string, opts?: AllowlistReadOptions): Set<string> | null {
+  const config = resolveComposedConfigSync(agentId, opts);
   return config ? allowlistFromConfig(config, agentId) : new Set();
 }
 
@@ -258,12 +410,14 @@ export function readAgentToolAllowlistSync(agentId: string): Set<string> | null 
  * exclusive public/support allowlists. An unavailable authority is represented
  * as deny-all so visibility cannot re-add protected tools around the closed
  * allowlist. */
-export function readAgentToolPolicySync(agentId: string): AgentToolPolicy | null {
-  const config = loadComposedConfigSync();
+export function readAgentToolPolicySync(agentId: string, opts?: AllowlistReadOptions): AgentToolPolicy | null {
+  const config = resolveComposedConfigSync(agentId, opts);
   return config ? toolPolicyFromConfig(config, agentId) : { deny: ["*"] };
 }
 
 /** Test/diagnostic helper: drop the sync config cache. */
 export function __clearAllowlistCache(): void {
-  cacheState.configCache = null;
+  const state = cacheSlot();
+  state.configCache = null;
+  state.lastGoodConfig = null;
 }

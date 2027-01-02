@@ -3,12 +3,16 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
+import { closePlayerOneDb } from "../player-one-db/database.js";
 import { makeTempWorkspace, writeWorkspaceFile } from "../test-helpers/workspace.js";
+import { withEnvAsync } from "../test-utils/env.js";
+import { invalidateAgentLocalResourcePrincipalCache } from "./policy/local-resource-principal.js";
 import {
   DEFAULT_AGENTS_FILENAME,
   DEFAULT_BOOTSTRAP_FILENAME,
   DEFAULT_MEMORY_ALT_FILENAME,
   DEFAULT_MEMORY_FILENAME,
+  DEFAULT_SENTRY_FILENAME,
   DEFAULT_USER_FILENAME,
   ensureAgentWorkspace,
   filterBootstrapFilesForSession,
@@ -63,6 +67,54 @@ async function readWorkspaceState(dir: string): Promise<{
     bootstrapSeededAt?: string;
     setupCompletedAt?: string;
   };
+}
+
+async function withTempConfig(
+  params: {
+    configRaw: string;
+    agentFilesMode?: "off" | "only";
+    agentFiles?: Record<string, string>;
+  },
+  run: () => Promise<void>,
+): Promise<void> {
+  const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-cfg-"));
+  const configPath = path.join(stateDir, "1p.json");
+  await fs.writeFile(configPath, params.configRaw, "utf-8");
+  for (const [agentId, raw] of Object.entries(params.agentFiles ?? {})) {
+    const agentDir = path.join(stateDir, "agents", agentId);
+    await fs.mkdir(agentDir, { recursive: true });
+    await fs.writeFile(path.join(agentDir, "agent.json"), raw, "utf-8");
+  }
+  try {
+    await withEnvAsync(
+      {
+        PLAYER_ONE_STATE_DIR: stateDir,
+        PLAYER_ONE_CONFIG_PATH: configPath,
+        PLAYER_ONE_AGENT_FILES: params.agentFilesMode ?? "off",
+      },
+      async () => {
+        closePlayerOneDb();
+        invalidateAgentLocalResourcePrincipalCache();
+        try {
+          await run();
+        } finally {
+          closePlayerOneDb();
+          invalidateAgentLocalResourcePrincipalCache();
+        }
+      },
+    );
+  } finally {
+    await fs.rm(stateDir, { recursive: true, force: true });
+  }
+}
+
+async function writeWorkspaceState(
+  dir: string,
+  state: { version: number; bootstrapSeededAt?: string; setupCompletedAt?: string },
+): Promise<void> {
+  const statePath = path.join(dir, ...WORKSPACE_STATE_PATH_SEGMENTS);
+  await fs.mkdir(path.dirname(statePath), { recursive: true });
+  await fs.writeFile(statePath, `${JSON.stringify(state, null, 2)}\n`, "utf-8");
 }
 
 async function expectBootstrapSeeded(dir: string) {
@@ -127,7 +179,7 @@ describe("ensureAgentWorkspace", () => {
     expect(result.agentsPath).toBeUndefined();
   });
 
-  it("CONTROL: an ordinary agent with the same inputs IS seeded", async () => {
+  it("CONTROL: an ordinary agent with the same inputs IS seeded (without BOOTSTRAP.md)", async () => {
     // Without this the case above passes just as well against a function that
     // seeds nothing at all, and "the passthrough workspace stayed bare" would
     // be true for the wrong reason.
@@ -139,8 +191,287 @@ describe("ensureAgentWorkspace", () => {
       agentId: "ada",
     });
 
-    await expectBootstrapSeeded(tempDir);
+    await expect(fs.access(path.join(tempDir, DEFAULT_AGENTS_FILENAME))).resolves.toBeUndefined();
+    await expect(fs.access(path.join(tempDir, DEFAULT_SENTRY_FILENAME))).resolves.toBeUndefined();
+    await expectCompletedWithoutBootstrap(tempDir);
+    expect((await readWorkspaceState(tempDir)).bootstrapSeededAt).toBeUndefined();
     expect(result.agentsPath).toBeDefined();
+  });
+
+  it("removes a platform-seeded BOOTSTRAP.md from a non-main agent and marks setup complete", async () => {
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
+    await writeWorkspaceFile({
+      dir: tempDir,
+      name: DEFAULT_BOOTSTRAP_FILENAME,
+      content: "# BOOTSTRAP.md: Welcome to Arc\n\n_A new operator just arrived._\n",
+    });
+    await writeWorkspaceState(tempDir, {
+      version: 1,
+      bootstrapSeededAt: "2026-12-20T00:00:00.000Z",
+    });
+
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "bay" });
+
+    await expectCompletedWithoutBootstrap(tempDir);
+
+    // A later turn leaves the workspace clean without re-seeding BOOTSTRAP.md.
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "bay" });
+    await expectCompletedWithoutBootstrap(tempDir);
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "does not unlink a symlinked BOOTSTRAP.md when cleaning a seeded non-main workspace",
+    async () => {
+      const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-symlink-"));
+      try {
+        const tempDir = path.join(rootDir, "workspace");
+        const outsidePath = path.join(rootDir, "outside.md");
+        await fs.mkdir(tempDir, { recursive: true });
+        await fs.writeFile(outsidePath, "# outside\n", "utf-8");
+        await fs.symlink(outsidePath, path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME));
+        await writeWorkspaceState(tempDir, {
+          version: 1,
+          bootstrapSeededAt: "2026-12-20T00:00:00.000Z",
+        });
+
+        await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "bay" });
+
+        expect((await fs.lstat(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME))).isSymbolicLink()).toBe(true);
+        expect(await fs.readFile(outsidePath, "utf-8")).toBe("# outside\n");
+      } finally {
+        await fs.rm(rootDir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("keeps a non-main agent's BOOTSTRAP.md untouched when workspace-state has no bootstrapSeededAt", async () => {
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
+    const custom = "# Custom agent bootstrap\nKeep these instructions.\n";
+    await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_BOOTSTRAP_FILENAME, content: custom });
+
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "ada" });
+
+    expect(await fs.readFile(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME), "utf-8")).toBe(custom);
+    const state = await readWorkspaceState(tempDir);
+    expect(state.setupCompletedAt).toMatch(/\d{4}-\d{2}-\d{2}T/);
+    expect(state.bootstrapSeededAt).toBeUndefined();
+
+    // A later turn leaves the custom file untouched too.
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "ada" });
+    expect(await fs.readFile(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME), "utf-8")).toBe(custom);
+  });
+
+  it("recovers partial initialization for main when BOOTSTRAP.md landed before AGENTS.md and state", async () => {
+    const tempDir = await makeTempWorkspace("player-one-workspace-");
+    await writeWorkspaceFile({
+      dir: tempDir,
+      name: DEFAULT_BOOTSTRAP_FILENAME,
+      content: "# BOOTSTRAP.md\n\nStale pre-seeded copy.\n",
+    });
+
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
+
+    await expect(fs.access(path.join(tempDir, DEFAULT_AGENTS_FILENAME))).resolves.toBeUndefined();
+    await expect(fs.access(path.join(tempDir, DEFAULT_SENTRY_FILENAME))).resolves.toBeUndefined();
+    await expectBootstrapSeeded(tempDir);
+    expect((await readWorkspaceState(tempDir)).setupCompletedAt).toBeUndefined();
+    expect(await fs.readFile(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME), "utf-8")).toContain("first-run-setup");
+  });
+
+  it("keeps first-run onboarding working when the main agent has another id or display name", async () => {
+    const atlasDir = await makeTempWorkspace("player-one-workspace-atlas-");
+    const atlasPartialDir = await makeTempWorkspace("player-one-workspace-atlas-partial-");
+    const literalMainDir = await makeTempWorkspace("player-one-workspace-literal-main-");
+    await writeWorkspaceFile({ dir: atlasPartialDir, name: DEFAULT_AGENTS_FILENAME, content: "existing" });
+
+    await withTempConfig(
+      {
+        configRaw: JSON.stringify({
+          agents: {
+            list: [
+              { id: "atlas", default: true, name: "Atlas", workspace: atlasDir },
+              { id: "main", name: "Helper", workspace: literalMainDir },
+            ],
+          },
+        }),
+      },
+      async () => {
+        await ensureAgentWorkspace({ dir: atlasDir, ensureBootstrapFiles: true, agentId: "atlas" });
+        await expectBootstrapSeeded(atlasDir);
+        expect((await readWorkspaceState(atlasDir)).setupCompletedAt).toBeUndefined();
+
+        await ensureAgentWorkspace({ dir: atlasPartialDir, ensureBootstrapFiles: true, agentId: "atlas" });
+        await expectBootstrapSeeded(atlasPartialDir);
+        expect((await readWorkspaceState(atlasPartialDir)).setupCompletedAt).toBeUndefined();
+
+        await ensureAgentWorkspace({ dir: literalMainDir, ensureBootstrapFiles: true, agentId: "main" });
+        await expectCompletedWithoutBootstrap(literalMainDir);
+      },
+    );
+
+    const renamedMainDir = await makeTempWorkspace("player-one-workspace-renamed-main-");
+    await withTempConfig(
+      {
+        configRaw: JSON.stringify({
+          agents: {
+            list: [{ id: "main", default: true, name: "Nova", identity: { name: "Nova" }, workspace: renamedMainDir }],
+          },
+        }),
+      },
+      async () => {
+        await ensureAgentWorkspace({ dir: renamedMainDir, ensureBootstrapFiles: true, agentId: "main" });
+        await expectBootstrapSeeded(renamedMainDir);
+        expect((await readWorkspaceState(renamedMainDir)).setupCompletedAt).toBeUndefined();
+      },
+    );
+  });
+
+  it("skips BOOTSTRAP.md and state marks when a non-main agent shares main's folder", async () => {
+    const ongoingDir = await makeTempWorkspace("player-one-workspace-shared-ongoing-");
+    const ongoingBootstrap = "# BOOTSTRAP.md\n\nOngoing main onboarding.\n";
+    await writeWorkspaceFile({
+      dir: ongoingDir,
+      name: DEFAULT_BOOTSTRAP_FILENAME,
+      content: ongoingBootstrap,
+    });
+    await writeWorkspaceState(ongoingDir, {
+      version: 1,
+      bootstrapSeededAt: "2026-12-28T00:00:00.000Z",
+    });
+
+    await withTempConfig(
+      {
+        configRaw: JSON.stringify({
+          agents: {
+            list: [
+              { id: "main", default: true, workspace: ongoingDir },
+              { id: "voice", workspace: ongoingDir },
+            ],
+          },
+        }),
+      },
+      async () => {
+        const result = await ensureAgentWorkspace({
+          dir: ongoingDir,
+          ensureBootstrapFiles: true,
+          agentId: "voice",
+        });
+
+        expect(result.agentsPath).toBeDefined();
+        await expect(fs.access(path.join(ongoingDir, DEFAULT_AGENTS_FILENAME))).resolves.toBeUndefined();
+        expect(await fs.readFile(path.join(ongoingDir, DEFAULT_BOOTSTRAP_FILENAME), "utf-8")).toBe(ongoingBootstrap);
+        await expectBootstrapSeeded(ongoingDir);
+        expect((await readWorkspaceState(ongoingDir)).setupCompletedAt).toBeUndefined();
+      },
+    );
+
+    const freshSharedDir = await makeTempWorkspace("player-one-workspace-shared-fresh-");
+    await withTempConfig(
+      {
+        configRaw: JSON.stringify({
+          agents: {
+            list: [
+              { id: "main", default: true, workspace: freshSharedDir },
+              { id: "voice", workspace: freshSharedDir },
+            ],
+          },
+        }),
+      },
+      async () => {
+        await ensureAgentWorkspace({ dir: freshSharedDir, ensureBootstrapFiles: true, agentId: "voice" });
+        await expect(fs.access(path.join(freshSharedDir, DEFAULT_AGENTS_FILENAME))).resolves.toBeUndefined();
+        await expect(fs.access(path.join(freshSharedDir, DEFAULT_BOOTSTRAP_FILENAME))).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+        await expect(fs.access(path.join(freshSharedDir, ...WORKSPACE_STATE_PATH_SEGMENTS))).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+        await expect(fs.access(path.join(freshSharedDir, ".git"))).rejects.toMatchObject({ code: "ENOENT" });
+
+        await ensureAgentWorkspace({ dir: freshSharedDir, ensureBootstrapFiles: true, agentId: "main" });
+        await expectBootstrapSeeded(freshSharedDir);
+        expect((await readWorkspaceState(freshSharedDir)).setupCompletedAt).toBeUndefined();
+      },
+    );
+  });
+
+  it("still seeds AGENTS.md and SENTRY.md while skipping BOOTSTRAP.md handling when config or an agent file cannot be read", async () => {
+    const seededDir = await makeTempWorkspace("player-one-workspace-unreadable-seeded-");
+    const emptyMainDir = await makeTempWorkspace("player-one-workspace-unreadable-main-");
+    const newAgentDir = await makeTempWorkspace("player-one-workspace-unreadable-new-agent-");
+    const originalBootstrap = "# BOOTSTRAP.md\n\nExisting seeded file.\n";
+    await writeWorkspaceFile({ dir: seededDir, name: DEFAULT_BOOTSTRAP_FILENAME, content: originalBootstrap });
+    await writeWorkspaceState(seededDir, {
+      version: 1,
+      bootstrapSeededAt: "2026-12-20T00:00:00.000Z",
+    });
+
+    await withTempConfig({ configRaw: "{ invalid json5" }, async () => {
+      const seededResult = await ensureAgentWorkspace({
+        dir: seededDir,
+        ensureBootstrapFiles: true,
+        agentId: "bay",
+      });
+      expect(seededResult.agentsPath).toBeDefined();
+      await expect(fs.access(path.join(seededDir, DEFAULT_AGENTS_FILENAME))).resolves.toBeUndefined();
+      await expect(fs.access(path.join(seededDir, DEFAULT_SENTRY_FILENAME))).resolves.toBeUndefined();
+      expect(await fs.readFile(path.join(seededDir, DEFAULT_BOOTSTRAP_FILENAME), "utf-8")).toBe(originalBootstrap);
+      expect((await readWorkspaceState(seededDir)).setupCompletedAt).toBeUndefined();
+
+      const emptyResult = await ensureAgentWorkspace({
+        dir: emptyMainDir,
+        ensureBootstrapFiles: true,
+        agentId: "main",
+      });
+      expect(emptyResult.agentsPath).toBeDefined();
+      await expect(fs.access(path.join(emptyMainDir, DEFAULT_AGENTS_FILENAME))).resolves.toBeUndefined();
+      await expect(fs.access(path.join(emptyMainDir, DEFAULT_SENTRY_FILENAME))).resolves.toBeUndefined();
+      await expect(fs.access(path.join(emptyMainDir, DEFAULT_BOOTSTRAP_FILENAME))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await expect(fs.access(path.join(emptyMainDir, ...WORKSPACE_STATE_PATH_SEGMENTS))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    });
+
+    // Once config is readable again, main still recovers and gets BOOTSTRAP.md.
+    await ensureAgentWorkspace({ dir: emptyMainDir, ensureBootstrapFiles: true, agentId: "main" });
+    await expectBootstrapSeeded(emptyMainDir);
+    expect((await readWorkspaceState(emptyMainDir)).setupCompletedAt).toBeUndefined();
+
+    // A damaged file for one agent must not keep a new agent from getting AGENTS.md and SENTRY.md.
+    await withTempConfig(
+      {
+        configRaw: JSON.stringify({ agents: { defaults: {} } }),
+        agentFilesMode: "only",
+        agentFiles: { atlas: "{ broken agent json" },
+      },
+      async () => {
+        const newAgentResult = await ensureAgentWorkspace({
+          dir: newAgentDir,
+          ensureBootstrapFiles: true,
+          agentId: "writer",
+        });
+        expect(newAgentResult.agentsPath).toBeDefined();
+        await expect(fs.access(path.join(newAgentDir, DEFAULT_AGENTS_FILENAME))).resolves.toBeUndefined();
+        await expect(fs.access(path.join(newAgentDir, DEFAULT_SENTRY_FILENAME))).resolves.toBeUndefined();
+        await expect(fs.access(path.join(newAgentDir, DEFAULT_BOOTSTRAP_FILENAME))).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+        await expect(fs.access(path.join(newAgentDir, ...WORKSPACE_STATE_PATH_SEGMENTS))).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+
+        const seededResult = await ensureAgentWorkspace({
+          dir: seededDir,
+          ensureBootstrapFiles: true,
+          agentId: "bay",
+        });
+        expect(seededResult.agentsPath).toBeDefined();
+        expect(await fs.readFile(path.join(seededDir, DEFAULT_BOOTSTRAP_FILENAME), "utf-8")).toBe(originalBootstrap);
+        expect((await readWorkspaceState(seededDir)).setupCompletedAt).toBeUndefined();
+      },
+    );
   });
 
   it("recovers partial initialization by creating BOOTSTRAP.md when marker is missing", async () => {

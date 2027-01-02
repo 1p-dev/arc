@@ -1,6 +1,6 @@
 ---
 name: claude-code-setup
-description: "What is particular to Claude Code as a coding harness: it runs on a Claude subscription (a Claude sign-in on Accounts; a Claude API key does not start it), installing the claude CLI without sudo for headless claude --print (permission mode, streaming through cli_mirror, model choice), and what it needs on one of the operator's own computers paired through Sidekick (Linux or macOS). Setting it up for someone until it answers is acp-router's journey with harness_setup; starting a harness agent on a working harness is acp-router. Sibling of codex-setup."
+description: "What is particular to Claude Code as a coding harness: it runs on a Claude subscription (a Claude sign-in on Accounts) or a Claude API key that is on for Chat, installing the claude CLI without sudo for headless claude --print (permission mode, streaming through cli_mirror, model choice), and what it needs on one of the operator's own computers paired through Sidekick (Linux or macOS). Setting it up for someone until it answers is acp-router's journey with harness_setup; starting a harness agent on a working harness is acp-router. Sibling of codex-setup."
 metadata:
   player-one:
     emoji: "🧰"
@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 **To get Claude Code to do something, start the harness agent `claude` with `teammate` (`acp-router`)**, or one made on Claude Code that fits the work. It is on every installation and calls models through Arc's own account.
 
-**To set it up for someone, follow "Getting a harness working" in `acp-router`:** `harness_setup({ agent: "claude" })` says the ways it runs, what stands and the one next step, and the operator's only part is signing in to Claude on Accounts when no Claude sign-in is connected. Claude Code runs on a Claude subscription: a Claude API key bills per use and does not start it (its `options` say so), so a person with only a key needs a Claude sign-in. Its sessions run the Claude Code their adapter fetches (`npx -y @agentclientprotocol/claude-agent-acp@0.109.0`, Claude Code 2.1.328), so nothing is installed for them.
+**To set it up for someone, follow "Getting a harness working" in `acp-router`:** `harness_setup({ agent: "claude" })` says the ways it runs, what stands and the one next step, and the operator's only part is an account on Accounts when it has none to run on: a Claude sign-in (their subscription), where this installation offers one, or a Claude API key that is on for Chat, which bills per use. Its sessions run the Claude Code their adapter fetches (`npx -y @agentclientprotocol/claude-agent-acp@0.109.0`, Claude Code 2.1.328), so nothing is installed for them.
 
 This skill holds what is particular to Claude Code: running it headless, and running it on a paired computer.
 

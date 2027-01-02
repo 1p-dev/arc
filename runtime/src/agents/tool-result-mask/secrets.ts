@@ -100,7 +100,8 @@ async function authProfileEntries(deps: MaskSecretsDeps, now: number): Promise<K
 /**
  * Longest first, so a value that contains another is masked whole; one name per
  * value. A value with a newline, a quote or a backslash is also matched as JSON
- * writes it, because a tool that answers in JSON prints a PEM key as `\n`.
+ * writes it, because a tool that answers in JSON prints a PEM key as `\n`. One of several lines is matched with either
+ * line end: a terminal and a Windows computer print `\r\n`.
  */
 function merge(lists: readonly (readonly KnownCredential[])[]): KnownCredential[] {
   const byValue = new Map<string, KnownCredential>();
@@ -110,11 +111,11 @@ function merge(lists: readonly (readonly KnownCredential[])[]): KnownCredential[
     }
   };
   for (const list of lists) {
-    for (const entry of list) {
-      add(entry);
-      const escaped = JSON.stringify(entry.value).slice(1, -1);
-      if (escaped !== entry.value) {
-        add({ name: entry.name, value: escaped });
+    for (const { name, value } of list) {
+      const lines = value.replaceAll("\r\n", "\n");
+      for (const form of [value, lines, lines.replaceAll("\n", "\r\n")]) {
+        add({ name, value: form });
+        add({ name, value: JSON.stringify(form).slice(1, -1) });
       }
     }
   }
@@ -188,6 +189,11 @@ export async function maskableSecrets(deps: MaskSecretsDeps = {}): Promise<reado
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Whether the Vault has given its latest values: no failure, and no newer list on its way. Else one may be missing. */
+export function vaultAnswered(): boolean {
+  return vaultCache !== undefined && vaultBuilding === undefined && vaultFailedAt === undefined;
 }
 
 export function resetMaskableSecretsForTests(): void {

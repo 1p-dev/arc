@@ -312,6 +312,12 @@ export type RawChatMessage = {
    * row's stored provenance.
    */
   localSource?: UiLocalSource;
+  /**
+   * Set when the runtime stamped this user-role row with `provenance.kind === "external_user"`
+   * (and not a local API app), or on an optimistic browser send before the durable echo lands.
+   * Unlike pre-provenance rows where `provenance` is absent, this proves a person typed or pasted it.
+   */
+  externalUser?: boolean;
   /** First-class agent-to-agent transcript metadata. Present on both incoming
    *  and outgoing records, regardless of stored message role. */
   teamChat?: UiTeamChatRecord;
@@ -1128,6 +1134,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       } else {
         const localSource = readLocalSource(prov);
         if (localSource) entry.localSource = localSource;
+        else if (prov && prov.kind === "external_user") entry.externalUser = true;
       }
     }
 
@@ -1958,6 +1965,7 @@ function convertMessage(
     if (msg.teamChat) userCustom.teamChat = msg.teamChat;
     if (msg.remotePeer) userCustom.remotePeer = msg.remotePeer;
     if (msg.localSource) userCustom.localSource = msg.localSource;
+    if (msg.externalUser) userCustom.externalUser = true;
     if (msg.replyToMessage) userCustom.replyToMessage = true;
     if (msg.voiceTranscriptionPending) userCustom.voiceTranscriptionPending = true;
     if (msg.uiResponse) userCustom.uiResponse = msg.uiResponse;
@@ -2122,7 +2130,7 @@ function fingerprint(
           // does re-converts when the richer one lands, rather than keeping the
           // first render's generic name.
           `team:remote:${msg.remotePeer.author?.peerId ?? ""}:${msg.remotePeer.author?.displayName ?? ""}:`
-        : localSourceKey(msg.localSource);
+        : localSourceKey(msg.localSource) || (msg.externalUser ? "external-user:" : "");
   const reply = msg.replyToMessage ? "reply:" : "";
   // The live-tail flag participates so the card re-converts the moment the
   // durable rows take over from the overlay.
@@ -3168,6 +3176,12 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
  *      assistant: [text, toolCall]
  *      toolResult: { toolCallId, toolName, content, isError }  (role=toolResult)
  */
+function findPrecedingAssistantIndex(result: RawChatMessage[]): number {
+  let index = result.length - 1;
+  while (index >= 0 && result[index].system) index -= 1;
+  return index;
+}
+
 function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
   const result: RawChatMessage[] = [];
 
@@ -3177,8 +3191,9 @@ function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
     // Format 2: Player One toolResult role -- synthesise a tool_result block
     // and merge it into the preceding assistant message.
     if (msg.role === "toolResult" && msg.toolCallId) {
-      if (result.length > 0) {
-        const prev = result[result.length - 1];
+      const targetIdx = findPrecedingAssistantIndex(result);
+      if (targetIdx >= 0) {
+        const prev = result[targetIdx];
         if (prev.role === "assistant" && Array.isArray(prev.content)) {
           const resultBlock: ChatContentBlock = {
             type: "tool_result",
@@ -3187,7 +3202,7 @@ function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
             is_error: msg.isError ?? false,
             ...(msg.toolResultOmission ? { resultOmission: msg.toolResultOmission } : {}),
           };
-          result[result.length - 1] = {
+          result[targetIdx] = {
             ...prev,
             content: [...prev.content, resultBlock],
             transcriptSeqs: [...(prev.transcriptSeqs ?? []), ...(msg.transcriptSeqs ?? [])],
@@ -3203,10 +3218,11 @@ function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
     // Format 1: Anthropic API tool_result user messages
     if (msg.role === "user" && Array.isArray(msg.content)) {
       const allToolResults = msg.content.every((b) => b.type === "tool_result");
-      if (allToolResults && result.length > 0) {
-        const prev = result[result.length - 1];
+      const targetIdx = allToolResults ? findPrecedingAssistantIndex(result) : -1;
+      if (targetIdx >= 0) {
+        const prev = result[targetIdx];
         if (prev.role === "assistant" && Array.isArray(prev.content)) {
-          result[result.length - 1] = {
+          result[targetIdx] = {
             ...prev,
             content: [...prev.content, ...msg.content],
             transcriptSeqs: [...(prev.transcriptSeqs ?? []), ...(msg.transcriptSeqs ?? [])],

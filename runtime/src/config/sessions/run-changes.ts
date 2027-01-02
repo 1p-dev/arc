@@ -16,7 +16,7 @@ const ACCOUNT_FIELDS: readonly Field[] = [
 /** The chat's fast mode switch: turned on or off meanwhile, the accounts it is for are the ones written then. */
 const FAST_MODE_FIELDS: readonly Field[] = ["fastMode", "fastModeCostShown", "fastModeFor"];
 /** What a run records about the model it used. A new pick clears these, so they stay cleared. */
-const RUN_MODEL_FIELDS: readonly Field[] = ["modelProvider", "model", "contextTokens"];
+const RUN_MODEL_FIELDS = ["modelProvider", "model", "contextTokens", "repinNotice", "modelAccountByArc"] as const;
 
 function differs(a: SessionEntry, b: SessionEntry, fields: readonly Field[]): boolean {
   return fields.some((field) => !isDeepStrictEqual(a[field], b[field]));

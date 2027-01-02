@@ -30,8 +30,10 @@
  */
 
 import { resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
+import { ownerAllowFromConfigured } from "../../auto-reply/owner-allow-from.js";
 import { DEFAULT_OPERATOR_NAME } from "../../canon/default-names.js";
 import { channelCanAnswerAsOperator } from "../../channels/operator/inbound-authority.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   isOperatorChannelDirectChat,
   readOperatorCardFacts,
@@ -41,7 +43,8 @@ import { resolveOperatorLanguage } from "../../infra/operator-language.js";
 import { resolveOperatorTimeZone } from "../../infra/operator-time-zone.js";
 import { speechLanguageName } from "../../infra/speech-language.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { externalDirectChatOf } from "../../sessions/external-direct-chat.js";
+import { type ExternalDirectChat, externalDirectChatOf } from "../../sessions/external-direct-chat.js";
+import { isContactOrigin, type MessageOrigin } from "../../sessions/message-origin.js";
 import { isCronSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { MAX_LINEAGE_DEPTH } from "../../sessions/session-lineage.js";
 import {
@@ -52,8 +55,14 @@ import {
 } from "../../sessions/session-origin.js";
 import { getVoiceSession } from "../../voice/sessions.js";
 import { isUnconfirmedPinHoldingMetadata, readTelephonyCallMetadata } from "../../voice/telephony/entries.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
-import { isContactsChat, isSharedChatKey, isVoiceCallExtensionSessionKey } from "../tools/policy/inside-session.js";
+import { isAgentJailed, isAgentJailedByItsOwnBlock } from "../policy/local-resource-principal.js";
+import {
+  chatIsHosted,
+  isContactsChat,
+  isSharedChatKey,
+  isVoiceCallExtensionSessionKey,
+} from "../tools/policy/inside-session.js";
+import { readHeldRunTurnOrigin } from "../turn-origin.js";
 import { renderPromptFileBlock } from "./file-blocks.js";
 
 export type WithholdsOperatorFactsParams = {
@@ -63,6 +72,10 @@ export type WithholdsOperatorFactsParams = {
   telephonyTurn?: boolean;
   /** Whether the turn's sender is authenticated as the operator (`senderIsOwner`). */
   senderIsOwner?: boolean;
+  /** Skip the contact-owner-list check for an already verified direct local channel DM. */
+  allowChannelDm?: boolean;
+  /** Skip the instance-wide `isAgentJailed` check when the caller applies its own jail rule. */
+  ignoreAgentJail?: boolean;
 };
 
 function isTelephonyCallerSessionKey(sessionKey: string): boolean {
@@ -81,7 +94,7 @@ function isNonOperatorInboundChannelKey(sessionKey: string): boolean {
   return Boolean(channelToken && !channelCanAnswerAsOperator(channelToken));
 }
 
-function isContactOrNonOperatorChannelChat(sessionKey: string): boolean {
+function isContactOrNonOperatorChannelChat(sessionKey: string, allowChannelDm = false): boolean {
   if (isNonOperatorInboundChannelKey(sessionKey)) {
     return true;
   }
@@ -92,7 +105,7 @@ function isContactOrNonOperatorChannelChat(sessionKey: string): boolean {
   if (!channelCanAnswerAsOperator(chat.channel)) {
     return true;
   }
-  if (!isContactsChat(sessionKey)) {
+  if (allowChannelDm || !isContactsChat(sessionKey)) {
     return false;
   }
   return !isOperatorChannelDirectChat(chat);
@@ -133,10 +146,10 @@ export function isUnconfirmedPinHoldingSession(sessionKey: string | undefined): 
  * telephony chat without owner authentication). The agent is the one given,
  * else the session key's.
  */
-export function withholdsOperatorFacts(params: WithholdsOperatorFactsParams): boolean {
+function withholdsOperatorFactsSelf(params: WithholdsOperatorFactsParams): boolean {
   const sessionKey = params.sessionKey?.trim() || undefined;
   const agentId = params.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined);
-  if (agentId && isAgentJailed(agentId, { sessionKey })) {
+  if (agentId && params.ignoreAgentJail !== true && isAgentJailed(agentId, { sessionKey })) {
     return true;
   }
   if (params.telephonyTurn === true && params.senderIsOwner !== true) {
@@ -157,13 +170,167 @@ export function withholdsOperatorFacts(params: WithholdsOperatorFactsParams): bo
   if (isSharedChatForOperatorFacts(sessionKey)) {
     return true;
   }
-  if (isContactOrNonOperatorChannelChat(sessionKey)) {
+  if (isContactOrNonOperatorChannelChat(sessionKey, params.allowChannelDm === true)) {
     return true;
   }
   if (isTelephonyCallerSessionKey(sessionKey) && !(params.telephonyTurn === true && params.senderIsOwner === true)) {
     return true;
   }
   return false;
+}
+
+export function withholdsOperatorFacts(params: WithholdsOperatorFactsParams): boolean {
+  const key = params.sessionKey?.trim();
+  return withholdsOperatorFactsSelf(params) || Boolean(key && belongsToSomebodyElse(key, params, "facts"));
+}
+
+type ChannelDmBlock = {
+  dmPolicy?: unknown;
+  allowFrom?: unknown;
+  dm?: { policy?: unknown; allowFrom?: unknown };
+  direct?: Record<
+    string,
+    | { dmPolicy?: unknown; allowFrom?: unknown; topics?: Record<string, { allowFrom?: unknown } | undefined> }
+    | undefined
+  >;
+  defaultAccount?: unknown;
+  accounts?: Record<string, ChannelDmBlock | undefined>;
+};
+
+const EXTERNAL_HELD_ORIGINS: ReadonlySet<string> = new Set(["hook", "api", "software", "a2a"]);
+const isOpenPolicy = (v: unknown) => typeof v === "string" && v.trim().toLowerCase() === "open";
+const hasWildcardAllow = (v: unknown) => Array.isArray(v) && v.some((e) => typeof e === "string" && e.trim() === "*");
+
+function dmBlockIsOpen(
+  acct: ChannelDmBlock | undefined,
+  ch: ChannelDmBlock,
+  peerId: string,
+  fallback?: ChannelDmBlock,
+): boolean {
+  const pickDirect = (d: ChannelDmBlock["direct"]) => d?.[peerId] ?? d?.[peerId.split(":topic:")[0]] ?? d?.["*"];
+  const directCfg = pickDirect(acct?.direct) ?? pickDirect(ch.direct);
+  const layers = [acct, ch, fallback];
+  const policy =
+    directCfg?.dmPolicy ??
+    layers.find((b) => b?.dmPolicy !== undefined)?.dmPolicy ??
+    layers.find((b) => b?.dm?.policy !== undefined)?.dm?.policy;
+  const allow =
+    directCfg?.allowFrom ??
+    layers.find((b) => b?.allowFrom !== undefined)?.allowFrom ??
+    layers.find((b) => b?.dm?.allowFrom !== undefined)?.dm?.allowFrom;
+  return (
+    isOpenPolicy(policy) ||
+    isOpenPolicy(acct?.dm?.policy) ||
+    hasWildcardAllow(allow) ||
+    hasWildcardAllow(acct?.dm?.allowFrom) ||
+    Boolean(directCfg?.topics && Object.values(directCfg.topics).some((t) => hasWildcardAllow(t?.allowFrom)))
+  );
+}
+
+/** Whether a direct-message channel config accepts any sender without pairing or an allowlist. */
+export function isOpenChannelDm(cfg: PlayerOneConfig | undefined, chat: ExternalDirectChat): boolean {
+  if (!cfg) {
+    return true;
+  }
+  const ch = (cfg.channels as Record<string, ChannelDmBlock | undefined> | undefined)?.[chat.channel];
+  if (!ch) {
+    return false;
+  }
+  const accounts = ch.accounts;
+  const pick = (id?: string) => {
+    const norm = id?.trim().toLowerCase();
+    const key = accounts && norm ? Object.keys(accounts).find((k) => k.trim().toLowerCase() === norm) : undefined;
+    return key ? accounts?.[key] : undefined;
+  };
+  const fallback = chat.channel === "googlechat" ? pick("default") : undefined;
+  if (chat.accountId) {
+    return dmBlockIsOpen(pick(chat.accountId), ch, chat.peerId, fallback);
+  }
+  const all = accounts ? Object.values(accounts).filter((e): e is ChannelDmBlock => Boolean(e)) : [];
+  const defaultId = typeof ch.defaultAccount === "string" ? ch.defaultAccount : undefined;
+  return all.length === 0
+    ? dmBlockIsOpen(undefined, ch, chat.peerId)
+    : all.some((e) => dmBlockIsOpen(e, ch, chat.peerId, fallback)) ||
+        (!pick(defaultId) && !pick("default") && dmBlockIsOpen(undefined, ch, chat.peerId));
+}
+
+export type OutsideOwnerViewParams = WithholdsOperatorFactsParams & {
+  cfg?: PlayerOneConfig;
+  spawnedBy?: string;
+  sandboxed?: boolean;
+  outsideTurn?: boolean;
+  sessionOrigin?: MessageOrigin;
+  startedBy?: string;
+  runId?: string;
+};
+
+/** Whether a turn or session omits owner-only runtime notices and host details from model context. */
+export function isOutsideOwnerViewTurn(params: OutsideOwnerViewParams): boolean {
+  const key = params.sessionKey?.trim() || undefined;
+  const agentId = params.agentId?.trim() || (key ? resolveAgentIdFromSessionKey(key) : undefined);
+  const dm = key ? externalDirectChatOf(key) : undefined;
+  const ownerSet = ownerAllowFromConfigured(params.cfg?.commands?.ownerAllowFrom);
+  const dmOpen = dm ? isOpenChannelDm(params.cfg, dm) : false;
+  const closedUnownedDm = Boolean(dm && !ownerSet && params.sandboxed !== true && !dmOpen);
+  const heldTurn = params.runId ? readHeldRunTurnOrigin(params.runId) : undefined;
+  const heldDisqualified = Boolean(
+    heldTurn &&
+    (heldTurn.unreadable ||
+      heldTurn.unverifiedReason !== undefined ||
+      heldTurn.doorDefault === true ||
+      heldTurn.ownerAuthorityWithheld === true),
+  );
+  const held = heldDisqualified ? undefined : heldTurn?.origin;
+  const ownSandboxMode = agentId
+    ? params.cfg?.agents?.list?.find((entry) => entry.id.trim().toLowerCase() === agentId.toLowerCase())?.sandbox?.mode
+    : undefined;
+  const jailedByOwnBlock =
+    Boolean(agentId) &&
+    ownSandboxMode !== "non-main" &&
+    isAgentJailed(agentId, { sessionKey: key }) &&
+    isAgentJailedByItsOwnBlock(agentId);
+  if (
+    jailedByOwnBlock ||
+    chatIsHosted({ sessionKey: key, spawnedBy: params.spawnedBy }) ||
+    (key && isMachineCallerSessionKey(key)) ||
+    withholdsOperatorFacts({
+      ...params,
+      agentId,
+      sessionKey: key,
+      ignoreAgentJail: true,
+      allowChannelDm: params.senderIsOwner === true || closedUnownedDm,
+    })
+  ) {
+    return true;
+  }
+  if (closedUnownedDm) {
+    return Boolean(heldTurn?.origin && EXTERNAL_HELD_ORIGINS.has(heldTurn.origin));
+  }
+  if (dm && params.senderIsOwner !== true && !ownerSet && (dmOpen || params.sandboxed === true)) {
+    return true;
+  }
+  if (heldDisqualified && params.senderIsOwner !== true) {
+    return true;
+  }
+  if (params.senderIsOwner !== undefined) {
+    return params.senderIsOwner === false;
+  }
+  if (params.outsideTurn === true || (held !== undefined && held !== "operator" && held !== "cron")) {
+    return true;
+  }
+  if (held === "operator" || !key) {
+    return false;
+  }
+  try {
+    const started = params.startedBy ?? readSessionStartedBy(key);
+    const origin = params.sessionOrigin ?? readSessionStart(key).origin;
+    return (
+      Boolean(started?.toLowerCase().startsWith("software:")) ||
+      (origin !== undefined && origin !== "operator" && origin !== "cron")
+    );
+  } catch {
+    return true;
+  }
 }
 
 const MACHINE_CALLER_KINDS: ReadonlySet<string> = new Set([
@@ -215,6 +382,15 @@ function isSomebodyElsesChat(
   return isCronKey(sessionKey) && turn?.senderIsOwner !== true;
 }
 
+function hasWithheldHelperOrigin(sessionKey: string, origin: MessageOrigin | undefined): boolean {
+  return !externalDirectChatOf(sessionKey) && (origin === "remote" || (isContactOrigin(origin) && origin !== "phone"));
+}
+
+function directChatIdentity(sessionKey: string): string | undefined {
+  const dm = externalDirectChatOf(sessionKey);
+  return dm ? `${dm.channel}\0${dm.accountId ?? ""}\0${dm.peerId}` : undefined;
+}
+
 /**
  * Whether this session, or any chat it descends from (following current lead,
  * original starter and stored root across helpers, harnesses and moved chats),
@@ -225,11 +401,22 @@ function isSomebodyElsesChat(
  */
 function belongsToSomebodyElse(
   sessionKey: string,
-  turn?: Pick<WithholdsOperatorFactsParams, "telephonyTurn" | "senderIsOwner">,
+  turn?: WithholdsOperatorFactsParams,
+  scope: "memory" | "facts" = "memory",
 ): boolean {
+  const factsOnly = scope === "facts";
+  if (factsOnly && (isCronKey(sessionKey) || isMachineCallerSessionKey(sessionKey))) {
+    return false;
+  }
+  const selfDm = factsOnly && turn?.allowChannelDm ? directChatIdentity(sessionKey) : undefined;
+  const withheldByRow = (
+    key: string,
+    row: ReturnType<typeof readSessionStart>,
+    rowTurn?: WithholdsOperatorFactsParams,
+  ) => (factsOnly ? hasWithheldHelperOrigin(key, row.origin) : isSomebodyElsesChat(key, row, rowTurn));
   try {
     const start = readSessionStart(sessionKey);
-    if (isSomebodyElsesChat(sessionKey, start, turn)) {
+    if (withheldByRow(sessionKey, start, turn)) {
       return true;
     }
     const cleared = new Set<string>();
@@ -247,14 +434,25 @@ function belongsToSomebodyElse(
         if (cleared.has(folded)) {
           continue;
         }
-        if (isCronKey(parent)) {
+        if (
+          factsOnly &&
+          (isTelephonyCallerSessionKey(parent) || isCronKey(parent) || isMachineCallerSessionKey(parent))
+        ) {
+          cleared.add(folded);
+          continue;
+        }
+        if (!factsOnly && isCronKey(parent)) {
           if (start.origin !== "operator") {
             return true;
           }
           cleared.add(folded);
           continue;
         }
-        if (withholdsOperatorFacts({ sessionKey: parent }) || isSomebodyElsesChat(parent, readSessionStart(parent))) {
+        const allowChannelDm = selfDm !== undefined && directChatIdentity(parent) === selfDm;
+        if (
+          withholdsOperatorFactsSelf({ sessionKey: parent, ignoreAgentJail: turn?.ignoreAgentJail, allowChannelDm }) ||
+          withheldByRow(parent, readSessionStart(parent))
+        ) {
           return true;
         }
         active.add(folded);
@@ -289,7 +487,7 @@ export function withholdsMemoryNotes(params: WithholdsOperatorFactsParams): bool
     return isUnconfirmedPinHoldingSession(sessionKey);
   }
   return (
-    withholdsOperatorFacts(params) ||
+    withholdsOperatorFactsSelf(params) ||
     (sessionKey !== undefined &&
       belongsToSomebodyElse(sessionKey, {
         telephonyTurn: params.telephonyTurn,
@@ -399,11 +597,20 @@ function singleLinePromptField(raw: string | undefined, maxLen = 100): string {
     .slice(0, maxLen);
 }
 
-/** One static active-mode line on the operator's card (A7, N-09). Never a ticking countdown. */
-function operatorModeSentence(activeMode: OperatorActiveModeFact | undefined, timeZone: string | undefined): string {
+/** The shortest true line when the operator card is loaded but no notification mode is in force. */
+export const OPERATOR_NOTIFICATION_MODE_NONE = "Notification mode: none.";
+
+/** One static active-mode line (A7, N-09), `OPERATOR_NOTIFICATION_MODE_NONE` for `null`, or `""` when unread (`undefined`). */
+function operatorModeSentence(
+  activeMode: OperatorActiveModeFact | null | undefined,
+  timeZone: string | undefined,
+): string {
+  if (activeMode === undefined) {
+    return "";
+  }
   const modeName = singleLinePromptField(activeMode?.name, 100);
   if (!modeName) {
-    return "";
+    return OPERATOR_NOTIFICATION_MODE_NONE;
   }
   const parts: string[] = [];
   const setBy = singleLinePromptField(activeMode?.setBy, 80);
@@ -420,6 +627,28 @@ function operatorModeSentence(activeMode: OperatorActiveModeFact | undefined, ti
   return `Notification mode: ${modeName}${suffix}.`;
 }
 
+/**
+ * The operator's active notification mode for the change-only model tail
+ * (`appendTrailingModelContext`), or "" when operator facts are withheld
+ * (`withholdsOperatorFacts`) or no operator card reader is registered.
+ *
+ * Lives on the tail rather than in `buildOperatorPromptBlock` so switching or
+ * ending a mode appends one `agent-turn-context` copy instead of rewriting
+ * every chat's cached system prompt. When no mode is in force, emits
+ * `OPERATOR_NOTIFICATION_MODE_NONE` so a chat whose history carries an earlier
+ * mode learns that it ended.
+ */
+export function buildOperatorNotificationModeLine(params: WithholdsOperatorFactsParams): string {
+  if (withholdsOperatorFacts(params)) {
+    return "";
+  }
+  const facts = readOperatorCardFacts();
+  if (!facts) {
+    return "";
+  }
+  return operatorModeSentence(facts.activeMode, facts.timezone);
+}
+
 /** The operator's block for this turn, as a prompt file block, or "". */
 export function buildOperatorPromptBlock(scope: OperatorPromptScope): string {
   const facts = readOperatorCardFacts();
@@ -433,15 +662,13 @@ export function buildOperatorPromptBlock(scope: OperatorPromptScope): string {
   const notes = facts.agentNotes?.trim();
   const who = operatorNameSentence(name);
   const language = operatorLanguageSentence(facts.language);
-  const modeLine = operatorModeSentence(facts.activeMode, facts.timezone);
-  const modeSuffix = modeLine ? ` ${modeLine}` : "";
   if (!notes) {
     return renderPromptFileBlock(
       OPERATOR_NOTES_BLOCK_LABEL,
-      `${who} Keep what they tell you about themselves with \`operator_notes\`. ${language}${modeSuffix}`,
+      `${who} Keep what they tell you about themselves with \`operator_notes\`. ${language}`,
     );
   }
-  const lead = `${who} These notes about them are on their contact card and shared by every agent here; keep them current with \`operator_notes\`. ${language}${modeSuffix}`;
+  const lead = `${who} These notes about them are on their contact card and shared by every agent here; keep them current with \`operator_notes\`. ${language}`;
   return renderPromptFileBlock(OPERATOR_NOTES_BLOCK_LABEL, `${lead}\n\n${notes}`);
 }
 

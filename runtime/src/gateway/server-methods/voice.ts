@@ -70,6 +70,7 @@ import {
 } from "../../voice/connection.js";
 import { getSpeakBackMode, setSpeakBackMode, SPEAK_BACK_MODE } from "../../voice/conversation-modes.js";
 import { voiceLanguageTag } from "../../voice/language-tag.js";
+import { TELEPHONY_TRANSPORT } from "../../voice/live-session-origin.js";
 import {
   voiceCallNotInPoolMessage,
   voiceCallOwnVoiceNotInPoolMessage,
@@ -97,6 +98,7 @@ import {
   recordVoiceCallStartFailed,
   startVoiceSession,
 } from "../../voice/sessions.js";
+import { VoiceStartRefusedError } from "../../voice/start-refusal.js";
 import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import { VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK } from "../../voice/tunnel.js";
 import { callTurnEndSilenceMs } from "../../voice/turn-end.js";
@@ -422,6 +424,13 @@ async function stampNewBrowserVoiceOrigin(params: {
   }
 }
 
+/** A phone call runs on its phone line: a client neither joins it nor starts another call in its chat. */
+function refuseStartOnPhoneCall(live: { transport: string } | undefined): void {
+  if (live?.transport.trim().toLowerCase() === TELEPHONY_TRANSPORT) {
+    throw new VoiceStartRefusedError("A phone call is live in this chat. Start a voice call here once it has ended.");
+  }
+}
+
 function voiceSessionLookup(params: unknown): { sessionKey?: string; callId?: string; instanceId?: string } {
   return {
     sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
@@ -467,12 +476,19 @@ function callTurnUseContext(params: {
 }
 
 export const voiceHandlers: GatewayRequestHandlers = {
-  "chat.mode": async ({ params, respond }) => {
+  "chat.mode": async ({ params, respond, client }) => {
     try {
       const sessionKey = trimmed(params?.sessionKey);
       const agentId = trimmed(params?.agentId);
       const mode = trimmed(params?.mode);
       const action = trimmed(params?.action);
+
+      if (action === "set" && client && !isOwnerOperatorCaller(client)) {
+        return respond(false, undefined, {
+          code: "owner_only",
+          message: "Only an owner connection may change chat mode.",
+        });
+      }
 
       if (!sessionKey || !agentId || mode !== SPEAK_BACK_MODE) {
         return respond(false, undefined, {
@@ -516,23 +532,41 @@ export const voiceHandlers: GatewayRequestHandlers = {
   },
 
   "voice.session.start": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection may start a voice session.",
+      });
+    }
     // The plugin passed this in; `api.runtime.state.resolveStateDir` IS this
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
     const stateDir = resolvePlayerOneStateDir();
     try {
       // Load per-agent voice defaults (from voice_setup tool's set_voice action).
-      const requestAgentId = (readVoiceParam(params, "agentId", "agent_id") as string | undefined) || "main";
+      const requestAgentId = trimmed(readVoiceParam(params, "agentId", "agent_id")) || "main";
       // A start against a sessionKey the registry already holds is a
       // reconnect of the live call, not a new one -- no call-started entry.
       // One that names only the call's id reconnects that call when it is in its own voice chat; the registry refuses
       // it for a call in any other chat.
-      const namedSessionKey = readVoiceParam(params, "sessionKey", "session_key") as string | undefined;
-      const namedCallId = readVoiceParam(params, "callId", "call_id") as string | undefined;
-      const preexistingCall = namedSessionKey
-        ? getVoiceSession({ sessionKey: namedSessionKey })
-        : namedCallId
-          ? getVoiceSession({ callId: namedCallId })
-          : undefined;
+      const namedSessionKey = trimmed(readVoiceParam(params, "sessionKey", "session_key")) || undefined;
+      const namedCallId = trimmed(readVoiceParam(params, "callId", "call_id")) || undefined;
+      const readLiveCall = () =>
+        namedSessionKey
+          ? getVoiceSession({ sessionKey: namedSessionKey })
+          : namedCallId
+            ? getVoiceSession({ callId: namedCallId })
+            : undefined;
+      const refuseIfPhoneCall = (live: { transport: string } | undefined) => {
+        refuseStartOnPhoneCall(live);
+        if (namedSessionKey && namedCallId) {
+          refuseStartOnPhoneCall(getVoiceSession({ callId: namedCallId }));
+        }
+        if (!namedSessionKey && namedCallId) {
+          refuseStartOnPhoneCall(getVoiceSession({ sessionKey: buildVoiceSessionKey(requestAgentId, namedCallId) }));
+        }
+      };
+      const preexistingCall = readLiveCall();
+      refuseIfPhoneCall(preexistingCall);
       const requestedSessionKey = namedSessionKey || preexistingCall?.sessionKey;
       const agentVoice = getAgentVoiceConfig(requestAgentId, stateDir);
       // The turn the call is, for the accounts it may use (T-1207): this connection's, in the chat it names, the
@@ -557,13 +591,9 @@ export const voiceHandlers: GatewayRequestHandlers = {
       // Fast voice: the agent's own switch, while OpenAI is connected. The
       // whole call then runs on OpenAI Realtime, so both speech directions are
       // OpenAI whatever the agent's usual voice is.
-      const isTelephonyCall = preexistingCall?.transport === "telephony";
       const realtime = await resolveRealtimeVoiceSession({
         agentId: requestAgentId,
         sessionKey: requestedSessionKey,
-        ...(isTelephonyCall
-          ? { telephonyTurn: true, senderIsOwner: preexistingCall.metadata?.ownerAuthority === true }
-          : {}),
         agentVoice,
         connectedProviders: connected,
         toolsSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS),
@@ -580,9 +610,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
           ? {
               readRecentChat: async () =>
                 (await import("../voice-recent-chat.js")).readRecentChatForVoice(requestedSessionKey, {
-                  ownerVisibility: isTelephonyCall
-                    ? preexistingCall.metadata?.ownerAuthority === true
-                    : isOwnerVisibilityClient(client),
+                  // A phone call never gets here: it is refused above.
+                  ownerVisibility: isOwnerVisibilityClient(client),
                 }),
             }
           : {}),
@@ -640,7 +669,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         );
       }
       if (route.refusal) {
-        throw new Error(route.refusal.message);
+        throw new VoiceStartRefusedError(route.refusal.message);
       }
       const sttModel = route.listen?.model;
       const ttsModel = route.speech?.model;
@@ -669,7 +698,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
             );
           if (error.reason === "not-in-pool") {
             if (error.lacksKind) {
-              throw new Error(
+              throw new VoiceStartRefusedError(
                 describeNotInPool({
                   provider: error.provider,
                   ...(error.poolName ? { poolName: error.poolName } : {}),
@@ -682,7 +711,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
               (route.chosen.tts.decidedBy === "agent" && error.provider === resolvedTtsProvider) ||
               (route.chosen.stt.decidedBy === "agent" && error.provider === resolvedSttProvider);
             if (connected.length > 0) {
-              throw new Error(
+              throw new VoiceStartRefusedError(
                 isOwnVoiceProvider
                   ? voiceCallOwnVoiceNotInPoolMessage(error.provider, error.poolName)
                   : describeNotInPool({
@@ -694,13 +723,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
             }
             const inPoolReason = findInPoolReason(voiceConnectionStatuses({ turnContext: callTurn }));
             if (inPoolReason) {
-              throw new Error(
+              throw new VoiceStartRefusedError(
                 isOwnVoiceProvider
                   ? voiceCallOwnVoiceNotInPoolMessage(error.provider, error.poolName)
                   : inPoolReason.message,
               );
             }
-            throw new Error(voiceCallNotInPoolMessage(error.poolName));
+            throw new VoiceStartRefusedError(voiceCallNotInPoolMessage(error.poolName));
           }
           // With no voice provider able to serve, the lists still name their first row, which may have no account at all
           // while another provider's accounts sit outside the chat's pool or rest in it: give that reason.
@@ -708,11 +737,11 @@ export const voiceHandlers: GatewayRequestHandlers = {
             const statuses = voiceConnectionStatuses({ turnContext: callTurn });
             const poolLack = voicePoolLackOf(statuses);
             if (poolLack) {
-              throw new Error(voiceCallNotInPoolMessage(poolLack.poolName));
+              throw new VoiceStartRefusedError(voiceCallNotInPoolMessage(poolLack.poolName));
             }
             const inPoolReason = findInPoolReason(statuses);
             if (inPoolReason) {
-              throw new Error(inPoolReason.message);
+              throw new VoiceStartRefusedError(inPoolReason.message);
             }
           }
         }
@@ -737,7 +766,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
             logVoice.warn(
               `voice.session.start: the ElevenLabs plan (${plan.tier}) refuses voice ${ttsVoiceId} (${plan.category}) and it is the house voice; not starting the call`,
             );
-            throw new Error(plan.message);
+            throw new VoiceStartRefusedError(plan.message);
           }
           logVoice.warn(
             `voice.session.start: the ElevenLabs plan (${plan.tier}) refuses voice ${ttsVoiceId} (${plan.category}) through the API; agent=${requestAgentId} speaks this call with ${plan.fallbackVoiceId}`,
@@ -752,17 +781,20 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const startedByOrigin = voiceCallStarterOrigin(client);
       const startedByOperatorId =
         startedByOrigin === "operator" ? (resolveOperatorIdForClient(client) ?? undefined) : undefined;
+      // One may have come in while this start was prepared. The answer would then carry the phone call's ids, and the
+      // browser ends the call it was given when its own start fails.
+      refuseIfPhoneCall(readLiveCall());
       const session = startVoiceSession({
         // Who started the call, from this connection (`voice/call-starter-origin.ts`), never the request body.
         startedByOrigin,
         ...(startedByOperatorId ? { startedByOperatorId } : {}),
         agentId: requestAgentId,
-        callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
+        callId: namedCallId,
         instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,
         instanceIdRequired: supportsPreparationAck,
         // After a reconnect mid-reply this voice-bot asks for the rest itself and speaks it (voice-resume.ts).
         ...(!realtime && connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_VOICE_RESUME) ? { voiceResume: true } : {}),
-        sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
+        sessionKey: namedSessionKey,
         transport: readVoiceParam(params, "transport") as string | undefined,
         sttProvider: resolvedSttProvider,
         sttModel,
@@ -884,14 +916,26 @@ export const voiceHandlers: GatewayRequestHandlers = {
         voiceBotUrl: getVoiceBotPublicUrl(),
       });
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // The web app shows a refusal's own words. Anything else is unexpected, so it says only that something went wrong.
+      const refused = error instanceof VoiceStartRefusedError || error instanceof VoiceConnectionError;
+      if (!refused) {
+        logVoice.warn(`voice.session.start failed: ${message}`);
+      }
       respond(false, undefined, {
-        code: "voice_session_start_error",
-        message: error instanceof Error ? error.message : String(error),
+        code: refused ? "voice_session_start_refused" : "voice_session_start_error",
+        message,
       });
     }
   },
 
   "voice.session.prime": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection may prime a voice session.",
+      });
+    }
     try {
       const lookup = {
         sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
@@ -963,7 +1007,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
     });
   },
 
-  "voice.session.end": async ({ params, respond }) => {
+  "voice.session.end": async ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection may end a voice session.",
+      });
+    }
     const lookup = {
       sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
       callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
@@ -1003,7 +1053,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
     recordVoiceCallEnded(session);
 
     respond(true, {
-      session,
+      session: browserVoiceSession(session),
       sessionKey: session.sessionKey,
       callId: session.callId,
       instanceId: session.instanceId,
@@ -1037,6 +1087,18 @@ export const voiceHandlers: GatewayRequestHandlers = {
       return respond(false, undefined, {
         code: "voice_session_not_found",
         message: "Voice session not found or replaced by a newer call.",
+      });
+    }
+    if (session.transport === TELEPHONY_TRANSPORT) {
+      return respond(false, undefined, {
+        code: "voice_bot_start_forbidden",
+        message: "Phone calls run on their phone line, not on the voice service.",
+      });
+    }
+    if (session.startedByOrigin === "operator" && voiceCallStarterOrigin(client) !== "operator") {
+      return respond(false, undefined, {
+        code: "voice_bot_start_forbidden",
+        message: "Only an owner connection may start this call on the voice service.",
       });
     }
     try {

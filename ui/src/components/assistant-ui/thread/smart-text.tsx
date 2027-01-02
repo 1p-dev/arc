@@ -8,14 +8,12 @@ import { VoicePanel } from "@/components/chat/VoicePanel";
 import { MessageCallbacksContext, NoticeTimeContext, TelephonyCallsContext } from "./contexts";
 import { maskSecrets } from "./utils";
 import {
-  INTERNAL_EVENT_MARKER,
   SUBAGENT_CONTEXT_MARKER,
-  parseInternalContext,
   parseSubagentContext,
   parseSayBlocks,
   stripVoiceControlTagsForDisplay,
 } from "./parsing";
-import { InternalEventCard, SubagentContextCard, parseSystemEventCard } from "./cards";
+import { SubagentContextCard, parseSystemEventCard } from "./cards";
 import { MarkdownText } from "./markdown";
 import { UserFilePart, UserImagePart } from "./message-parts";
 import { getUserContentParts } from "./message-helpers";
@@ -93,10 +91,6 @@ const SmartTextInner = ({ text, allowHtml = true, untrustedMedia = false, textPa
   const subagent = parseSubagentContext(masked);
   if (subagent) {
     return <SubagentContextCard data={subagent} />;
-  }
-  const internal = parseInternalContext(masked);
-  if (internal) {
-    return <InternalEventCard data={internal} />;
   }
   // [hangup] and [pin]: voice control tags. Both are stripped before speech;
   // [hangup] renders as a red phone chip below, and [pin] stays hidden.
@@ -177,7 +171,7 @@ export function isSystemOriginatedMessage(content: MessageState["content"]): boo
   if (parts.length === 0) return false;
   for (const part of parts) {
     if (part.type === "text" && typeof part.text === "string") {
-      if (part.text.includes(SUBAGENT_CONTEXT_MARKER) || part.text.includes(INTERNAL_EVENT_MARKER)) {
+      if (part.text.includes(SUBAGENT_CONTEXT_MARKER)) {
         return true;
       }
       if (parseSystemEventCard(part.text) !== null) {
@@ -191,6 +185,16 @@ export function isSystemOriginatedMessage(content: MessageState["content"]): boo
 /** A message read as a reply though no agent of the chat wrote it (a flow's, a connector's): the text size sizes it. */
 export function ReplyText({ text }: { text: string }) {
   return <SmartText text={text} textPart="reply" />;
+}
+
+/** Split notice text: plain markdown without system/subagent cards, voice tags, raw HTML, or remote pictures. */
+export function NoticeBodyText({ text }: { text: string }) {
+  const { onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
+  return (
+    <div data-chat-text-part="reply" className="contents">
+      <MarkdownText text={maskSecrets(text)} allowHtml={false} untrustedMedia onWorkspaceOpen={onWorkspaceOpen} onPreviewUrlOpen={onPreviewUrlOpen} />
+    </div>
+  );
 }
 
 /** Stable component refs for MessagePrimitive.Content -- no inline arrows. */

@@ -29,6 +29,7 @@ const sweepStaleVaultMaterialDirsMock = vi.fn(async () => defaultVaultSweepResul
 const resolveAgentSessionDirsMock = vi.fn(async (): Promise<string[]> => []);
 const runHarnessHeartbeatMock = vi.fn(async () => {});
 const runRouterBackgroundSyncMock = vi.fn(async () => {});
+const runPausedAccountUsageRecheckMock = vi.fn(async () => {});
 
 // The coding harness heartbeat's body reads the session store and the queue; its
 // own test (`harness-heartbeat.test.ts`) pins the real job. Here it is a job that
@@ -52,6 +53,18 @@ vi.mock("./router-panel/background-sync.js", () => ({
       "Checks connected routers every 10 minutes for new or changed accounts. Does nothing when no router is connected.",
     intervalMs: 10 * 60_000,
     run: runRouterBackgroundSyncMock,
+  }),
+}));
+
+// The periodic paused-account usage check has its own test (`paused-account-usage-recheck.test.ts`).
+vi.mock("./paused-account-usage-recheck.js", () => ({
+  pausedAccountUsageRecheckJob: () => ({
+    name: "paused-account-usage-recheck",
+    label: "Paused account usage check",
+    description:
+      "Checks usage now and then for accounts in a long pause and lifts the pause when a fresh reading shows room.",
+    intervalMs: 5 * 60_000,
+    run: runPausedAccountUsageRecheckMock,
   }),
 }));
 
@@ -406,6 +419,7 @@ describe("startGatewayMaintenanceTimers", () => {
       ["chat-meaning-backfill", true],
       ["harness-heartbeat", true],
       ["router-account-sync", true],
+      ["paused-account-usage-recheck", true],
       ["media-cleanup", true],
     ]);
     // Every row has the operator's name for it and a sentence on what it does.
@@ -419,7 +433,7 @@ describe("startGatewayMaintenanceTimers", () => {
       sinceStart: { runs: 1, failures: 0 },
       lastRun: { result: "ok" },
     });
-    expect(listed.summary).toMatchObject({ tasks: 11, running: 0, paused: 0, sinceStart: { runs: 5 } });
+    expect(listed.summary).toMatchObject({ tasks: 12, running: 0, paused: 0, sinceStart: { runs: 5 } });
 
     const refused = await call("maintenance.tasks.pause", { name: "gateway-health-refresh" });
     expect(refused.error).toMatchObject({ code: "INVALID_REQUEST", details: { reason: "not_pausable" } });

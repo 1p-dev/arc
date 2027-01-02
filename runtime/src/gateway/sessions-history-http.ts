@@ -5,6 +5,7 @@ import { listAgentIds } from "../agents/agent-scope.js";
 import { isInternalPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { loadConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { toAgentStoreSessionKey } from "../routing/session-key.js";
 import { redactRunNoticeMessage, redactRunNoticeUrlInText } from "../run-notice/redact.js";
 import { messageSpeakerKind } from "../sessions/message-speaker.js";
@@ -43,6 +44,7 @@ import {
   resolveSessionTranscriptCandidates,
 } from "./session-utils.js";
 
+const log = createSubsystemLogger("sessions-history-http");
 const MAX_SESSION_HISTORY_LIMIT = 1000;
 const DEFAULT_SESSION_CATALOG_LIMIT = 100;
 const MAX_SESSION_CATALOG_LIMIT = 200;
@@ -700,8 +702,13 @@ export async function handleSessionHistoryHttpRequest(
             ...sentHistory,
           });
         } while (sseRefreshPending && !sseClosed && !res.writableEnded);
-      } catch {
+      } catch (error) {
         // Transcript vanished or changed while the SSE client disconnected.
+        if (!sseClosed && !res.writableEnded) {
+          log.warn(
+            `evt=sessions_history_sse_refresh_failed sessionKey=${target.canonicalKey} error=${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
       } finally {
         sseRefreshing = false;
       }

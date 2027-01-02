@@ -33,8 +33,10 @@ import {
   normalizeProviderId,
   resolveModelRefFromString,
   resolveReasoningDefault,
+  readOperatorDisabledProviderIds,
   resolveRunPrimaryRefusal,
 } from "../../agents/model-selection.js";
+import { waitForProviderList } from "../../agents/providers/discovery-cache.js";
 import {
   resolveActivePoolForContext,
   resolvedPoolOfRoute,
@@ -592,6 +594,8 @@ export async function createModelSelectionState(params: {
   let allowAnyModel = !hasAllowlist;
 
   if (needsModelCatalog) {
+    // The pin is checked against the catalogue, which reads the pinned provider's list: that first.
+    await waitForProviderList(initialStoredOverride?.provider?.trim() || params.provider);
     modelCatalog = await (await loadModelCatalogRuntime()).loadModelCatalog({ config: cfg });
     logStage("catalog-loaded", `entries=${modelCatalog.length}`);
     const allowed = buildAllowedModelSet({
@@ -623,23 +627,25 @@ export async function createModelSelectionState(params: {
 
   // The one admission question for a pin, the agent RPC's (resolveRunPrimaryRefusal):
   // the allowlist, its CLI-provider carve-out, and any model when there is no
-  // allowlist. Its operator-intent arms (a switched-off provider, an ignored
-  // model) are not asked here: this path has no pre-dispatch transition notice,
-  // so refusing on them would switch the model silently. They stay with the run,
-  // as before.
+  // allowlist. A pin on a switched-off provider stays the turn's and the chat's:
+  // the walk goes round it with the card (`agents/provider-off.ts`), so it is
+  // never cleared because its models left the catalogue with the provider. An
+  // ignored model is not asked about here: this path has no pre-dispatch notice.
+  const switchedOffProviders = readOperatorDisabledProviderIds();
   const pinRefusal = (ref: { provider: string; model: string }) => {
     const key = modelKey(ref.provider, ref.model);
     return resolveRunPrimaryRefusal({
       cfg,
       provider: ref.provider,
       model: ref.model,
-      disabledProviders: new Set<string>(),
+      disabledProviders: switchedOffProviders,
       allowAny: allowAnyModel,
       allowedKeys: allowedModelKeys,
       inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
     });
   };
-  const pinIsAdmitted = (ref: { provider: string; model: string }): boolean => pinRefusal(ref) === null;
+  const pinIsAdmitted = (ref: { provider: string; model: string }): boolean =>
+    [null, "provider_switched_off"].includes(pinRefusal(ref));
 
   const poolRefused = params.route?.source === "none" && params.route.poolRefused === true;
   const poolStoreUnreadable = Boolean(
@@ -697,7 +703,7 @@ export async function createModelSelectionState(params: {
     // plan comes back. Any other refused pin is cleared, as before.
     const refusal = normalizedOverride ? pinRefusal(normalizedOverride) : null;
     if (normalizedOverride && refusal !== "plan_model_gone" && refusal !== "plan_hides_model") {
-      if (refusal !== null) {
+      if (refusal !== null && refusal !== "provider_switched_off") {
         const { updated } = applyModelOverrideToSessionEntry({
           entry: sessionEntry,
           selection: defaultModel
@@ -821,6 +827,7 @@ export async function createModelSelectionState(params: {
           pick: { ...storedOverride, modelOverride: storedOverride.model },
         }) &&
         resolveAuthProfileOrder({
+          keepSwitchedOffRouters: true,
           cfg,
           store: poolStore,
           provider: normalizedStoredOverride.provider,
@@ -1010,6 +1017,7 @@ export async function createModelSelectionState(params: {
       const outsideHardPool =
         Boolean(profile && normalizeProviderId(profile.provider) === providerKey && isPoolListFenced(activePoolId)) &&
         !resolveAuthProfileOrder({
+          keepSwitchedOffRouters: true,
           cfg,
           store,
           provider,
@@ -1044,6 +1052,7 @@ export async function createModelSelectionState(params: {
     const modelForThinking = model;
     let catalogForThinking = modelCatalog ?? allowedModelCatalog;
     if (!catalogForThinking || catalogForThinking.length === 0) {
+      await waitForProviderList(provider);
       modelCatalog = await (await loadModelCatalogRuntime()).loadModelCatalog({ config: cfg });
       logStage("catalog-loaded-for-thinking", `entries=${modelCatalog.length}`);
       catalogForThinking = modelCatalog;
@@ -1078,6 +1087,7 @@ export async function createModelSelectionState(params: {
     const modelForReasoning = model;
     let catalogForReasoning = modelCatalog ?? allowedModelCatalog;
     if (!catalogForReasoning || catalogForReasoning.length === 0) {
+      await waitForProviderList(provider);
       modelCatalog = await (await loadModelCatalogRuntime()).loadModelCatalog({ config: cfg });
       logStage("catalog-loaded-for-reasoning", `entries=${modelCatalog.length}`);
       catalogForReasoning = modelCatalog;
@@ -1276,7 +1286,7 @@ export function resolveModelDirectiveSelection(params: {
       return fuzzy;
     }
     return {
-      error: `Unrecognized model "${rawTrimmed}". Use /models to list providers, or /models <provider> to list models.`,
+      error: `Unrecognized model "${rawTrimmed}". Use \`/models\` to list providers, or \`/models <provider>\` to list models.`,
     };
   }
 
@@ -1311,7 +1321,7 @@ export function resolveModelDirectiveSelection(params: {
   }
 
   return {
-    error: `Model "${resolved.ref.provider}/${resolved.ref.model}" is not allowed. Use /models to list providers, or /models <provider> to list models.`,
+    error: `Model "${resolved.ref.provider}/${resolved.ref.model}" is not allowed. Use \`/models\` to list providers, or \`/models <provider>\` to list models.`,
   };
 }
 

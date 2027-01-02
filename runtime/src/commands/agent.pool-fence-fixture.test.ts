@@ -312,7 +312,7 @@ describe("agentCommand pin admission: fixture provider and the pool payer fence"
         const observed = await runPinnedTurn({
           poolId,
           anthropicPool: otherPool,
-          pin: { provider: "anthropic", model: "claude-sonnet-5-5" },
+          pin: { provider: "anthropic", model: "claude-sonnet-5-6" },
         });
         expect(observed.turnPoolId).toBe(poolId);
         expect(observed.fallbackProvider).toBe("openai");
@@ -324,10 +324,10 @@ describe("agentCommand pin admission: fixture provider and the pool payer fence"
         const observed = await runPinnedTurn({
           poolId,
           anthropicPool: poolId === "g1" ? "g1" : "default",
-          pin: { provider: "anthropic", model: "claude-sonnet-5-5" },
+          pin: { provider: "anthropic", model: "claude-sonnet-5-6" },
         });
         expect(observed.fallbackProvider).toBe("anthropic");
-        expect(observed.fallbackModel).toBe("claude-sonnet-5-5");
+        expect(observed.fallbackModel).toBe("claude-sonnet-5-6");
         expect(observed.runProvider).toBe("anthropic");
       });
     });

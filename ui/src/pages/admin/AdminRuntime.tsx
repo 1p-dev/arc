@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { Wrench } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { useGatewayStatus, useServerInfo } from "@/gateway/hooks";
 import { useJobsApi } from "@/gateway/jobsApi";
+import { useUpdatesStatus } from "@/gateway/updatesApi";
 import { useAgentList } from "@/monitors/hooks";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
@@ -12,19 +14,23 @@ import { RuntimeActionsSection } from "./runtime/RuntimeActionsSection";
 import { RuntimeAdvancedSection } from "./runtime/RuntimeAdvancedSection";
 import { RuntimeConnectionSection } from "./runtime/RuntimeConnectionSection";
 import { RuntimeTurnsSection } from "./runtime/RuntimeTurnsSection";
+import { RuntimeUpdatesSection } from "./runtime/RuntimeUpdatesSection";
 import { RuntimeVersionsSection, type VersionsState } from "./runtime/RuntimeVersionsSection";
 import { UI_VERSION } from "./runtime/ui-version";
 
 /**
- * Admin › Installation › Runtime (`/admin/gateway`): the runtime this browser is connected to. Five sections:
- * Connection (live status, the two addresses, the session key and language kept in this browser), Versions (each
- * part and the build), Restart and caches (Flush caches, the app's one Restart runtime), Turns (the one turn limit and
- * its off switch, written through `config.patch`), and Advanced (the Advanced and Development switches, and Prompt
- * capture while Advanced is on). It was a branch of `pages/Settings.tsx` until
- * 2026-11-15; every control does what it did there.
+ * Admin › Installation › Runtime (`/admin/gateway`): the runtime this browser is connected to. Six sections when the
+ * runtime advertises `updates.status` (five on older runtimes): Connection (live status, the two addresses, the
+ * session key and language kept in this browser), Versions (each part and the build), Updates (owner update choices,
+ * pending releases and model list updates on self-hosted; a read-only platform line on hosted), Restart and caches
+ * (Flush caches, the app's one Restart runtime), Turns (the one turn limit and its off switch, written through
+ * `config.patch`), and Advanced (the Advanced and Development switches, and Prompt capture while Advanced is on). It
+ * was a branch of `pages/Settings.tsx` until 2026-11-15; every control does what it did there.
  */
-const RUNTIME_DESCRIPTION =
+const RUNTIME_DESCRIPTION_DEFAULT =
   "The runtime this browser is connected to: how the connection stands, what each part runs, and what you can do to it.";
+const RUNTIME_DESCRIPTION_SELF_HOSTED_UPDATES =
+  "The runtime this browser is connected to: how the connection stands, what each part runs, and how updates are handled.";
 
 const RUNTIME_ASSIST_DEF = defineAssist({
   id: "admin-runtime",
@@ -56,10 +62,12 @@ const RUNTIME_ASSIST_DEF = defineAssist({
 
 export default function AdminRuntime() {
   useAssistDefinition(RUNTIME_ASSIST_DEF, "page");
+  const { hash } = useLocation();
   const jobsApi = useJobsApi();
   const { status, error } = useGatewayStatus();
   const serverInfo = useServerInfo();
   const agents = useAgentList();
+  const updates = useUpdatesStatus();
   const connected = status === "connected";
   const [versions, setVersions] = useState<VersionsState>({ kind: "loading" });
 
@@ -82,6 +90,21 @@ export default function AdminRuntime() {
     if (connected) void readVersions();
   }, [connected, readVersions]);
 
+  const hasUpdatesStatus = updates.status !== null;
+  const versionsSettled = versions.kind !== "loading";
+  useEffect(() => {
+    if (hash !== "#updates" || !updates.supported) return;
+    const section = document.getElementById("updates");
+    if (section && typeof section.scrollIntoView === "function") {
+      section.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [hash, updates.supported, hasUpdatesStatus, versionsSettled]);
+
+  const description =
+    updates.supported && updates.status && !updates.status.isHosted
+      ? RUNTIME_DESCRIPTION_SELF_HOSTED_UPDATES
+      : RUNTIME_DESCRIPTION_DEFAULT;
+
   return (
     <PageShell
       pageHeader={(
@@ -94,7 +117,7 @@ export default function AdminRuntime() {
               title="Help with Runtime"
             />
           )}
-          description={RUNTIME_DESCRIPTION}
+          description={description}
         />
       )}
     >
@@ -106,6 +129,18 @@ export default function AdminRuntime() {
           fallbackRuntimeVersion={serverInfo?.version}
           connected={connected}
           onRetry={() => void readVersions()}
+        />
+        <RuntimeUpdatesSection
+          supported={updates.supported}
+          status={updates.status}
+          loading={updates.loading}
+          readError={updates.readError}
+          connected={connected}
+          onReload={updates.reload}
+          onSetPolicy={updates.setPolicy}
+          onCheckNow={updates.checkNow}
+          onPreviewModels={updates.previewModels}
+          onApplyModels={updates.applyModels}
         />
         <RuntimeActionsSection />
         <RuntimeTurnsSection />

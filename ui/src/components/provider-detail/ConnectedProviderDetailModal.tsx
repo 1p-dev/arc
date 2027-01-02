@@ -34,14 +34,17 @@ import {
 } from "@/gateway/disconnectReferences";
 import { playerOnePlanRemoveAskOf, type PlayerOnePlanRemoveAsk } from "@/gateway/playerOnePlanRemove";
 import { useGateway } from "@/gateway/hooks";
+import { markModelCatalogChanged } from "@/gateway/modelCatalogRevision";
 import type { ModelPurposes, PurposeLists } from "@/gateway/modelPurposesApi";
 import type { ProviderAccount } from "@/gateway/jobsApi";
 import {
   clearAccountCooldown,
   invalidateProviderUsage,
+  providerUsageIndicatesSignedOut,
   type CooldownRouterHold,
   type ProviderAccountCooldown,
   type ProviderAccountIssue,
+  type ProviderUsageSnapshot,
 } from "@/gateway/providerUsage";
 import {
   confirmUsedFor,
@@ -126,6 +129,7 @@ interface StatusAccountRow {
   routerDown?: boolean;
   routerManagementHeldUntil?: number;
   disabledInRouter?: boolean;
+  routerSignInFailed?: boolean;
   routerPaused?: boolean;
   suspendedByProvider?: { appealUrl?: string };
   notServing?: boolean;
@@ -187,6 +191,7 @@ export function ConnectedProviderDetailModal({
   fallbackUses,
   cooldown,
   healthIssue,
+  usageSnapshot,
   nowMs,
   onChanged,
 }: {
@@ -200,6 +205,7 @@ export function ConnectedProviderDetailModal({
   fallbackUses?: ReadonlyArray<Pick<UsedForRow, "kind" | "phrase">>;
   cooldown?: ProviderAccountCooldown | null;
   healthIssue?: ProviderAccountIssue | null;
+  usageSnapshot?: ProviderUsageSnapshot | null;
   nowMs?: number;
   onChanged?: () => void;
 }) {
@@ -349,6 +355,7 @@ export function ConnectedProviderDetailModal({
             routerDown?: boolean;
             routerManagementHeldUntil?: number;
             disabledInRouter?: boolean;
+            routerSignInFailed?: boolean;
             routerPaused?: boolean;
             suspendedByProvider?: { appealUrl?: string };
             notServing?: boolean;
@@ -453,7 +460,13 @@ export function ConnectedProviderDetailModal({
     !operatorDisabled && (row?.suspendedByProvider || healthIssue?.reason === "suspended")
       ? (row?.suspendedByProvider ?? {})
       : null;
-  const signedOut = !suspendedByProvider && healthIssue?.reason === "auth_permanent";
+  const routerSignInFailed =
+    account != null ? account.routerSignInFailed === true : row?.routerSignInFailed === true;
+  const usageSignedOut = Boolean(effectiveVia && usageSnapshot && providerUsageIndicatesSignedOut(usageSnapshot));
+  const signedOut =
+    !suspendedByProvider &&
+    (account != null ? account.routerDown : row?.routerDown) !== true &&
+    (healthIssue?.reason === "auth_permanent" || routerSignInFailed || usageSignedOut);
   const isOAuth = row ? row.type === "oauth" : effectiveAccount?.profileSource === "oauth";
   const isProfile = row ? row.source === "profile" : Boolean(profileId);
   const isMachine = Boolean(row?.machineSignIn);
@@ -965,6 +978,7 @@ export function ConnectedProviderDetailModal({
           setMembershipAsk(null);
           setMembershipNote(null);
           onOpenChange(false);
+          markModelCatalogChanged();
           notifyAfterChange();
         } else {
           toast.error(`Couldn't remove ${displayName}: ${res.error?.message ?? "request failed"}`);
@@ -1055,10 +1069,19 @@ export function ConnectedProviderDetailModal({
         suspendedByProvider,
         signedOut,
         managedByPlayerOne: isPlayerOneTrialProvider(row?.provider ?? providerId),
+        routerSignIn:
+          isVia && signedOut && ROUTER_INSTANCE_ID_RE.test(routerInstanceId)
+            ? {
+                href: routerPanelLaunchPath(routerInstanceId),
+                routerLabel: routerName,
+                accountName: effectiveAccount?.email?.trim() || effectiveVia?.prefix?.trim() || undefined,
+              }
+            : undefined,
         // For Player One Trial this opens the plans card; there is no key form (T-1207).
-        onSignInAgain: signedOut
-          ? () => setAddOpening({ step: "connect", providerId: row?.provider ?? providerId, profileId })
-          : undefined,
+        onSignInAgain:
+          !isVia && signedOut
+            ? () => setAddOpening({ step: "connect", providerId: row?.provider ?? providerId, profileId })
+            : undefined,
         cooldownDescription: cooldown?.profileId ? accountCooldownDescription(cooldown, effectiveNow) : undefined,
         clearingCooldown,
         onClearCooldown: cooldown?.profileId ? () => void handleClearCooldown(false) : undefined,

@@ -42,6 +42,14 @@ export function isLocalConfigError(err: unknown): boolean {
   );
 }
 
+const CALL_STACK_TEXT = /^(?:RangeError: )?Maximum call stack size exceeded$/;
+
+/** Did Arc run out of call stack? By the engine's exact text, thrown or passed on as text alone. */
+export function isCallStackFault(err: unknown): boolean {
+  const text = err instanceof Error ? err.message : err;
+  return typeof text === "string" && CALL_STACK_TEXT.test(text.trim());
+}
+
 export function readErrorName(err: unknown): string {
   if (!err || typeof err !== "object") {
     return "";

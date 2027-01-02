@@ -91,8 +91,9 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const [refusedAt, setRefusedAt] = useState<string | null>(null);
   const refused = refusedAt === again.at;
   const captured = Boolean(props.value) || stored;
-  // A secret that was entered here and did not get through is needed again, whatever the card says of the field.
-  const needed = Boolean(required) || refused || (typeof vaultName === "string" && again.names.includes(vaultName));
+  // A secret that was entered here and did not get through is needed again, whatever the card says of the field
+  // (unless this chat refuses secrets altogether and draws no input for an optional field).
+  const needed = Boolean(required) || (!closed && (refused || (typeof vaultName === "string" && again.names.includes(vaultName))));
   // The long shape when the card asks for it, or when the field's kind is a key, a certificate or a credential file.
   const block = vaultFieldTakesLongText(props);
   // The long shape's way to its value, bound by the block while it is drawn.

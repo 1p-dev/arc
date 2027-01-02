@@ -579,9 +579,14 @@ describe("a new chat whose first message is queued", () => {
     const queued = sendVoiceNote(ORDINARY_CHAT, browserClient());
     await settle();
     expect(state.started).toEqual([]);
-    expect(loadSessionEntry(ORDINARY_CHAT).entry).toBeUndefined();
+    // The row says whose chat it is, not that it has started: the note is neither queued nor run yet.
+    expect(loadSessionEntry(ORDINARY_CHAT).entry).toMatchObject({ messageOrigin: "operator", startRefused: true });
+    expect(service?.getComposerQueueSnapshot(ORDINARY_CHAT).items).toEqual([]);
+    expect(messagesRun()).toEqual([]);
     saveRow();
     expect(await queued).toEqual({ ok: true, message: undefined });
+    expect(messagesRun()).toEqual(["what the note says"]);
+    expect(loadSessionEntry(ORDINARY_CHAT).entry?.startRefused).toBeUndefined();
     expect(state.started).toEqual([]);
     expect(loadSessionEntry(ORDINARY_CHAT).entry?.acp).toBeUndefined();
     endRun();
@@ -592,6 +597,7 @@ describe("a new chat whose first message is queued", () => {
     await sendDirect("chat.send", ORDINARY_CHAT, ON_ARC);
     expect((await sendVoiceNote(ORDINARY_CHAT, browserClient())).ok).toBe(true);
     expect(loadSessionEntry(ORDINARY_CHAT).entry?.sessionId).toBeTruthy();
+    expect(state.started).toEqual([{ sessionKey: ORDINARY_CHAT, agent: "claude" }]);
   });
 
   it("is refused when the message ahead of it was refused with its picks, and starts the chat when sent again", async () => {

@@ -12,21 +12,25 @@ export function choiceKey(provider: string, id: string): string {
   return `${provider}/${id}`;
 }
 
+const UNUSABLE_TEXT: Readonly<Record<PurposeUnusableReason, string>> = {
+  "not-connected": "Not connected.",
+  "not-used-in-arc": "Not used in Arc.",
+  not_used_in_arc: "Not used in Arc.",
+  "switched-off": "Switched off.",
+  unavailable: "Its accounts can't be used right now.",
+  "needs-api-key": "Connected by a sign-in. Add an API key to it on the Accounts page.",
+  "not-for-others": "Not used for other people's work.",
+  "not-for-unattended": "Not used for unattended work.",
+  "only-when-picked": "Its account can't serve, and its other accounts are used only when you pick them.",
+  "not-in-pool": "Not in this chat's account pool.",
+};
+
 /** What each reason tells the operator. Every use runs on the provider's one connection, so the fix is on the Accounts page. */
 export function unusableText(reason: PurposeUnusableReason | undefined): string {
-  switch (reason) {
-    case "not-used-in-arc":
-    case "not_used_in_arc":
-      return "Not used in Arc.";
-    case "switched-off":
-      return "Switched off.";
-    case "unavailable":
-      return "Its accounts can't be used right now.";
-    case "needs-api-key":
-      return "Connected by a sign-in. Add an API key to it on the Accounts page.";
-    default:
-      return "Not connected.";
+  if (reason && Object.hasOwn(UNUSABLE_TEXT, reason)) {
+    return UNUSABLE_TEXT[reason];
   }
+  return "Not connected.";
 }
 
 /** The provider's name beside a row of a kind's list: the catalogue's label for it. */

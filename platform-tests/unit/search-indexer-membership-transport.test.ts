@@ -109,4 +109,32 @@ describe("querySearchIndex membership transport", () => {
       .rejects.toThrow(/search_indexer_http_500/);
     expect(captured.map((c) => c.method)).toEqual(["POST"]);
   });
+
+  it("turns a partial answer into the standard 504 timeout error unless acceptPartial is set", async () => {
+    respond = (_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          hits: [{ id: "pass1-only" }],
+          query: "needle",
+          processingTimeMs: 400,
+          estimatedTotalHits: 1,
+          partial: true,
+        }),
+      );
+    };
+
+    await expect(querySearchIndex({ q: "needle" })).rejects.toThrow(
+      'search_indexer_http_504:{"ok":false,"error":"search_timeout"}',
+    );
+    await expect(querySearchIndex({ q: "needle" }, { acceptPartial: false })).rejects.toThrow(
+      'search_indexer_http_504:{"ok":false,"error":"search_timeout"}',
+    );
+
+    const accepted = await querySearchIndex({ q: "needle" }, { acceptPartial: true });
+    expect(accepted).toMatchObject({
+      hits: [{ id: "pass1-only" }],
+      partial: true,
+    });
+  });
 });

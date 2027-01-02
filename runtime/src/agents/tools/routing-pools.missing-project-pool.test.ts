@@ -11,6 +11,7 @@ import { createPermissionRequestHost } from "../../permission-requests/host.js";
 import {
   configurePermissionRequests,
   getPermissionRequest,
+  listPermissionRequests,
   resetPermissionRequestsForTests,
   resolvePermissionRequest,
 } from "../../permission-requests/registry.js";
@@ -80,9 +81,10 @@ describe("an agent repairs a project whose pools aren't on this Arc", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** The agent asks, and the operator approves the card. */
-  async function askAndApprove(pools: { poolId?: string | null; allowedPools?: string[] | null }): Promise<void> {
-    const asked = await runRoutingPoolAction(
+  type Pools = { poolId?: string | null; allowedPools?: string[] | null };
+
+  const ask = (pools: Pools) =>
+    runRoutingPoolAction(
       "assign_pool",
       { scope: "project", projectId, reason: "Its pool isn't on this Arc.", ...pools },
       {
@@ -91,6 +93,10 @@ describe("an agent repairs a project whose pools aren't on this Arc", () => {
         operatorDeviceTurn: { sessionKey: SESSION, origin: { origin: "operator", passedOn: false } },
       },
     );
+
+  /** The agent asks, and the operator approves the card. */
+  async function askAndApprove(pools: Pools): Promise<void> {
+    const asked = await ask(pools);
     expect(asked).toMatchObject({ status: "pending", scope: "project", projectId });
     const id = String(asked.requestId);
     expect(getPermissionRequest(id)?.status).toBe("pending");
@@ -117,9 +123,17 @@ describe("an agent repairs a project whose pools aren't on this Arc", () => {
     expect(paying()).toEqual({ poolId: "market", exists: true });
   });
 
-  it("leaves the project's chats on the missing default pool when only the allowed pools are set", async () => {
-    await askAndApprove({ allowedPools: ["market"] });
-    expect(getProject(projectId)).toMatchObject({ defaultPoolId: "gone", allowedPools: ["market"] });
+  it("asks for the default pool too when only the allowed pools are set, with no card and nothing changed", async () => {
+    const refused = await ask({ allowedPools: ["market"] });
+    expect(refused).toMatchObject({
+      status: "error",
+      error: "project_pool_missing",
+      projectId,
+      missingPoolId: "gone",
+    });
+    expect(String(refused.message)).toContain("Ask again with poolId too");
+    expect(listPermissionRequests()).toEqual([]);
+    expect(getProject(projectId)).toMatchObject({ defaultPoolId: "gone", allowedPools: ["gone", "market"] });
     expect(paying()).toEqual({ poolId: "gone", exists: false });
   });
 });

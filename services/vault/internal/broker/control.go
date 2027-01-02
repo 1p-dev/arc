@@ -20,6 +20,7 @@ var (
 	errNoControl          = errors.New("gateway control connection is unavailable")
 	errControlReplaced    = errors.New("a gateway control connection is already active")
 	errAuthorisation      = errors.New("gateway authorisation failed")
+	errSessionExpired     = errors.New("vault use session has expired")
 	errStaleAuthorisation = errors.New("gateway authorisation metadata is stale")
 	// The gateway never answered, which is not a refusal: the same command can work a moment later.
 	errAuthorisationTimeout = errors.New("the gateway did not answer the authorisation request in time")
@@ -243,6 +244,9 @@ func (c *controlConnection) authorize(
 			return nil, reply.err
 		}
 		if !reply.result.Allowed || reply.secret == nil {
+			if !reply.result.Allowed && reply.result.DenialCode == "session_expired" {
+				return nil, errSessionExpired
+			}
 			return nil, errAuthorisation
 		}
 		if lease.ValidateGrant(contract.AuthorizationGrant{

@@ -4,7 +4,10 @@ import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setOperatorDisable } from "../agents/auth-profiles/operator-disable.js";
 import { recheckAuthSingleStoreEnabled } from "../agents/auth-profiles/paths.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
+import { setProviderExtensionInstalledResolver } from "../canon/provider-extension-installed.js";
 
 vi.mock("../plugins/providers.runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../plugins/providers.runtime.js")>()),
@@ -14,6 +17,7 @@ import { holdHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../agents/auth-profiles/types.js";
 import {
+  type AdapterConnectionHealth,
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
 } from "../agents/providers/virtual-account-adapter.js";
@@ -61,7 +65,7 @@ const ROUTER_A1 = "anthropic:via:cliproxy:a1";
 const ROUTER_A2 = "anthropic:via:cliproxy:a2";
 const ROUTER_UNPLACED = "anthropic:via:cliproxy:a10";
 const HAIKU_ID = "claude-haiku-5-5";
-const SONNET_ID = "claude-sonnet-5-5";
+const SONNET_ID = "claude-sonnet-5-6";
 const OPENAI_MODEL_ID = "gpt-6-luna";
 
 const CLIPROXY_CFG = {
@@ -163,7 +167,7 @@ function makeVirtualCopy(prefix: string): VirtualAccountCredential {
   };
 }
 
-function registerCliproxyAdapter(): void {
+function registerCliproxyAdapter(health: AdapterConnectionHealth = { healthy: true }): void {
   clearVirtualAccountAdaptersForTests();
   registerVirtualAccountAdapter({
     id: "cliproxy",
@@ -183,7 +187,7 @@ function registerCliproxyAdapter(): void {
       reason: "err",
       trace: { connectionProfileId: ROUTER_CONN },
     }),
-    connectionHealth: () => ({ healthy: true }),
+    connectionHealth: () => health,
   });
 }
 
@@ -1092,11 +1096,11 @@ describe("a pool-bound key uses the pool's accounts that are on for Chat", () =>
   });
 
   it("treats a pool whose only account is off as a key without a pool is treated", async () => {
-    // Another account of the provider is on for Chat, in another pool.
+    // Another account of the provider is on for Chat, in another pool: the key is told to switch Chat on.
     const store = seedDirectStore(CHAT_OFF);
     seedPools([ON], [OFF]);
     const sent = stubProvider({});
-    expect((await callStrict("1p-only")).status).toBe(404);
+    expect((await callStrict("1p-only")).status).toBe(403);
     expect(sent).toEqual([]);
 
     // No account of the provider is on for Chat: the model named is served.
@@ -1144,6 +1148,35 @@ describe("a pool-bound key uses the pool's accounts that are on for Chat", () =>
     });
   });
 
+  it("answers 403 naming the router when every account of its pool is behind a switched-off one", async () => {
+    const via = "anthropic:via:cliproxy:a1";
+    const store = seedDirectStore();
+    store.profiles[via] = {
+      type: "api_key",
+      provider: "anthropic",
+      key: "fixture", // secret-scan-ok: test fixture
+      accountKind: "subscription",
+      servedModels: [],
+      servedKinds: ["chat"],
+      via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a1", ref: "a1", label: "Router" },
+    } as AuthProfileStore["profiles"][string];
+    seedPools([DEFAULT_OPENAI], [via]);
+    setProvidersDbPathForTests(join(tempDir, "providers-router-off.db"));
+    setProviderExtensionInstalledResolver(() => true);
+    try {
+      upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: false, discovery: false }, "operator");
+      const key = createApiKey({ name: "bound-router", poolId: "1p-only" }).record;
+      const pool = openHarnessPool({ apiKeyId: key.id, provider: "anthropic", store: () => store });
+      await expect(servedFromHarnessList({ resolved: resolvedOn, apiKeyId: key.id, pool })).rejects.toMatchObject({
+        status: 403,
+        message: expect.stringContaining('Provider "cliproxy" is switched off.'),
+      });
+    } finally {
+      setProviderExtensionInstalledResolver(undefined);
+      setProvidersDbPathForTests(null);
+    }
+  });
+
   it("keeps a forwarded Responses limit's type and reset time beside what to do", async () => {
     const store = seedDirectStore(CHAT_OFF);
     seedPools([DEFAULT_OPENAI], [ON, OFF]);
@@ -1180,5 +1213,195 @@ describe("a pool-bound key uses the pool's accounts that are on for Chat", () =>
     expect(res.status()).toBe(429);
     expect(sent).toEqual([ON_KEY]);
     expect(res.json()).toEqual({ error: { ...error, message: `${error.message}\n\n${POOL_CHAT_OFF_NOTICE}` } });
+  });
+});
+
+describe("an account that is turned off, asked by an app's key with no pool", () => {
+  const OFF = DEFAULT_ANTHROPIC;
+  const OTHER = POOL_ANTHROPIC;
+  const OFF_KEY = "sk-ant-default-a1-fixture"; // secret-scan-ok -- test fixture
+  const OTHER_KEY = "sk-ant-pool-a2-fixture"; // secret-scan-ok -- test fixture
+  const MODEL = `anthropic/${HAIKU_ID}`;
+  const messages = [{ role: "user", content: "hi" }];
+  const prevFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = prevFetch;
+  });
+
+  /** The provider's answer, as a stream where the request asks for one. */
+  function answer(streaming: boolean): Response {
+    const message = {
+      id: "msg_1",
+      type: "message",
+      role: "assistant",
+      model: HAIKU_ID,
+      content: [],
+      stop_reason: null,
+      stop_sequence: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    };
+    if (!streaming) {
+      return Response.json({ ...message, content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" });
+    }
+    const events = [
+      { type: "message_start", message },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
+      { type: "message_stop" },
+    ];
+    return new Response(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), {
+      headers: { "content-type": "text/event-stream" },
+    });
+  }
+
+  /** The key each request to the provider carried. */
+  function watchProvider(): string[] {
+    const paidBy: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      paidBy.push(request.headers.get("x-api-key") ?? request.headers.get("authorization") ?? "");
+      return answer(((await request.json()) as { stream?: boolean }).stream === true);
+    }) as typeof fetch;
+    return paidBy;
+  }
+
+  type Handler = typeof handleProtocolProxyChatRequest;
+  const ROUTES: Array<{ route: string; path: string; body: Record<string, unknown>; handle: Handler }> = [
+    {
+      route: "chat completions",
+      path: "/proxy/openai/v1/chat/completions",
+      body: { model: MODEL, messages },
+      handle: handleProtocolProxyChatRequest,
+    },
+    {
+      route: "Responses",
+      path: "/proxy/openai/v1/responses",
+      body: { model: MODEL, input: "hi" },
+      handle: handleProtocolProxyResponsesRequest,
+    },
+    {
+      route: "Anthropic, any model",
+      path: "/proxy/anthropic-any/v1/messages",
+      body: { model: MODEL, max_tokens: 16, messages },
+      handle: handleProtocolProxyAnthropicMessagesRequest,
+    },
+    {
+      route: "Anthropic, forwarded",
+      path: "/proxy/anthropic/v1/messages",
+      body: { model: HAIKU_ID, max_tokens: 16, messages },
+      handle: handleProtocolProxyAnthropicForwardRequest,
+    },
+  ];
+
+  /** One request of an app; the status it gets, and the keys that paid. */
+  async function ask({ path, body, handle }: (typeof ROUTES)[number], poolId?: string) {
+    const key = createApiKey({ name: "an app", ...(poolId ? { poolId } : {}) }).record;
+    const paidBy = watchProvider();
+    const res = makeRes();
+    await handle(makeReq("POST", path, body), res.res, { apiKey: { id: key.id, name: key.name } });
+    return { status: res.status(), paidBy };
+  }
+
+  /** The owner's "Turn off", as the Accounts page writes it. */
+  async function turnOff(profileId: string): Promise<void> {
+    expect(await setOperatorDisable({ profileId, agentDir })).toBe(true);
+  }
+
+  function seedOnly(...ids: string[]): void {
+    const { profiles } = seedDirectStore();
+    seedDirectStore({ profiles: Object.fromEntries(ids.map((id) => [id, profiles[id]])) });
+    seedPools(ids, [DEFAULT_OPENAI]);
+  }
+
+  it.each(ROUTES)("is served by it while it is on: $route", async (route) => {
+    seedOnly(OFF);
+    expect(await ask(route)).toEqual({ status: 200, paidBy: [OFF_KEY] });
+  });
+
+  it.each(ROUTES)("is refused when it is the only one: $route", async (route) => {
+    seedOnly(OFF);
+    await turnOff(OFF);
+    expect(await ask(route)).toEqual({ status: 404, paidBy: [] });
+  });
+
+  it.each(ROUTES)("asks another account that only rests, never the one turned off: $route", async (route) => {
+    seedOnly(OFF, OTHER);
+    const { profiles } = seedDirectStore();
+    seedDirectStore({
+      profiles: { [OFF]: profiles[OFF], [OTHER]: profiles[OTHER] },
+      usageStats: { [OTHER]: { usageCooldownUntil: Date.now() + 3_600_000 } },
+    });
+    await turnOff(OFF);
+    expect(await ask(route)).toEqual({ status: 200, paidBy: [OTHER_KEY] });
+  });
+
+  it("is refused when the other account's router can't be reached", async () => {
+    const router = seedRouterStore();
+    const direct = seedDirectStore();
+    writeAuthStore({
+      ...router,
+      profiles: {
+        [OFF]: direct.profiles[OFF],
+        [ROUTER_CONN]: router.profiles[ROUTER_CONN],
+        [ROUTER_A1]: router.profiles[ROUTER_A1],
+      },
+      accountPlace: { [OFF]: "routable", [ROUTER_A1]: "routable" },
+    });
+    registerCliproxyAdapter({ healthy: false, reason: "connection_unreachable", until: Date.now() + 3_600_000 });
+    seedPools([OFF, ROUTER_A1], [DEFAULT_OPENAI]);
+    await turnOff(OFF);
+    expect(await ask(ROUTES[3])).toEqual({ status: 503, paidBy: [] });
+  });
+
+  /** ROUTER_A1 with the accounts beside it, its router switched off on Accounts while `run` asks. */
+  async function behindSwitchedOffRouter(beside: string[], run: () => Promise<void>): Promise<void> {
+    const router = seedRouterStore();
+    const direct = seedDirectStore();
+    const ids = [...beside, ROUTER_A1];
+    writeAuthStore({
+      ...router,
+      profiles: {
+        ...Object.fromEntries(beside.map((id) => [id, direct.profiles[id]])),
+        [ROUTER_CONN]: router.profiles[ROUTER_CONN],
+        [ROUTER_A1]: router.profiles[ROUTER_A1],
+      },
+      accountPlace: Object.fromEntries(ids.map((id) => [id, "routable" as const])),
+    });
+    seedPools(ids, [DEFAULT_OPENAI]);
+    setProvidersDbPathForTests(join(tempDir, "providers-router-off.db"));
+    setProviderExtensionInstalledResolver(() => true);
+    try {
+      upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: false, discovery: false }, "operator");
+      await run();
+    } finally {
+      setProviderExtensionInstalledResolver(undefined);
+      setProvidersDbPathForTests(null);
+    }
+  }
+
+  it.each(ROUTES)("is not used in place of one behind a switched-off router: $route", async (route) => {
+    await behindSwitchedOffRouter([OFF], async () => {
+      await turnOff(OFF);
+      // The forwarding route walks every account of the provider, and not all of them are behind the router.
+      expect(await ask(route)).toEqual({ status: route === ROUTES[3] ? 503 : 403, paidBy: [] });
+    });
+  });
+
+  it.each(ROUTES)("is refused when its router is switched off too: $route", async (route) => {
+    await behindSwitchedOffRouter([], async () => {
+      expect(await ask(route)).toEqual({ status: 403, paidBy: [] });
+      await turnOff(ROUTER_A1);
+      expect(await ask(route)).toEqual({ status: 404, paidBy: [] });
+    });
+  });
+
+  it("answers a key with a pool as before", async () => {
+    seedOnly(OFF);
+    seedPools([DEFAULT_OPENAI], [OFF]);
+    await turnOff(OFF);
+    expect(await ask(ROUTES[0], "1p-only")).toEqual({ status: 503, paidBy: [] });
   });
 });

@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import fs, { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { issueDeviceBootstrapToken, verifyDeviceBootstrapToken } from "./device-bootstrap.js";
 import {
   approveDevicePairing,
@@ -1926,5 +1926,366 @@ describe("paired devices have names of their own", () => {
       older: "workstation1 (3)",
       labelled: "WORKSTATION1 (2)",
     });
+  });
+});
+
+describe("paired device sign-in method, version and surface", () => {
+  test("stores signInMethod, clientVersion and surface on approval and preserves them across repairs and reconnects", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const initial = await requestDevicePairing(
+      {
+        deviceId: "ext-1",
+        publicKey: "ext-1-key",
+        displayName: "Brave on Windows",
+        role: "node",
+        scopes: [],
+        clientVersion: "1.0.9",
+        surface: "browser",
+      },
+      baseDir,
+    );
+    await approveDevicePairing(initial.request.requestId, { signInMethod: "extension-address" }, baseDir);
+    expect(await getPairedDevice("ext-1", baseDir)).toMatchObject({
+      signInMethod: "extension-address",
+      clientVersion: "1.0.9",
+      surface: "browser",
+    });
+
+    // Repair approval without version/surface/method preserves all three fields.
+    const repair = await requestDevicePairing(
+      {
+        deviceId: "ext-1",
+        publicKey: "ext-1-key",
+        displayName: "Brave on Windows",
+        role: "node",
+        scopes: [],
+      },
+      baseDir,
+    );
+    await approveDevicePairing(repair.request.requestId, { signInMethod: "manual" }, baseDir);
+    expect(await getPairedDevice("ext-1", baseDir)).toMatchObject({
+      signInMethod: "extension-address",
+      clientVersion: "1.0.9",
+      surface: "browser",
+    });
+
+    // Ordinary device-token reconnect updates version and surface without clearing signInMethod.
+    await markDevicePairingConnected("ext-1", 1_000, baseDir, {
+      clientVersion: "1.1.0",
+      surface: "browser",
+    });
+    expect(await getPairedDevice("ext-1", baseDir)).toMatchObject({
+      signInMethod: "extension-address",
+      clientVersion: "1.1.0",
+      surface: "browser",
+    });
+
+    // Re-authenticating with a fresh bootstrap token updates signInMethod.
+    await markDevicePairingConnected("ext-1", 2_000, baseDir, {
+      signInMethod: "extension-page",
+      clientVersion: "1.1.0",
+      surface: "browser",
+    });
+    expect(await getPairedDevice("ext-1", baseDir)).toMatchObject({
+      signInMethod: "extension-page",
+      clientVersion: "1.1.0",
+      surface: "browser",
+    });
+
+    // A later reconnect without a new signInMethod keeps the recorded value.
+    await markDevicePairingConnected("ext-1", 3_000, baseDir, {});
+    expect(await getPairedDevice("ext-1", baseDir)).toMatchObject({
+      signInMethod: "extension-page",
+      clientVersion: "1.1.0",
+      surface: "browser",
+    });
+  });
+
+  test("preserves absent signInMethod on a legacy device across repair approvals unless replaceSignInMethod is set", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const first = await requestDevicePairing(
+      { deviceId: "legacy-1", publicKey: "legacy-1-key", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(first.request.requestId, baseDir);
+    expect((await getPairedDevice("legacy-1", baseDir))?.signInMethod).toBeUndefined();
+
+    const repair = await requestDevicePairing(
+      { deviceId: "legacy-1", publicKey: "legacy-1-key", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(repair.request.requestId, { signInMethod: "manual" }, baseDir);
+    expect((await getPairedDevice("legacy-1", baseDir))?.signInMethod).toBeUndefined();
+
+    const reauth = await requestDevicePairing(
+      { deviceId: "legacy-1", publicKey: "legacy-1-key", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(
+      reauth.request.requestId,
+      { signInMethod: "platform-token", replaceSignInMethod: true },
+      baseDir,
+    );
+    expect((await getPairedDevice("legacy-1", baseDir))?.signInMethod).toBe("platform-token");
+  });
+
+  test("carries extension-address and unknown approver provenance and signedInUserId onto repairs and new approvals", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+
+    // Existing node paired via terminal-code gets upgraded by an extension-address operator.
+    const initial = await requestDevicePairing(
+      { deviceId: "node-1", publicKey: "node-1-key", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(initial.request.requestId, { signInMethod: "terminal-code" }, baseDir);
+    expect(await getPairedDevice("node-1", baseDir)).toMatchObject({
+      signInMethod: "terminal-code",
+    });
+
+    const roleUpgrade = await requestDevicePairing(
+      { deviceId: "node-1", publicKey: "node-1-key", role: "operator", scopes: ["operator.admin"] },
+      baseDir,
+    );
+    await approveDevicePairing(
+      roleUpgrade.request.requestId,
+      { signInMethod: "extension-address", signedInUserId: "user-ann" },
+      baseDir,
+    );
+    expect(await getPairedDevice("node-1", baseDir)).toMatchObject({
+      signInMethod: "extension-address",
+      signedInUserId: "user-ann",
+    });
+
+    // A later unknown approval does not downgrade extension-address to unknown or overwrite signedInUserId.
+    const secondRepair = await requestDevicePairing(
+      { deviceId: "node-1", publicKey: "node-1-key", role: "operator", scopes: ["operator.admin"] },
+      baseDir,
+    );
+    await approveDevicePairing(
+      secondRepair.request.requestId,
+      { signInMethod: "unknown", signedInUserId: "user-bob" },
+      baseDir,
+    );
+    expect(await getPairedDevice("node-1", baseDir)).toMatchObject({
+      signInMethod: "extension-address",
+      signedInUserId: "user-ann",
+    });
+
+    // An unknown approver upgrading a setup-code device propagates unknown.
+    const setupNode = await requestDevicePairing(
+      { deviceId: "node-2", publicKey: "node-2-key", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(setupNode.request.requestId, { signInMethod: "setup-code" }, baseDir);
+    const unknownUpgrade = await requestDevicePairing(
+      { deviceId: "node-2", publicKey: "node-2-key", role: "operator", scopes: ["operator.read"] },
+      baseDir,
+    );
+    await approveDevicePairing(unknownUpgrade.request.requestId, { signInMethod: "unknown" }, baseDir);
+    expect((await getPairedDevice("node-2", baseDir))?.signInMethod).toBe("unknown");
+
+    // New manually approved device carries signedInUserId.
+    const fresh = await requestDevicePairing(
+      { deviceId: "op-new", publicKey: "op-new-key", role: "operator", scopes: ["operator.admin"] },
+      baseDir,
+    );
+    await approveDevicePairing(
+      fresh.request.requestId,
+      { signInMethod: "extension-address", signedInUserId: "user-ann" },
+      baseDir,
+    );
+    expect(await getPairedDevice("op-new", baseDir)).toMatchObject({
+      signInMethod: "extension-address",
+      signedInUserId: "user-ann",
+    });
+  });
+
+  test("does not downgrade a browser node surface to computer on reconnect unless metadata-upgrade changes deviceFamily", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    const first = await requestDevicePairing(
+      {
+        deviceId: "browser-node-1",
+        publicKey: "browser-node-1-key",
+        role: "node",
+        scopes: [],
+        surface: "browser",
+      },
+      baseDir,
+    );
+    await approveDevicePairing(first.request.requestId, { signInMethod: "extension-page" }, baseDir);
+    expect((await getPairedDevice("browser-node-1", baseDir))?.surface).toBe("browser");
+
+    // Reconnect metadata patch or markDevicePairingConnected with "computer" keeps "browser".
+    await updatePairedDeviceMetadata("browser-node-1", { surface: "computer" }, baseDir);
+    expect((await getPairedDevice("browser-node-1", baseDir))?.surface).toBe("browser");
+    await markDevicePairingConnected("browser-node-1", 1_000, baseDir, { surface: "computer" });
+    expect((await getPairedDevice("browser-node-1", baseDir))?.surface).toBe("browser");
+
+    // An approved repair that does not change deviceFamily keeps "browser".
+    const sameFamilyRepair = await requestDevicePairing(
+      {
+        deviceId: "browser-node-1",
+        publicKey: "browser-node-1-key",
+        role: "node",
+        scopes: [],
+        surface: "computer",
+      },
+      baseDir,
+    );
+    await approveDevicePairing(sameFamilyRepair.request.requestId, { signInMethod: "manual" }, baseDir);
+    expect((await getPairedDevice("browser-node-1", baseDir))?.surface).toBe("browser");
+
+    // An approved metadata-upgrade that explicitly changes deviceFamily updates surface.
+    const familyUpgrade = await requestDevicePairing(
+      {
+        deviceId: "browser-node-1",
+        publicKey: "browser-node-1-key",
+        deviceFamily: "desktop",
+        role: "node",
+        scopes: [],
+        surface: "computer",
+      },
+      baseDir,
+    );
+    await approveDevicePairing(familyUpgrade.request.requestId, { signInMethod: "manual" }, baseDir);
+    expect((await getPairedDevice("browser-node-1", baseDir))?.surface).toBe("computer");
+  });
+
+  describe("state file read error handling", () => {
+    function makeErrno(code: string, filePath: string): NodeJS.ErrnoException {
+      const err = new Error(`${code}: ${filePath}`) as NodeJS.ErrnoException;
+      err.code = code;
+      err.path = filePath;
+      return err;
+    }
+
+    function spyReadFailure(targetPath: string, code: string, failCount: number) {
+      const originalReadFile = fs.readFile.bind(fs);
+      let seen = 0;
+      return vi.spyOn(fs, "readFile").mockImplementation(((
+        filePath: Parameters<typeof fs.readFile>[0],
+        options?: Parameters<typeof fs.readFile>[1],
+      ) => {
+        if (typeof filePath === "string" && filePath === targetPath) {
+          seen += 1;
+          if (seen <= failCount) {
+            return Promise.reject(makeErrno(code, targetPath));
+          }
+        }
+        return originalReadFile(filePath, options);
+      }) as typeof fs.readFile);
+    }
+
+    test("treats missing device list files as empty", async () => {
+      const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-empty-"));
+      expect(await isDeviceRevoked("dev-missing", baseDir)).toBe(false);
+      expect(await listDevicePairing(baseDir)).toEqual({ pending: [], paired: [] });
+    });
+
+    test.each(["EMFILE", "EACCES"] as const)(
+      "retries transient %s on revoked.json and keeps the revoked list intact",
+      async (code) => {
+        const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-revoked-transient-"));
+        await setupPairedOperatorDevice(baseDir, ["operator.read"]);
+        await removePairedDevice("device-1", baseDir, { revoke: true });
+        const { revokedPath } = resolvePairingPaths(baseDir, "devices");
+
+        let spy = spyReadFailure(revokedPath, code, 1);
+        try {
+          expect(await isDeviceRevoked("device-1", baseDir)).toBe(true);
+        } finally {
+          spy.mockRestore();
+        }
+
+        spy = spyReadFailure(revokedPath, code, 1);
+        try {
+          await requestDevicePairing(
+            { deviceId: "device-2", publicKey: "public-key-2", role: "operator", scopes: ["operator.read"] },
+            baseDir,
+          );
+        } finally {
+          spy.mockRestore();
+        }
+        expect(JSON.parse(await readFile(revokedPath, "utf8"))).toContain("device-1");
+      },
+    );
+
+    test.each(["EMFILE", "EACCES"] as const)(
+      "propagates lasting %s on revoked.json without overwriting disk",
+      async (code) => {
+        const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-revoked-lasting-"));
+        await setupPairedOperatorDevice(baseDir, ["operator.read"]);
+        await removePairedDevice("device-1", baseDir, { revoke: true });
+        const { revokedPath } = resolvePairingPaths(baseDir, "devices");
+        const before = await readFile(revokedPath, "utf8");
+
+        const spy = spyReadFailure(revokedPath, code, Number.POSITIVE_INFINITY);
+        try {
+          await expect(isDeviceRevoked("device-1", baseDir)).rejects.toMatchObject({ code });
+          await expect(
+            requestDevicePairing(
+              { deviceId: "device-2", publicKey: "public-key-2", role: "operator", scopes: ["operator.read"] },
+              baseDir,
+            ),
+          ).rejects.toMatchObject({ code });
+        } finally {
+          spy.mockRestore();
+        }
+        expect(await readFile(revokedPath, "utf8")).toBe(before);
+      },
+    );
+
+    test.each(["EMFILE", "EACCES"] as const)(
+      "retries transient %s on paired.json and keeps the paired list intact",
+      async (code) => {
+        const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-paired-transient-"));
+        await setupPairedOperatorDevice(baseDir, ["operator.read"]);
+        const { pairedPath } = resolvePairingPaths(baseDir, "devices");
+
+        let spy = spyReadFailure(pairedPath, code, 1);
+        try {
+          expect((await getPairedDevice("device-1", baseDir))?.deviceId).toBe("device-1");
+        } finally {
+          spy.mockRestore();
+        }
+
+        spy = spyReadFailure(pairedPath, code, 1);
+        try {
+          await requestDevicePairing(
+            { deviceId: "device-2", publicKey: "public-key-2", role: "operator", scopes: ["operator.read"] },
+            baseDir,
+          );
+        } finally {
+          spy.mockRestore();
+        }
+        expect(Object.keys(JSON.parse(await readFile(pairedPath, "utf8")) as Record<string, unknown>)).toContain(
+          "device-1",
+        );
+      },
+    );
+
+    test.each(["EMFILE", "EACCES"] as const)(
+      "propagates lasting %s on paired.json without overwriting disk",
+      async (code) => {
+        const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-paired-lasting-"));
+        await setupPairedOperatorDevice(baseDir, ["operator.read"]);
+        const { pairedPath } = resolvePairingPaths(baseDir, "devices");
+        const before = await readFile(pairedPath, "utf8");
+
+        const spy = spyReadFailure(pairedPath, code, Number.POSITIVE_INFINITY);
+        try {
+          await expect(getPairedDevice("device-1", baseDir)).rejects.toMatchObject({ code });
+          await expect(
+            requestDevicePairing(
+              { deviceId: "device-2", publicKey: "public-key-2", role: "operator", scopes: ["operator.read"] },
+              baseDir,
+            ),
+          ).rejects.toMatchObject({ code });
+        } finally {
+          spy.mockRestore();
+        }
+        expect(await readFile(pairedPath, "utf8")).toBe(before);
+      },
+    );
   });
 });

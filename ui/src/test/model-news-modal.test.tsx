@@ -26,7 +26,6 @@ import type { GatewayClient } from "@/gateway/client";
 const SEEN_KEY = "modelNews.seenRevision";
 
 const mocks = vi.hoisted(() => ({
-  announcementPending: false,
   openWithPrompt: vi.fn(),
 }));
 
@@ -45,10 +44,6 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({
     openWithPrompt: mocks.openWithPrompt,
     activeDefinition: { id: "home", prompts: [] },
   }),
-}));
-
-vi.mock("@/components/HomeAnnouncementModal", () => ({
-  isHomeAnnouncementPending: () => mocks.announcementPending,
 }));
 
 import ModelNewsModal from "@/components/ModelNewsModal";
@@ -159,7 +154,6 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  mocks.announcementPending = false;
   mocks.openWithPrompt.mockReset();
 });
 afterEach(cleanup);
@@ -372,15 +366,23 @@ describe("the model news modal", () => {
     expect(dialog()).not.toBeInTheDocument();
   });
 
-  it("waits while this browser still owes the home announcement, recording nothing", async () => {
-    mocks.announcementPending = true;
+  it("shows the news in a browser that has never stored anything", async () => {
+    window.localStorage.clear();
     const server = fakeServer({ revision: 102, news: NEWS }, 101);
-    const tab = server.client();
-    renderTab(tab);
+    renderTab(server.client());
 
-    await settle(tab);
-    expect(dialog()).not.toBeInTheDocument();
-    expect(server.writes).toEqual([]);
+    expect(await screen.findByRole("dialog", { name: "Model updates" })).toBeInTheDocument();
+  });
+
+  it("shows the news to somebody who never closed the old welcome window", async () => {
+    // A browser in use, with nothing stored to say that window was ever closed.
+    window.localStorage.clear();
+    window.localStorage.setItem("aa-theme", "dark");
+    expect(Object.keys(window.localStorage).some((key) => key.includes("announcement"))).toBe(false);
+    const server = fakeServer({ revision: 102, news: NEWS }, 101);
+    renderTab(server.client());
+
+    expect(await screen.findByRole("dialog", { name: "Model updates" })).toBeInTheDocument();
   });
 
   it("stays closed and makes no requests before onboarding is confirmed, then checks once confirmed", async () => {

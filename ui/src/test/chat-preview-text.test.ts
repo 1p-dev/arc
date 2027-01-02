@@ -141,6 +141,87 @@ const ROWS: Row[] = [
   ],
   ["queued events in front of the words", "System: [2026-10-01 09:00:00 GMT+2] Model switched.\nSystem: [2026-10-01 09:00:01 GMT+2] Cron: report\n\nthanks, carry on", "thanks, carry on"],
   ["words with internal context after them", "Please check the totals\n\nRuntime context (internal):\nThis context is runtime-generated.", "Please check the totals"],
+  [
+    "delayed queued message keeps the message words",
+    "[Delayed queued message: sent 2026-12-02T10:34:11.520Z (2 h 30 min ago); crossed gateway restart; superseded by 2026-12-02T12:58:51.230Z message. Verify it is still current before acting.]\n\nPlease ship the updated invoice.",
+    "Please ship the updated invoice.",
+  ],
+  [
+    "delayed queued message behind single newline (session_index takeLines)",
+    "[Delayed queued message: sent 2026-12-02T08:25:42.347Z (50 min ago); no gateway restart. Verify it is still current before acting.]\nPlease ship the updated invoice.",
+    "Please ship the updated invoice.",
+  ],
+  [
+    "delayed queued message wrapping a teammate message keeps the teammate source",
+    "[Delayed queued message: sent 2026-12-02T08:25:42.347Z (50 min ago); no gateway restart. Verify it is still current before acting.]\n\n[Team Chat Message]: The draft is ready.",
+    "The draft is ready.",
+    "teammate",
+  ],
+  [
+    "delayed queued message cut off mid-banner reads as nothing",
+    "[Delayed queued message: sent 2026-12-02T10:34:11.520Z (2 h 30 min ago); cr…",
+    "",
+  ],
+  [
+    "earlier message waiting line keeps the message words",
+    "[Earlier message waiting: 1 earlier message from this sender (sent 2026-12-30T19:37:36.000Z) was still waiting when this one was passed on. If you haven't had it yet, it comes separately.]\n\nRelease now.",
+    "Release now.",
+  ],
+  [
+    "earlier message waiting line for several keeps the message words",
+    "[Earlier message waiting: 3 earlier messages from this sender (the oldest sent 2026-12-30T19:37:36.000Z) were still waiting when this one was passed on. Any you haven't had yet come separately.]\n\nRelease now.",
+    "Release now.",
+  ],
+  [
+    "earlier message waiting line in front of a delayed queued message banner keeps the message words",
+    "[Earlier message waiting: 1 earlier message from this sender (sent 2026-12-30T19:37:36.000Z) was still waiting when this one was passed on. If you haven't had it yet, it comes separately.]\n\n[Delayed queued message: sent 2026-12-02T08:25:42.347Z (50 min ago); no gateway restart. Verify it is still current before acting.]\n\nRelease now.",
+    "Release now.",
+  ],
+  [
+    "earlier message waiting line cut off mid-line reads as nothing",
+    "[Earlier message waiting: 1 earlier message from this sender (sent 2026-12-30T19:37:36.000Z) was st…",
+    "",
+  ],
+  [
+    "earlier message waiting line in front of a cut off delayed queued message banner reads as nothing",
+    "[Earlier message waiting: 1 earlier message from this sender (sent 2026-12-30T19:37:36.000Z) was still waiting when this one was passed on. If you haven't had it yet, it comes separately.]\n\n[Delayed queued message: sent 2026-12-02T10:34:11.520Z (2 h 30 min ago); cr…",
+    "",
+  ],
+  [
+    "person pasting a standalone earlier message waiting line keeps their text",
+    "[Earlier message waiting: 1 earlier message from this sender (sent 2026-12-30T19:37:36.000Z) was still waiting when this one was passed on. If you haven't had it yet, it comes separately.]",
+    "[Earlier message waiting: 1 earlier message from this sender (sent 2026-12-30T19:37:36.000Z) was still waiting when this one was passed on. If you haven't had it yet, it comes separately.]",
+  ],
+  [
+    "late timer callback keeps the callback words",
+    "[Late timer callback: due at 2026-11-20T10:18:00.000Z, delivered 18 min late. It fired on time and waited 18 min for this chat's turn to end.]\n\nCheck the webhook.",
+    "Check the webhook.",
+  ],
+  [
+    "late timer callback with scheduler delay and load governor deferral",
+    "[Late timer callback: due at 2026-11-20T10:18:00.000Z, delivered 15 min late. The scheduler fired it 15 min late, at 2026-11-20T10:33:00.000Z, and it then waited 0 min for this chat. The load governor had deferred it (memory-high).]\n\nCheck the webhook.",
+    "Check the webhook.",
+  ],
+  [
+    "late timer callback cut off mid-banner reads as nothing",
+    "[Late timer callback: due at 2026-11-20T10:18:00.000Z, delivered 18 min l…",
+    "",
+  ],
+  [
+    "person quoting a delayed message banner mid-line keeps their text",
+    "Saw [Delayed queued message: sent 2026-12-02T08:25:42.347Z (50 min ago); no gateway restart. Verify it is still current before acting.] in the list.",
+    "Saw [Delayed queued message: sent 2026-12-02T08:25:42.347Z (50 min ago); no gateway restart. Verify it is still current before acting.] in the list.",
+  ],
+  [
+    "person pasting a standalone delayed message banner keeps their text",
+    "[Delayed queued message: sent 2026-12-02T08:25:42.347Z (50 min ago); no gateway restart. Verify it is still current before acting.]",
+    "[Delayed queued message: sent 2026-12-02T08:25:42.347Z (50 min ago); no gateway restart. Verify it is still current before acting.]",
+  ],
+  [
+    "person typing a non-exact delayed bracket line keeps their text",
+    "[Delayed queued message: sent yesterday]\n\nStill needed?",
+    "[Delayed queued message: sent yesterday]\n\nStill needed?",
+  ],
   ["reasoning tags", "<think>The user wants a list.</think>Here are three options.", "Here are three options."],
   ["spoken reply", "[[e:say]]The forecast is dry.[[/e:say]] I have sent the details too.", "The forecast is dry. I have sent the details too."],
   ["spoken reply, single brackets", "[e:say]The forecast is dry.[/e:say] I have sent the details too.", "The forecast is dry. I have sent the details too."],
@@ -155,6 +236,36 @@ const ROWS: Row[] = [
     "interrupted turn, with the time the closer states",
     "Here is the plan [Response interrupted at 2:03:22pm 11/Nov/2026 UTC: the gateway restarted before the previous run replied. The user message above may not have been acted on.]",
     "Here is the plan",
+  ],
+  [
+    "superseded abort notice cut off before its closing bracket",
+    "[Response interrupted: Replaced by a newer message. The turn above was stopped and will...",
+    "",
+  ],
+  [
+    "superseded abort notice cut off with Unicode ellipsis before its closing bracket",
+    "[Response interrupted: Replaced by a newer message. The turn above was stopped…",
+    "",
+  ],
+  [
+    "interrupted reply whose trailing abort notice was cut off before its closing bracket",
+    "Here is the plan [Response interrupted: Replaced by a newer message. The turn above was stopped...",
+    "Here is the plan",
+  ],
+  [
+    "prose mentioning [Response interrupted across lines without truncation stays intact",
+    "We changed the [Response interrupted wording\nand added tests.",
+    "We changed the [Response interrupted wording\nand added tests.",
+  ],
+  [
+    "prose mentioning [Response interrupted on one line without truncation stays intact",
+    "Why does [Response interrupted appear in logs?",
+    "Why does [Response interrupted appear in logs?",
+  ],
+  [
+    "multi-line prose mentioning [Response interrupted before a later ellipsis line stays intact",
+    "We changed [Response interrupted format\nThinking...",
+    "We changed [Response interrupted format\nThinking...",
   ],
   [
     "voice interrupt keeps the caller's words",
@@ -330,6 +441,7 @@ describe("chatPreview", () => {
       `x${" ".repeat(100_000)}y`,
       `hi ${"<!--".repeat(25_000)}`,
       `hi ${"[[e:".repeat(25_000)}`,
+      `[Delayed queued message: sent 2026-12-02T10:34:11.520Z ${"x".repeat(100_000)}`,
       `[Queued announce messages while agent was busy]${" ".repeat(100_000)}\nOrdinary words`,
     ];
     const started = performance.now();

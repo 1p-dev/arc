@@ -11,6 +11,7 @@
  * (the same collapse chunk 09 made for `session-skill-state.ts`).
  */
 import { randomUUID } from "node:crypto";
+import { type HarnessStepsState, readLiveHarnessSteps } from "../acp/harness-client/harness-steps.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { parseAgentIdFromKey } from "./session-files.js";
 import {
@@ -98,6 +99,7 @@ type CandidateList = { hidden: boolean; updatedAt: number | null; items: Convers
 /** Picks the most recently updated list with an open step; returns counts only when hidden, or undefined if none. */
 export function summariseSessionTodos(
   raw: { todos?: unknown; todoLists?: unknown } | undefined,
+  harnessSteps?: HarnessStepsState,
 ): SessionTodoSummary | undefined {
   if (!raw) {
     return undefined;
@@ -111,9 +113,13 @@ export function summariseSessionTodos(
       candidates.push({ hidden: list.hidden, updatedAt: list.updatedAt, items: list.items, order: i + 1 });
     }
   });
+  if (harnessSteps?.items.some(isOpenTodo)) {
+    candidates.push({ hidden: false, ...harnessSteps, order: -1 });
+  }
   const chosen = candidates.toSorted(
     (a, b) =>
       (b.updatedAt ?? -1) - (a.updatedAt ?? -1) ||
+      Number(a.order < 0) - Number(b.order < 0) ||
       Number(a.hidden) - Number(b.hidden) ||
       (a.order === 0 || b.order === 0 ? a.order - b.order : b.order - a.order),
   )[0];
@@ -302,7 +308,7 @@ export function createTodoService(
         : null;
       for (const sessionKey of sessionKeys) {
         const raw = loaded ? loaded.get(sessionKey) : store.get(resolveStorePath(sessionKey), sessionKey);
-        const summary = summariseSessionTodos(raw);
+        const summary = summariseSessionTodos(raw, readLiveHarnessSteps(sessionKey));
         if (summary) {
           summaries[sessionKey] = summary;
         }

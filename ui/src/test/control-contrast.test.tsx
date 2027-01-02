@@ -162,8 +162,9 @@ describe("an outline button", () => {
     expect(contrast(token(dark, "button-hover"), token(dark, "card"))).toBeLessThan(contrast(token(dark, "button-border"), token(dark, "card")));
   });
 
-  it("was invisible on a dark card as --accent, which is why it changed", () => {
-    expect(contrast(token(dark, "accent"), token(dark, "card"))).toBeLessThan(1.05);
+  it("keeps its hover stronger than the menu highlight on a dark card, while still quieter than its edge", () => {
+    expect(contrast(token(dark, "accent"), token(dark, "card"))).toBeGreaterThanOrEqual(1.2);
+    expect(contrast(token(dark, "button-hover"), token(dark, "card"))).toBeGreaterThan(contrast(token(dark, "accent"), token(dark, "card")));
   });
 
   it("had no edge on a dark card as --border, which is why it changed", () => {

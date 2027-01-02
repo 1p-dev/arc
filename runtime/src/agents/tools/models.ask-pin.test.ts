@@ -256,7 +256,7 @@ describe("models allow", () => {
           },
         },
       },
-      accountPlace: { [id]: "routable" },
+      accountPlace: { [id]: "not_routable" },
       ownerBilling: { [id]: { models: { "pin-flagship": { mode: "pay_per_use", by: "operator", at } } } },
     });
     return { id, at };

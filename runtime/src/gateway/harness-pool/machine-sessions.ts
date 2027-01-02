@@ -79,6 +79,8 @@ type MachineQuotaExhaustedListener = (event: {
 
 const machineFreshness = new Map<string, MachineFreshnessState>();
 const machineLimitHits = new Map<string, MachineLimitHitState>();
+/** When each sign-in was last signed in again, or seen as another account (epoch ms). */
+const signInChangedAt = new Map<string, number>();
 const quotaExhaustedListeners = new Set<MachineQuotaExhaustedListener>();
 
 /** Subscribe to new machine quota exhaustion events (fires at most once per outage window). */
@@ -227,10 +229,41 @@ export function isSessionStaleOnMachine(params: {
   return params.sessionCreatedAt < state.renewedAt;
 }
 
+/**
+ * Record that a sign-in changed on its computer: signed in again there, or seen as another account. A harness process
+ * started before that still holds the old one, so its session starts it again at its next turn (`live-session.ts`).
+ * In memory only: a gateway restart ends those processes, and what a chat is checked against is on the account
+ * (`signInUnreadSince`, `accountMovedAt`).
+ */
+export function recordMachineSignInChanged(params: {
+  provider: string;
+  nodeId: string;
+  home?: string;
+  now: number;
+}): void {
+  signInChangedAt.set(machineKey(params.provider, params.nodeId, params.home), params.now);
+}
+
+/** When that sign-in last changed on its computer; none when it has not since this gateway started. */
+export function machineSignInChangedAt(signIn: {
+  provider: string;
+  nodeId: string;
+  home?: string;
+}): number | undefined {
+  return signInChangedAt.get(machineKey(signIn.provider, signIn.nodeId, signIn.home));
+}
+
+/** The same for the sign-in a harness runs on there. */
+export function harnessSignInChangedAt(params: { harness: string; nodeId: string; home?: string }): number | undefined {
+  const provider = ownSignInProviderOf(params.harness);
+  return provider ? machineSignInChangedAt({ ...params, provider }) : undefined;
+}
+
 /** Reset in-memory machine freshness tracking (unit tests only). */
 export function resetMachineFreshnessForTests(): void {
   machineFreshness.clear();
   machineLimitHits.clear();
+  signInChangedAt.clear();
 }
 
 /** Resolve a machine's current quota / sign-in state from the auth profile store. */

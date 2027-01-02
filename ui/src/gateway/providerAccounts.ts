@@ -68,6 +68,8 @@ export type ProviderAccount = {
   routerPaused?: boolean;
   /** True when the account is disabled in its upstream router (`disabledInRouter`). */
   disabledInRouter?: boolean;
+  /** True when the upstream router flagged this account as needing sign-in again (`routerSignInFailed`). */
+  routerSignInFailed?: boolean;
   /** True when the upstream router lists zero models for this account (`notServing`). */
   notServing?: boolean;
   /** True when the upstream router is unreachable (`routerDown`). */
@@ -194,6 +196,7 @@ export type ProviderProfileRow = {
   uses?: AccountUsesView;
   routerPaused?: boolean;
   disabledInRouter?: boolean;
+  routerSignInFailed?: boolean;
   notServing?: boolean;
   routerDown?: boolean;
   routerManagementHeldUntil?: number;
@@ -215,6 +218,7 @@ export type ProviderAccountsMap = {
   byProfile: Record<string, ProviderAccount>;
   /** Every stored auth profile row from onboard.status (keyed by profile id), named or unnamed. */
   profiles?: Record<string, ProviderProfileRow>;
+  configAccountIds?: Record<string, string[]>;
   /** Static usage kind and display label declared by configured, enabled providers on onboard.status
    *  (keyed by lowercased provider id), so the header keeps a placeholder tile before usage.status answers. */
   usageKinds?: Record<string, ProviderUsageKindMeta>;
@@ -300,6 +304,7 @@ type OnboardProvider = {
   agentUse?: unknown;
   routerPaused?: boolean;
   disabledInRouter?: boolean;
+  routerSignInFailed?: boolean;
   notServing?: boolean;
   routerDown?: boolean;
   routerManagementHeldUntil?: number;
@@ -384,6 +389,7 @@ export async function loadProviderAccounts(
         const byProvider: Record<string, ProviderAccount> = {};
         const byProfile: Record<string, ProviderAccount> = {};
         const profiles: Record<string, ProviderProfileRow> = {};
+        const configAccountIds: Record<string, string[]> = {};
         const usageKinds: Record<string, ProviderUsageKindMeta> = {};
         const providerIds: string[] = [];
         const catalogueAccounts: Record<string, unknown> = {};
@@ -466,6 +472,7 @@ export async function loadProviderAccounts(
               ...(uses ? { uses } : {}),
               ...(p.routerPaused === true ? { routerPaused: true } : {}),
               ...(p.disabledInRouter === true ? { disabledInRouter: true } : {}),
+              ...(p.routerSignInFailed === true ? { routerSignInFailed: true } : {}),
               ...(p.notServing === true ? { notServing: true } : {}),
               ...(p.routerDown === true ? { routerDown: true } : {}),
               ...(typeof p.routerManagementHeldUntil === "number"
@@ -477,6 +484,11 @@ export async function loadProviderAccounts(
               ...(training ? { training } : {}),
               ...(ownerBilling ? { ownerBilling } : {}),
             };
+          }
+          const isConfig = p.source === "config" || (!p.source && p.id?.endsWith(":config"));
+          if (isConfig && p.id && p.provider && extensionStatus !== "extension_not_installed") {
+            const list = (configAccountIds[p.provider.toLowerCase()] ??= []);
+            if (!list.includes(p.id)) list.push(p.id);
           }
           if (p.provider && p.usageKind === "cpa-key-billing" && extensionStatus !== "extension_not_installed") {
             const key = p.provider.toLowerCase();
@@ -511,6 +523,7 @@ export async function loadProviderAccounts(
             ...(uses ? { uses } : {}),
             ...(p.routerPaused === true ? { routerPaused: true } : {}),
             ...(p.disabledInRouter === true ? { disabledInRouter: true } : {}),
+            ...(p.routerSignInFailed === true ? { routerSignInFailed: true } : {}),
             ...(p.notServing === true ? { notServing: true } : {}),
             ...(p.routerDown === true ? { routerDown: true } : {}),
             ...(typeof p.routerManagementHeldUntil === "number"
@@ -532,11 +545,13 @@ export async function loadProviderAccounts(
         for (const off of switchedOff) {
           delete usageKinds[off];
           delete headerChipModes[off];
+          delete configAccountIds[off];
         }
         const data: ProviderAccountsMap = {
           byProvider,
           byProfile,
           profiles,
+          configAccountIds,
           usageKinds,
           providerIds: providerIds.filter((id) => !switchedOff.has(id.toLowerCase()) && installedProviders.has(id.toLowerCase())),
           switchedOffProviders: [...switchedOff],

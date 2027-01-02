@@ -64,6 +64,10 @@ import {
   createToolEventRecipientRegistry,
 } from "./server-chat.js";
 
+function sentFrameText(data: string | Buffer | undefined): string {
+  return Buffer.isBuffer(data) ? data.toString("utf8") : (data ?? "");
+}
+
 function makeClient(
   role: string,
   scopes: string[],
@@ -71,13 +75,13 @@ function makeClient(
 ): {
   client: GatewayWsClient;
   socket: {
-    send: ReturnType<typeof vi.fn<(data: string) => void>>;
+    send: ReturnType<typeof vi.fn<(data: string | Buffer) => void>>;
     close: ReturnType<typeof vi.fn<() => void>>;
   };
 } {
   const socket = {
     bufferedAmount: 0,
-    send: vi.fn<(data: string) => void>(),
+    send: vi.fn<(data: string | Buffer) => void>(),
     close: vi.fn<() => void>(),
   };
   const client = {
@@ -205,8 +209,8 @@ describe("account-failover visibility across transcripts, broadcasts, and replay
     broadcaster.broadcast("agent", lifecyclePayload);
 
     expect(owner.socket.send).toHaveBeenCalledTimes(2);
-    expect(owner.socket.send.mock.calls[0]?.[0] ?? "").toContain("Work Account");
-    expect(owner.socket.send.mock.calls[1]?.[0] ?? "").toContain("account_failover");
+    expect(sentFrameText(owner.socket.send.mock.calls[0]?.[0])).toContain("Work Account");
+    expect(sentFrameText(owner.socket.send.mock.calls[1]?.[0])).toContain("account_failover");
     expect(nonAdmin.socket.send).not.toHaveBeenCalled();
 
     // Verify server-chat skips nodeSendToSession for lifecycle account_failover while persisting for the owner transcript.

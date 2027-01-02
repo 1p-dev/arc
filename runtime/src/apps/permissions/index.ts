@@ -67,6 +67,8 @@
  * - `gateway/server-methods/onboard-device-sign-in.ts`: `appCallerKey`, so an app's device sign-in is its
  *   own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an agent's
  *   (security review of lane O3, finding 3).
+ * - `gateway/server-methods/pools.ts`: `appCallerKey`, so pool create, update, and delete log lines name the Arc app
+ *   that made the change.
  * - `gateway/server-methods/onboard.ts`: `appCannotRestoreBeforeAccount`, so `onboard.status` never offers
  *   pre-account restore to an Arc app connection.
  * - `arc-live/records/caller.ts`: `appConnectionOf`, so `arc.records.list` answers an app only for its own

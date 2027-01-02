@@ -70,6 +70,7 @@ import {
   type PermissionRequestChange,
 } from "../canon/permission-requests.js";
 import { isRoutingKind } from "../canon/routing-kinds.js";
+import { WITHDRAWN_BY_ASKING_CHAT_REASON } from "../channels/operator/question.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
 import { resolveStateDir } from "../config/paths.js";
 import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
@@ -571,7 +572,9 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
         case "pool-assign": {
           // Cross-payer pool assignment approved by the operator on the card (D-1203).
           const { applyPoolAssignRequest } = await import("../agents/routing/pool-assign-request.js");
-          await applyPoolAssignRequest(change);
+          await applyPoolAssignRequest(change, {
+            actor: { sessionKey: record.sessionKey, requesterId: record.requesterId },
+          });
           return;
         }
         case "outside-relay-targets": {
@@ -608,7 +611,13 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
       await cancelOperatorRequestByDedupeKey({
         dedupeKey: bellKey(record),
         reason:
-          status === "expired" ? "expired" : status === "denied" ? "declined on the card" : "answered on the card",
+          status === "expired"
+            ? "expired"
+            : status === "denied"
+              ? "declined on the card"
+              : status === "withdrawn"
+                ? WITHDRAWN_BY_ASKING_CHAT_REASON
+                : "answered on the card",
         notifyReplyTarget: false,
       }),
     resolveNoticeOrigin: ({ sessionKey, callerOrigin }) =>

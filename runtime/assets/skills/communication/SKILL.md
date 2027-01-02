@@ -159,7 +159,7 @@ operator_notify({
 
 ### `operator_open_chat(prompt, message?, agentId?, buttonLabel?)`
 
-One-way **in-app nudge**. Drops a one-click entry into the operator's inbox that, when clicked, opens a **fresh chat** with `agentId` (defaults to the main agent) and auto-sends `prompt` as their first message. It stays in their inbox until they open it.
+One-way **in-app nudge**. Drops an entry into the operator's inbox. A click on it opens the entry; its button opens a **fresh chat** with `agentId` (defaults to the main agent) and auto-sends `prompt` as their first message. It stays in their inbox until they press the button or dismiss it.
 
 ```
 operator_open_chat({
@@ -174,7 +174,7 @@ Use this to *guide* the operator into a conversation rather than just telling th
 
 Moved from the base prompt (nano-misc) on 2026-11-07.
 
-- Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops a one-click entry in their inbox that opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail above.
+- Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops an entry in their inbox whose button opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail above.
 
 ### `operator_channel_config({ action, ... })`
 

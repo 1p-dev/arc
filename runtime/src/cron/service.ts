@@ -13,8 +13,8 @@ export class CronService {
     this.state = createCronServiceState(deps);
   }
 
-  async start() {
-    await ops.start(this.state);
+  async start(opts?: ops.CronStartOptions) {
+    await ops.start(this.state, opts);
   }
 
   stop() {

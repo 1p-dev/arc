@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
 import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
+import { isAcpRuntimeError } from "../../acp/runtime/errors.js";
 import { announceStartAuto, startRowOf } from "../../agents/agent-harness/auto-before-start.js";
 import { type HarnessChatOpening, openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { noticePassedOverHarness } from "../../agents/agent-harness/passed-over-harness-notice.js";
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { hasActiveCliRunForSession } from "../../agents/cli-active-runs.js";
 import { storedTurnEndsUnsent } from "../../agents/command/stored-turn.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
@@ -15,6 +17,10 @@ import {
   resolveCooldownWaitResetAt,
   serializeTerminalModelFailure,
 } from "../../agents/model-fallback-failure.js";
+import {
+  isInsideRuntimeMainSessionTrigger,
+  isOperatorMainSessionForOwnerAuthority,
+} from "../../agents/operator-main-session.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
@@ -32,6 +38,7 @@ import {
   resolveIngressWorkspaceOverrideForSpawnedRun,
 } from "../../agents/spawned-context.js";
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
+import { storedOwnerMarkCounts } from "../../agents/tools/policy/inside-session.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { appIsTheOperator, appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
 import { isControlCommandMessage } from "../../auto-reply/command-detection.js";
@@ -47,9 +54,11 @@ import {
   type SessionEntry,
   updateSessionStoreKeys,
 } from "../../config/sessions.js";
+import { SessionRowUnreadableError } from "../../config/sessions/damaged-row.js";
 import { preflightEngramRunAdmission } from "../../engram/admission.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { emitAgentEvent, onAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
+import { readAgentRunRefusedBeforeWork } from "../../infra/agent-run-work.js";
 import { resolveAgentDeliveryPlan, resolveAgentOutboundTarget } from "../../infra/outbound/agent-delivery.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { notePersonActivity } from "../../infra/person-activity.js";
@@ -111,7 +120,13 @@ import { persistChatRequestFailureInSessionLane } from "../chat-request-failure.
 import { chatStartRefusedError } from "../chat-start-refusal.js";
 import { getGatewayComposerQueueService, hasPendingComposerQueueOrPaused } from "../composer-queue-runtime.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
-import { damagedChatOf, damagedChatRefusal } from "../damaged-chat-refusal.js";
+import {
+  chatNotReadRefusal,
+  chatRowNotRead,
+  damagedChatOf,
+  damagedChatRefusal,
+  entryOfReadChat,
+} from "../damaged-chat-refusal.js";
 import { holdingChatStart } from "../first-message-order.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import {
@@ -161,7 +176,7 @@ import {
   migrateAndPruneGatewaySessionStoreKey,
   resolveGatewaySessionStoreTarget,
 } from "../session-utils.js";
-import { resolveSessionStoreKey } from "../session-utils.lookup.js";
+import { buildGatewaySessionStoreScanTargets, resolveSessionStoreKey } from "../session-utils.lookup.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 import { clearAgentRunTerminalCache, waitForAgentJob } from "./agent-job.js";
@@ -194,6 +209,8 @@ import { type AppliedStartPicks, announceStartPicks, applyStartPicks, startPicks
 import { mayOverrideModel, openingPicks, picksChangeRow, readStartPicks, startPickRights } from "./start-picks.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
+
+const STOPPABLE_CLI_WAKEUP_SYSTEM_TYPES = new Set(["timer-callback", "lock", "run-result", "wait-ended"]);
 
 function resolveAllowInternalSystemEntryFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return client?.internal?.allowInternalSystemEntry === true;
@@ -271,6 +288,7 @@ function chatQueueTakesSends(
   }
   return (
     Boolean(sessionId && isEmbeddedPiRunActive(sessionId, { orWaiting: true })) ||
+    hasActiveCliRunForSession(canonicalKey) ||
     (options?.cardPress
       ? (getGatewayComposerQueueService()?.getComposerQueueSnapshot(canonicalKey).items.length ?? 0) > 0
       : hasPendingComposerQueueOrPaused(canonicalKey))
@@ -478,8 +496,14 @@ export function dispatchAgentRunFromGateway(params: {
         terminalLifecycleError = event.data.error;
       }
       const modelFailure = event.data.modelFailure as { reason?: unknown } | undefined;
-      if (typeof modelFailure?.reason === "string") {
-        terminalLifecycleFailoverReason = modelFailure.reason;
+      const lifecycleFailoverReason =
+        typeof modelFailure?.reason === "string"
+          ? modelFailure.reason
+          : typeof event.data.failoverReason === "string"
+            ? event.data.failoverReason
+            : undefined;
+      if (lifecycleFailoverReason) {
+        terminalLifecycleFailoverReason = lifecycleFailoverReason;
       }
       if (
         typeof event.data.cooldownResetAt === "number" &&
@@ -575,6 +599,8 @@ export function dispatchAgentRunFromGateway(params: {
         runId: params.runId,
       });
       const modelFallbackFailure = isModelFallbackFailureError(err);
+      const acpFailoverReason = isAcpRuntimeError(err) ? err.failoverReason : undefined;
+      const errFailoverReason = modelFallbackFailure ? err.presentation.reason : acpFailoverReason;
       const ownerFailure = modelFallbackFailure || isRestartResumeTurn;
       const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
       const errorCode = runErrorCode(err);
@@ -584,7 +610,7 @@ export function dispatchAgentRunFromGateway(params: {
         summary: String(err),
         ...(errorCode ? { errorCode } : {}),
         // Why every model failed, as a code a waiter can act on (`AgentRunSnapshot.failoverReason`, T-1206).
-        ...(modelFallbackFailure ? { failoverReason: err.presentation.reason } : {}),
+        ...(errFailoverReason ? { failoverReason: errFailoverReason } : {}),
         ...(modelFallbackFailure
           ? (() => {
               const resetAt = resolveCooldownWaitResetAt(err);
@@ -611,12 +637,13 @@ export function dispatchAgentRunFromGateway(params: {
           ? err.message
           : String(err);
       const workStarted = Boolean(turnWork.started());
+      const heldOutage = readAgentRunRefusedBeforeWork(params.runId)?.held === true;
       turnWork.release();
       // A system turn's text is the runtime's: it is never written as the
       // operator's message (roll 55 on mai drew a restart's resume as the operator's).
       const failedSystemEntry = params.ingressOpts.inputSystemEntry ?? params.ingressOpts.inputSystemEntries?.at(-1);
       const endsUnsent = storedTurnEndsUnsent(params.ingressOpts, err);
-      if (failureSessionKey && !endsUnsent) {
+      if (failureSessionKey && !endsUnsent && !heldOutage) {
         try {
           const persisted = await persistChatRequestFailureInSessionLane({
             sessionKey: failureSessionKey,
@@ -653,6 +680,7 @@ export function dispatchAgentRunFromGateway(params: {
               error: modelFallbackFailure ? formatTerminalModelFailureForUser(err) : failureMessage,
               endedAt: nowEnded,
               ...(modelFallbackFailure ? { modelFailure: serializeTerminalModelFailure(err) } : {}),
+              ...(!modelFallbackFailure && acpFailoverReason ? { failoverReason: acpFailoverReason } : {}),
               ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
             };
         if (!endsUnsent && ownerFailure) {
@@ -1095,7 +1123,11 @@ export const agentHandlers: GatewayRequestHandlers = {
             // says nothing of who wrote it, so the row's stamp does. Its origin only, and never a declared external user.
             ...(client?.internal?.operatorQueuedMessage === true ? { origin: "operator" as const } : {}),
           }
-        : undefined);
+        : internalSystemEntryTurn &&
+            client?.internal?.operatorQueuedMessage === true &&
+            inputSystemEntry?.type === "audio-transcript-ready"
+          ? { kind: "internal_system" as const, sourceTool: "audio-transcript-ready", origin: "operator" as const }
+          : undefined);
     // A person's own request from the chat UI or a phone chat client: the default above, on a connection that is no Arc
     // app, software caller, other person's device or the runtime's own (a message waiting in the queue was noted when
     // it was sent). Any other operator.write client may be a script, and is not counted.
@@ -1214,13 +1246,18 @@ export const agentHandlers: GatewayRequestHandlers = {
     // rather than start a harness or stamp operator origin.
     let harnessChat: HarnessChatOpening | undefined;
     if (requestedSessionKeyRaw) {
-      const damagedChat = damagedChatOf(loadSessionEntry(requestedSessionKeyRaw));
+      const loadedChat = loadSessionEntry(requestedSessionKeyRaw);
+      const damagedChat = damagedChatOf(loadedChat);
       if (damagedChat) {
         // Whatever isn't the operator's own page (a job, a helper's report, a queued message) can't show the reason.
         if (!isDirectOperatorChatConnection(client)) {
           tellOperatorChatIsDamaged(requestedSessionKeyRaw);
         }
         respond(false, undefined, damagedChatRefusal(damagedChat));
+        return;
+      }
+      if (chatRowNotRead(loadedChat)) {
+        respond(false, undefined, chatNotReadRefusal());
         return;
       }
       const operatorDashboardConnection =
@@ -1230,10 +1267,10 @@ export const agentHandlers: GatewayRequestHandlers = {
           ...appSenderFields(client).ownerConnection,
           ...platformSender.ownerConnection,
         });
-      harnessChat = await openHarnessAgentChat({
+      const opened = await openHarnessAgentChat({
         cfg,
         sessionKey: requestedSessionKeyRaw,
-        readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
+        readEntry: () => entryOfReadChat(loadSessionEntry(requestedSessionKeyRaw)),
         // The runtime's own connection (hooks, jobs, the queue) and non-operator connections are never a person.
         byPerson: request.inputProvenance === undefined && operatorDashboardConnection,
         // The new chat's first session runs the model picked for it, as its route is decided at that start.
@@ -1248,10 +1285,20 @@ export const agentHandlers: GatewayRequestHandlers = {
           cfg,
           sessionKey: requestedSessionKeyRaw,
           picks: picks.patch,
-          readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
+          readEntry: () => entryOfReadChat(loadSessionEntry(requestedSessionKeyRaw)),
           loadGatewayModelCatalog: context.loadGatewayModelCatalog,
         }),
+      }).catch((error: unknown) => {
+        if (error instanceof SessionRowUnreadableError) {
+          return undefined;
+        }
+        throw error;
       });
+      if (!opened) {
+        respond(false, undefined, chatNotReadRefusal());
+        return;
+      }
+      harnessChat = opened;
       if (harnessChat.kind === "refused") {
         respond(false, undefined, chatStartRefusedError(harnessChat.message, harnessChat.details));
         return;
@@ -1271,6 +1318,10 @@ export const agentHandlers: GatewayRequestHandlers = {
       requestedSessionKeyRaw && isAcpSessionKey(requestedSessionKeyRaw)
         ? loadSessionEntry(requestedSessionKeyRaw)
         : undefined;
+    if (requestedAcpSession && chatRowNotRead(requestedAcpSession)) {
+      respond(false, undefined, chatNotReadRefusal());
+      return;
+    }
     const authorizedAcpSession = Boolean(
       requestedAcpSession && isAuthorizedAcpSession(requestedAcpSession.canonicalKey, requestedAcpSession.entry, cfg),
     );
@@ -1481,13 +1532,18 @@ export const agentHandlers: GatewayRequestHandlers = {
             cfg,
             agentId,
           }));
-    const damagedDefaultChat =
-      requestedSessionKey && !requestedSessionKeyRaw ? damagedChatOf(loadSessionEntry(requestedSessionKey)) : undefined;
+    const defaultChat =
+      requestedSessionKey && !requestedSessionKeyRaw ? loadSessionEntry(requestedSessionKey) : undefined;
+    const damagedDefaultChat = defaultChat && damagedChatOf(defaultChat);
     if (damagedDefaultChat) {
       if (!isDirectOperatorChatConnection(client) && requestedSessionKey) {
         tellOperatorChatIsDamaged(requestedSessionKey);
       }
       respond(false, undefined, damagedChatRefusal(damagedDefaultChat));
+      return;
+    }
+    if (defaultChat && chatRowNotRead(defaultChat)) {
+      respond(false, undefined, chatNotReadRefusal());
       return;
     }
     const requestedSessionIdRaw = typeof request.sessionId === "string" ? request.sessionId.trim() : "";
@@ -1733,7 +1789,12 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
 
     if (requestedSessionKey) {
-      const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(requestedSessionKey);
+      const loadedForTurn = loadSessionEntry(requestedSessionKey);
+      if (chatRowNotRead(loadedForTurn)) {
+        respond(false, undefined, chatNotReadRefusal());
+        return;
+      }
+      const { cfg, storePath, entry, canonicalKey } = loadedForTurn;
       let softwareSessionStarter: string | undefined;
       if (isSoftwareCaller) {
         const sessionAccess = checkPlatformCallerSessionAccess({
@@ -1767,6 +1828,7 @@ export const agentHandlers: GatewayRequestHandlers = {
           request: p,
           client,
           sessionKey: canonicalKey,
+          sessionEntry: entry,
           runActive: Boolean(entry?.sessionId && isEmbeddedPiRunActive(entry.sessionId)),
           agentIsPassthrough: resolveAgentIdFromSessionKey(canonicalKey) === FALLBACK_AGENT_ID,
           senderIsOwner,
@@ -1853,10 +1915,36 @@ export const agentHandlers: GatewayRequestHandlers = {
       // (planning/oc-cron-owner-only-flip.md).
       const hostedChat = isA2aHostedChat(canonicalKey);
       const hostedSession = hostedChat || isA2aSessionKeyShape(canonicalKey);
+      // Runtime-vouched operator-originated teammate messages and job callbacks
+      // into an unstamped local operator main session carry session-level owner
+      // authority for this turn without minting a sticky stamp.
+      const insideRuntimeMainSessionOwnerAuthority =
+        !nonOwnerDevice &&
+        !hostedSession &&
+        entry?.ownerAuthority !== true &&
+        !ownerAuthorityWithheld &&
+        !declaredExternalUser &&
+        resolveAllowMessageOriginFromClient(client) &&
+        isInsideRuntimeMainSessionTrigger({
+          declaredInputProvenance,
+          inputSystemEntry,
+          inputSystemEntries: request.inputSystemEntries,
+        }) &&
+        isOperatorMainSessionForOwnerAuthority({
+          cfg,
+          sessionKey: canonicalKey,
+          entry,
+        });
+      const sessionOwnerAuthority =
+        nonOwnerDevice || hostedSession
+          ? undefined
+          : storedOwnerMarkCounts(canonicalKey, entry, {
+              ownersQueuedMessage: client?.internal?.operatorQueuedMessage === true,
+            }) || insideRuntimeMainSessionOwnerAuthority;
       ownerAuthority = resolveSessionOwnerAuthority({
         sessionKey: canonicalKey,
         hostedChat: hostedSession,
-        sessionOwnerAuthority: nonOwnerDevice || hostedSession ? undefined : entry?.ownerAuthority,
+        sessionOwnerAuthority,
         connection: ownerAuthorityConnection,
         senderIsExternalUser: declaredExternalUser,
         // A peer on another instance is never this session's owner, whatever
@@ -1873,6 +1961,14 @@ export const agentHandlers: GatewayRequestHandlers = {
           client?.internal?.ownerTurnAuthority === true &&
           declaredInputProvenance?.localAuthor?.kind === "owner" &&
           hostedChat,
+        queuedOwnerAuthorized:
+          !nonOwnerDevice &&
+          !hostedSession &&
+          !internalSystemEntryTurn &&
+          declaredInputProvenance === undefined &&
+          resolveAllowRemoteAuthorFromClient(client) &&
+          client?.internal?.operatorQueuedMessage === true &&
+          client?.internal?.primaryOperatorQueued === true,
         ownerAuthorityWithheld,
       });
       senderIsOwner = ownerAuthority.isOwner;
@@ -2015,10 +2111,19 @@ export const agentHandlers: GatewayRequestHandlers = {
           key: requestedSessionKey,
         });
         let softwareSessionRaceRefusal: string | undefined;
-        const persisted = await updateSessionStoreKeys({
+        const persistEntry = updateSessionStoreKeys({
           storePath,
           caller: "gateway:agent-send",
-          sessionKeys: sendTarget.storeKeys,
+          // The lookup's own keys as well: the target's are fewer when its read failed.
+          sessionKeys: [
+            ...sendTarget.storeKeys,
+            ...buildGatewaySessionStoreScanTargets({
+              cfg,
+              key: requestedSessionKey,
+              canonicalKey,
+              agentId: sendTarget.agentId,
+            }),
+          ],
           mutate: async (store) => {
             const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
               cfg,
@@ -2026,6 +2131,30 @@ export const agentHandlers: GatewayRequestHandlers = {
               store,
             });
             const existingStoreEntry = store[primaryKey];
+            // `sessionId` was made up for a chat with no row, and one is here now. Its id is the only way to its messages,
+            // so it stays. Made a moment ago by a pick or another first message, this message joins it. One that has run,
+            // or says who may send and where it runs, was not weighed above, so the message is refused.
+            const storedId = entry?.sessionId ? undefined : existingStoreEntry?.sessionId;
+            if (
+              storedId &&
+              (existingStoreEntry?.startedAt ||
+                existingStoreEntry?.systemSent ||
+                existingStoreEntry?.acp ||
+                existingStoreEntry?.harnessSubagent ||
+                existingStoreEntry?.sendPolicy === "deny")
+            ) {
+              throw new SessionRowUnreadableError();
+            }
+            isNewSession &&= !storedId;
+            const entryPatch: SessionEntry = storedId
+              ? {
+                  ...(Object.fromEntries(
+                    Object.entries(nextEntryPatch).filter(([, value]) => value !== undefined),
+                  ) as typeof nextEntryPatch),
+                  sessionId: storedId,
+                }
+              : nextEntryPatch;
+            resolvedSessionId = entryPatch.sessionId;
             if (isSoftwareCaller && existingStoreEntry) {
               if (
                 existingStoreEntry.ownerAuthority === true ||
@@ -2040,16 +2169,16 @@ export const agentHandlers: GatewayRequestHandlers = {
             const patchForWrite =
               isSoftwareCaller && !existingStoreEntry && softwareSessionStarter
                 ? {
-                    ...nextEntryPatch,
+                    ...entryPatch,
                     messageOrigin: "api" as const,
                     startedBy: softwareSessionStarter,
                   }
                 : nonOwnerNewSession
                   ? {
-                      ...nextEntryPatch,
+                      ...entryPatch,
                       messageOrigin: "api" as const,
                     }
-                  : nextEntryPatch;
+                  : entryPatch;
             const patched = mergeSessionEntry(existingStoreEntry, patchForWrite);
             if (hostedSession && patched.ownerAuthority !== undefined) {
               delete patched.ownerAuthority;
@@ -2094,6 +2223,18 @@ export const agentHandlers: GatewayRequestHandlers = {
             return store[primaryKey];
           },
         });
+        let persisted: SessionEntry;
+        try {
+          persisted = await persistEntry;
+        } catch (error) {
+          if (!(error instanceof SessionRowUnreadableError)) {
+            throw error;
+          }
+          context.logGateway.warn(`evt=chat-not-read session=${canonicalSessionKey} run=${idem}`);
+          clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
+          respond(false, undefined, chatNotReadRefusal());
+          return;
+        }
         if (softwareSessionRaceRefusal) {
           clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
           respond(false, undefined, platformCallerManageWsError(softwareSessionRaceRefusal));
@@ -2352,12 +2493,13 @@ export const agentHandlers: GatewayRequestHandlers = {
           })
         ) {
           try {
+            const queuedOwner = ownerAuthority.source === "queued-owner";
             await recordOperatorParticipation({
               sessionKey: resolvedSessionKey,
               agentId: externalAgentId,
-              client,
+              ...(queuedOwner ? {} : { client }),
             });
-            primaryOperatorTurn = isPrimaryOwnerClient(client);
+            primaryOperatorTurn = queuedOwner || isPrimaryOwnerClient(client);
           } catch (error) {
             context.logGateway.warn(
               `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -2400,6 +2542,14 @@ export const agentHandlers: GatewayRequestHandlers = {
       request.typedInComposer === true
         ? requestMessage
         : undefined;
+    if (resolvedSessionKey && chatUiClient && !uiPress) {
+      // A jailed agent's chat: the operator's web uploads move into the chat's
+      // own folder, where its run can read them. Only the chat UI's own send:
+      // a card press never carries an upload, and a channel's press reaches
+      // this door too. Move uploads before acknowledging acceptance so the
+      // abort controller is registered immediately after the accepted frame.
+      message = await placeJailedChatWebUploads({ cfg, sessionKey: resolvedSessionKey, message });
+    }
     const accepted = {
       runId,
       status: "accepted" as const,
@@ -2469,13 +2619,25 @@ export const agentHandlers: GatewayRequestHandlers = {
       typeof routingVoiceMode === "boolean" ||
       routingAccount !== undefined;
 
-    if (resolvedSessionKey && chatUiClient && !uiPress) {
-      // A jailed agent's chat: the operator's web uploads move into the chat's
-      // own folder, where its run can read them. Only the chat UI's own send:
-      // a card press never carries an upload, and a channel's press reaches
-      // this door too.
-      message = await placeJailedChatWebUploads({ cfg, sessionKey: resolvedSessionKey, message });
-    }
+    const directPageCliTurn =
+      chatUiClient && !isSessionInputDispatch && !client?.internal && !inputSystemEntry && !request.inputProvenance;
+    const unroutedWakeupCliTurn =
+      internalSystemEntryTurn &&
+      request.inputSystemEntry !== undefined &&
+      request.inputSystemEntries === undefined &&
+      STOPPABLE_CLI_WAKEUP_SYSTEM_TYPES.has(request.inputSystemEntry.type);
+    const queuedPageOrWakeup =
+      isSessionInputRetryClient &&
+      isSessionInputDispatch &&
+      (client?.internal?.operatorQueuedMessage === true || unroutedWakeupCliTurn);
+    const allowCliOperatorStop =
+      request.deliver !== true &&
+      !deliver &&
+      !teamChat &&
+      !request.lane &&
+      !dispatchLane &&
+      request.suppressAssistantDisplay !== true &&
+      (directPageCliTurn || queuedPageOrWakeup);
     dispatchAgentRunFromGateway({
       client,
       ingressOpts: {
@@ -2534,6 +2696,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         suppressAssistantDisplay: request.suppressAssistantDisplay,
         clientMessageId,
         ...(client?.internal?.sessionInputDispatch ? { sessionInputDispatch: true as const } : {}),
+        ...(allowCliOperatorStop ? { allowCliOperatorStop: true } : {}),
         ...(request.queuedAt !== undefined ? { queuedAt: request.queuedAt } : {}),
         inputProvenance,
         engramAdmission,
@@ -2713,6 +2876,7 @@ export const agentHandlers: GatewayRequestHandlers = {
           ? { cooldownResetAt: cachedGatewaySnapshot.cooldownResetAt }
           : {}),
         ...(cachedGatewaySnapshot.errorCode ? { errorCode: cachedGatewaySnapshot.errorCode } : {}),
+        ...(cachedGatewaySnapshot.abortReason ? { abortReason: cachedGatewaySnapshot.abortReason } : {}),
       });
       return;
     }
@@ -2786,6 +2950,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       ...(snapshot.failoverReason ? { failoverReason: snapshot.failoverReason } : {}),
       ...(snapshot.cooldownResetAt !== undefined ? { cooldownResetAt: snapshot.cooldownResetAt } : {}),
       ...(snapshot.errorCode ? { errorCode: snapshot.errorCode } : {}),
+      ...(snapshot.abortReason ? { abortReason: snapshot.abortReason } : {}),
     });
   },
 };

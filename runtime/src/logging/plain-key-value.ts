@@ -202,3 +202,27 @@ export function readListKeyExpression(name: string, text: string, start: number)
   }
   return limit === text.length ? { kind: "open" } : { kind: "other" };
 }
+
+const PRINTF_PLACEHOLDERS: readonly string[] = ["%s", '"%s"', "'%s'", String.raw`\"%s\"`].flatMap((form) =>
+  ["", String.raw`\n`, String.raw`\r`, String.raw`\r\n`].map((tail) => `${form}${tail}`),
+);
+const NO_PASSWORD_FLAG_NAME = /(?:^|[_.-])(?:NO[_.-]?PASSW(?:OR)?D|PASSWORDLESS)$/u;
+const NO_PASSWORD_FLAG_VALUES: readonly string[] = ["yes", "no", "true", "false", "0", "1"];
+
+/** Exact `%s` placeholder (optionally quoted / newline-escaped), or a streaming prefix when `partial` is set. */
+export function isPrintfPlaceholderValue(value: string, partial = false): boolean {
+  return partial
+    ? value.length > 0 && value.length <= 10 && PRINTF_PLACEHOLDERS.some((item) => item.startsWith(value))
+    : PRINTF_PLACEHOLDERS.includes(value);
+}
+
+/** Yes/no/true/false/0/1 under a "no password" setting name, or a streaming prefix when `partial` is set. */
+export function isNoPasswordFlagValue(name: string, value: string, partial = false): boolean {
+  if (!NO_PASSWORD_FLAG_NAME.test(name.replace(/([a-z0-9])([A-Z])/gu, "$1_$2").toUpperCase())) {
+    return false;
+  }
+  const lower = value.toLowerCase();
+  return partial
+    ? lower.length > 0 && lower.length <= 5 && NO_PASSWORD_FLAG_VALUES.some((item) => item.startsWith(lower))
+    : NO_PASSWORD_FLAG_VALUES.includes(lower);
+}

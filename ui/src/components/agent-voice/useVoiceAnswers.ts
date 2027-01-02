@@ -15,7 +15,7 @@ export type Step = {
   /** The rows it passed by, and why: on a realtime call, the provider its Realtime with names when that cannot serve. */
   passedBy?: { key: string; why: string }[];
 };
-export type Answer = { mode?: string; steps: Step[]; refusal?: { message: string } };
+export type Answer = { mode?: string; steps: Step[]; refusal?: { message: string; code?: string } };
 export type Answers = Partial<Record<"call" | "spoken-reply" | "audio-say" | "transcription", Answer>>;
 
 export type VoiceAnswers = {

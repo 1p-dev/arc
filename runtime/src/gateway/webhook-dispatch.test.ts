@@ -293,6 +293,45 @@ describe("dispatchRegistryEndpoint: a session_notice endpoint", () => {
     expect(deliverSessionNotice).not.toHaveBeenCalled();
   });
 
+  it("forwards ownerAuthorityWithheld from a session_notice endpoint to the delivered turn", async () => {
+    const deliverSessionNotice = vi.fn(async () => ({}));
+    const spendEndpoint = vi.fn();
+    const d = deps({
+      hooksConfig: null,
+      deliverSessionNotice,
+      spendEndpoint,
+      narrowSessionNoticeOrigin: ({ origin }) => (origin ? { origin } : {}),
+    });
+    const res = await call(
+      notice({
+        target: {
+          sessionKey: SESSION,
+          originRecorded: true,
+          origin: "operator",
+          ownerAuthorityWithheld: true,
+        },
+      }),
+      body,
+      d,
+    );
+    expect(res).toEqual({ status: 200, body: { ok: true, delivered: true }, fire: { ok: true } });
+    expect(deliverSessionNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: SESSION,
+        input: expect.objectContaining({
+          kind: "system",
+          type: "run-result",
+          origin: "operator",
+          ownerAuthorityWithheld: true,
+          data: expect.objectContaining({
+            originRecorded: true,
+            ownerAuthorityWithheld: true,
+          }),
+        }),
+      }),
+    );
+  });
+
   it("serves no agent turn with the hooks off", async () => {
     const d = deps({ hooksConfig: null });
     const r = await call({ kind: "agent_turn", target: { message: "hi" } }, "{}", d);

@@ -33,8 +33,14 @@ vi.mock("../acp/control-plane/manager.js", async (importOriginal) => ({
   getAcpSessionManager: () => acp,
 }));
 
+import {
+  clearLiveHarnessSteps,
+  readLiveHarnessSteps,
+  recordLiveHarnessSteps,
+} from "../acp/harness-client/harness-steps.js";
 import { setInheritedOperatorPoolProver } from "../agents/routing/session-pool-rule.js";
 import { createSessionsAdoptTool } from "../agents/tools/sessions/session-recovery.js";
+import { ANTIGRAVITY_HARNESS } from "../canon/harnesses/index.js";
 import { sessionIndexOnStart } from "../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { clearConfigCache } from "../config/config.js";
@@ -760,5 +766,28 @@ describe("session target preservation across reset and repoint", () => {
     const legacyAdopted = await adoptTool.execute("adopt-legacy", { key: legacyAdoptKey, sessionId: legacyId });
     expect(legacyAdopted).toMatchObject({ status: "ok", key: legacyAdoptKey, sessionId: legacyId });
     expect(loadSessionEntry(legacyAdoptKey).entry?.sessionTarget).toBeUndefined();
+  });
+
+  it("clears live Antigravity harness steps on session reset", async () => {
+    const key = "agent:agy:acp:reset-clears-steps";
+    await startHarnessChat(key);
+    await recordLiveHarnessSteps(
+      { sessionKey: key, definition: ANTIGRAVITY_HARNESS },
+      {
+        sessionUpdate: "tool_call",
+        title: "Run update_steps",
+        rawInput: { steps: [{ title: "In-flight step", status: "in_progress" }] },
+      },
+      async () => [],
+      () => 1_798_300_000_000,
+    );
+    expect(readLiveHarnessSteps(key)).toBeDefined();
+
+    try {
+      await reset(key);
+      expect(readLiveHarnessSteps(key)).toBeUndefined();
+    } finally {
+      clearLiveHarnessSteps(key);
+    }
   });
 });

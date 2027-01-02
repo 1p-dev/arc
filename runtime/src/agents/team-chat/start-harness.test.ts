@@ -6,6 +6,7 @@ import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import type { ArcTeamFields } from "../../sessions/arc-team.js";
 import { resolveTurnOrigin } from "../../sessions/message-origin.js";
+import { __testing as turnChainTesting, recordTeamChatStart } from "../../sessions/team-chat-turn-chain.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { SpawnAcpContext, SpawnAcpParams } from "../acp-spawn.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
@@ -120,6 +121,7 @@ afterEach(() => {
   } else {
     process.env.PLAYER_ONE_HOME = savedHome;
   }
+  turnChainTesting.reset();
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -454,13 +456,36 @@ describe("teammate start of a harness agent", () => {
 });
 
 describe("a harness start on the teammate chain (security review of lane J, M2)", () => {
-  it("refuses a harness start from a turn at the hop limit, and starts nothing", async () => {
+  it("refuses a harness start once the starter reaches the start limit, and starts nothing", async () => {
     const { deps, spawned } = setup();
-    const answer = await startHarnessTeammate(
-      START,
-      { ...TURN, teamChatChain: { id: "c1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS } },
-      deps,
-    );
+    for (let i = 1; i <= TEAM_CHAT_MAX_CAUSAL_HOPS; i++) {
+      recordTeamChatStart(MANAGER, `agent:claude:acp:prior-${i}`);
+    }
+    const answer = await startHarnessTeammate(START, TURN, deps);
+    expect(answer).toMatchObject({
+      status: "error",
+      code: "team_chat_causal_hop_limit",
+      hopsRemaining: 0,
+      error: expect.stringMatching(/30 minutes.*existing sessions/),
+    });
+    expect(spawned).toHaveLength(0);
+  });
+
+  it("does not count a failed harness start toward the start limit", async () => {
+    const { deps } = setup({
+      spawn: async () => ({ status: "error", error: "computer offline" }),
+    });
+    const failed = await startHarnessTeammate(START, TURN, deps);
+    expect(failed.status).toBe("error");
+    expect(turnChainTesting.startCount(MANAGER)).toBe(0);
+  });
+
+  it("canonicalizes starter session aliases so harness starts share the same counter as canonical keys", async () => {
+    for (let i = 1; i <= TEAM_CHAT_MAX_CAUSAL_HOPS; i++) {
+      recordTeamChatStart("agent:main:main", `agent:claude:acp:canon-${i}`);
+    }
+    const { deps, spawned } = setup();
+    const answer = await startHarnessTeammate(START, { ...TURN, agentSessionKey: "main" }, deps);
     expect(answer).toMatchObject({
       status: "error",
       code: "team_chat_causal_hop_limit",

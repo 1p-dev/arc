@@ -735,7 +735,7 @@ describe("the Tasks tab", () => {
     expect(gw.openChat).toHaveBeenCalledWith(LEAD);
   });
 
-  it("shows the slow line after 6 s and a Try again button after a timeout, then loads filed tasks on retry", async () => {
+  it("keeps saying Still reading across a timeout until filed tasks answer, and shows Try again on a real failure", async () => {
     const gw = start(fakeGateway({ holdRecords: true }));
     await settle();
     await openTab("tasks");
@@ -745,11 +745,19 @@ describe("the Tasks tab", () => {
     await settle();
     expect(note().textContent).toBe("Still reading the tasks. This can take a minute or two.");
 
+    // First read times out: stays on "Still reading…" and retries without showing Try again.
+    vi.advanceTimersByTime(24_000);
     gw.release({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
     await settle();
-    expect(note().textContent).toBe(`The tasks couldn't be read just now. ${JOURNAL_ONLY}`);
+    expect(note().textContent).toBe("Still reading the tasks. This can take a minute or two.");
     const retry = panel().querySelector(".rc-retry") as HTMLButtonElement;
     expect(retry).toBeTruthy();
+    expect(retry.hidden).toBe(true);
+
+    // A real failure (connection lost) shows the failure line and Try again at once.
+    gw.release({ ok: false, error: { code: "connection_lost", message: "Connection closed" } });
+    await settle();
+    expect(note().textContent).toBe(`The tasks couldn't be read just now. ${JOURNAL_ONLY}`);
     expect([retry.hidden, retry.textContent]).toEqual([false, "Try again"]);
 
     retry.click();
@@ -761,7 +769,7 @@ describe("the Tasks tab", () => {
     expect(sectionTitles("waiting")).toEqual(["Pick the logo"]);
   });
 
-  it("keeps filed tasks on screen when a 60 s re-read times out and while Try again reads, and removes them on refused", async () => {
+  it("keeps filed tasks on screen when a 60 s re-read fails and while Try again reads, and removes them on refused", async () => {
     const gw = start(fakeGateway({ holdRecords: true }));
     await settle();
     await openTab("tasks");
@@ -770,12 +778,12 @@ describe("the Tasks tab", () => {
     expect(sectionTitles("waiting")).toEqual(["Pick the logo"]);
     expect(sectionTitles("open")).toContain("Write the launch page copy");
 
-    // 60 s re-read times out: filed tasks stay on screen with the failure line (no JOURNAL_ONLY) and Try again.
+    // 60 s re-read fails: filed tasks stay on screen with the failure line (no JOURNAL_ONLY) and Try again.
     vi.advanceTimersByTime(60_000);
     gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "journal" });
     vi.advanceTimersByTime(400);
     await settle();
-    gw.release({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    gw.release({ ok: false, error: { code: "connection_lost", message: "Connection closed" } });
     await settle();
     expect(sectionTitles("waiting")).toEqual(["Pick the logo"]);
     expect(sectionTitles("open")).toContain("Write the launch page copy");

@@ -46,7 +46,7 @@ import {
   writeHarnessPoolRecord,
   type HarnessPoolRecordReadResult,
 } from "./list-store.js";
-import { harnessPoolList, type HarnessFamilyReader, type HarnessPoolRecord } from "./list.js";
+import { harnessPoolList, type HarnessFamilyReader, type HarnessPoolRecord, isKeyAccount } from "./list.js";
 import { normalizeQuotaHoldPercent } from "./machine-quota-store.js";
 import { type BelongsElsewhere, readAccountsOfOtherPools } from "./other-pools.js";
 import { harnessSettingsFaultOf, harnessSettingsFaultWords } from "./settings-fault.js";
@@ -186,7 +186,14 @@ export function isLegacyHarnessListCustomized(params: {
     ...(params.cfg ? { cfg: params.cfg } : {}),
     familyHarnessesOf: params.familyHarnessesOf ?? pluginFamilyReader(params.cfg),
     belongsElsewhere,
-  }).map((account) => account.profileId);
+  })
+    // A key that joined because it is on for chat is no change someone made to the list.
+    .filter(
+      ({ profileId, canBill }) =>
+        !canBill &&
+        (!isKeyAccount(params.store!, profileId) || record.accounts.some((entry) => entry.profileId === profileId)),
+    )
+    .map((account) => account.profileId);
   const storedIds = record.accounts
     .map((entry) => entry.profileId)
     .filter((id) => Object.hasOwn(params.store!.profiles, id) && !belongsElsewhere(id));

@@ -132,8 +132,8 @@ TooltipTrigger.displayName = TooltipPrimitive.Trigger.displayName;
 
 const TooltipContent = React.forwardRef<
   React.ElementRef<typeof TooltipPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content> & { arrow?: boolean }
->(({ className, sideOffset = 4, arrow, children, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content> & { arrow?: boolean; compact?: boolean }
+>(({ className, sideOffset, arrowPadding, arrow, compact, children, ...props }, ref) => {
   const dismissal = React.useContext(TooltipDismissalContext);
   // Put away by a key press: not drawn, while Radix still holds the tooltip open (see TooltipDismissal).
   if (dismissal?.dismissed) return null;
@@ -141,20 +141,37 @@ const TooltipContent = React.forwardRef<
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
         ref={ref}
-        sideOffset={arrow ? 0 : sideOffset}
-        arrowPadding={arrow ? 16 : undefined}
+        sideOffset={sideOffset ?? (arrow ? 0 : 4)}
+        arrowPadding={arrowPadding ?? (arrow ? (compact ? 6 : 16) : undefined)}
         collisionPadding={8}
         className={cn(
-          "z-[60] rounded-xl border bg-popover px-3 py-1.5 text-sm text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
+          compact
+            ? "z-[60] inline-flex items-center rounded-lg border bg-popover px-2.5 text-[13px] font-medium leading-none text-popover-foreground shadow-md"
+            : "z-[60] rounded-xl border bg-popover px-3 py-1.5 text-sm text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
           arrow
             ? "overflow-visible"
-            : "overflow-hidden data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+            : compact
+              ? "overflow-hidden"
+              : "overflow-hidden data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
           className,
         )}
         {...props}
       >
         {children}
-        {arrow && (
+        {arrow && (compact ? (
+          <TooltipPrimitive.Arrow asChild width={12} height={7}>
+            <svg data-popup-arrow viewBox="0 -1 12 7" className="relative z-10 block !-mt-px">
+              <polygon points="0,-1 6,6 12,-1" fill="hsl(var(--popover-arrow, var(--popover)))" />
+              <polyline
+                points="0,0 6,6 12,0"
+                fill="none"
+                stroke="var(--popover-arrow-edge, hsl(var(--border)))"
+                strokeWidth="1"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </TooltipPrimitive.Arrow>
+        ) : (
           <TooltipPrimitive.Arrow asChild width={20} height={10}>
             <svg viewBox="0 -2 20 12" className="relative z-10 block !-my-px">
               <polygon points="0,-2 10,10 20,-2" fill="hsl(var(--popover-arrow, var(--popover)))" />
@@ -167,7 +184,7 @@ const TooltipContent = React.forwardRef<
               />
             </svg>
           </TooltipPrimitive.Arrow>
-        )}
+        ))}
       </TooltipPrimitive.Content>
     </TooltipPrimitive.Portal>
   );

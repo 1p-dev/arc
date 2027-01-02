@@ -42,6 +42,11 @@ const AGY_LIMIT_SENTENCE = "You have exhausted your quota on this model.";
  * quota reached … Resets in 2h54m"). Google's fixed wording, never a person's.
  */
 const AGY_QUOTA_REACHED_SENTENCE = "Individual quota reached";
+/**
+ * The same refusal for the models of other makers that Antigravity serves (Claude, GPT), which have a quota of their
+ * own: the sign-in's Gemini models still run ("Third-party quota reached. Please switch to Gemini models ...").
+ */
+const AGY_THIRD_PARTY_QUOTA_SENTENCE = "Third-party quota reached";
 /** Google's "Resets in 2h54m" in that refusal: the wait it names, in its own fixed form. */
 const AGY_RESETS_IN = /\bResets in ((?:\s*\d+\s*[dhms])+)\b/u;
 /** The longest wait read from Google's text: Google's longest window is a week. */
@@ -66,6 +71,7 @@ export function isAgyLimitFailure(error: unknown): boolean {
   if (
     message.includes(AGY_LIMIT_SENTENCE) ||
     message.includes(AGY_QUOTA_REACHED_SENTENCE) ||
+    message.includes(AGY_THIRD_PARTY_QUOTA_SENTENCE) ||
     AGY_LIMIT_CODES.test(message)
   ) {
     return true;
@@ -78,6 +84,22 @@ export function isAgyLimitFailure(error: unknown): boolean {
   return [data.status, data.code, data.reason, inner?.status, inner?.code, inner?.reason].some(
     (value) => value === "RESOURCE_EXHAUSTED" || value === 429,
   );
+}
+
+/**
+ * Whether a Google limit is the whole sign-in's, so its account rests. The other makers' models running out is not: a
+ * rest would stop the Gemini models too.
+ */
+export function agyLimitRestsSignIn(error: unknown): boolean {
+  return isAgyLimitFailure(error) && !messageOf(error).includes(AGY_THIRD_PARTY_QUOTA_SENTENCE);
+}
+
+/**
+ * Whether the limit is known only from the last line of the turn's own text, which is how agy ends a turn at one: the
+ * model can write the same line, so its rest waits for the quota read on the computer.
+ */
+export function isAgyLimitSaidInReply(error: unknown): boolean {
+  return isAgyLimitFailure(error) && messageOf(error).trimStart().startsWith("⚠");
 }
 
 function messageOf(error: unknown): string {
@@ -403,11 +425,18 @@ export class AgyQuotaWatch {
     private readonly deps: AgyQuotaWatchDeps,
   ) {}
 
-  afterFailure(limitHit: boolean, resetInMs?: number): void {
+  /** `saidInReply`: the limit is known only from the turn's text (`isAgyLimitSaidInReply`). */
+  afterFailure(limitHit: boolean, resetInMs?: number, saidInReply = false): void {
     if (!limitHit) {
       return;
     }
-    const rest = { until: this.deps.now() + (resetInMs ?? AGY_LIMIT_REST_FALLBACK_MS), reason: "limit" };
+    const now = this.deps.now();
+    const until = now + (resetInMs ?? AGY_LIMIT_REST_FALLBACK_MS);
+    const rest: AgyResting = {
+      until,
+      reason: "limit",
+      ...(saidInReply ? { untilIfUnread: Math.min(until, now + AGY_LIMIT_REST_FALLBACK_MS) } : {}),
+    };
     this.deps.logInfo?.(
       `evt=agy-quota-resting session=${this.where.sessionKey} until=${new Date(rest.until).toISOString()} reason=${rest.reason}`,
     );

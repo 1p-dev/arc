@@ -100,6 +100,7 @@ const wire = (kind: string, routable: boolean, phrase: string, extra: Row = {}) 
   routable,
   phrase,
   canBill: phrase === "pay_per_use" || phrase === "plan_can_cost_extra",
+  ...(phrase === "plan_can_cost_extra" && !routable ? { why: "needs_ok" } : {}),
   ...extra,
 });
 
@@ -2096,5 +2097,177 @@ describe("Used for save queue in the account window", () => {
         "Plan, can cost extra",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("leaves out switched-off providers, disabled or paused routers, and accounts not used in Arc from the bill line while keeping active billing accounts", async () => {
+    const offRouter = {
+      id: "cliproxy:default",
+      provider: "cliproxy",
+      source: "profile",
+      type: "api_key",
+      routerType: "cliproxy",
+      disabled: { until: null, setAt: 1_700_000_000_000 },
+    };
+    const syncedBehindOffRouter = {
+      id: "anthropic:via:cliproxy:acct-1",
+      provider: "anthropic",
+      source: "profile",
+      type: "api_key",
+      via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", label: "CLIProxyAPI" },
+    };
+    const pausedInRouter = {
+      id: "openai:via:cliproxy:acct-2",
+      provider: "openai",
+      source: "profile",
+      type: "api_key",
+      routerPaused: true,
+    };
+    const offProviderKey = {
+      id: "openai:off",
+      provider: "openai",
+      source: "profile",
+      type: "api_key",
+      providerSwitchedOff: true,
+    };
+    const notInArcKey = {
+      id: "xai:not-in-arc",
+      provider: "xai",
+      source: "profile",
+      type: "api_key",
+      uses: { arc: { allowed: false, default: "on" } },
+    };
+    const activeExpiredDisableKey = {
+      id: "google:active",
+      provider: "google",
+      source: "profile",
+      type: "api_key",
+      disabled: { until: 1_700_000_000_000, setAt: 1_699_999_000_000 },
+    };
+
+    usedFor = {
+      "cliproxy:default": { stepOpen: false, rows: [wire("chat", true, "pay_per_use")] },
+      "anthropic:via:cliproxy:acct-1": { stepOpen: false, rows: [wire("chat", true, "pay_per_use")] },
+      "openai:via:cliproxy:acct-2": { stepOpen: false, rows: [wire("chat", true, "pay_per_use", { harnessBills: true })] },
+      "openai:off": { stepOpen: false, rows: [wire("chat", true, "pay_per_use")] },
+      "xai:not-in-arc": { stepOpen: false, rows: [wire("chat", true, "pay_per_use")] },
+      "google:active": { stepOpen: false, rows: [wire("chat", true, "pay_per_use")] },
+    };
+
+    answer([offRouter, syncedBehindOffRouter, pausedInRouter, offProviderKey, notInArcKey]);
+    const first = render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(5));
+    expect(document.querySelector('[data-bill-line="bills"]')).toBeNull();
+    first.unmount();
+
+    state.request.mockClear();
+    answer([offRouter, syncedBehindOffRouter, pausedInRouter, offProviderKey, notInArcKey, activeExpiredDisableKey]);
+    render(<ProvidersSection />);
+    const line = await waitFor(() => {
+      const el = document.querySelector('[data-bill-line="bills"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(line).toHaveTextContent("1 use can add to a bill");
+  });
+
+  it("shows the free-trial sentence in every billing confirm box that switches Chat on, and hides it without trial or for other uses", async () => {
+    const baseAnswer = (chatEndsTrial: boolean): UsedForAnswer => ({
+      profileId: "openai:default",
+      stepOpen: false,
+      ...(chatEndsTrial ? { chatEndsTrial: true as const } : {}),
+      rows: [
+        { kind: "chat", place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true },
+        { kind: "image-generation", place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true },
+      ],
+    });
+
+    const withTrial = render(
+      <UsedForSection
+        answer={baseAnswer(true)}
+        accountName="OpenAI API key"
+        biller="OpenAI"
+        nameOf={() => undefined}
+        onSwitch={async () => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("switch", { name: /^Chat:/ }));
+    const chatDialog = await screen.findByRole("alertdialog");
+    expect(chatDialog.textContent).toContain("Switching Chat on ends your free Player One AI.");
+    fireEvent.click(within(chatDialog).getByRole("button", { name: "Keep it for when I pick it" }));
+
+    fireEvent.click(screen.getByRole("switch", { name: /^Making images:/ }));
+    const imagesDialog = await screen.findByRole("alertdialog");
+    expect(imagesDialog.textContent).not.toContain("Switching Chat on ends your free Player One AI.");
+    withTrial.unmount();
+
+    const withoutTrial = render(
+      <UsedForSection
+        answer={baseAnswer(false)}
+        accountName="OpenAI API key"
+        biller="OpenAI"
+        nameOf={() => undefined}
+        onSwitch={async () => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("switch", { name: /^Chat:/ }));
+    const noTrialDialog = await screen.findByRole("alertdialog");
+    expect(noTrialDialog.textContent).not.toContain("Switching Chat on ends your free Player One AI.");
+    withoutTrial.unmount();
+
+    const perUseView = render(
+      <UsedForSection
+        answer={{
+          profileId: "cloud-ollama:plan",
+          stepOpen: false,
+          chatEndsTrial: true,
+          rows: [
+            {
+              kind: "chat",
+              place: "not_routable",
+              routable: false,
+              phrase: "in_your_plan",
+              canBill: false,
+              perUseAsk: { plan: "Pro" },
+            },
+          ],
+        }}
+        accountName="Ollama Cloud"
+        biller="Ollama"
+        nameOf={() => undefined}
+        onSwitch={async () => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("switch", { name: /^Chat:/ }));
+    const perUseDialog = await screen.findByRole("alertdialog");
+    expect(perUseDialog.textContent).toContain("Switching Chat on ends your free Player One AI.");
+    perUseView.unmount();
+
+    const paidExtraView = render(
+      <UsedForSection
+        answer={{
+          profileId: "anthropic:extra",
+          stepOpen: false,
+          chatEndsTrial: true,
+          rows: [
+            {
+              kind: "chat",
+              place: "not_routable",
+              routable: false,
+              phrase: "plan_can_cost_extra",
+              canBill: true,
+              why: "needs_ok",
+            },
+          ],
+        }}
+        accountName="Claude Max"
+        biller="Anthropic"
+        nameOf={() => undefined}
+        onSwitch={async () => {}}
+      />,
+    );
+    fireEvent.click(document.querySelector('[data-paid-extra-allow="anthropic:extra"]') as HTMLElement);
+    const paidExtraDialog = await screen.findByRole("alertdialog");
+    expect(paidExtraDialog.textContent).toContain("Switching Chat on ends your free Player One AI.");
+    paidExtraView.unmount();
   });
 });

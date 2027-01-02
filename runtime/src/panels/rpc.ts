@@ -1,7 +1,8 @@
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
+import { isOwnerOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
 import type { GatewayClient, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../sessions/session-key-utils.js";
-import { withHostedFolders, type HostedSiteFolder } from "./hosted-folders.js";
+import { withHostedFolders, type HostedSiteFolder, type ProjectAppWorkspace } from "./hosted-folders.js";
 import type { PanelsService, PanelsServiceResult } from "./service.js";
 
 /**
@@ -48,12 +49,22 @@ function answer(
 export function createPanelsHandlers(params: {
   service: () => PanelsService;
   siteFolder: HostedSiteFolder;
+  appWorkspace?: ProjectAppWorkspace;
 }): GatewayRequestHandlers {
   const withSession =
     (
       handle: (sessionKey: string, p: Record<string, unknown>, client: GatewayClient | null) => unknown,
+      opts?: { ownerOnly?: boolean },
     ): GatewayRequestHandlers[string] =>
     async ({ params: raw, respond, client }) => {
+      if (opts?.ownerOnly && client && !isOwnerOperatorCaller(client)) {
+        respond(true, {
+          ok: false,
+          code: "owner_only",
+          message: "Only an owner connection may change chat panels.",
+        });
+        return;
+      }
       const sessionKey = readSessionKey(raw);
       if (!sessionKey) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "sessionKey is required"));
@@ -74,31 +85,38 @@ export function createPanelsHandlers(params: {
   return {
     [PANELS_GET_METHOD]: withSession(async (sessionKey, _p, client) => {
       const stored = params.service().get(sessionKey);
-      return { exists: stored.exists, state: await withHostedFolders(stored.state, client, params.siteFolder) };
+      const state = await withHostedFolders(stored.state, client, params.siteFolder, params.appWorkspace);
+      return { exists: stored.exists, state };
     }),
-    [PANELS_OPEN_METHOD]: withSession(async (sessionKey, p) =>
-      answer(
-        await params.service().open({
-          sessionKey,
-          kind: p.kind,
-          title: p.title,
-          source: p.source && typeof p.source === "object" ? (p.source as Record<string, unknown>) : {},
-          opener: operator,
-          fresh: p.fresh === true,
-        }),
-      ),
+    [PANELS_OPEN_METHOD]: withSession(
+      async (sessionKey, p) =>
+        answer(
+          await params.service().open({
+            sessionKey,
+            kind: p.kind,
+            title: p.title,
+            source: p.source && typeof p.source === "object" ? (p.source as Record<string, unknown>) : {},
+            opener: operator,
+            fresh: p.fresh === true,
+          }),
+        ),
+      { ownerOnly: true },
     ),
-    [PANELS_FOCUS_METHOD]: withSession((sessionKey, p) =>
-      answer(params.service().focus({ sessionKey, tabId: p.tabId, opener: operator })),
+    [PANELS_FOCUS_METHOD]: withSession(
+      (sessionKey, p) => answer(params.service().focus({ sessionKey, tabId: p.tabId, opener: operator })),
+      { ownerOnly: true },
     ),
-    [PANELS_CLOSE_METHOD]: withSession((sessionKey, p) =>
-      answer(params.service().close({ sessionKey, tabId: p.tabId, opener: operator })),
+    [PANELS_CLOSE_METHOD]: withSession(
+      (sessionKey, p) => answer(params.service().close({ sessionKey, tabId: p.tabId, opener: operator })),
+      { ownerOnly: true },
     ),
-    [PANELS_SAVE_VIEW_METHOD]: withSession((sessionKey, p) =>
-      answer(params.service().saveView({ sessionKey, tabId: p.tabId, view: p.view })),
+    [PANELS_SAVE_VIEW_METHOD]: withSession(
+      (sessionKey, p) => answer(params.service().saveView({ sessionKey, tabId: p.tabId, view: p.view })),
+      { ownerOnly: true },
     ),
-    [PANELS_FILE_SAVED_METHOD]: withSession((sessionKey, p) =>
-      answer(params.service().fileSaved({ sessionKey, tabId: p.tabId, path: p.path })),
+    [PANELS_FILE_SAVED_METHOD]: withSession(
+      (sessionKey, p) => answer(params.service().fileSaved({ sessionKey, tabId: p.tabId, path: p.path })),
+      { ownerOnly: true },
     ),
   };
 }

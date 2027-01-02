@@ -31,6 +31,7 @@ import {
   reportVoiceEvent,
   type VoiceEventKind,
 } from "@/gateway/voiceGatewayApi";
+import { VoiceRefusalError } from "@/gateway/voiceRefusal";
 import { startPreparedVoiceBotSession, endVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import type { VoiceStartRequest, VoiceStartResponse } from "@/gateway/voiceApi";
 import { isUnavailableVoiceConnection, type UnavailableVoiceConnection } from "@/gateway/voiceSettingsApi";
@@ -346,7 +347,7 @@ class VoiceStartCancelledError extends Error {
 
 class VoiceCallSupersededError extends Error {
   constructor() {
-    super("Voice call was replaced by a newer call.");
+    super("A newer call has taken this one's place.");
     this.name = "VoiceCallSupersededError";
   }
 }
@@ -1434,6 +1435,13 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       const recordedIn = failedStartSessionKeyRef.current;
       failedStartSessionKeyRef.current = null;
       if (recordedIn && !sessionKey) onSessionCreated?.(recordedIn);
+      // No call was made to record it in, and this orb closes with the start: the card above the composer says why, in
+      // the runtime's words when it refused. Any other error's words are for the log.
+      if (!recordedIn) {
+        const refused = err instanceof VoiceRefusalError;
+        if (!refused) console.warn("[voice] the start failed before there was a call", err);
+        onSetupNeeded?.({ kind: "refused", ...(refused ? { reason: errorMsg } : {}) });
+      }
 
       callRef.current = null;
       voiceBotUrlRef.current = null;

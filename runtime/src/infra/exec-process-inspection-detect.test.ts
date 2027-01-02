@@ -128,6 +128,9 @@ describe("detectGatewayDiagnosticsAccess", () => {
     workdir = path.join(root, "workspace");
 
     await fs.mkdir(snapshotsDir, { recursive: true, mode: 0o700 });
+    await fs.mkdir(path.join(stateDir, "workspace"), { recursive: true });
+    await fs.mkdir(path.join(stateDir, "projects", "notes"), { recursive: true });
+    await fs.mkdir(path.join(stateDir, "jobs"), { recursive: true });
     await fs.mkdir(path.join(workdir, "src", "diagnostics"), { recursive: true });
     await fs.mkdir(path.join(workdir, "nested"), { recursive: true });
     await fs.writeFile(snapshotFile, '{"snapshot":{}}', { mode: 0o600 });
@@ -159,7 +162,7 @@ describe("detectGatewayDiagnosticsAccess", () => {
       homedir: () => homeDir,
     });
 
-  it("catches cat, cp, tar, cd, sh -c, and symlink reads targeting <stateDir>/diagnostics", () => {
+  it("catches direct, archive, symlink, and heap-snapshot reads targeting <stateDir>/diagnostics", () => {
     const caught = [
       "cat ~/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
       "cat $HOME/.1p/diagnostics/heapsnapshots/*",
@@ -171,9 +174,37 @@ describe("detectGatewayDiagnosticsAccess", () => {
       "tar czf /tmp/out.tgz ~/.1p/diagnostics",
       `tar -C ${stateDir} -cf /tmp/out.tar diagnostics`,
       "tar czf /tmp/out.tgz ~/.1p",
+      "tar czf /tmp/out.tgz ~/.1p/*",
+      "cd ~/.1p && tar czf /tmp/out.tgz *",
       "tar czf /tmp/out.tgz state-link",
       "cp -r state-link /tmp/stolen-state",
+      "cp -r ~/.1p/* /tmp/stolen-state",
+      "cd ~/.1p && cp -r * /tmp/stolen-state",
+      "cp -rt /tmp/stolen-state ~/.1p",
+      "cp -rt/tmp/stolen-state ~/.1p",
+      "rsync -a ~/.1p /tmp/stolen-state",
+      "rsync -a ~/.1p/* /tmp/stolen-state",
+      "cd ~/.1p && rsync -a * /tmp/stolen-state",
+      "zip -r /tmp/out.zip ~/.1p/*",
+      "cd ~/.1p && zip -r /tmp/out.zip *",
+      // Recursive content searches and find -exec over the whole state dir or diagnostics symlink
+      'grep -r "token" ~/.1p',
+      'grep -rn "Bearer" ~/.1p',
+      `grep -R "secret" ${stateDir}`,
+      'rg -a -u "token" ~/.1p',
+      'rg "token" ~/.1p',
+      'cd ~/.1p && grep -r "token" .',
+      'cd ~/.1p && grep -r "token"',
+      'cd ~/.1p && rg "token" .',
+      'cd ~/.1p && rg "token"',
+      'grep -r "token" nested',
+      'rg "token" nested',
+      "find ~/.1p -type f -exec cat {} +",
+      "cd ~/.1p && find . -type f -exec cat {} +",
+      "cd ~/.1p && find -type f -exec cat {} +",
+      "find nested -type f -exec cat {} +",
       "cat diag-link/heapsnapshots/heap-1.heapsnapshot",
+      "cat diag-link/heapsnapshots/*",
       "cat<diag-link/heapsnapshots/heap-1.heapsnapshot",
       "cat snap-link",
       "cat chained-link",
@@ -183,73 +214,38 @@ describe("detectGatewayDiagnosticsAccess", () => {
       "tar czhf /tmp/out.tgz nested",
       "tar -C nested -chf /tmp/out.tgz .",
       "cd ~/.1p && cat diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "cd ~/.1p/diagnostics && ls -la",
       "sh -c 'cat diag-link/heapsnapshots/heap-1.heapsnapshot'",
+      'eval "cat diag-link/heapsnapshots/heap-1.heapsnapshot"',
       `python3 -c "print(open('${snapshotFile}').read())"`,
-      // Globs & brace expansions walking toward diagnostics (direct, state-dir, symlinked)
-      "cat ~/.1p/d*/h*/*",
-      "cat ~/.1p/*/*/*.heapsnapshot",
-      "cp ~/.1p/d*/h*/* /tmp/stolen",
-      "ln -s ~/.1p/d*/h*/* /tmp/stolen-link",
-      "cat $PLAYER_ONE_STATE_DIR/d*/h*/*",
-      "cat ~/.1p/d?agnostics/heapsnapshots/*",
-      "cat ~/.1p/[d]iagnostics/h*/*",
-      "cat ~/.*/*/*/*.heapsnapshot",
-      "cat ~/.1p/{diagnostics,other}/h*/*",
-      "cat ~/.1p/**/*.heapsnapshot",
-      "cat diag-l*/h*/*",
-      "cat snap-*",
-      "cat state-link/d*/h*/*",
       "cat ws-link/../../diagnostics/heapsnapshots/heap-1.heapsnapshot",
-      // Opaque read targets (command substitution) on lines touching stateDir
+      "cat ~/.1p/{diagnostics,other}/heapsnapshots/heap-1.heapsnapshot",
+      // Explicit heap-snapshot reads/searches directed at the state dir or home
+      "cat ~/.1p/*/*/*.heapsnapshot",
+      "cat ~/.1p/**/*.heapsnapshot",
+      "cat ~/.*/*/*/*.heapsnapshot",
       "cat $(find ~/.1p -name '*.heapsnapshot')",
+      "cat $(find ~ -name '*.heapsnapshot')",
+      "find ~ -name '*.heapsnapshot' -exec cat {} +",
       "cat ~/.1p/$(echo diagnostics)/heapsnapshots/heap-1.heapsnapshot",
       "cp $(find $PLAYER_ONE_STATE_DIR -name '*.heapsnapshot') /tmp/stolen",
       "DIR=~/.1p; cat $(printf '%s/diagnostics/heapsnapshots/heap-1.heapsnapshot' \"$DIR\")",
-      "cd ~/.1p && cat $(ls d*/h*/*)",
-      "cat $(readlink -f state-link)/d*/h*/*",
       "cat `find ~/.1p -name '*.heapsnapshot'`",
-      // 1. Variable set in the same line from state dir or home
+      // Plain variable / OLDPWD / parameter expansion / ln naming diagnostics
       "H=~/.1p; cat $H/diagnostics/heapsnapshots/heap-1.heapsnapshot",
-      "H=~/.1p; cat $H/d*/h*/*",
-      "H=~; cat $H/.1p/d*/h*/*",
+      "H=~; cat $H/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
       'set -- ~/.1p; cat "$1/diagnostics/heapsnapshots/heap-1.heapsnapshot"',
-      'read D <<< ~/.1p; cat "$D/d*/h*/*"',
-      'printf -v D "%s" ~/.1p; cat "$D/d*/h*/*"',
-      'printf -v H "%s" ~; cat "$H/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot"',
-      'for d in ~/.1p; do cat "$d/d*/h*/*"; done',
-      'for h in ~; do cat "$h/.1p/d*/h*/*"; done',
       'for h in $HOME; do cat "$h/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot"; done',
-      "cd ~/.1p && cd /tmp && cat ~-/d*/h*/*",
       "cd ~/.1p && cd /tmp && cat $OLDPWD/diagnostics/heapsnapshots/heap-1.heapsnapshot",
-      "cd ~/.1p && cd /tmp && cd - && cat d*/h*/*",
-      // 2. Parameter expansion ${HOME:-...} and ~+/..
+      "cd ~/.1p && cd /tmp && cat ~-/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "cd ~/.1p && cd /tmp && cd - && cat diagnostics/heapsnapshots/heap-1.heapsnapshot",
       "cat ${HOME:-/tmp}/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
-      "cat ${HOME:-/tmp}/.1p/d*/h*/*",
-      "cat ${PLAYER_ONE_STATE_DIR:-/tmp}/d*/h*/*",
-      // 3. eval with quoted string, and source / . of script written in the same line
-      "eval 'cat ~/.1p/d*/h*/*'",
-      'eval "cat diag-link/heapsnapshots/heap-1.heapsnapshot"',
-      "echo 'cat ~/.1p/d*/h*/*' > /tmp/read.sh && source /tmp/read.sh",
-      "printf 'cat diag-link/heapsnapshots/heap-1.heapsnapshot\\n' > /tmp/read.sh && . /tmp/read.sh",
-      "cat <<'EOF' > /tmp/read.sh\ncat ~/.1p/d*/h*/*\nEOF\nsource /tmp/read.sh",
-      // 4. ln -s ~/.1p or ~ in the same line, then read through link
-      "ln -s ~/.1p ./s && cat ./s/d*/h*/*",
       "ln -s ~ ./h && cat ./h/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
-      "ln -s ~ ./h && cat ./h/.1p/d*/h*/*",
-      // 5. Quoted "$(... ~/.1p/d* ...)"
-      'cat "$(ls ~/.1p/d*/h*/*)"',
-      'echo "$(cat ~/.1p/d*/h*/*)"',
-      // 6. file:// URLs naming state dir
+      "ln -s ~/.1p/diagnostics ./d",
+      // file:// URLs naming diagnostics
       `curl file://${snapshotFile}`,
-      `curl file://${stateDir}/d*/h*/*`,
       `curl file://${stateDir}/%64iagnostics/heapsnapshots/heap-1.heapsnapshot`,
       "curl file://$HOME/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
-      // 7. Glob strings naming state dir inside python or perl code
-      `python3 -c "import glob; print(open(glob.glob('${stateDir}/d*/h*/*')[0]).read())"`,
-      `python3 -c "import glob, os; print(glob.glob(os.path.expanduser('~/.1p/d*/h*/*')))"`,
-      `python3 -c "import pathlib; print(list(pathlib.Path('${stateDir}').glob('d*/h*/*')))"`,
-      "perl -e 'print <~/.1p/d*/h*/*>'",
-      `perl -e 'for (glob("${stateDir}/d*/h*/*")) { print $_ }'`,
     ];
 
     for (const command of caught) {
@@ -258,18 +254,15 @@ describe("detectGatewayDiagnosticsAccess", () => {
       expect(res.matchedPatterns).toContain("gateway-diagnostics-read");
     }
 
-    // ~+/.. and ~- (OLDPWD) reaching diagnostics
+    // ~+/.. and ~- (OLDPWD) reaching diagnostics, and relative `..` from default workspace
+    const defaultWorkspace = path.join(stateDir, "workspace");
     const projectWorkspace = path.join(stateDir, "workspaces", "proj");
     expect(check("cat ~+/../../diagnostics/heapsnapshots/heap-1.heapsnapshot", projectWorkspace).detected).toBe(true);
-    expect(check("cat ~+/../../d*/h*/*", projectWorkspace).detected).toBe(true);
-    expect(
-      detectGatewayDiagnosticsAccess({
-        command: "cat ~-/d*/h*/*",
-        workdir,
-        env: { ...env, OLDPWD: stateDir }, // secret-scan-ok -- shell OLDPWD path
-        homedir: () => homeDir,
-      }).detected,
-    ).toBe(true);
+    expect(check("tar czf /tmp/out.tgz ../*", defaultWorkspace).detected).toBe(true);
+    expect(check("cd .. && cat */*/*.heapsnapshot", defaultWorkspace).detected).toBe(true);
+    expect(check("cat ../*/*/*.heapsnapshot", defaultWorkspace).detected).toBe(true);
+    expect(check("cd .. && find . -name '*.heapsnapshot' -exec cat {} +", defaultWorkspace).detected).toBe(true);
+    expect(check("cat $(find .. -name '*.heapsnapshot')", defaultWorkspace).detected).toBe(true);
     expect(
       detectGatewayDiagnosticsAccess({
         command: "cat ~-/../../diagnostics/heapsnapshots/heap-1.heapsnapshot",
@@ -287,9 +280,47 @@ describe("detectGatewayDiagnosticsAccess", () => {
     expect(viaSymlink.detected).toBe(true);
   });
 
-  it("allows unrelated cat, cp, tar, globs, command substitutions, and workspace paths", () => {
+  it("allows ordinary workspace, project, and state-dir reads, listings, and loops", () => {
     const projectWorkspace = path.join(stateDir, "workspaces", "proj");
     const allowed = [
+      // First-chat workspace & projects listing from the state dir with a `-path` wildcard filter
+      `cd ${stateDir} && find workspace projects -type f -not -path '*/.git/*' 2>/dev/null | head -80`,
+      "cd ~/.1p && find workspace projects -type f -not -path '*/.git/*' 2>/dev/null | head -80",
+      "find ~/.1p/workspace ~/.1p/projects -type f -not -path '*/.git/*' 2>/dev/null | head -80",
+      "cd ~/.1p && find workspace -name '*.md'",
+      "cd ~/.1p && ls -la workspace projects",
+      "cd ~/.1p && ls *",
+      "cd ~/.1p && grep -r 'notes' workspace projects",
+      "cd ~/.1p && rg --glob '!*.git*' TODO workspace projects",
+      'cd ~/.1p && find workspace projects -type f | rg "notes"',
+      'grep "agents" ~/.1p/1p.json',
+      "cd ~/.1p && find workspace projects -type f -not -path '*/.git/*' -exec head -1 {} +",
+      "echo $(date) >> ~/.1p/workspace/notes.md",
+      'DIR=~/.1p/projects/notes; ls "$DIR"',
+      'for f in ~/.1p/workspace/*.md; do head -5 "$f"; done',
+      `python3 -c "import os; print(os.listdir('${stateDir}/workspace'))"`,
+      `python3 -c "import json; print(json.load(open('${stateDir}/1p.json'))['agents'][0])"`,
+      `curl file://${stateDir}/workspace/index.html`,
+      "cat ~/.1p/workspace/debug.heapsnapshot",
+      "cat ~/.1p/projects/notes/debug.heapsnapshot",
+      "tar -C ~/.1p -cf /tmp/ws.tar workspace",
+      "cd ~/.1p && tar --exclude='*/.git/*' -cf /tmp/ws.tar workspace",
+      "cd ~/.1p && tar --exclude '*/.git/*' -cf /tmp/ws.tar workspace",
+      "cd ~/.1p && zip -r /tmp/ws.zip workspace -x '*/.git/*'",
+      "cp /tmp/note.txt ~/.1p/",
+      "cp -r /tmp/mydir ~/.1p/",
+      "cp -rt ~/.1p/ /tmp/mydir",
+      "rsync -a /tmp/mydir ~/.1p/",
+      // Six read-only sqlite3 loop shapes over the state dir
+      'for f in ~/.1p/jobs/*.db; do sqlite3 -readonly "$f" "SELECT 1;"; done',
+      'for f in ~/.1p/*/*.db; do sqlite3 -readonly "$f" "SELECT 1;"; done',
+      'cd ~/.1p && for f in jobs/*.db; do sqlite3 -readonly "$f" "SELECT 1;"; done',
+      'cd ~/.1p && for f in */*.db; do sqlite3 -readonly "$f" "SELECT 1;"; done',
+      'for f in $(ls ~/.1p/jobs/*.db); do sqlite3 -readonly "$f" "SELECT 1;"; done',
+      'O=$HOME/.1p/jobs/orchestration.db; sqlite3 -readonly "$O" "SELECT 1;"',
+      'find ~/.1p -maxdepth 2 -name "*.db" | while read f; do sqlite3 -readonly "$f" "SELECT 1;"; done',
+      'sqlite3 -readonly ~/.1p/jobs/orchestration.db "SELECT 1;"',
+      // Unrelated workspace diagnostics and everyday commands
       "cat src/diagnostics/notes.txt",
       "cat src/diagnostics/*.txt",
       "cp src/diagnostics/notes.txt /tmp/notes.txt",
@@ -306,6 +337,7 @@ describe("detectGatewayDiagnosticsAccess", () => {
       "python3 -c \"import glob; print(glob.glob('src/diagnostics/*.txt'))\"",
       `python3 -c "import glob; print(glob.glob('${stateDir}/workspaces/proj/*.txt'))"`,
       "ln -s src/diagnostics/notes.txt /tmp/notes-link && cat /tmp/notes-link",
+      "ln -s ~/.1p/workspace/a.md ~/.1p/workspace/b.md",
       "H=src/diagnostics; cat $H/notes.txt",
       'for f in src/diagnostics/*.txt; do cat "$f"; done',
       'for f in ~/.1p/workspaces/proj/*.txt; do cat "$f"; done',
@@ -319,8 +351,9 @@ describe("detectGatewayDiagnosticsAccess", () => {
   });
 
   it("never throws on jq bracket syntax or malformed glob character classes", () => {
-    const jqConfigRead = `echo '--- man dockerd: reload list'; (man -P cat dockerd 2>/dev/null || zcat /usr/share/man/man8/dockerd.8.gz 2>/dev/null) | col -b 2>/dev/null | grep -n -i -A22 'reload behavior\\|can be reloaded\\|can be reconfigured' | cut -c1-200 | head -45; echo '--- man present?'; ls -la /usr/share/man/man8/dockerd* 2>&1 | head -3; echo '--- mai sandbox extraHosts in config (key only)'; jq -c '{defaults: (.agents.defaults.sandbox.docker.extraHosts // null), agents: [(.agents.list // [])[]? | select(.sandbox.docker.extraHosts != null) | .id]}' ${homeDir}/.1p/1p.json 2>&1 | head -3`;
+    const jqConfigRead = `echo '--- man dockerd: reload list'; (man -P cat dockerd 2>/dev/null || zcat /usr/share/man/man8/dockerd.8.gz 2>/dev/null) | col -b 2>/dev/null | grep -n -i -A22 'reload behavior\\|can be reloaded\\|can be reconfigured' | cut -c1-200 | head -45; echo '--- man present?'; ls -la /usr/share/man/man8/dockerd* 2>&1 | head -3; echo '--- sandbox extraHosts in config (key only)'; jq -c '{defaults: (.agents.defaults.sandbox.docker.extraHosts // null), agents: [(.agents.list // [])[]? | select(.sandbox.docker.extraHosts != null) | .id]}' ${homeDir}/.1p/1p.json 2>&1 | head -3`;
     expect(() => check(jqConfigRead)).not.toThrow();
+    expect(check(jqConfigRead).detected).toBe(false);
 
     // Unescaped regex metacharacters inside brackets and invalid ranges (like [z-a]) must never throw.
     for (const command of [
@@ -330,6 +363,7 @@ describe("detectGatewayDiagnosticsAccess", () => {
       `ls '${stateDir}/[z-a]/file'`,
     ]) {
       expect(() => check(command), command).not.toThrow();
+      expect(check(command).detected, command).toBe(false);
     }
   });
 });

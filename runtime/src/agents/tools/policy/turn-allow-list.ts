@@ -171,6 +171,8 @@ export interface TurnToolUniverseOptions {
   supportsDeferredToolUniverse?: boolean;
   /** Session owner authority, as the run resolved it. Withholds owner-only names. */
   senderIsOwner?: boolean;
+  /** Keep owner-only names declared deferred (refused at call time) on inside non-owner turns. */
+  declareOwnerOnlyDeferred?: boolean;
 }
 
 /**
@@ -210,6 +212,7 @@ function decideTurn(
     modeForcedTools: inputs.modeForcedTools,
     supportsDeferredToolUniverse: options?.supportsDeferredToolUniverse,
     senderIsOwner: options?.senderIsOwner,
+    declareOwnerOnlyDeferred: options?.declareOwnerOnlyDeferred,
     subagentToolPolicy: inputs.subagentToolPolicy,
   });
   const forceLoadedNames = visibility.forceLoaded.map((tool) => tool.name);
@@ -290,7 +293,7 @@ function runToolPlanFingerprint(
     : [];
   return [
     `agent:${inputs.agentId}`,
-    `owner:${options?.senderIsOwner === true}`,
+    `owner:${options?.senderIsOwner === true || options?.declareOwnerOnlyDeferred === true}`,
     part("allow", inputs.allowlist === null ? ["*"] : inputs.allowlist.toSorted()),
     part("registry", inputs.registryToolNames.toSorted()),
     part("kernel", kernel),

@@ -294,6 +294,46 @@ describe("a Memory Space's own cooldown (#710)", () => {
     expect(claimNextEngram(8, "owner:claim", 60_000, cooldownUntil!, db)?.id).toBe("parked-row");
   });
 
+  it("includes the pause deadline, fault signature, and resume guidance in the cooldown refusal", () => {
+    const db = createDb();
+    seedSpaces(db, ["affiliate-websites"]);
+    const trigger = startRun(db, "affiliate-websites", "unverified-run");
+    const { cooldownUntil } = recordEngramMemorySpaceCooldown(
+      { triggerQueueId: trigger.queueId, reason: "unverified", failure: UNVERIFIED, now: BASE_TIME },
+      db,
+    );
+    const untilIso = new Date(cooldownUntil!).toISOString();
+
+    let refusedMessage = "";
+    try {
+      enqueue(db, "affiliate-websites");
+    } catch (error) {
+      refusedMessage = error instanceof Error ? error.message : String(error);
+    }
+    expect(refusedMessage).toContain("engram_memory_space_cooldown");
+    expect(refusedMessage).toContain('"affiliate-websites"');
+    expect(refusedMessage).toContain(untilIso);
+    expect(refusedMessage).toContain("completion/completion_unverified");
+    expect(refusedMessage).toContain("does not lift a per-Space cooldown");
+    expect(refusedMessage).toContain("Dashboard or Engram Settings");
+
+    // A parked row without a stored park signature or fault code still names the deadline cleanly.
+    db.prepare(
+      `UPDATE engram_memory_settings
+          SET park_signature = NULL, fault_category = NULL, fault_code = NULL
+        WHERE slug = 'affiliate-websites'`,
+    ).run();
+    let plainCooldownMessage = "";
+    try {
+      enqueue(db, "affiliate-websites");
+    } catch (error) {
+      plainCooldownMessage = error instanceof Error ? error.message : String(error);
+    }
+    expect(plainCooldownMessage).toContain("engram_memory_space_cooldown");
+    expect(plainCooldownMessage).toContain(untilIso);
+    expect(plainCooldownMessage).not.toContain(" after ");
+  });
+
   it("is cleared by the operator's cooldown clear alongside the global one", () => {
     const db = createDb();
     seedSpaces(db, ["affiliate-websites"]);

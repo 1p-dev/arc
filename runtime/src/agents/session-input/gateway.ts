@@ -11,6 +11,7 @@ import {
 } from "../../engram/admission.js";
 import { getEngramCoordinator } from "../../engram/coordinator.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
+import { persistChatRequestFailureInSessionLane } from "../../gateway/chat-request-failure.js";
 import {
   appendInlineUserTurnRejectionSystemEntry,
   getInlineUserTurnRejection,
@@ -28,6 +29,7 @@ import {
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
+import { readAgentRunRefusedBeforeWork } from "../../infra/agent-run-work.js";
 import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { getJournalDb, runJournalDbWrite } from "../../journal/database.js";
 import {
@@ -48,12 +50,13 @@ import {
 } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
-import { isGatewayDraining } from "../../process/command-queue.js";
+import { getQueueSize, isGatewayDraining, isLaneHeld } from "../../process/command-queue.js";
 import { oneLimitWidth } from "../../process/turn-budget.js";
 import { RUN_RESULT_SYSTEM_ENTRY_TYPE } from "../../run-notice/notice.js";
 import {
   appendAttachmentManifestToText,
   extractAttachmentManifestFromText,
+  liftAttachmentManifest,
 } from "../../sessions/chat-attachment-manifest-codec.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import {
@@ -62,27 +65,46 @@ import {
 } from "../../sessions/inbound-read-grants-resolve.js";
 import type { VerifiedInboundFileReadGrant } from "../../sessions/inbound-read-grants.js";
 import { isToolsLoadContinuationInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
+import {
+  isA2aSessionKeyShape,
+  isAcpSessionKey,
+  isCronSessionKey,
+  isSoftwareSessionKey,
+  isSubagentSessionKey,
+} from "../../sessions/session-key-utils.js";
+import { agentCreatedSessionRow, originOfSessionRow } from "../../sessions/session-origin.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
+import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
+import { describeAbortReason, readAbortReason } from "../abort-reason.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
+import { inspectCliTurnForSession, onCliRunStateChange, stopCliRunForSession } from "../cli-active-runs.js";
+import { resolveCliBackendConfig } from "../cli-backends.js";
 import { isSessionFencedForRestart, onHaltFenceLifted } from "../halt-fence.js";
+import { isCliProvider, resolveDefaultModelForAgent } from "../model-selection.js";
 import { openWaitNoticeMeta, type OpenWaitNoticeMeta } from "../open-wait-check.js";
 import { stopTurnForOperatorMessage } from "../operator-stops-turn.js";
 import { handOverSessionTurn } from "../pi-embedded-runner/handed-over-turns.js";
-import { beginPendingSessionTurn, findActiveEmbeddedRunForChat } from "../pi-embedded-runner/runs.js";
+import { resolveSessionLane } from "../pi-embedded-runner/lanes.js";
+import {
+  beginPendingSessionTurn,
+  findActiveEmbeddedRunForChat,
+  getActiveEmbeddedRunPassiveWriter,
+} from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { sessionEndIdempotencyKey, type SessionEndRow } from "../session-end-notice.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import type { MidTurnSteerLostReason } from "../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
 import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
+import { chatIsHosted, isContactsChat, isSharedChatKey } from "../tools/policy/inside-session.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
 import { runInTurnUseScope } from "../turn-use-scope.js";
 import { computerWaitNoticeFor, noteComputerWaitTold } from "./computer-wait.js";
 import { createHarnessPromptMark } from "./drain-hold.js";
 import { inboxFailureNoticeOf, inboxKindOf } from "./inbox-failure-notice.js";
-import { inboxHoldTargetOf, isHeldInboxRow } from "./inbox-held.js";
+import { inboxHoldTargetOf, isHeldInboxRow, isInboxHoldableRow } from "./inbox-held.js";
 import { leadToTell } from "./lead-to-tell.js";
 import {
   lockClaimOf,
@@ -92,9 +114,19 @@ import {
   stoppedPartwayLockChatText,
   stoppedPartwayLockLeadNotice,
 } from "./lock-grant-notice.js";
-import { SessionInputTurnFailedError, SessionInputTurnStoppedPartwayError } from "./outage-retry.js";
+import {
+  SessionInputFailureNoticePermanentError,
+  SessionInputTurnFailedError,
+  SessionInputTurnStoppedPartwayError,
+} from "./outage-retry.js";
 import { createGatewayPreHaltGuard } from "./pre-halt.js";
-import { applyQueuedMessageLateness, logQueuedMessageLate, queuedMessageSenderKey } from "./queued-message-lateness.js";
+import {
+  applyEarlierMessagesWaiting,
+  applyQueuedMessageLateness,
+  type EarlierMessagesWaiting,
+  logQueuedMessageLate,
+  queuedMessageSenderKey,
+} from "./queued-message-lateness.js";
 import { readRecordingTurnUseContext } from "./recording-turn.js";
 import {
   type OverloadedTurnEnd,
@@ -105,6 +137,7 @@ import {
 import {
   createSessionInputDeliveryService,
   SessionInputHeldByHaltError,
+  SessionInputInboxHoldError,
   SessionInputPersistenceRepairError,
   SessionInputWithdrawnBeforeDispatchError,
   type SessionInputPreHaltGuard,
@@ -127,6 +160,7 @@ import {
   hasTrustedSteerProvenance,
   acceptedCardPressUiId,
   isOperatorQueuedMessage,
+  isPrimaryOperatorQueuedMessage,
   resolveSessionInputRunDispatchId,
   SessionInputCardPressRefusedError,
   SessionInputTargetNotFoundError,
@@ -181,6 +215,7 @@ type RunSessionInputTurnFromStoredAuthority = (
   queuedCardPress?: { uiId: string; pressKey: string },
   /** Withdraws a queued non-composer turn before it starts so the operator's waiting messages run first. */
   withdrawSignal?: AbortSignal,
+  primaryOperatorQueued?: true,
 ) => ReturnType<RunSessionInputTurn>;
 
 function sanitizeAttachmentNoticeName(name: string): string {
@@ -521,6 +556,11 @@ async function hasOrRepairPersistedSessionInput(params: {
         `reason=transcript-not-read-back-to-row queuedAt=${new Date(params.item.createdAt).toISOString()} ` +
         `readBytes=${params.maxBytes ?? TRANSCRIPT_IDENTITY_MAX_BYTES}`,
     );
+    if (isInboxHoldableRow(params.item)) {
+      throw new SessionInputInboxHoldError(
+        "Arc couldn't check whether this reached the chat, so it wasn't sent again. If it isn't there, send it in the chat.",
+      );
+    }
     return true;
   }
   if (!guidanceKey || found.has(guidanceKey)) {
@@ -838,6 +878,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
   nowMs?: number;
   processStartedAtMs?: number;
   supersededByAtMs?: number;
+  readEarlierWaiting?: () => EarlierMessagesWaiting | undefined;
   isLockClaimHeld?: (claimId: string, nowMs: number) => boolean;
   logger?: Logger;
 }): boolean {
@@ -868,7 +909,8 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       processStartedAtMs: params.processStartedAtMs ?? PROCESS_STARTED_AT,
       ...(params.supersededByAtMs !== undefined ? { supersededByAtMs: params.supersededByAtMs } : {}),
     });
-    const deliveredText = queued.input.kind === "user" ? queued.input.text : input.text;
+    const waited = applyEarlierMessagesWaiting(queued.input, params.readEarlierWaiting?.());
+    const deliveredText = waited.kind === "user" ? waited.text : input.text;
     // The provenance this steer carries: the input's own, else the one `chat.queue.enqueue` stamped from the
     // operator's connection for a composer row, which is what `chat.send` gives the same message steered live
     // (`steerProvenance`). A queued command's turn and the turn a recording is transcribed in read the stamp too; any
@@ -1021,6 +1063,65 @@ function watchOverloadedTurn(
   return { end, release };
 }
 
+/** Whether `sessionKey` is the operator's own direct chat (not shared, hosted, contact, helper, or scheduled). */
+function isOperatorsOwnChat(sessionKey: string): boolean {
+  try {
+    const loaded = loadSessionEntry(sessionKey);
+    const key = loaded.canonicalKey;
+    const entry = loaded.entry;
+    if (
+      chatIsHosted({ sessionKey: key, spawnedBy: entry?.spawnedBy }) ||
+      isSharedChatKey(key) ||
+      isContactsChat(key) ||
+      isSubagentSessionKey(key) ||
+      isAcpSessionKey(key) ||
+      isCronSessionKey(key) ||
+      isSoftwareSessionKey(key) ||
+      agentCreatedSessionRow(key, entry as Record<string, unknown> | undefined)
+    ) {
+      return false;
+    }
+    if (
+      entry?.chatType === "group" ||
+      entry?.chatType === "channel" ||
+      entry?.origin?.chatType === "group" ||
+      entry?.origin?.chatType === "channel"
+    ) {
+      return false;
+    }
+    const origin = originOfSessionRow(key, entry);
+    if (origin !== undefined && origin !== "operator") {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The serialized CLI backend queue key for `sessionKey` when the chat uses a serialized CLI backend. */
+function resolveSessionCliQueueKey(sessionKey: string): string | undefined {
+  try {
+    const loaded = loadSessionEntry(sessionKey);
+    const entry = loaded.entry;
+    const agentId = resolveSessionAgentId({ sessionKey: loaded.canonicalKey, config: loaded.cfg });
+    const provider =
+      entry?.providerOverride?.trim() ||
+      entry?.modelProvider?.trim() ||
+      resolveDefaultModelForAgent({ cfg: loaded.cfg, agentId })?.provider;
+    if (!provider || !isCliProvider(provider, loaded.cfg)) {
+      return undefined;
+    }
+    const resolved = resolveCliBackendConfig(provider, loaded.cfg);
+    if (!resolved || (resolved.config.serialize ?? true) === false) {
+      return undefined;
+    }
+    return resolved.id;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createGatewaySessionInputDeliveryService(params: {
   subagent: SessionInputSubagentRuntime;
   /** Gateway-internal row-authority dispatch. Never exposed through PluginRuntime. */
@@ -1091,6 +1192,8 @@ export function createGatewaySessionInputDeliveryService(params: {
     item: QueuedSessionInput,
     info: { requestId: string; sessionKey: string; idempotencyKey: string; runId: string },
   ) => void | Promise<void>;
+  /** Test seam for the transcript read-back cap during held Inbox settlement. */
+  transcriptReadBackMaxBytes?: number;
 }) {
   const now = params.now ?? Date.now;
   const processStartedAt = params.processStartedAt ?? PROCESS_STARTED_AT;
@@ -1121,6 +1224,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       "finish",
       "cancel",
       "latestDeliveredFromSender",
+      "earlierWaitingFromSender",
       "countQueued",
       "enqueueComposerMessage",
       "upsertComposerSessionSettings",
@@ -1142,7 +1246,20 @@ export function createGatewaySessionInputDeliveryService(params: {
     const senderKey = queuedMessageSenderKey(item.payload.input);
     return senderKey ? store.latestDeliveredFromSender?.(item.sessionKey, senderKey) : undefined;
   };
+  const readEarlierWaiting = (item: QueuedSessionInput): EarlierMessagesWaiting | undefined => {
+    const senderKey = queuedMessageSenderKey(item.payload.input);
+    if (!senderKey) {
+      return undefined;
+    }
+    try {
+      return store.earlierWaitingFromSender?.({ deliveryId: item.deliveryId, senderKey, now: now() });
+    } catch {
+      params.logger.warn(`earlier waiting messages not counted: deliveryId=${item.deliveryId}`);
+      return undefined;
+    }
+  };
   const engramAdmissions = new Map<string, object>();
+  const pendingInboxSettlements = new Set<string>();
   const preHalt = createGatewayPreHaltGuard();
   // Last refusal reason logged per delivery, so the retry's every-two-seconds
   // refusals during one long model turn do not each cost an info line.
@@ -1240,6 +1357,10 @@ export function createGatewaySessionInputDeliveryService(params: {
       : {}),
     ...(params.onInboxReplyDispatching ? { onInboxReplyDispatching: params.onInboxReplyDispatching } : {}),
     subscribeUserMessagePersisted: onUserMessagePersisted,
+    isOperatorsOwnChat,
+    inspectCliTurn: (sessionKey) => inspectCliTurnForSession(sessionKey, resolveSessionCliQueueKey(sessionKey)),
+    stopCliTurn: stopCliRunForSession,
+    subscribeCliTurnState: onCliRunStateChange,
     preprocessComposerAudio: async (item, signal) => {
       if (item.payload.input.kind !== "user") {
         return undefined;
@@ -1395,15 +1516,16 @@ export function createGatewaySessionInputDeliveryService(params: {
         return false;
       }
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
+      const { logger: log, transcriptReadBackMaxBytes: maxBytes } = params;
       const persisted = transcriptPath
-        ? await hasOrRepairPersistedSessionInput({ item, transcriptPath, processStartedAt })
+        ? await hasOrRepairPersistedSessionInput({ item, transcriptPath, processStartedAt, log, maxBytes })
         : false;
       if (persisted) {
         releaseEngramAdmission(item.deliveryId);
       }
       return persisted;
     },
-    trySteer: (item, callbacks) => {
+    trySteer: (item, rawCallbacks) => {
       if (item.payload.input.kind === "user" && item.payload.input.attachments?.length) {
         return false;
       }
@@ -1448,8 +1570,24 @@ export function createGatewaySessionInputDeliveryService(params: {
       if (!sessionId) {
         return false;
       }
+      // A command-line backend turn has no embedded steering queue; let `service.ts` manage wait/stop state.
+      if (inspectCliTurnForSession(loaded.canonicalKey).kind !== "none") {
+        return false;
+      }
       const supersededByAtMs = readSupersededByAt(item);
       const nowMs = now();
+      const callbacks: SessionInputSteerCallbacks =
+        isPrimaryOperatorQueuedMessage(item) && !isA2aSessionKeyShape(loaded.canonicalKey)
+          ? {
+              ...rawCallbacks,
+              onDrained: () => {
+                void recordOperatorParticipation({ sessionKey: loaded.canonicalKey, agentId: targetAgentId }).catch(
+                  () => {},
+                );
+                rawCallbacks.onDrained();
+              },
+            }
+          : rawCallbacks;
       // A coding harness has no embedded run to steer: its running turn takes the message over ACP instead
       // (`acp/harness-steer.ts`), never cut. Held as an armed steer while the harness answers, so it stays cancellable
       // and dispatches nothing; anything but `injected` falls back exactly as a refused steer does.
@@ -1517,6 +1655,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         nowMs,
         processStartedAtMs: processStartedAt,
         ...(supersededByAtMs !== undefined ? { supersededByAtMs } : {}),
+        readEarlierWaiting: () => readEarlierWaiting(item),
         ...(params.isLockClaimHeld ? { isLockClaimHeld: params.isLockClaimHeld } : {}),
         logger: params.logger,
         // An Engram health check that cannot reach its run is the whole of
@@ -1882,7 +2021,9 @@ export function createGatewaySessionInputDeliveryService(params: {
         // ordering slot back at `onDispatchStart`, so without this mark the next
         // row would read a quiet lane, refuse to arm and race a competing turn
         // onto the lane.
-        const chatIdle = params.isComposerSessionBusy?.(item.sessionKey) === false;
+        const cliTurn = inspectCliTurnForSession(loaded.canonicalKey, resolveSessionCliQueueKey(loaded.canonicalKey));
+        const chatIdle =
+          params.isComposerSessionBusy?.(item.sessionKey) === false && cliTurn.kind !== "waiting_behind_other_chat";
         releasePendingTurn = beginPendingSessionTurn(item.sessionKey);
         handedOver = handOverSessionTurn({ sessionKey: item.sessionKey, runId: runDispatchId });
         onDispatchStart();
@@ -1903,6 +2044,7 @@ export function createGatewaySessionInputDeliveryService(params: {
           harnessReplyNote?: string,
           queuedCardPress?: { uiId: string; pressKey: string },
           withdrawSignal?: AbortSignal,
+          primaryOperatorQueued?: true,
         ] = [
           item.payload.poolOverrideAuthorized,
           operatorQueuedMessage ? true : undefined,
@@ -1910,6 +2052,7 @@ export function createGatewaySessionInputDeliveryService(params: {
           harnessReplyNote,
           cardUiId ? { uiId: cardUiId, pressKey: item.idempotencyKey } : undefined,
           laneWithdrawSignal,
+          isPrimaryOperatorQueuedMessage(item) && !isA2aSessionKeyShape(loaded.canonicalKey) ? true : undefined,
         ];
         while (trailingAuthArgs.length > 0 && trailingAuthArgs.at(-1) === undefined) {
           trailingAuthArgs.pop();
@@ -1961,7 +2104,24 @@ export function createGatewaySessionInputDeliveryService(params: {
           }
           if (result.status === "timeout") {
             if (result.waitExpired !== true) {
-              const message = result.error || "queued session input turn timed out";
+              if (
+                result.abortReason === "manager_stop" ||
+                result.abortReason === "superseded" ||
+                preHalt.heldSessions().includes(item.sessionKey.toLowerCase()) ||
+                preHalt.shouldDrop(item)
+              ) {
+                return;
+              }
+              const abortReason = result.abortReason ? readAbortReason(result.abortReason) : undefined;
+              const message =
+                result.error ||
+                (abortReason &&
+                abortReason !== "unknown" &&
+                abortReason !== "request_timeout" &&
+                abortReason !== "candidate_timeout" &&
+                abortReason !== "compaction_timeout"
+                  ? describeAbortReason(abortReason)
+                  : "queued session input turn timed out");
               const startedWork = turnWork.started();
               if (startedWork) {
                 throw new SessionInputTurnStoppedPartwayError(message, startedWork, {
@@ -1983,13 +2143,15 @@ export function createGatewaySessionInputDeliveryService(params: {
             }
             // The reason every model failed, when that ended the turn, decides how long the row waits (T-1206),
             // and a known cooldown reset puts the session into `waiting` until reset (T-1210).
+            const refusal = readAgentRunRefusedBeforeWork(started.runId);
             throw new SessionInputTurnFailedError(
               message,
-              result.failoverReason,
+              result.failoverReason ?? (refusal?.held ? refusal.reason : undefined),
               // Held to the reset only for a session that waits for it (one with a lead, #1211 review P2-2).
               sessionKeyWaitsForReset(item.sessionKey) ? result.cooldownResetAt : undefined,
               // Read by the queue's one more try for a computer that had no free process stream.
               result.errorCode,
+              refusal?.held === true,
             );
           }
           return;
@@ -2154,11 +2316,37 @@ export function createGatewaySessionInputDeliveryService(params: {
       }
     },
     appendFailureNotice: async (item, attempts, opts) => {
+      let wrote = false;
+      let permanent = false;
       try {
         const stoppedPartway = opts?.stoppedPartway;
+        if (opts?.heldComposer) {
+          return;
+        }
         const stoppedPartwayLock = stoppedPartway ? lockClaimOf(item) : undefined;
         const passedOnLock = stoppedPartway ? undefined : passedOnLockOf(item);
         const inboxNotice = stoppedPartway || passedOnLock ? undefined : inboxFailureNoticeOf(item);
+        if (!stoppedPartway && !passedOnLock && !inboxNotice && item.payload.input.kind === "user") {
+          const { text, attachments, inputProvenance, teamChat } = item.payload.input;
+          const lifted = liftAttachmentManifest(text, attachments);
+          const persisted = await persistChatRequestFailureInSessionLane({
+            sessionKey: item.sessionKey,
+            message: appendAttachmentManifestToText(lifted.text, lifted.attachments) || text,
+            idempotencyKey: item.idempotencyKey,
+            clientMessageId: item.idempotencyKey,
+            rawError: item.lastError?.trim() || "The request could not be completed.",
+            redactForNonOwner: true,
+            ...(inputProvenance ? { provenance: inputProvenance as Record<string, unknown> } : {}),
+            ...(teamChat ? { teamChat: teamChat.record as Record<string, unknown> } : {}),
+          });
+          if (!persisted.ok) {
+            permanent = persisted.permanent === true;
+            const Err = permanent ? SessionInputFailureNoticePermanentError : Error;
+            throw new Err(persisted.error || "failure notice was not appended");
+          }
+          wrote = true;
+          return;
+        }
         const inboxKind = inboxNotice?.kind ?? (stoppedPartway ? inboxKindOf(item) : undefined);
         const result = await appendSystemEntryInSessionLane({
           sessionKey: item.sessionKey,
@@ -2187,8 +2375,10 @@ export function createGatewaySessionInputDeliveryService(params: {
         if (!result.ok) {
           throw new Error(result.error || "failure notice was not appended");
         }
+        wrote = true;
       } finally {
-        if (item.payload.input.kind === "user" && item.payload.input.attachments?.length) {
+        const done = wrote || permanent || Boolean(opts?.stoppedPartway || opts?.finalDrop || item.consumedOnClaim);
+        if (done && item.payload.input.kind === "user" && item.payload.input.attachments?.length) {
           await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
             deliveryId: item.deliveryId,
           });
@@ -2232,6 +2422,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       return ensureSessionInputTarget(input);
     },
     stop() {
+      pendingInboxSettlements.clear();
       service.stop();
       for (const deliveryId of engramAdmissions.keys()) {
         releaseEngramAdmission(deliveryId);
@@ -2278,7 +2469,9 @@ export function createGatewaySessionInputDeliveryService(params: {
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       operatorConnection?: true;
+      primaryOperatorQueued?: true;
       gatewayClientScopes?: string[];
+      gatewayClientDeviceId?: string;
       cardPressAccepted?: true;
       composerAuthor?: ComposerRowAuthor;
     }) {
@@ -2312,7 +2505,9 @@ export function createGatewaySessionInputDeliveryService(params: {
       steerProvenance?: InputProvenance;
       /** The editor is the operator's own connection, so the new text is the operator's. */
       operatorConnection?: true;
+      primaryOperatorQueued?: true;
       gatewayClientScopes?: string[];
+      gatewayClientDeviceId?: string;
       /** The editor would mint the row's pool stamp itself (`pool-override-caller.ts`); only then does it stay. */
       keepsPoolStamp?: true;
       /** The editor would mint the row's model stamp itself (`canClientAuthorizeModelOverride`); only then does it stay. */
@@ -2470,40 +2665,77 @@ export function createGatewaySessionInputDeliveryService(params: {
         return 0;
       }
       const includeAnswers = settleParams.includeAnswers !== false;
+      const isRowSettleable = (candidate: QueuedSessionInput, atMs: number): boolean =>
+        (isHeldInboxRow(candidate) || typeof candidate.cooldownUntil === "number") &&
+        !(candidate.leaseOwner && candidate.leaseExpiresAt !== undefined && candidate.leaseExpiresAt > atMs) &&
+        !candidate.payload.workStarted;
+      const readBackMaxBytes = params.transcriptReadBackMaxBytes ?? TRANSCRIPT_IDENTITY_MAX_BYTES;
+      const checkPersistenceSync = (candidate: QueuedSessionInput): "persisted" | "absent" | "uncertain" => {
+        try {
+          const transcriptPath = resolveTranscriptPath(candidate.sessionKey);
+          if (!transcriptPath || harnessPromptStillPending(candidate)) {
+            return "absent";
+          }
+          const { found, covered } = scanTranscriptSessionInputDeliveries(
+            transcriptPath,
+            [candidate.idempotencyKey],
+            candidate.createdAt,
+            readBackMaxBytes,
+          );
+          if (found.has(candidate.idempotencyKey)) {
+            return "persisted";
+          }
+          return !covered && mayHaveRun(candidate, processStartedAt) ? "uncertain" : "absent";
+        } catch {
+          return "absent";
+        }
+      };
       const nowMs = now();
       const rows = store.listHeldInboxItems({ requestIds: [requestId], now: nowMs, includeAllHoldable: true });
       let settled = 0;
       for (const row of rows) {
         const target = inboxHoldTargetOf(row.payload.input);
-        if (!target || target.requestId !== requestId) {
+        if (
+          !target ||
+          target.requestId !== requestId ||
+          (!includeAnswers && target.kind === "answer") ||
+          !isRowSettleable(row, nowMs) ||
+          pendingInboxSettlements.has(row.deliveryId)
+        ) {
           continue;
         }
-        if (!includeAnswers && target.kind === "answer") {
-          continue;
+        const cancelTarget = { sessionKey: row.sessionKey, idempotencyKey: row.idempotencyKey };
+        const persistence = checkPersistenceSync(row);
+        if (persistence === "uncertain") {
+          params.logger.warn(
+            `evt=session-input-replay-skipped deliveryId=${row.deliveryId} sessionKey=${row.sessionKey} ` +
+              `reason=transcript-not-read-back-to-row queuedAt=${new Date(row.createdAt).toISOString()} ` +
+              `readBytes=${readBackMaxBytes}`,
+          );
         }
-        if (row.leaseOwner !== undefined && row.leaseExpiresAt !== undefined && row.leaseExpiresAt > nowMs) {
-          continue;
-        }
-        if (row.payload.workStarted) {
-          continue;
-        }
-        let alreadyPersisted = false;
-        try {
-          const transcriptPath = resolveTranscriptPath(row.sessionKey);
-          if (transcriptPath && !harnessPromptStillPending(row)) {
-            alreadyPersisted = await hasOrRepairPersistedSessionInput({
-              item: row,
-              transcriptPath,
-              processStartedAt,
-            });
+        const notice =
+          persistence === "persisted"
+            ? undefined
+            : inboxFailureNoticeOf(row, { uncertain: persistence === "uncertain" });
+        if (!notice) {
+          if ((await cancelQueued(cancelTarget)).cancelled) {
+            settled += 1;
           }
-        } catch {
-          alreadyPersisted = false;
+          continue;
         }
-        const notice = alreadyPersisted ? undefined : inboxFailureNoticeOf(row);
-        if (notice) {
-          try {
-            const appended = await appendSystemEntryInSessionLane({
+        const hasPassiveWriter = Boolean(
+          getActiveEmbeddedRunPassiveWriter(row.sessionKey) ??
+          getActiveEmbeddedRunPassiveWriter(loadSessionEntry(row.sessionKey).canonicalKey),
+        );
+        const sessionLane = resolveSessionLane(row.sessionKey);
+        const deferToLane = (getQueueSize(sessionLane) > 0 || isLaneHeld(sessionLane)) && !hasPassiveWriter;
+        pendingInboxSettlements.add(row.deliveryId);
+        let skipped = false;
+        let cancelPromise: Promise<boolean> | undefined;
+        const cancelRow = () => (cancelPromise ??= cancelQueued(cancelTarget).then((res) => res.cancelled));
+        const settlePromise = (async () => {
+          const appended = await appendSystemEntryInSessionLane(
+            {
               sessionKey: row.sessionKey,
               type: "session-input-failed",
               severity: "warn",
@@ -2517,27 +2749,46 @@ export function createGatewaySessionInputDeliveryService(params: {
                 cardOnly: true,
               },
               idempotencyKey: `${row.deliveryId}:delivery-failed`,
-            });
-            if (!appended.ok) {
-              params.logger.warn(
-                `held inbox settlement notice could not be appended (keeping row): deliveryId=${row.deliveryId} ` +
-                  (appended.error ?? "unknown"),
-              );
-              continue;
-            }
-          } catch (error) {
-            params.logger.warn(
-              `held inbox settlement notice threw (keeping row): deliveryId=${row.deliveryId} ` +
-                (error instanceof Error ? error.message : String(error)),
-            );
-            continue;
+            },
+            {
+              allowActiveRun: true,
+              shouldWrite: () => {
+                const current = pendingInboxSettlements.has(row.deliveryId) ? store.get(row.deliveryId) : undefined;
+                if (!current || !isRowSettleable(current, now())) {
+                  skipped = true;
+                  return false;
+                }
+                if (checkPersistenceSync(current) === "persisted") {
+                  skipped = true;
+                  void cancelRow().catch((err) => params.logger.warn(`held inbox cancel failed: ${String(err)}`));
+                  return false;
+                }
+                return true;
+              },
+              afterTranscriptWrite: () => cancelRow().then(() => undefined),
+            },
+          );
+          if (skipped) {
+            return false;
           }
-        }
-        const cancelled = await cancelQueued({
-          sessionKey: row.sessionKey,
-          idempotencyKey: row.idempotencyKey,
-        });
-        if (cancelled.cancelled) {
+          if (!appended.ok) {
+            params.logger.warn(
+              `held inbox settlement notice could not be appended (keeping row): deliveryId=${row.deliveryId} ${appended.error ?? "unknown"}`,
+            );
+            return false;
+          }
+          return await cancelRow();
+        })()
+          .catch((error) => {
+            params.logger.warn(
+              `held inbox settlement notice threw (keeping row): deliveryId=${row.deliveryId} ${error instanceof Error ? error.message : String(error)}`,
+            );
+            return false;
+          })
+          .finally(() => {
+            pendingInboxSettlements.delete(row.deliveryId);
+          });
+        if (!deferToLane && (await settlePromise)) {
           settled += 1;
         }
       }
@@ -2661,4 +2912,6 @@ export const __testing = {
   scanTranscriptSessionInputDeliveries,
   TRANSCRIPT_IDENTITY_MAX_BYTES,
   steerQueuedSessionInputIntoActiveRun,
+  isOperatorsOwnChat,
+  resolveSessionCliQueueKey,
 };

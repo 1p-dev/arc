@@ -1,3 +1,12 @@
+import {
+  INITIALS_COLOR_PAIR_NAMES,
+  formatInitialsAvatarValue,
+  isInitialsColorPairName,
+  normalizeInitialsHex,
+  normalizeInitialsLetters,
+  parseInitialsAvatarValue,
+  type InitialsColor,
+} from "../../canon/initials-avatar.js";
 import { projectParentInvalid, projectRefusalAnswer } from "../../projects/project-refusal.js";
 import {
   createProvisionedProject,
@@ -22,18 +31,110 @@ function required(value: unknown, error: string): string {
   return value.trim();
 }
 
+function parseInitialsInput(raw: Record<string, unknown>, hasInitialsFields: boolean): ProjectAvatar {
+  if (!hasInitialsFields) {
+    if (raw.avatar_value === undefined || raw.avatar_value === null) {
+      return { kind: "initials" };
+    }
+    if (typeof raw.avatar_value !== "string") {
+      throw new Error("invalid_project_avatar_initials");
+    }
+    if (!raw.avatar_value.trim()) {
+      return { kind: "initials" };
+    }
+    const value = formatInitialsAvatarValue(parseInitialsAvatarValue(raw.avatar_value));
+    if (!value) {
+      throw new Error("invalid_project_avatar_initials");
+    }
+    return { kind: "initials", value };
+  }
+  let text: string | undefined;
+  if (raw.avatar_letters !== undefined) {
+    if (typeof raw.avatar_letters !== "string") {
+      throw new Error("invalid_project_avatar_letters");
+    }
+    if (raw.avatar_letters.trim()) {
+      text = normalizeInitialsLetters(raw.avatar_letters) ?? undefined;
+      if (!text) {
+        throw new Error("invalid_project_avatar_letters");
+      }
+    }
+  }
+  const hasColor = raw.avatar_color !== undefined;
+  const hasBg = raw.avatar_background !== undefined;
+  const hasFg = raw.avatar_foreground !== undefined;
+  if ((hasColor && (hasBg || hasFg)) || hasBg !== hasFg) {
+    throw new Error("invalid_project_avatar_color");
+  }
+  let color: InitialsColor | undefined;
+  if (hasColor) {
+    if (typeof raw.avatar_color !== "string") {
+      throw new Error("invalid_project_avatar_color");
+    }
+    const name = raw.avatar_color.trim().toLowerCase();
+    if (name) {
+      if (!isInitialsColorPairName(name)) {
+        throw new Error("invalid_project_avatar_color");
+      }
+      color = { kind: "pair", name };
+    }
+  } else if (hasBg && hasFg) {
+    const bg = normalizeInitialsHex(raw.avatar_background);
+    const fg = normalizeInitialsHex(raw.avatar_foreground);
+    if (!bg || !fg) {
+      throw new Error("invalid_project_avatar_color");
+    }
+    color = { kind: "custom", bg, fg };
+  }
+  const value = formatInitialsAvatarValue({ ...(text ? { text } : {}), ...(color ? { color } : {}) });
+  return value ? { kind: "initials", value } : { kind: "initials" };
+}
+
 function avatarInput(raw: Record<string, unknown>): ProjectAvatar | undefined {
-  if (!("avatar_kind" in raw) && !("avatar_value" in raw)) {
+  const hasInitialsFields =
+    raw.avatar_letters !== undefined ||
+    raw.avatar_color !== undefined ||
+    raw.avatar_background !== undefined ||
+    raw.avatar_foreground !== undefined;
+  if (!("avatar_kind" in raw) && !("avatar_value" in raw) && !hasInitialsFields) {
     return undefined;
   }
-  const kind = required(raw.avatar_kind, "project_avatar_kind_required");
-  if (kind === "default" || kind === "initials") {
+  const kind =
+    raw.avatar_kind === undefined && hasInitialsFields
+      ? "initials"
+      : required(raw.avatar_kind, "project_avatar_kind_required");
+  if (kind === "initials") {
+    return parseInitialsInput(raw, hasInitialsFields);
+  }
+  if (hasInitialsFields) {
+    throw new Error("invalid_project_avatar_kind");
+  }
+  if (kind === "default") {
     return { kind };
   }
   if (kind === "icon") {
     return { kind, value: required(raw.avatar_value, "project_avatar_value_required") };
   }
   throw new Error("invalid_project_avatar_kind");
+}
+
+function describeAvatar(avatar: ProjectAvatar): Record<string, unknown> {
+  if (avatar.kind !== "initials") {
+    return avatar;
+  }
+  const parsed = parseInitialsAvatarValue(avatar.value);
+  if (!parsed) {
+    return { kind: "initials" };
+  }
+  return {
+    kind: "initials",
+    ...(parsed.text ? { letters: parsed.text } : {}),
+    ...(parsed.color?.kind === "pair"
+      ? { color: parsed.color.name }
+      : parsed.color?.kind === "custom"
+        ? { background: parsed.color.bg, foreground: parsed.color.fg }
+        : {}),
+  };
 }
 
 /**
@@ -70,13 +171,18 @@ function parentInput(raw: Record<string, unknown>): string | null | undefined {
  */
 function written(
   action: string,
-  projects: Array<Pick<Project, "id" | "name" | "parentId">>,
+  projects: Array<Pick<Project, "id" | "name" | "parentId"> & { avatar?: ProjectAvatar }>,
   extra: Record<string, unknown> = {},
 ) {
   const body = {
     ok: true,
     action,
-    projects: projects.map(({ id, name, parentId }) => ({ id, name, parentId })),
+    projects: projects.map(({ id, name, parentId, avatar }) => ({
+      id,
+      name,
+      parentId,
+      ...(avatar ? { avatar: describeAvatar(avatar) } : {}),
+    })),
     totalProjects: countProjects(),
     ...extra,
   };
@@ -123,6 +229,26 @@ export function createProjectAdminTool(
         avatar_value: {
           type: "string",
           description: "Required for icon avatars: a local lucide:<name> or Iconify mdi:/ph:/tabler: icon id.",
+        },
+        avatar_letters: {
+          type: "string",
+          description:
+            "For initials avatars: 1 or 2 letters or digits (no signs or emoji). Omit for automatic letters.",
+        },
+        avatar_color: {
+          type: "string",
+          enum: [...INITIALS_COLOR_PAIR_NAMES],
+          description:
+            "For initials avatars: one of the twelve named color pairs. Omit for the automatic tint, or pass avatar_background and avatar_foreground instead.",
+        },
+        avatar_background: {
+          type: "string",
+          description:
+            "For initials avatars: custom background color as #rrggbb. Must be paired with avatar_foreground.",
+        },
+        avatar_foreground: {
+          type: "string",
+          description: "For initials avatars: custom letters color as #rrggbb. Must be paired with avatar_background.",
         },
       },
       required: ["action"],

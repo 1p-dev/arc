@@ -18,7 +18,7 @@ import type { SearchDocument } from "../types.js";
  * workspaces-scope sweep on boot (see index.ts), which rewrites every workspace_file
  * document under the new rules without touching any other document type.
  */
-export const WORKSPACE_CONTENT_VERSION = 2;
+export const WORKSPACE_CONTENT_VERSION = 3;
 
 /** Sync-cursor source key holding the applied {@link WORKSPACE_CONTENT_VERSION}. */
 export const WORKSPACE_CONTENT_VERSION_CURSOR = "meta:workspace-content-version";

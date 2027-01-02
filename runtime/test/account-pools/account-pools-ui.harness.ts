@@ -15,7 +15,12 @@
 import { writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance } from "../a2a/player-one-instance.js";
+import {
+  markModelNewsSeen,
+  startPlayerOneInstance,
+  waitForProvisionedAgent,
+  type PlayerOneInstance,
+} from "../a2a/player-one-instance.js";
 
 const START_TIMEOUT_MS = 10 * 60 * 1000;
 const PROVISIONED_AGENT_ID = "general";
@@ -214,6 +219,7 @@ async function main(): Promise<void> {
     }
 
     await waitForProvisionedAgent(instance, { agentId: PROVISIONED_AGENT_ID });
+    await markModelNewsSeen(instance);
     await giveLocalProvider(instance);
 
     const created = await instance.rpc<{ pool: { id: string; name: string } }>("pools.create", {

@@ -25,11 +25,14 @@ import {
 } from "../infra/node-process-streams.js";
 import { setLockServiceDepsForTests } from "../locks/service-state.js";
 import { claimLock, listActiveLocksForResource, lockStatus, releaseLock } from "../locks/service.js";
+import { readLockRow } from "../locks/store.js";
+import { readLockClaim } from "../locks/validate.js";
 import {
   ensureHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
 } from "../mcp-server/harness-session/credential.js";
 import { closePlayerOneDb } from "../player-one-db/database.js";
+import { isGatewayDrainingError, markGatewayDraining, resetAllLanes } from "../process/command-queue.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../seat-keys/harness-session-registry.js";
 import { AcpSessionManager } from "./control-plane/manager.core.js";
 import { DEFAULT_DEPS } from "./control-plane/manager.types.js";
@@ -1213,6 +1216,131 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     expect(await lockStatus(RESOURCE)).toEqual([]);
   });
 
+  it("gives back only a seat taken for a lock grant that went stale in the wait, and starts the time of one that holds", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 2, onFull: "queue" },
+    });
+    const workdir = path.join(dir, "work-stale-grant");
+    fs.mkdirSync(workdir, { recursive: true });
+    seedEndpoint(SESSION_1);
+    const activeRuntime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(path.join(dir, "acp-stale.jsonl")) : undefined),
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 0,
+      doneProcessIdleMs: 0,
+      ownProcessIdleSweepMs: 60 * 60_000,
+    });
+    runtime = activeRuntime;
+    registerAcpRuntimeBackend({ id: "arc", runtime: activeRuntime });
+    const cfg: PlayerOneConfig = { acp: { enabled: true, backend: "arc", dispatch: { enabled: true } } };
+    const persisted = new Map<string, Record<string, unknown>>();
+    let failBackend = false;
+    let backendFailures = 0;
+    const manager = new AcpSessionManager({
+      ...DEFAULT_DEPS,
+      readSessionEntry: ({ cfg: readCfg, sessionKey }) => {
+        const entry = persisted.get(sessionKey);
+        return entry
+          ? ({ cfg: readCfg, storePath: "", sessionKey, storeSessionKey: sessionKey, entry, acp: entry.acp } as never)
+          : null;
+      },
+      upsertSessionMeta: async ({ sessionKey, mutate }) => {
+        const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
+        const acp = mutate(current?.acp as never, current as never);
+        const row = { sessionId: `sid-${sessionKey}`, updatedAt: Date.now(), acp };
+        persisted.set(sessionKey, row);
+        return row as never;
+      },
+      listAcpSessions: async () => [],
+      requireRuntimeBackend: () => {
+        if (failBackend) {
+          backendFailures += 1;
+          throw new Error("backend down");
+        }
+        return { id: "arc", runtime: activeRuntime };
+      },
+      harnessEndpoint: {
+        routingAccount: async () => "routes",
+        wasRouted: async () => true,
+        servedModels: async () => ({ main: "gpt-5.4", served: [] }),
+        stopOf: async () => undefined,
+        ensureKey: async () => true,
+        endKey: async () => {},
+      },
+      harnessSessionStart: async ({ cwd }) => ({ cwd: cwd ?? workdir, additionalDirectories: [], readOnly: false }),
+    });
+    const holders = async () => (await lockStatus(RESOURCE)).map((row) => row.sessionKey);
+    const stale = () => {
+      let asked = 0;
+      return () => ++asked > 1;
+    };
+
+    // A program still runs from an earlier turn: its seat was its own before this turn, so a stale grant keeps it.
+    await manager.initializeSession({ cfg, sessionKey: SESSION_1, agent: "codex", mode: "persistent", cwd: workdir });
+    await manager.runTurn({ cfg, sessionKey: SESSION_1, text: "turn 1", mode: "prompt", requestId: "req-1" });
+    expect(await holders()).toEqual([SESSION_1]);
+    await manager.runTurn({
+      cfg,
+      sessionKey: SESSION_1,
+      text: "the grant, alone",
+      mode: "steer",
+      requestId: "req-alive",
+      skipTurn: stale(),
+    });
+    expect(await holders()).toEqual([SESSION_1]);
+
+    // No program of the session runs: a seat this turn took goes back, and nothing is run.
+    persisted.set(SESSION_2, {
+      sessionId: `sid-${SESSION_2}`,
+      updatedAt: Date.now(),
+      acp: {
+        backend: "arc",
+        agent: "codex",
+        runtimeSessionName: SESSION_2,
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: Date.now(),
+        cwd: workdir,
+      },
+    });
+    failBackend = true;
+    await manager.runTurn({
+      cfg,
+      sessionKey: SESSION_2,
+      text: "the grant, alone",
+      mode: "steer",
+      requestId: "req-stale",
+      skipTurn: stale(),
+    });
+    expect(backendFailures).toBe(0);
+    expect(await holders()).toEqual([SESSION_1]);
+
+    // Still held after the waits: its time starts, and the turn goes on to open the harness.
+    const claimInput = readLockClaim({ resource: "test-runner", reason: "a check", ttl_minutes: 10 });
+    if ("error" in claimInput) {
+      throw new Error(claimInput.error);
+    }
+    await claimLock({ sessionKey: SESSION_1, agentId: AGENT_ID }, claimInput, { queue: false });
+    await claimLock({ sessionKey: SESSION_2, agentId: AGENT_ID }, claimInput, { queue: true });
+    await releaseLock(SESSION_1, "test-runner");
+    const grant = listActiveLocksForResource("test-runner").find((row) => row.sessionKey === SESSION_2);
+    expect(grant).toMatchObject({ state: "held" });
+    expect(readLockRow(grant?.id ?? "")?.startBy).toBeDefined();
+    await expect(
+      manager.runTurn({
+        cfg,
+        sessionKey: SESSION_2,
+        text: "the grant",
+        mode: "steer",
+        requestId: "req-held",
+        skipTurn: () => false,
+      }),
+    ).rejects.toThrow(/backend down/i);
+    expect(backendFailures).toBeGreaterThan(0);
+    expect(readLockRow(grant?.id ?? "")?.startBy).toBeUndefined();
+  });
+
   it("closes the opened handle and frees the seat when a queued own-sign-in start fails first-turn pinned model verification", async () => {
     await setAgentHarness({
       ...defaultAgentHarnessRow(AGENT_ID, "antigravity"),
@@ -2297,5 +2425,138 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
       }).waiting,
     ).toBe(false);
     expect(await lockStatus(RES_M)).toEqual([]);
+  });
+
+  it("does not promote or start a seat-waiting turn when ArcHarnessRuntime.stop() runs during shutdown", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 1, onFull: "queue" },
+    });
+    const logPath = path.join(dir, "shutdown-waiter.jsonl");
+    const workdir = path.join(dir, "shutdown-workdir");
+    fs.mkdirSync(workdir, { recursive: true });
+    seedEndpoint(SESSION_1);
+    runtime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 60_000,
+      doneProcessIdleMs: 60_000,
+      ownProcessIdleSweepMs: 60 * 60_000,
+    });
+    const h1 = await runtime.ensureSession({ sessionKey: SESSION_1, agent: "codex", mode: "persistent", cwd: workdir });
+    await runTurn(runtime, h1, "hold-seat");
+    expect((await lockStatus(RESOURCE)).map((r) => [r.sessionKey, r.state])).toEqual([[SESSION_1, "held"]]);
+
+    const cfg: PlayerOneConfig = {
+      acp: { enabled: true, backend: "arc", dispatch: { enabled: true } },
+    };
+    const { storePath } = resolveSessionStorePathForAcp({ cfg, sessionKey: SESSION_2 });
+    await SessionStore.mutate(storePath, SESSION_2, () => ({
+      sessionId: "sid-shutdown-waiter",
+      updatedAt: Date.now(),
+      acp: {
+        backend: "arc",
+        agent: "codex",
+        runtimeSessionName: "sid-shutdown-waiter",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: Date.now(),
+      },
+    }));
+
+    const requireRuntimeBackend = vi.fn(() => {
+      throw new Error("shutdown must not resolve runtime backend for a seat-waiting turn");
+    });
+    const manager = new AcpSessionManager({
+      ...DEFAULT_DEPS,
+      readSessionEntry: ({ cfg: readCfg, sessionKey }) => {
+        const entry = SessionStore.get(storePath, sessionKey);
+        return entry
+          ? ({ cfg: readCfg, storePath, sessionKey, storeSessionKey: sessionKey, entry, acp: entry.acp } as never)
+          : null;
+      },
+      upsertSessionMeta: async ({ sessionKey, mutate }) => {
+        const entry = SessionStore.get(storePath, sessionKey);
+        const nextAcp = mutate(entry?.acp as never, entry as never);
+        if (nextAcp === undefined) {
+          return entry as never;
+        }
+        return (await SessionStore.mutate(storePath, sessionKey, (current) => ({
+          sessionId: current?.sessionId ?? `sid-${sessionKey}`,
+          updatedAt: Date.now(),
+          ...current,
+          acp: nextAcp ?? undefined,
+        }))) as never;
+      },
+      requireRuntimeBackend,
+    });
+
+    let waitingSeen = false;
+    const turnOutcome = manager
+      .runTurn({
+        cfg,
+        sessionKey: SESSION_2,
+        text: "First task before restart",
+        mode: "prompt",
+        requestId: "req-shutdown-waiter",
+        onEvent: (event) => {
+          if (event.type === "status") {
+            waitingSeen = true;
+          }
+        },
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+    await vi.waitFor(() => expect(waitingSeen).toBe(true));
+
+    markGatewayDraining("restart");
+    unregisterAcpRuntimeBackend("arc");
+    try {
+      await runtime.stop();
+      const caught = await turnOutcome;
+      expect(caught).toBeInstanceOf(Error);
+      expect(isGatewayDrainingError((caught as { cause?: unknown }).cause)).toBe(true);
+      expect(requireRuntimeBackend).not.toHaveBeenCalled();
+      expect(await lockStatus(RESOURCE)).toEqual([]);
+    } finally {
+      resetAllLanes();
+    }
+  });
+
+  it("rejects with GatewayDrainingError and releases its lock if a waiter is promoted while draining", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 1, onFull: "queue" },
+    });
+    expect((await claimHarnessSeatForStart({ sessionKey: SESSION_1 })).status).toBe("held");
+
+    let waitingSeen = false;
+    const onGranted = vi.fn();
+    const waitOutcome = acquireHarnessSeatForProcess({
+      sessionKey: SESSION_2,
+      onWaiting: () => {
+        waitingSeen = true;
+      },
+      onGranted,
+    }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await vi.waitFor(() => expect(waitingSeen).toBe(true));
+
+    markGatewayDraining("restart");
+    try {
+      // Simulate the held session exiting first, promoting SESSION_2 while the gateway is draining.
+      await releaseHarnessSeat({ sessionKey: SESSION_1, resource: RESOURCE, why: "process-lost" });
+      const caught = await waitOutcome;
+      expect(isGatewayDrainingError(caught)).toBe(true);
+      expect(onGranted).not.toHaveBeenCalled();
+      expect(await lockStatus(RESOURCE)).toEqual([]);
+    } finally {
+      resetAllLanes();
+    }
   });
 });

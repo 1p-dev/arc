@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { seededHarnessAgentIdsHere } from "../agents/agent-harness/seeded-here.js";
 import { isSeededHarnessAgentId } from "../agents/agent-harness/seeded.js";
 import { observePoolFence } from "../agents/routing/pool-fence-seen.js";
+import { normalizeInitialsAvatarValue } from "../canon/initials-avatar.js";
 import { prepareProjectInstructionsForDeleteSync } from "../instructions/store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
@@ -262,15 +263,41 @@ function allowedPoolsFields(raw: string | null): { allowedPools?: string[]; allo
   return stored.state === "list" ? { allowedPools: stored.poolIds } : {};
 }
 
-export function normalizeProjectAvatar(value: ProjectAvatar | undefined): ProjectAvatar {
+export function normalizeProjectAvatar(
+  value: ProjectAvatar | undefined,
+  options?: { strictInitials?: boolean },
+): ProjectAvatar {
   if (value === undefined) {
     return { kind: "default" };
   }
   if (!value || typeof value !== "object" || !PROJECT_AVATAR_KINDS.includes(value.kind)) {
     throw new Error("invalid_project_avatar");
   }
-  if (value.kind === "default" || value.kind === "initials") {
-    return { kind: value.kind };
+  if (value.kind === "default") {
+    return { kind: "default" };
+  }
+  if (value.kind === "initials") {
+    const raw = value.value;
+    if (raw === undefined || raw === null) {
+      return { kind: "initials" };
+    }
+    if (typeof raw !== "string") {
+      if (options?.strictInitials) {
+        throw new Error("invalid_project_avatar_initials");
+      }
+      return { kind: "initials" };
+    }
+    if (!raw.trim()) {
+      return { kind: "initials" };
+    }
+    const normalized = normalizeInitialsAvatarValue(raw);
+    if (!normalized) {
+      if (options?.strictInitials) {
+        throw new Error("invalid_project_avatar_initials");
+      }
+      return { kind: "initials" };
+    }
+    return { kind: "initials", value: normalized };
   }
   const avatarValue = typeof value.value === "string" ? value.value.trim() : "";
   if (value.kind === "icon") {
@@ -651,7 +678,7 @@ export function createProject(input: {
 }): Project {
   const name = nonEmpty(input.name, "project_name_required");
   const description = input.description?.trim() || null;
-  const avatar = normalizeProjectAvatar(input.avatar);
+  const avatar = normalizeProjectAvatar(input.avatar, { strictInitials: true });
   const parentId = input.parentId === undefined ? null : normalizeProjectParentId(input.parentId);
   const allowedPools = input.allowedPools === undefined ? null : normalizeProjectAllowedPools(input.allowedPools);
   const defaultPoolId = input.defaultPoolId === undefined ? null : normalizeProjectPoolId(input.defaultPoolId);
@@ -673,7 +700,7 @@ export function createProject(input: {
       name,
       description,
       avatar.kind,
-      "value" in avatar ? avatar.value : null,
+      "value" in avatar && avatar.value !== undefined ? avatar.value : null,
       allowedPools === null ? null : JSON.stringify(allowedPools),
       defaultPoolId,
       now,
@@ -802,7 +829,8 @@ export function updateProject(
     throw new Error("cannot_rename_default_project");
   }
   const description = input.description === undefined ? current.description : input.description?.trim() || null;
-  const avatar = input.avatar === undefined ? current.avatar : normalizeProjectAvatar(input.avatar);
+  const avatar =
+    input.avatar === undefined ? current.avatar : normalizeProjectAvatar(input.avatar, { strictInitials: true });
   const parentId = input.parentId === undefined ? undefined : normalizeProjectParentId(input.parentId);
   const allowedPools = input.allowedPools === undefined ? undefined : normalizeProjectAllowedPools(input.allowedPools);
   const defaultPoolId =
@@ -825,7 +853,15 @@ export function updateProject(
           SET name = ?, description = ?, avatar_kind = ?, avatar_value = ?,
               default_pool_id = ?, updated_at = ?
         WHERE id = ?`,
-    ).run(name, description, avatar.kind, "value" in avatar ? avatar.value : null, defaultPoolId, now, projectId);
+    ).run(
+      name,
+      description,
+      avatar.kind,
+      "value" in avatar && avatar.value !== undefined ? avatar.value : null,
+      defaultPoolId,
+      now,
+      projectId,
+    );
     // Written only when it is what changed: a stored list that cannot be read stays so until somebody chooses again.
     if (allowedPools !== undefined) {
       db.prepare("UPDATE projects SET allowed_pools_json = ? WHERE id = ?").run(
@@ -1432,6 +1468,7 @@ export function setEntityProjects(
     }
   }
   const defaultWorkspaceProjectIds = new Set(defaultWorkspaceProjects.map((project) => project.id));
+  let removedProjectIds: string[] = [];
   db.exec("BEGIN IMMEDIATE");
   try {
     const existing = new Map(
@@ -1441,6 +1478,7 @@ export function setEntityProjects(
           .all(entityType, entityId) as Array<{ project_id: string; access: string }>
       ).map((row) => [row.project_id, assertResourceAccessPolicy(row.access)]),
     );
+    removedProjectIds = [...existing.keys()].filter((id) => !projectIds.includes(id));
     db.prepare("DELETE FROM project_links WHERE entity_type = ? AND entity_id = ?").run(entityType, entityId);
     const now = new Date().toISOString();
     // Only the Default Project fallback carries access forward. An explicitly
@@ -1462,7 +1500,7 @@ export function setEntityProjects(
     db.exec("ROLLBACK");
     throw error;
   }
-  emitProjectsChanged({ action: "set", entityType, entityId, projectIds });
+  emitProjectsChanged({ action: "set", entityType, entityId, projectIds, removedProjectIds });
 }
 
 export function ensureEntityLinked(
@@ -2261,7 +2299,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
           project.name,
           project.description,
           project.avatar.kind,
-          "value" in project.avatar ? project.avatar.value : null,
+          "value" in project.avatar && project.avatar.value !== undefined ? project.avatar.value : null,
           project.isPinned === true ? 1 : 0,
           project.allowedPoolsUnreadable
             ? UNREADABLE_ALLOWED_POOLS_JSON
@@ -2753,7 +2791,7 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
         project.id.trim() === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : project.name.trim(),
         project.description?.trim() || null,
         avatar.kind,
-        "value" in avatar ? avatar.value : null,
+        "value" in avatar && avatar.value !== undefined ? avatar.value : null,
         project.pinned === true ? 1 : 0,
         project.defaultWorkspaceId === undefined
           ? null

@@ -16,12 +16,14 @@ import type { FanOutRan } from "./context-search-fanout.js";
 const stubs = vi.hoisted(() => ({
   sent: [] as Candidate[],
   refused: undefined as string | undefined,
+  lastSkillsCap: undefined as number | undefined,
 }));
 
 vi.mock("./context-search-ranked.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./context-search-ranked.js")>()),
-  gatherRankedCandidates: async () =>
-    stubs.refused
+  gatherRankedCandidates: async (_ctx: unknown, _params: unknown, _deps: unknown, skillsCap?: number) => {
+    stubs.lastSkillsCap = skillsCap;
+    return stubs.refused
       ? { kind: "refused" as const, text: stubs.refused }
       : {
           kind: "candidates" as const,
@@ -30,11 +32,13 @@ vi.mock("./context-search-ranked.js", async (importOriginal) => ({
           overBudget: [],
           unjudgeable: [],
           notSearched: null,
-        },
+        };
+  },
 }));
 
 import {
   handleHydratedSearch,
+  TRIAL_SKILLS_CAP,
   type HydratedSearchDeps,
   type HydratedSearchLog,
   type HydratedSearchResult,
@@ -186,6 +190,7 @@ function lastPlan(h: Harness): HydrateLogExtra {
 beforeEach(() => {
   stubs.sent = CANDIDATES;
   stubs.refused = undefined;
+  stubs.lastSkillsCap = undefined;
 });
 
 describe("the log line of a hydrated search", () => {
@@ -462,6 +467,102 @@ describe("the whole catalogue", () => {
     };
     await search(h, { attach: [] });
     expect(asked).toBe(false);
+  });
+
+  /** Same catalogue fixture across twins: only the chosen ranker differs. */
+  async function runWithCatalogue(choice: HelperChoice) {
+    const h = harness();
+    let asked = false;
+    const chooseRanker = vi.fn(() => choice);
+    h.deps.chooseRanker = chooseRanker;
+    h.deps.catalogue = async () => {
+      asked = true;
+      return [
+        {
+          provider: "skills",
+          path: "/skills/telegram-bot/SKILL.md",
+          snippet: "Telegram bots",
+          rank: {
+            name: "telegram-bot",
+            description: "Telegram bots.",
+            sizeBytes: 60,
+          },
+        },
+        {
+          provider: "tools",
+          type: "player-one",
+          path: "extra_tool",
+          snippet: "Extra catalogue-only tool",
+          rank: {
+            name: "extra_tool",
+            description: "Extra catalogue-only tool.",
+            sizeBytes: 80,
+          },
+        },
+      ];
+    };
+    SCORES["telegram-bot"] = 0.9;
+    SCORES["extra_tool"] = 0.9;
+    const loadSkill = h.deps.loadSkill;
+    h.deps.loadSkill = async (name) =>
+      name === "telegram-bot"
+        ? { body: "# Telegram bot\n\nSend with telegram_send.", digest: "d-tg" }
+        : loadSkill(name);
+    try {
+      const out = await search(h);
+      return { out, asked, attached: h.state.attached, chooseCalls: chooseRanker.mock.calls.length };
+    } finally {
+      delete SCORES["telegram-bot"];
+      delete SCORES["extra_tool"];
+    }
+  }
+
+  it("is skipped on the Player One plan's own model with no cheaper judge, judging up to 30 strand skill hits", async () => {
+    const result = await runWithCatalogue({
+      kind: "chat",
+      provider: "player-one-trial",
+      model: "player-one-ai",
+      step: "session",
+    });
+    expect(result.asked).toBe(false);
+    expect(result.chooseCalls).toBe(1);
+    expect(stubs.lastSkillsCap).toBe(TRIAL_SKILLS_CAP);
+    expect(result.out).not.toContain("telegram-bot");
+    expect(result.attached).not.toContain("extra_tool");
+    // Keyword and memory strand hits are still judged and hydrated.
+    expect(result.out).toContain("## schedule-router/SKILL.md");
+    expect(result.out).toContain(NOTE_TEXT);
+    expect(result.attached).toContain("cron");
+  });
+
+  it.each<[string, HelperChoice]>([
+    ["a connected decision model", { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" }],
+    [
+      "a connected cheaper chat judge",
+      { kind: "chat", provider: "anthropic", model: "claude-haiku-5-5", step: "fast" },
+    ],
+  ])("is still read when a cheaper judge is connected (%s)", async (_label, choice) => {
+    const result = await runWithCatalogue(choice);
+    expect(result.asked).toBe(true);
+    expect(result.chooseCalls).toBe(1);
+    expect(stubs.lastSkillsCap).toBeUndefined();
+    expect(result.out).toContain("## telegram-bot/SKILL.md");
+    expect(result.attached).toContain("extra_tool");
+  });
+
+  it.each<[string, HelperChoice]>([
+    ["a direct provider account", { kind: "chat", provider: "anthropic", model: "claude-sonnet-5-6", step: "session" }],
+    [
+      "a paid Player One Provider account",
+      { kind: "chat", provider: "player-one-provider", model: "claude-sonnet-5-6", step: "session" },
+    ],
+  ])("is still read on another account's own model (%s)", async (_label, choice) => {
+    const result = await runWithCatalogue(choice);
+    expect(result.asked).toBe(true);
+    expect(result.chooseCalls).toBe(1);
+    expect(stubs.lastSkillsCap).toBeUndefined();
+    expect(result.out).toContain("## telegram-bot/SKILL.md");
+    expect(result.attached).toContain("extra_tool");
   });
 });
 

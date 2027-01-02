@@ -576,6 +576,35 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
       expect(callGatewayMock).not.toHaveBeenCalled();
     });
 
+    it("lets the start through when the parent's chain can't be read but the project allows the pool", async () => {
+      await registerProver({ old: false });
+      oldChildOf({ poolAssignedBy: "operator" });
+      store[GRANDPARENT] = { ...store[GRANDPARENT], __unreadable: true } as unknown as SessionEntry;
+      store[REQUESTER] = { ...store[REQUESTER], poolId: "kimi-code-pool" } as SessionEntry;
+      store[GRANDPARENT] = { ...store[GRANDPARENT], poolId: "kimi-code-pool" } as SessionEntry;
+
+      const result = await spawnSubagentDirect({ task: "Allowed pool" }, { agentSessionKey: REQUESTER });
+
+      expect(result.status).toBe("accepted");
+    });
+
+    it("lets the start through when the parent's pool doesn't cover children, even if its chain can't be read", async () => {
+      await registerProver({ old: false });
+      oldChildOf({ poolAssignedBy: "operator" });
+      store[GRANDPARENT] = { ...store[GRANDPARENT], __unreadable: true } as unknown as SessionEntry;
+      store[REQUESTER] = { ...store[REQUESTER], poolCoversChildren: false } as SessionEntry;
+
+      const result = await spawnSubagentDirect(
+        { task: "Parent pool does not cover children" },
+        { agentSessionKey: REQUESTER },
+      );
+
+      expect(result.status).toBe("accepted");
+      const child = store[result.childSessionKey!];
+      expect(child?.poolId).not.toBe("client-b");
+      expect(child?.poolInheritedFromOperator).toBeUndefined();
+    });
+
     it("refuses the start, creating nothing, when the parent's chain can't be read", async () => {
       await registerProver({ old: false });
       oldChildOf({ poolAssignedBy: "operator" });

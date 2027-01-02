@@ -909,7 +909,7 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
         expect(userMessage).toMatch(/resets (?:on \d{4}-\d{2}-\d{2} )?at \d{2}:\d{2} UTC/);
         expect(userMessage).toContain("pick another model");
       } else {
-        expect(userMessage).toContain("gpt-6.2-astra can't answer right now");
+        expect(userMessage).toContain("GPT-6.2 Astra can't answer right now");
         expect(userMessage).toMatch(
           /Your .+ account: usage limit for this model reached, back (?:on \d{4}-\d{2}-\d{2} )?at \d{2}:\d{2} UTC\./,
         );

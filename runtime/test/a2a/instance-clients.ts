@@ -230,6 +230,20 @@ export async function waitForProvisionedAgent(
 }
 
 /**
+ * First-run setup seeds `modelNews.seenRevision` (onboarding-complete.ts), so a person who finished it has no news to
+ * read. An instance that skips setup has none seeded, and "Model updates" opens over the page a browser test drives.
+ * This marks the catalogue's news seen, as setup would.
+ */
+export async function markModelNewsSeen(instance: {
+  rpc: <T>(method: string, params?: Record<string, unknown>) => Promise<T>;
+}): Promise<void> {
+  const { revision } = await instance.rpc<{ revision?: number }>("models.news", { since: 0 });
+  if (typeof revision === "number") {
+    await instance.rpc("ui.prefs.set", { prefs: { "modelNews.seenRevision": revision } });
+  }
+}
+
+/**
  * An operator client for a SIGNED-IN browser device: what a password re-check
  * needs. The instance must boot with a seed user (`PLAYER_ONE_SEED_USERNAME` and
  * `PLAYER_ONE_SEED_PASSWORD`, the platform's own variables). This signs in through

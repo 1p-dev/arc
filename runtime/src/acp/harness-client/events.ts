@@ -153,8 +153,7 @@ function withoutTagBlocks(value: string, tags: readonly string[] | undefined): s
 }
 
 function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag, facts?: HarnessToolCallFacts): AcpRuntimeEvent {
-  // Bounded here and masked where it is shown, exact stored values first and then shapes (`agents/tool-result-mask/
-  // harness-text.ts`): masking shapes first would leave a stored value with a shape of its own unfindable.
+  // Bounded here, and masked of exact stored values where it is shown (`agents/tool-result-mask/harness-text.ts`).
   const title = text(update.title).slice(0, HARNESS_STEP_TITLE_HEAD_CHARS) || "tool call";
   const status = text(update.status);
   const toolCallId = text(update.toolCallId);

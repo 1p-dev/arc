@@ -52,6 +52,7 @@ import { readPinTargetEntry } from "../pins/pins-store.js";
 import { leasedUserInputsForSession, takeQueuedUserInputsForSession } from "../session-input/store.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../session-input/types.js";
 import { type HaltedWake, wakeDueAtMs } from "../session-wakes.js";
+import { storedOwnerMarkCounts } from "../tools/policy/inside-session.js";
 import type { PlannedLabelTakeover } from "./label-takeover.js";
 import { type ReportsRepointed, repointPositionReports } from "./position-reports.js";
 import { describePositionTakeOver } from "./position-takeover-entry.js";
@@ -125,7 +126,7 @@ export async function inheritPositionPins(params: {
         sessionKey: params.newSessionKey,
         self: false,
         pinnedBy: { sessionKey: params.plan.holderKey, label: params.plan.label },
-        ownerRuns: readPinTargetEntry(params.newSessionKey)?.ownerAuthority === true,
+        ownerRuns: storedOwnerMarkCounts(params.newSessionKey, readPinTargetEntry(params.newSessionKey)),
         now: Date.now(),
       },
       { entry: holder, pinner: { sessionKey: params.plan.holderKey, label: params.plan.label } },

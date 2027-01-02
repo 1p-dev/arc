@@ -40,7 +40,11 @@ export function helperInheritsOwnerAuthority(starter: HelperStarterAuthority): b
   if (starter.senderIsOwner !== true) {
     return false;
   }
-  if (starter.ownerAuthoritySource !== "connection" && starter.ownerAuthoritySource !== "session-stamp") {
+  if (
+    starter.ownerAuthoritySource !== "connection" &&
+    starter.ownerAuthoritySource !== "session-stamp" &&
+    starter.ownerAuthoritySource !== "queued-owner"
+  ) {
     return false;
   }
   // Its session must also pass an inside origin on: the owner's own message in a group, contact, hosted or sandboxed

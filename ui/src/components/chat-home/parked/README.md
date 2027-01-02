@@ -20,7 +20,6 @@ All in `src/pages/Index.tsx`, inside the `welcomeMessage` stack
 (`<div className="w-full space-y-10 pb-10 pt-[15vh] md:pt-0">`):
 
 ```tsx
-<HomeAnnouncementModal />
 <LastUsedAgentsRow
   recent={recentAgents}
   onPick={(agent, sourceEl) => {

@@ -25,6 +25,7 @@ import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startGrantedClaim } from "../../locks/grant-start.js";
 import { setLockServiceDepsForTests } from "../../locks/service-state.js";
 import { claimLock, releaseLock } from "../../locks/service.js";
 import { stopLockService } from "../../locks/sweeper.js";
@@ -416,7 +417,8 @@ describe("lock grant mid-turn withdrawal and armed promotion guards (T-1210)", (
       },
     });
     // Wait for the grant to be armed; note interrupt chain holds follow-msg-1 until
-    // the grant settles or queues. Advance past B's 5-minute TTL before the run starts.
+    // the grant settles or queues. Start B's time and advance past its 5-minute TTL before the run starts.
+    expect(await startGrantedClaim("claim-2")).toBe(true);
     now += 6 * MIN;
 
     const run = registerFakeEmbeddedRun("agent:main:b");
@@ -539,7 +541,8 @@ describe("lock grant mid-turn withdrawal and armed promotion guards (T-1210)", (
       });
       await vi.waitFor(() => expect(run.messages).toHaveLength(3));
 
-      // Advance past B's 5-minute TTL before pi drains the steeringQueue.
+      // Start B's time and advance past its 5-minute TTL before pi drains the steeringQueue.
+      expect(await startGrantedClaim("claim-2")).toBe(true);
       now += 6 * MIN;
       const drained = run.drainAndNotify();
       await service.waitForIdle();

@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { buildLargeTranscriptReferenceMessage } from "../media-understanding/workspace-attachment-preprocessor.js";
+import { appendAttachmentManifestToText } from "../sessions/chat-attachment-manifest-codec.js";
 import * as transcriptFile from "../sessions/transcript-file.js";
 import * as lineStream from "../sessions/transcript-line-stream.js";
 import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
@@ -1193,6 +1195,211 @@ describe("readSessionPreviewItemsFromTranscript", () => {
 
     expect(result.map((item) => item.text)).toEqual(["Is the rollout done?", "Yes.", "Thanks."]);
     expect(readLastMessagePreviewFromTranscript(sessionId, storePath)).toBe("Thanks.");
+  });
+
+  test("leaves assistant-role abort notice entries out of previews", () => {
+    const sessionId = "preview-session-abort-notice";
+    writeTranscriptLines(sessionId, [
+      JSON.stringify({ type: "session", version: 1, id: sessionId }),
+      JSON.stringify({ message: { role: "user", content: "Check the logs." } }),
+      JSON.stringify({ message: { role: "assistant", content: "Looking now." } }),
+      JSON.stringify({
+        message: {
+          role: "assistant",
+          stopReason: "stop",
+          content: [
+            {
+              type: "text",
+              text:
+                "[Response interrupted: Replaced by a newer message. " +
+                "The turn above was stopped and will not be restarted automatically.]",
+            },
+          ],
+          playerOneSystem: {
+            type: "abort",
+            severity: "info",
+            forwardToModel: true,
+            data: { reason: "superseded", interruptedAt: 1700000000000 },
+          },
+        },
+      }),
+    ]);
+
+    const result = readPreview(sessionId, 5, 80);
+
+    expect(result.map((item) => item.text)).toEqual(["Check the logs.", "Looking now."]);
+    expect(readLastMessagePreviewFromTranscript(sessionId, storePath)).toBe("Looking now.");
+  });
+
+  test("strips delayed queued message banners only when inter-session provenance is recorded, before truncating", () => {
+    const banner =
+      "[Delayed queued message: sent 2026-12-02T10:34:11.520Z (2 h 30 min ago); crossed gateway restart. Verify it is still current before acting.]";
+    const body = "Please send the updated quarterly invoice to the accounting team before Friday afternoon.";
+    const manifest =
+      '<chat-attachments>[{"workspaceId":"ws-1","path":"uploads/invoice.pdf","fileName":"invoice.pdf","mimeType":"application/pdf","size":2048}]</chat-attachments>';
+
+    const interSessionId = "preview-delayed-inter-session";
+    writeTranscriptLines(interSessionId, [
+      JSON.stringify({ type: "session", version: 1, id: interSessionId }),
+      JSON.stringify({
+        message: {
+          role: "user",
+          content: `${banner}\n\n${body}`,
+          provenance: {
+            kind: "inter_session",
+            sourceSessionKey: "agent:planner:main",
+            sourceChannel: "webchat",
+            sourceTool: "teammate",
+          },
+        },
+      }),
+    ]);
+
+    // Truncated to 60 chars: must slice the message body, not the 135-char banner.
+    const interItems = readPreview(interSessionId, 3, 60);
+    expect(interItems).toEqual([{ role: "user", text: `${body.slice(0, 57)}...` }]);
+    expect(readLastMessagePreviewFromTranscript(interSessionId, storePath)).toBe(body);
+
+    // Incoming teamChat provenance without explicit inter_session provenance is stripped too.
+    const teamChatId = "preview-delayed-incoming-team-chat";
+    writeTranscriptLines(teamChatId, [
+      JSON.stringify({ type: "session", version: 1, id: teamChatId }),
+      JSON.stringify({
+        message: {
+          role: "user",
+          content: `${banner}\n\n${manifest}`,
+          teamChat: { direction: "incoming", fromAgentId: "planner", toAgentId: "main" },
+        },
+      }),
+    ]);
+    expect(readLastMessagePreviewFromTranscript(teamChatId, storePath)).toBe("Attached file");
+
+    // A person typing or pasting the exact banner in an ordinary user row keeps their text verbatim.
+    const pastedId = "preview-pasted-delayed-banner";
+    writeTranscriptLines(pastedId, [
+      JSON.stringify({ type: "session", version: 1, id: pastedId }),
+      JSON.stringify({
+        message: {
+          role: "user",
+          content: `${banner}\n\n${body}`,
+        },
+      }),
+    ]);
+    const pastedItems = readPreview(pastedId, 3, 400);
+    expect(pastedItems).toEqual([{ role: "user", text: `${banner}\n\n${body}` }]);
+    expect(readLastMessagePreviewFromTranscript(pastedId, storePath)).toBe(`${banner}\n\n${body}`);
+  });
+
+  test("strips long-recording agent instructions from titles and previews while keeping pasted text intact", () => {
+    const voiceRef = {
+      workspaceId: "ws-main",
+      path: "voice/long-note.webm",
+      fileName: "long-note.webm",
+      mimeType: "audio/webm",
+      size: 64_000,
+      origin: "voice-recorder" as const,
+    };
+    const transcriptPath = "attachments/transcripts/audio-transcript-preview-1.txt";
+    const withWords = buildLargeTranscriptReferenceMessage({
+      userMessage: appendAttachmentManifestToText("Draft the client summary.", [voiceRef]),
+      relativePath: transcriptPath,
+      transcriptBytes: 14_200,
+    });
+    const wordless = buildLargeTranscriptReferenceMessage({
+      userMessage: appendAttachmentManifestToText("", [voiceRef]),
+      relativePath: transcriptPath,
+      transcriptBytes: 14_200,
+    });
+    const pasted = buildLargeTranscriptReferenceMessage({
+      userMessage: "Quoted line:",
+      relativePath: transcriptPath,
+      transcriptBytes: 14_200,
+    });
+
+    const wordsSession = "preview-long-recording-words";
+    writeTranscriptLines(wordsSession, [
+      JSON.stringify({ type: "session", version: 1, id: wordsSession }),
+      JSON.stringify({ message: { role: "user", content: withWords } }),
+    ]);
+    expect(readFirstUserMessageFromTranscript(wordsSession, storePath)).toBe("Draft the client summary.");
+    expect(readLastMessagePreviewFromTranscript(wordsSession, storePath)).toBe("Draft the client summary.");
+    const wordsPreview = readPreview(wordsSession, 3, 400);
+    expect(wordsPreview[0]?.text).not.toContain("The attached audio transcript is saved at");
+    expect(wordsPreview[0]?.text).not.toContain("summarise_file");
+
+    const wordlessSession = "preview-long-recording-wordless";
+    writeTranscriptLines(wordlessSession, [
+      JSON.stringify({ type: "session", version: 1, id: wordlessSession }),
+      JSON.stringify({ message: { role: "user", content: wordless } }),
+    ]);
+    expect(readFirstUserMessageFromTranscript(wordlessSession, storePath)).toBe("Attached file");
+    expect(readLastMessagePreviewFromTranscript(wordlessSession, storePath)).toBe("Attached file");
+    expect(readPreview(wordlessSession, 3, 400)).toEqual([{ role: "user", text: "Attached file" }]);
+
+    const pastedSession = "preview-long-recording-pasted";
+    writeTranscriptLines(pastedSession, [
+      JSON.stringify({ type: "session", version: 1, id: pastedSession }),
+      JSON.stringify({ message: { role: "user", content: pasted } }),
+    ]);
+    expect(readLastMessagePreviewFromTranscript(pastedSession, storePath)).toBe(pasted);
+    expect(readPreview(pastedSession, 3, 400)).toEqual([{ role: "user", text: pasted }]);
+  });
+
+  test("shows Attached file for file-only messages and strips attachment manifests before truncating previews", () => {
+    const reportRef = {
+      workspaceId: "ws-main",
+      path: "uploads/quarterly-report.pdf",
+      fileName: "quarterly-report.pdf",
+      mimeType: "application/pdf",
+      size: 8192,
+    };
+    const chartRef = {
+      workspaceId: "ws-main",
+      path: "media/generated/chart.png",
+      fileName: "chart.png",
+      mimeType: "image/png",
+      size: 16_384,
+    };
+    const fileOnlySession = "preview-file-only-and-words";
+    writeTranscriptLines(fileOnlySession, [
+      JSON.stringify({ type: "session", version: 1, id: fileOnlySession }),
+      JSON.stringify({ message: { role: "user", content: appendAttachmentManifestToText("", [reportRef]) } }),
+      JSON.stringify({
+        message: { role: "user", content: appendAttachmentManifestToText("Please review the summary.", [reportRef]) },
+      }),
+      JSON.stringify({
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: appendAttachmentManifestToText("", [chartRef]) }],
+        },
+      }),
+      JSON.stringify({
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: appendAttachmentManifestToText("Here is the chart.", [chartRef]) }],
+        },
+      }),
+    ]);
+
+    expect(readPreview(fileOnlySession, 10, 60)).toEqual([
+      { role: "user", text: "Attached file" },
+      { role: "user", text: "Please review the summary." },
+      { role: "assistant", text: "Attached file" },
+      { role: "assistant", text: "Here is the chart." },
+    ]);
+
+    const literalProseSession = "preview-literal-manifest-tag";
+    const literalUser = "Why did <chat-attachments> appear in the preview?";
+    const literalAssistant = "The <chat-attachments>example</chat-attachments> tag is only metadata.";
+    writeTranscriptLines(literalProseSession, [
+      JSON.stringify({ type: "session", version: 1, id: literalProseSession }),
+      JSON.stringify({ message: { role: "user", content: literalUser } }),
+      JSON.stringify({ message: { role: "assistant", content: literalAssistant } }),
+    ]);
+    expect(readPreview(literalProseSession, 5, 200)).toEqual([
+      { role: "user", text: literalUser },
+      { role: "assistant", text: literalAssistant },
+    ]);
   });
 
   test("drops tool calls and keeps only the conversation", () => {

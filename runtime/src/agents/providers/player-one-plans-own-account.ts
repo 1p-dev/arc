@@ -21,8 +21,12 @@ import {
 } from "../../canon/player-one-plans.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PlayerOnePlanEvent } from "../../plugin-sdk/player-one-plans.js";
+import type { AuthProfileCredential } from "../auth-profiles/types.js";
+import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { normalizeProviderId } from "../provider-id.js";
+import { hasDiscoveredModelList } from "./discovery-cache.js";
 import { dropSentEvents, queuePlanEvent, sendPendingPlanEventsWithSent } from "./player-one-plan-events.js";
+import { noteOwnAccountOutcome } from "./player-one-plan-news.js";
 import { isRoutableOwnChatAccount } from "./player-one-plans-own-chat.js";
 import {
   heldPlayerOnePlanProfileIds,
@@ -40,10 +44,30 @@ const log = createSubsystemLogger("agents/player-one-plans");
 export type OwnAccountPlanRemoval =
   | { status: "no-plans" }
   | { status: "not-routable-own-chat-account" }
+  | { status: "waiting-for-router-models"; providerId: string }
   | { status: "removed"; planIds: string[]; notified: boolean };
 
 function sortedUnion(...lists: ReadonlyArray<readonly string[]>): string[] {
   return [...new Set(lists.flat())].toSorted();
+}
+
+function routerAccount(cred: AuthProfileCredential | undefined, routerId: string): boolean {
+  if (!cred) {
+    return false;
+  }
+  if (!isVirtualAccountCredential(cred)) {
+    return normalizeProviderId(cred.provider) === routerId;
+  }
+  const parent = normalizeProviderId(cred.via.connectionProfileId.split(":")[0] || cred.via.adapter);
+  return parent === routerId && cred.servedModels.length > 0 && (cred.display?.status ?? "active") === "active";
+}
+
+/** Complete a deferred trial removal once a remembered CLIProxyAPI router has discovered models and synced accounts. */
+export async function removePlayerOnePlansForWaitingRouter(
+  providerId: string,
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<OwnAccountPlanRemoval> {
+  return await removeOwnAccountPlans({ waitingRouter: normalizeProviderId(providerId) }, overrides);
 }
 
 /**
@@ -55,7 +79,21 @@ export async function removePlayerOnePlansForOwnAccount(
   profileId: string,
   overrides?: Partial<PlayerOnePlanDeps>,
 ): Promise<OwnAccountPlanRemoval> {
+  return await removeOwnAccountPlans({ profileId }, overrides);
+}
+
+async function removeOwnAccountPlans(
+  target: { profileId: string } | { waitingRouter: string },
+  overrides?: Partial<PlayerOnePlanDeps>,
+): Promise<OwnAccountPlanRemoval> {
+  const routerTarget = "waitingRouter" in target ? target.waitingRouter : undefined;
   const d = playerOnePlanDeps(overrides);
+  if (
+    routerTarget !== undefined &&
+    !readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID))?.waitingRouters?.includes(routerTarget)
+  ) {
+    return { status: "not-routable-own-chat-account" };
+  }
   const readStore = () => d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
   // Only the trial gives way to the operator's own AI (D-1201, 17:13); a paid plan's account stays theirs.
   const heldTrial = (profiles: Record<string, unknown>) =>
@@ -80,14 +118,46 @@ export async function removePlayerOnePlansForOwnAccount(
           .filter((provider): provider is string => Boolean(provider)),
       ),
     ];
-    if (
-      !isRoutableOwnChatAccount(store, profileId, {
-        switchedOffProviders: d.switchedOffProviders(),
-        getProvider: d.getProvider,
-        now: d.now(),
-      })
-    ) {
-      return { status: "not-routable-own-chat-account" as const };
+    const switchedOff = d.switchedOffProviders();
+    const ownChatCtx = { switchedOffProviders: switchedOff, getProvider: d.getProvider, now: d.now() };
+    const hasList = d.hasDiscoveredModelList ?? hasDiscoveredModelList;
+    const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID));
+    let resolvedProfileId = "profileId" in target ? target.profileId : "";
+    if (routerTarget !== undefined) {
+      const row = d.getProvider(routerTarget);
+      const listed = hasList(routerTarget) || (row !== undefined && hasList(row.id));
+      const candidate =
+        previous?.waitingRouters?.includes(routerTarget) && !switchedOff.has(routerTarget) && listed
+          ? Object.keys(store.profiles).find(
+              (id) =>
+                routerAccount(store.profiles[id], routerTarget) && isRoutableOwnChatAccount(store, id, ownChatCtx),
+            )
+          : undefined;
+      if (!candidate) {
+        return { status: "not-routable-own-chat-account" as const };
+      }
+      resolvedProfileId = candidate;
+    } else {
+      if (!isRoutableOwnChatAccount(store, resolvedProfileId, ownChatCtx)) {
+        return { status: "not-routable-own-chat-account" as const };
+      }
+      const cred = store.profiles[resolvedProfileId];
+      const row =
+        cred && !isVirtualAccountCredential(cred)
+          ? (d.getProvider(cred.provider) ?? d.getProvider(normalizeProviderId(cred.provider)))
+          : undefined;
+      const isCliProxy = row && (row.id.toLowerCase() === "cliproxy" || row.type.toLowerCase() === "cliproxy");
+      const routerId = row?.discovery && isCliProxy ? normalizeProviderId(row.id) : undefined;
+      if (row && routerId && !hasList(row.id) && !hasList(routerId)) {
+        writePlayerOnePlanMarker(
+          {
+            ...(previous ?? { at: d.now(), outcome: "ok", trigger: "request" }),
+            waitingRouters: sortedUnion(previous?.waitingRouters ?? [], [routerId]),
+          },
+          d,
+        );
+        return { status: "waiting-for-router-models" as const, providerId: routerId };
+      }
     }
     await removePlanAccounts(await d.getVaultService(), heldPlanIds, d);
     const remainingProfiles = readStore().profiles;
@@ -97,7 +167,6 @@ export async function removePlayerOnePlansForOwnAccount(
         .filter(Boolean),
     );
     await d.cleanRemovedPlanProviderRouting(removedPlanProviders, (provider) => remainingProviders.has(provider));
-    const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_MARKER_PROVIDER_ID));
     // A plan the last check listed without a key goes too, so a later check that brings its key does not add it.
     const planIds = sortedUnion(
       heldPlanIds,
@@ -106,7 +175,11 @@ export async function removePlayerOnePlansForOwnAccount(
         .map((plan) => plan.id),
     );
     const event: PlayerOnePlanEvent = { type: "own-account-connected", planIds, at: d.now() };
-    const { models: _models, ...previousWithoutModels } = previous ?? {
+    const {
+      models: _m,
+      waitingRouters: _w,
+      ...previousWithoutModels
+    } = previous ?? {
       at: d.now(),
       outcome: "ok",
       trigger: "request",
@@ -118,8 +191,9 @@ export async function removePlayerOnePlansForOwnAccount(
     // Recorded with the event kept before the source is asked, so a crash or a hung source loses neither.
     const kept = queuePlanEvent(previous?.pendingEvents ?? [], event);
     writePlayerOnePlanMarker({ ...base, pendingEvents: kept }, d);
+    noteOwnAccountOutcome("trial-ended", d);
     d.emitCatalogChanged("player-one-plans.own-account");
-    return { status: "removed" as const, planIds, kept };
+    return { status: "removed" as const, profileId: resolvedProfileId, planIds, kept };
   });
   if (local.status !== "removed") {
     return local;
@@ -139,7 +213,7 @@ export async function removePlayerOnePlansForOwnAccount(
     }
   }
   log.info(
-    `evt=plan_removed_own_account profile=${profileId} plans=${local.planIds.length} notified=${left.length === 0} kept=${left.length}`,
+    `evt=plan_removed_own_account profile=${local.profileId} plans=${local.planIds.length} notified=${left.length === 0} kept=${left.length}`,
   );
   return { status: "removed", planIds: local.planIds, notified: left.length === 0 };
 }

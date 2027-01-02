@@ -393,6 +393,8 @@ async function runStoreProbe(params: {
         connectionId,
       };
       probeCache.set(key, entry);
+      // When it is recorded, not when the read began: a chat may have started meanwhile.
+      const recordedAt = (deps.now ?? Date.now)();
       const provider = ownSignInProviderOf(harness);
       // A home seen signed in gets its account if it has none, so it is not refused as "agent use off" for want of
       // it. The account's own coder store (never the desktop app's) keeps the email it showed on an existing account
@@ -408,8 +410,8 @@ async function runStoreProbe(params: {
           nodeId,
           ...(home !== undefined ? { home } : {}),
           computerName: machineName,
-          now,
-          change: { kind: "probed", ...(parsed.email ? { email: parsed.email } : {}) },
+          now: recordedAt,
+          change: { kind: "probed", begunAt: now, ...(parsed.email ? { email: parsed.email } : {}) },
         });
       } else if (provider && parsed.probeStatus === "ok" && Object.keys(store.env).length > 0) {
         // A store sessions are switched to only while it holds a sign-in (`ownSignInStoreEnv`): the last answer decides
@@ -417,8 +419,8 @@ async function runStoreProbe(params: {
         await (deps.recordProbedHome ?? recordMachineSignIn)({
           provider,
           nodeId,
-          now,
-          change: { kind: "probed", gone: true },
+          now: recordedAt,
+          change: { kind: "probed", begunAt: now, gone: true },
         });
       }
       return entry;
@@ -840,8 +842,11 @@ export async function ownSignInStoreEnv(
   }
 }
 
-/** What `probeSignInHome` saw: signed in there, with the email the status showed. */
-export type SignInHomeProbe = { signedIn: boolean; email: string | null };
+/**
+ * What `probeSignInHome` saw: signed in there, with the email the status showed, and when that read began (epoch ms):
+ * an answer from the cache is up to a minute old.
+ */
+export type SignInHomeProbe = { signedIn: boolean; email: string | null; readAt: number };
 
 /**
  * `harness_setup`'s `login --status` probe of one sign-in home on a paired computer, with that home's environment (the
@@ -875,7 +880,9 @@ export async function probeSignInHome(
             now,
             deps: { ...deps, ...(registry ? { nodeRegistry: registry } : {}) },
           });
-    return probe.probeStatus === "ok" ? { signedIn: probe.signedIn, email: probe.email } : undefined;
+    return probe.probeStatus === "ok"
+      ? { signedIn: probe.signedIn, email: probe.email, readAt: probe.checkedAt }
+      : undefined;
   } catch {
     return undefined;
   }

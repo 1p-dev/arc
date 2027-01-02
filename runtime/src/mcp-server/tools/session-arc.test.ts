@@ -12,7 +12,16 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { holdHarnessTurnOrigin, resetHarnessTurnOriginsForTests } from "../../acp/control-plane/harness-turn-origin.js";
 import type { DeliverSessionInputParams } from "../../agents/session-input/types.js";
+import { loadConfig } from "../../config/config.js";
+import { resolveStorePath } from "../../config/sessions/paths.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
+import {
+  clearSessionStoreCacheForTest,
+  deleteSessionStoreEntries,
+  upsertSessionStoreEntry,
+} from "../../config/sessions/store.js";
 import { setJournalDbPathForTests } from "../../journal/database.js";
 import { JOURNAL_LIMITS } from "../../journal/fields.js";
 import { setLockServiceDepsForTests } from "../../locks/service-state.js";
@@ -73,19 +82,29 @@ const session: HarnessSessionPrincipal = {
 
 let scratch = "";
 let delivered: DeliverSessionInputParams[] = [];
+let releaseOwnerTurn: (() => void) | undefined;
 
 beforeAll(() => {
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-session-arc-"));
   setJournalDbPathForTests(path.join(scratch, "journal.db"));
+  setSessionsDbPathForTests(path.join(scratch, "sessions.db"));
 });
 
 afterAll(() => {
+  closeSessionsDb();
+  setSessionsDbPathForTests(null);
   setJournalDbPathForTests(null);
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
 beforeEach(() => {
   arc.standing.ok = true;
+  resetHarnessTurnOriginsForTests();
+  releaseOwnerTurn = holdHarnessTurnOrigin({
+    sessionKey: HARNESS,
+    runId: "run-session-arc-owner",
+    origin: { origin: "operator", passedOn: false },
+  });
   setPlayerOneDbPathForTests(path.join(scratch, `1p-${Date.now()}-${Math.random()}.db`));
   delivered = [];
   setLockServiceDepsForTests({
@@ -97,6 +116,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  releaseOwnerTurn?.();
+  releaseOwnerTurn = undefined;
+  resetHarnessTurnOriginsForTests();
   stopLockService();
   setLockServiceDepsForTests(null);
   setPlayerOneDbPathForTests(null);
@@ -266,5 +288,160 @@ describe("a harness session's lock on the MCP", () => {
       false,
     );
     expect(journal.safeParse({ action: "write", status: "maybe" }).success).toBe(false);
+  });
+
+  it("allows journal and lock on an owner coding turn and refuses both on outside or unstamped turns", async () => {
+    // Owner active coding turn keeps journal and lock working.
+    const ownerWrite = await call(SESSION_JOURNAL_TOOL, {
+      action: "write",
+      kind: "event",
+      scale: "task",
+      urgency: "routine",
+      status: "active",
+      note: "Owner coding progress",
+    });
+    expect(ownerWrite.isError, JSON.stringify(ownerWrite)).toBeFalsy();
+    const ownerRead = await call(SESSION_JOURNAL_TOOL, { action: "read", scope: "all", project: "all" });
+    expect(ownerRead.isError, JSON.stringify(ownerRead)).toBeFalsy();
+    const ownerClaim = await call(SESSION_LOCK_TOOL, {
+      action: "claim",
+      resource: "owner-runner",
+      reason: "owner check",
+      ttl_minutes: 10,
+    });
+    expect(ownerClaim.isError, JSON.stringify(ownerClaim)).toBeFalsy();
+    const ownerRelease = await call(SESSION_LOCK_TOOL, { action: "release", resource: "owner-runner" });
+    expect(ownerRelease.isError, JSON.stringify(ownerRelease)).toBeFalsy();
+
+    // Active outside turn refuses both journal and lock.
+    releaseOwnerTurn?.();
+    releaseOwnerTurn = undefined;
+    resetHarnessTurnOriginsForTests();
+    const releaseOutside = holdHarnessTurnOrigin({
+      sessionKey: HARNESS,
+      runId: "run-session-arc-outside",
+      origin: { origin: "remote", passedOn: true },
+    });
+    try {
+      const outsideRead = await call(SESSION_JOURNAL_TOOL, { action: "read", scope: "all", project: "all" });
+      expect(outsideRead.isError).toBe(true);
+      expect(outsideRead.structuredContent).toMatchObject({ code: "unavailable", reason: "outside_turn" });
+
+      const outsideWrite = await call(SESSION_JOURNAL_TOOL, {
+        action: "write",
+        kind: "event",
+        scale: "task",
+        urgency: "routine",
+        status: "active",
+        note: "Outside note",
+      });
+      expect(outsideWrite.isError).toBe(true);
+      expect(outsideWrite.structuredContent).toMatchObject({ code: "unavailable", reason: "outside_turn" });
+
+      const outsideClaim = await call(SESSION_LOCK_TOOL, {
+        action: "claim",
+        resource: "outside-runner",
+        reason: "outside",
+        ttl_minutes: 10,
+      });
+      expect(outsideClaim.isError).toBe(true);
+      expect(outsideClaim.structuredContent).toMatchObject({ code: "unavailable", reason: "outside_turn" });
+
+      const outsideStatus = await call(SESSION_LOCK_TOOL, { action: "status", resource: "outside-runner" });
+      expect(outsideStatus.isError).toBe(true);
+      expect(outsideStatus.structuredContent).toMatchObject({ code: "unavailable", reason: "outside_turn" });
+    } finally {
+      releaseOutside();
+    }
+
+    // Between turns after an unstamped/outside turn settles, both journal and lock stay refused.
+    const betweenJournal = await call(SESSION_JOURNAL_TOOL, { action: "read", scope: "all" });
+    expect(betweenJournal.isError).toBe(true);
+    expect(betweenJournal.structuredContent).toMatchObject({ code: "unavailable", reason: "outside_turn" });
+    const betweenLock = await call(SESSION_LOCK_TOOL, { action: "status", resource: "outside-runner" });
+    expect(betweenLock.isError).toBe(true);
+    expect(betweenLock.structuredContent).toMatchObject({ code: "unavailable", reason: "outside_turn" });
+  });
+
+  it("allows journal and lock during a turn, between turns, and after restart for coding agents started by an owner agent or owner scheduled job", async () => {
+    const storePath = resolveStorePath(loadConfig().session?.store, { agentId: "claude" });
+    const verifyJournalAndLock = async (label: string) => {
+      const write = await call(SESSION_JOURNAL_TOOL, {
+        action: "write",
+        kind: "event",
+        scale: "task",
+        urgency: "routine",
+        status: "active",
+        note: `Progress ${label}`,
+      });
+      expect(write.isError, `${label} journal write: ${JSON.stringify(write)}`).toBeFalsy();
+      const read = await call(SESSION_JOURNAL_TOOL, { action: "read", scope: "all", project: "all" });
+      expect(read.isError, `${label} journal read: ${JSON.stringify(read)}`).toBeFalsy();
+      const resource = `runner-${label}`;
+      const claim = await call(SESSION_LOCK_TOOL, { action: "claim", resource, reason: label, ttl_minutes: 10 });
+      expect(claim.isError, `${label} lock claim: ${JSON.stringify(claim)}`).toBeFalsy();
+      const release = await call(SESSION_LOCK_TOOL, { action: "release", resource });
+      expect(release.isError, `${label} lock release: ${JSON.stringify(release)}`).toBeFalsy();
+    };
+
+    const scheduledMakers = { "owner-job-1": { makerSessionKey: "agent:main:main" } };
+    const cases = [
+      {
+        label: "owner-agent",
+        row: { sessionId: "s-harness", updatedAt: Date.now(), messageOrigin: "operator" as const, spawnedBy: MANAGER },
+        turnOrigin: { origin: "operator" as const, passedOn: true },
+      },
+      {
+        label: "owner-scheduled-job",
+        row: {
+          sessionId: "s-harness",
+          updatedAt: Date.now(),
+          messageOrigin: "operator" as const,
+          spawnedBy: "agent:main:cron:owner-job-1",
+          scheduledJobs: ["owner-job-1"],
+          scheduledJobMakers: scheduledMakers,
+        },
+        turnOrigin: {
+          origin: "operator" as const,
+          passedOn: true,
+          scheduledJobs: ["owner-job-1"],
+          scheduledJobMakers: scheduledMakers,
+        },
+      },
+    ];
+
+    releaseOwnerTurn?.();
+    releaseOwnerTurn = undefined;
+    try {
+      for (const entry of cases) {
+        resetHarnessTurnOriginsForTests();
+        clearSessionStoreCacheForTest();
+        await upsertSessionStoreEntry({ storePath, sessionKey: HARNESS, entry: entry.row });
+
+        // During the turn.
+        const releaseTurn = holdHarnessTurnOrigin({
+          sessionKey: HARNESS,
+          runId: `run-${entry.label}`,
+          origin: entry.turnOrigin,
+        });
+        try {
+          await verifyJournalAndLock(`${entry.label}-active`);
+        } finally {
+          releaseTurn();
+        }
+
+        // Between turns (in-process after the turn settled).
+        await verifyJournalAndLock(`${entry.label}-between`);
+
+        // Between turns after a gateway restart with only the stored row left.
+        resetHarnessTurnOriginsForTests();
+        clearSessionStoreCacheForTest();
+        await verifyJournalAndLock(`${entry.label}-restarted`);
+      }
+    } finally {
+      resetHarnessTurnOriginsForTests();
+      await deleteSessionStoreEntries({ storePath, sessionKeys: [HARNESS] });
+      clearSessionStoreCacheForTest();
+    }
   });
 });

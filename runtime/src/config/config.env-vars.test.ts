@@ -870,4 +870,68 @@ describe("config env vars an older build named", () => {
       expect(snapshotEnv).toEqual(expected);
     });
   });
+
+  describe("PLAYER_ONE_SOFTWARE_ACCESS kept to the host", () => {
+    beforeEach(() => {
+      envLog.warn.mockClear();
+      configEnvTesting.resetReportedRefusals();
+    });
+
+    it("ignores PLAYER_ONE_SOFTWARE_ACCESS from config env while still loading and saving the config", async () => {
+      const cfg = {
+        env: {
+          vars: {
+            PLAYER_ONE_SOFTWARE_ACCESS: "on",
+            player_one_software_access: "on",
+            GOG_ACCOUNT: "me",
+          },
+          PLAYER_ONE_SOFTWARE_ACCESS: "on",
+        },
+      };
+      await withEnvOverride(
+        { PLAYER_ONE_SOFTWARE_ACCESS: undefined, player_one_software_access: undefined },
+        async () => {
+          expect(collectConfigRuntimeEnvVars(cfg as unknown as PlayerOneConfig)).toEqual({ GOG_ACCOUNT: "me" });
+
+          await withTempHomeConfig(cfg, async ({ home }) => {
+            const bootEnv: NodeJS.ProcessEnv = {};
+            const loaded = createConfigIO({ env: bootEnv, homedir: () => home }).loadConfig();
+            expect(loaded.env?.vars?.GOG_ACCOUNT).toBe("me");
+            expect(bootEnv).toEqual({ GOG_ACCOUNT: "me" });
+
+            const snapshotEnv: NodeJS.ProcessEnv = {};
+            const { snapshot } = await createConfigIO({
+              env: snapshotEnv,
+              homedir: () => home,
+            }).readConfigFileSnapshotForWrite();
+            expect(snapshot.valid).toBe(true);
+            expect(snapshotEnv).toEqual({ GOG_ACCOUNT: "me" });
+          });
+        },
+      );
+      const refusals = envLog.warn.mock.calls.filter(([, meta]) => meta?.evt === CONFIG_ENV_VAR_REFUSED_EVENT);
+      expect(refusals.map(([, meta]) => meta?.name)).toContain("PLAYER_ONE_SOFTWARE_ACCESS");
+    });
+
+    it("leaves a host-set PLAYER_ONE_SOFTWARE_ACCESS untouched and readable while ignoring config entries", async () => {
+      const cfg = {
+        env: {
+          vars: {
+            PLAYER_ONE_SOFTWARE_ACCESS: "off",
+            GOG_ACCOUNT: "me",
+          },
+        },
+      };
+      await withTempHomeConfig(cfg, async ({ home }) => {
+        const hostEnv: NodeJS.ProcessEnv = { PLAYER_ONE_SOFTWARE_ACCESS: "on" };
+        const loaded = createConfigIO({ env: hostEnv, homedir: () => home }).loadConfig();
+        expect(loaded.env?.vars?.GOG_ACCOUNT).toBe("me");
+        expect(hostEnv.PLAYER_ONE_SOFTWARE_ACCESS).toBe("on");
+        expect(hostEnv.GOG_ACCOUNT).toBe("me");
+        expect(collectConfigRuntimeEnvVars(cfg as unknown as PlayerOneConfig)).toEqual({ GOG_ACCOUNT: "me" });
+      });
+      const refusals = envLog.warn.mock.calls.filter(([, meta]) => meta?.evt === CONFIG_ENV_VAR_REFUSED_EVENT);
+      expect(refusals.map(([, meta]) => meta?.name)).toContain("PLAYER_ONE_SOFTWARE_ACCESS");
+    });
+  });
 });

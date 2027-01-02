@@ -2938,7 +2938,7 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
     expect(latestDictation.state.phase).toBe("idle");
   });
 
-  it("chunked last wait: tap or Stop button at 1 s extends wait so a 3 s trailing piece still lands unsent, while no tap and no closed still sends at 1.5 s (base time)", async () => {
+  it("chunked last wait: tap, Stop button, or 1.5 s timeout on a first take drops auto-send and waits up to 10 s for a slow trailing piece unsent, while a rearmed take still sends at 1.5 s", async () => {
     vi.useFakeTimers();
 
     const makeChunkedGateway = (id: string) =>
@@ -3105,13 +3105,17 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
       unmount();
     }
 
-    // 3) No tap and no `closed`: sends at exact base time (2160 ms pause + 1500 ms STOP_FLUSH_WAIT_MS = 3660 ms).
+    // 3) First take with Continue listening on, no tap and no `closed` within 1.5 s: drops auto-send, clears sign, turns the Continue listening loop off, and waits up to 10 s for the slow trailing piece unsent.
     {
-      const fake = makeChunkedGateway("dict-no-closed-base");
+      const fake = makeChunkedGateway("dict-slow-first-take");
       let boxText = "";
       let selection = { start: 0, end: 0 };
       const startMs = Date.now();
       let sentAt: number | null = null;
+      let continueListeningLoopActive = true;
+      const onRearmIdleStop = vi.fn(() => {
+        continueListeningLoopActive = false;
+      });
       const { result, unmount } = renderHook(() =>
         useLiveDictation({
           gateway: fake.gateway,
@@ -3128,6 +3132,7 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
           onSubmitText: () => {
             sentAt = Date.now() - startMs;
           },
+          onRearmIdleStop,
         }),
       );
       await act(async () => {
@@ -3137,7 +3142,7 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
       micMockState.rms = 0.08;
       result.current.sampleLevels(bars);
       act(() => {
-        fake.emitDictation({ dictationId: "dict-no-closed-base", kind: "final", text: "Check the deploy logs" });
+        fake.emitDictation({ dictationId: "dict-slow-first-take", kind: "final", text: "Check the deploy logs" });
       });
       micMockState.rms = 0.001;
       result.current.sampleLevels(bars);
@@ -3145,12 +3150,144 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
         await vi.advanceTimersByTimeAsync(3_659);
       });
       expect(sentAt).toBeNull();
+      expect(result.current.state.phase).toBe("stopping");
+      expect(result.current.state.autoSendCountdownActive).toBe(true);
+      expect(continueListeningLoopActive).toBe(true);
+      expect(onRearmIdleStop).not.toHaveBeenCalled();
+
+      // 1.5 s expires before `closed`: sign clears, auto-send is dropped, Continue listening loop is disarmed, and it stays in `stopping` waiting for the slow piece.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1);
         await Promise.resolve();
       });
-      expect(sentAt).toBe(3_660);
+      expect(sentAt).toBeNull();
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+      expect(result.current.state.phase).toBe("stopping");
+      expect(continueListeningLoopActive).toBe(false);
+      expect(onRearmIdleStop).toHaveBeenCalledTimes(1);
+
+      // Trailing piece arrives at 3 s into the last wait -> lands in the box, nothing sent.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_500);
+        fake.emitDictation({ dictationId: "dict-slow-first-take", kind: "final", text: "after the timeout" });
+        fake.emitDictation({ dictationId: "dict-slow-first-take", kind: "closed", reason: "stopped" });
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(boxText).toBe("Check the deploy logs after the timeout");
+      expect(sentAt).toBeNull();
       expect(result.current.state.phase).toBe("idle");
+      unmount();
+    }
+
+    // 4) First take, no `closed` ever comes: after 1.5 s drops auto-send, waits out the full 10 s (2160 + 10000 = 12160 ms), and ends idle with text kept unsent.
+    {
+      const fake = makeChunkedGateway("dict-slow-never-closed");
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const startMs = Date.now();
+      let sentAt: number | null = null;
+      const onRearmIdleStop = vi.fn();
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText: () => {
+            sentAt = Date.now() - startMs;
+          },
+          onRearmIdleStop,
+        }),
+      );
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-slow-never-closed", kind: "final", text: "Check the deploy logs" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      // 1 ms before the 10 s cap ends (2160 ms pause + 10000 ms CHUNKED_STOP_FLUSH_WAIT_MS - 1 = 12159 ms)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_159);
+      });
+      expect(result.current.state.phase).toBe("stopping");
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+      expect(onRearmIdleStop).toHaveBeenCalledTimes(1);
+      expect(sentAt).toBeNull();
+
+      // At exact 10 s cap (12160 ms): ends idle, nothing sent, text stays in box.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+        await Promise.resolve();
+      });
+      expect(result.current.state.phase).toBe("idle");
+      expect(sentAt).toBeNull();
+      expect(boxText).toBe("Check the deploy logs");
+      unmount();
+    }
+
+    // 5) Rearmed take (Arc started it itself), no tap and no `closed`: still sends at exact base time (1.5 s after stop).
+    {
+      const fake = makeChunkedGateway("dict-no-closed-rearmed");
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const startMs = Date.now();
+      let sentAt: number | null = null;
+      const onRearmIdleStop = vi.fn();
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText: () => {
+            sentAt = Date.now() - startMs;
+          },
+          onRearmIdleStop,
+        }),
+      );
+      await act(async () => {
+        await result.current.start({ rearmed: true });
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-no-closed-rearmed", kind: "final", text: "Check the deploy logs" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      // Rearmed Balanced: 120 ms first silence poll + 720 ms (>= 650 ms trigger on 120 ms grid) + 2000 ms Balanced countdown + 1500 ms STOP_FLUSH_WAIT_MS = 4340 ms.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_339);
+      });
+      expect(sentAt).toBeNull();
+      expect(result.current.state.phase).toBe("stopping");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+        await Promise.resolve();
+      });
+      expect(sentAt).toBe(4_340);
+      expect(result.current.state.phase).toBe("idle");
+      expect(onRearmIdleStop).not.toHaveBeenCalled();
       unmount();
     }
   });
@@ -3658,5 +3795,239 @@ describe("useLiveDictation pre-open buffering, pacing & cancel safety with real 
     expect(sentSeqs).toHaveLength(MAX_PRE_OPEN_PCM_FRAMES);
     expect(sentSeqs[0]).toBe(15);
     expect(sentSeqs[sentSeqs.length - 1]).toBe(totalFrames - 1);
+  });
+
+  it("chunked draft edit detaches, sends resetBuffer, and lands new words at end of old draft (including whole/end deletes)", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway({
+      startPayload: {
+        dictationId: "dict-chunk-edit",
+        mode: "chunked",
+        provider: "player-one-voice",
+        providerName: "Player One Voice",
+        model: "whisper-large-v3-turbo",
+        chunkMs: 3_500,
+      },
+    });
+    let text = "";
+    let selection = { start: 0, end: 0 };
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "quick",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text, selection }),
+        setTextAndSelection: (next, sel) => {
+          text = next;
+          selection = sel;
+        },
+        onSubmitText: vi.fn(),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    // 1) Typo fix inside draft ("stroe" -> "store"), markUserEditing fires before DOM update (onKeyDown pattern):
+    // new words must land at the end of the old draft and keep the caret after "store".
+    act(() => {
+      fake.emitDictation({
+        dictationId: "dict-chunk-edit",
+        kind: "interim",
+        text: "I went to the stroe yesterday and bought",
+      });
+    });
+    expect(text).toBe("I went to the stroe yesterday and bought");
+    expect(result.current.state.interimRange).toEqual({ start: 0, end: 40 });
+
+    act(() => {
+      result.current.markUserEditing();
+      text = "I went to the store yesterday and bought";
+      selection = { start: 19, end: 19 };
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+
+    expect(result.current.state.interimRange).toBeNull();
+    expect(result.current.state.autoSendPausedWhileEditing).toBe(true);
+    const resetCalls1 = fake.requests.filter(
+      (r) => r.method === "voice.dictation.audio" && r.params.resetBuffer === true,
+    );
+    expect(resetCalls1).toHaveLength(1);
+    expect(resetCalls1[0].params).toEqual({
+      dictationId: "dict-chunk-edit",
+      audioBase64: "",
+      resetBuffer: true,
+    });
+
+    act(() => {
+      fake.emitDictation({
+        dictationId: "dict-chunk-edit",
+        kind: "interim",
+        text: "three apples.",
+      });
+    });
+    expect(text).toBe("I went to the store yesterday and bought three apples.");
+    expect(selection).toEqual({ start: 19, end: 19 });
+
+    // 2) Edit strictly before active draft must NOT send resetBuffer.
+    act(() => {
+      text = "Note: I went to the store yesterday and bought three apples.";
+      selection = { start: 6, end: 6 };
+      result.current.markUserEditing();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(
+      fake.requests.filter((r) => r.method === "voice.dictation.audio" && r.params.resetBuffer === true),
+    ).toHaveLength(1);
+
+    // 3) Deleting the whole active draft: next words append right where it was.
+    act(() => {
+      text = "Note: I went to the store yesterday and bought";
+      selection = { start: text.length, end: text.length };
+      result.current.markUserEditing();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(
+      fake.requests.filter((r) => r.method === "voice.dictation.audio" && r.params.resetBuffer === true),
+    ).toHaveLength(2);
+    act(() => {
+      fake.emitDictation({
+        dictationId: "dict-chunk-edit",
+        kind: "interim",
+        text: "four pears.",
+      });
+    });
+    expect(text).toBe("Note: I went to the store yesterday and bought four pears.");
+
+    // 4) Deleting across the end of the draft into trailing text: next words land at the edit point, keeping trailing text.
+    await act(async () => {
+      await result.current.cancel();
+    });
+    text = "Start middle tail end";
+    selection = { start: 5, end: 5 };
+    fake.requests.length = 0;
+
+    await act(async () => {
+      await result.current.start();
+    });
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-chunk-edit", kind: "interim", text: "draft" });
+    });
+    expect(text).toBe("Start draft middle tail end");
+    // Delete "ft middle" (across end of "draft" into " middle") -> "Start dra tail end", caret at 9.
+    act(() => {
+      text = "Start dra tail end";
+      selection = { start: 9, end: 9 };
+      result.current.markUserEditing();
+    });
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-chunk-edit", kind: "interim", text: "now" });
+    });
+    expect(text).toBe("Start dra now tail end");
+    expect(
+      fake.requests.filter((r) => r.method === "voice.dictation.audio" && r.params.resetBuffer === true),
+    ).toHaveLength(1);
+
+    // 5) Edit inside draft without markUserEditing before next chunk: onChunk attaches resetBuffer: true.
+    act(() => {
+      text = "Start dra later tail end";
+      selection = { start: 15, end: 15 };
+      const onChunk = micMockState.startCalls[micMockState.startCalls.length - 1].onChunk as (
+        b64: string,
+        mime: string,
+      ) => void;
+      onChunk("AQID", "audio/webm");
+    });
+    const chunkReset = fake.requests.filter(
+      (r) => r.method === "voice.dictation.audio" && r.params.resetBuffer === true && r.params.audioBase64 === "AQID",
+    );
+    expect(chunkReset).toHaveLength(1);
+    expect(result.current.state.interimRange).toBeNull();
+  });
+
+  it("does not push Auto send back when a repeated interim or final carries the same text", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway({
+      startPayload: {
+        dictationId: "dict-repeat-autosend",
+        mode: "chunked",
+        provider: "player-one-voice",
+        providerName: "Player One Voice",
+        model: "whisper-large-v3-turbo",
+        chunkMs: 3_500,
+      },
+    });
+    let text = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "quick",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text, selection }),
+        setTextAndSelection: (next, sel) => {
+          text = next;
+          selection = sel;
+        },
+        onSubmitText,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    // Speak and receive initial draft.
+    micMockState.rms = 0.12;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    act(() => {
+      fake.emitDictation({
+        dictationId: "dict-repeat-autosend",
+        kind: "interim",
+        text: "Check the deploy logs now",
+      });
+    });
+    expect(text).toBe("Check the deploy logs now");
+
+    // Go silent for 900 ms (quick threshold is 1100 ms), then receive identical interim & final text.
+    micMockState.rms = 0;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900);
+    });
+    act(() => {
+      fake.emitDictation({
+        dictationId: "dict-repeat-autosend",
+        kind: "interim",
+        text: "Check the deploy logs now",
+      });
+      fake.emitDictation({
+        dictationId: "dict-repeat-autosend",
+        kind: "final",
+        text: "Check the deploy logs now",
+      });
+    });
+
+    // Advancing 350 ms (1250 ms silent total, only 350 ms since the repeat) must already trigger Auto send.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(350);
+    });
+    expect(result.current.state.phase).toBe("stopping");
+    expect(fake.requests.some((r) => r.method === "voice.dictation.stop")).toBe(true);
   });
 });

@@ -168,7 +168,7 @@ Reading a raw result:
 Raw parameters, each raw-only but `limit`:
 
 - `limit`: overall result cap, a chat counting as one. A ranked call takes it too, as a cap on the rows shown.
-- `timeout`: milliseconds before a slow source is dropped. Overrides every per-source default (2000; Fold 3500; full-text 5000). Fold and full-text measure it from backend admission.
+- `timeout`: milliseconds before a slow source is dropped. Overrides every per-source default (full-text 8500; skills 5000; Fold 3500; the others 2000). Fold and full-text measure it from backend admission.
 - `types`: narrow the full-text layer to document types, such as `session` or `workspace_file`. The tool schema lists them.
 - `providers` with numbers: each source's result limit. Defaults: `fold` 5 per source, `fts5` 5, `skills` 3 (at most 5), `tools` 2, `flows` 2, `triggers` 2, `agents` 5, `forge_templates` 0. Forge templates are off in raw mode unless you ask for them, for example `providers: { forge_templates: 3 }`.
 - `verbose` and `relaxed`: the Forge matching sweep's full template sections and looser matching.

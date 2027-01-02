@@ -2,7 +2,7 @@ import { APPS_CHANGED_EVENT } from "../apps/events.js";
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import { CONTACTS_MODES_CHANGED_EVENT } from "../notifications/modes-events.js";
 import { WEB_UI_ALERT_EVENT } from "../notifications/web-ui.js";
-import { GATEWAY_EVENT_UPDATE_AVAILABLE } from "./events.js";
+import { UPDATES_STATUS_CHANGED_EVENT } from "../updates/events.js";
 import { coreGatewayHandlers } from "./server-methods.js";
 
 const BASE_METHODS = [
@@ -380,6 +380,7 @@ export const GATEWAY_EVENTS = [
   "voicewake.changed",
   "exec.approval.requested",
   "exec.approval.resolved",
+  "permission.request.changed",
   "routing.event",
   "engram.coordinator.updated",
   // The instance header changed: same payload as the `instance.overview` reply,
@@ -388,7 +389,9 @@ export const GATEWAY_EVENTS = [
   // it has called the method on its current connection.
   "instance.overview.changed",
   "ui.prefs.updated",
-  GATEWAY_EVENT_UPDATE_AVAILABLE,
+  // Signed updates.1p.dev/latest.json status changed: same snapshot as `updates.status`,
+  // broadcast to READ-scoped operator connections (never to node-role companions).
+  UPDATES_STATUS_CHANGED_EVENT,
   // Web UI notification channel alert (`notifications/web-ui.ts`, N-03): metadata
   // only, pushed to connected web UI browsers with operator write scope.
   WEB_UI_ALERT_EVENT,

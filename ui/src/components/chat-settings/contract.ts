@@ -24,7 +24,12 @@ export type ChatSettingsPageProps = {
  * runtime says (`lib/harness-chat.ts`), for the pages a harness has no use for. `choosesPool` is set for a chat on a
  * harness that keeps the choice of its account pool all the same (`components/pools/harness-chat-pool.ts`).
  */
-export type ChatSettingsChat = ChatSettingsPageProps & { harnessChat?: boolean; choosesPool?: boolean };
+export type ChatSettingsChat = ChatSettingsPageProps & {
+  harnessChat?: boolean;
+  choosesPool?: boolean;
+  /** False on a runtime that does not advertise chat letters and colours (`chat.avatar.initials`). */
+  chatInitialsSupported?: boolean;
+};
 
 /** One page of the modal: what the pane shows when its tab, or its item in the side menu, is chosen. */
 export type ChatSettingsPage = {

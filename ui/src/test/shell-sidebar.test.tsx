@@ -96,12 +96,21 @@ vi.mock("@/pages/admin/hub/tile-hints", () => ({
 vi.mock("@/components/sidebar/recent-chats/SidebarRecentChats", async () => {
   const { useEffect } = await import("react");
   return {
-    SidebarRecentChats: ({ topContent, onSearchOpenChange }: { topContent?: ReactNode; onSearchOpenChange?: (open: boolean) => void }) => {
+    SidebarRecentChats: ({
+      topContent,
+      topRowEnd,
+      onSearchOpenChange,
+    }: {
+      topContent?: ReactNode;
+      topRowEnd?: ReactNode;
+      onSearchOpenChange?: (open: boolean) => void;
+    }) => {
       useEffect(() => {
         chatList.mounts += 1;
       }, []);
       return (
         <div data-testid="chat-list" data-sidebar-chat-list>
+          {topRowEnd ? <div data-sidebar-search-row="">{topRowEnd}</div> : null}
           {topContent}
           {onSearchOpenChange ? (
             <>
@@ -222,30 +231,25 @@ afterEach(() => {
 
 const rail = () => document.querySelector<HTMLElement>("[data-app-rail]")!;
 const entries = () => [...rail().querySelectorAll("[data-app-rail-entry]")].map((place) => place.querySelector("a, button")!.getAttribute("aria-label"));
-const personCard = () => within(rail()).getByRole("button", { name: "Ada, account and Admin" });
+const personCard = () => within(rail()).getByRole("button", { name: "Ada, account" });
 
 describe("the title row", () => {
-  it("is the project selector, with New chat as a pencil at its right, no wordmark and no search", () => {
+  it("on desktop with the ribbon omits the project selector above the chat list and puts New chat in the search row", () => {
     render(<Harness />);
-    const trigger = screen.getByLabelText("Choose project. Current project: Client Launch");
-    const row = trigger.closest("[data-sidebar-title-row]")!;
-    expect(row).not.toBeNull();
-    expect(row.className).toContain("h-12");
-    expect(row.className).toContain("px-2");
-    // Keeps ClearType on Windows for the whole list while it floats (measured 2026-12-24).
-    expect(row).toHaveClass("bg-sidebar");
-    expect(row.lastElementChild).toBe(screen.getByRole("link", { name: "New chat" }));
-    expect(within(row as HTMLElement).getByLabelText("Open Client Launch dashboard")).toBeInTheDocument();
-    // The icon stays where it was, outside the row (ruling 19).
+    expect(aside().querySelector("[data-sidebar-title-row]")).toBeNull();
+    expect(screen.queryByLabelText(/^Choose project/)).toBeNull();
+    expect(screen.queryByText("Acme")).toBeNull();
+    const searchRow = aside().querySelector<HTMLElement>("[data-sidebar-search-row]")!;
+    expect(searchRow).not.toBeNull();
+    expect(within(searchRow).getByRole("link", { name: "New chat" })).toBeInTheDocument();
     const holder = document.querySelector<HTMLElement>("[data-sidebar-toggle-holder]")!;
     expect(holder.className).toBe(TOGGLE_HOLDER);
-    expect(row.contains(holder)).toBe(false);
-    // The wordmark gave way to the selector, and search is on the rail and in the status corner.
-    expect(screen.queryByText("Acme")).toBeNull();
+    expect(searchRow.contains(holder)).toBe(false);
     expect(within(aside()).queryByRole("button", { name: "Search" })).toBeNull();
   });
 
-  it("keeps the site's name as text where Projects is off (ruling 20)", () => {
+  it("keeps the site's name as text in Compact Sidebar where Projects is off (ruling 20)", () => {
+    showSidebarLayout("compact");
     scope.value = { ...scope.concrete(), enabled: false };
     render(<Harness />);
     const row = screen.getByText("Acme").closest("[data-sidebar-title-row]")!;
@@ -254,7 +258,8 @@ describe("the title row", () => {
     expect(screen.queryByLabelText(/^Choose project/)).toBeNull();
   });
 
-  it("keeps its height while projects load, so the column does not jump", () => {
+  it("keeps its height in Compact Sidebar while projects load, so the column does not jump", () => {
+    showSidebarLayout("compact");
     scope.value = { ...scope.concrete(), ready: false };
     render(<Harness />);
     const row = aside().querySelector("[data-sidebar-title-row]")!;
@@ -263,33 +268,29 @@ describe("the title row", () => {
     expect(screen.queryByText("Acme")).toBeNull();
   });
 
-  it("in the drawer leaves search to the rail, and New chat to the bottom bar", () => {
+  it("in the drawer puts the logo and project entry on the rail, drops the selector row, and leaves New chat to the bottom bar", () => {
     render(<Harness presentation="drawer" />);
-    const row = document.querySelector<HTMLElement>("[data-sidebar-title-row]")!;
-    expect(row.className).toContain("pl-3.5 pr-14");
-    expect(within(row).queryByRole("button", { name: "Search" })).toBeNull();
+    expect(rail().querySelector('[data-app-rail-logo="mark"]')).not.toBeNull();
+    expect(within(rail()).getByRole("button", { name: "Client Launch" })).toBeInTheDocument();
+    expect(document.querySelector("[data-sidebar-title-row]")).toBeNull();
+    expect(aside().querySelector("[data-sidebar-below-project]")?.className).toContain("pt-12");
     expect(screen.queryByRole("link", { name: /^New chat/ })).toBeNull();
   });
 
-  it("searches the chats from a chat and everything elsewhere, as the corner's search does", async () => {
-    for (const [from, to] of [
-      ["/", "/search?scope=sessions"],
-      ["/chat/main", "/search?scope=sessions"],
-      ["/dashboard", "/search"],
-      ["/manage/memories", "/search"],
-    ]) {
-      render(<Harness path={from} presentation="drawer" railEntries={[{ kind: "builtin", ref: "search" }]} />);
-      fireEvent.click(await within(rail()).findByRole("link", { name: "Search" }));
-      expect(state()!.split("|")[0], from).toBe(to);
-      cleanup();
-    }
+  it("never draws retired Search on the ribbon even when a saved order names it", async () => {
+    render(<Harness path="/" presentation="drawer" railEntries={[{ kind: "builtin", ref: "search" }]} />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(within(rail()).queryByRole("link", { name: "Search" })).toBeNull();
   });
 });
 
 describe("the rail and the list", () => {
-  it("has the pages, the projects and the person on the rail, and only the project's row and the chats in the list", () => {
+  it("has the logo, fixed project entry, pages, Settings and person on the rail, and only the chats in the list", () => {
     render(<Harness />);
-    expect(entries()).toEqual(["Chats", "Inbox", "Dashboard", "Manage", "All", "Client Launch"]);
+    expect(rail().querySelector('[data-app-rail-logo="mark"]')).not.toBeNull();
+    expect(entries()).toEqual(["Client Launch", "Chats", "Inbox", "Dashboard", "Settings"]);
     expect(personCard()).toBeInTheDocument();
     expect(rail().compareDocumentPosition(aside())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(aside().contains(screen.getByTestId("chat-list"))).toBe(true);
@@ -307,11 +308,18 @@ describe("the rail and the list", () => {
     expect(entry.querySelector("[data-app-rail-count]")).toHaveTextContent(/^1$/);
   });
 
-  it("marks the page the person is on, a page under Dashboard included, and shows no list there", () => {
-    for (const [path, current] of [["/", "Chats"], ["/inbox", "Inbox"], ["/dashboard", "Dashboard"], ["/jobs", "Dashboard"], ["/cron/abc", "Dashboard"], ["/manage/memories", "Manage"]]) {
+  it("marks the page the person is on, lights the project on Manage and Settings subpages, and shows no list there", () => {
+    for (const [path, current] of [["/", "Chats"], ["/inbox", "Inbox"], ["/dashboard", "Dashboard"]]) {
       render(<Harness path={path} />);
       expect(rail().querySelector('[aria-current="page"]'), path).toHaveAttribute("aria-label", current);
       expect(aside(), path).toHaveAttribute("data-sidebar-state", path === "/" ? "pinned" : "hidden");
+      cleanup();
+    }
+    for (const path of ["/jobs", "/cron/abc", "/manage/memories"]) {
+      render(<Harness path={path} />);
+      expect(rail().querySelector('[aria-current="page"]'), path).toBeNull();
+      expect(rail().querySelector("[data-app-rail-chosen]"), path).toHaveAttribute("aria-label", "Client Launch");
+      expect(aside(), path).toHaveAttribute("data-sidebar-state", "hidden");
       cleanup();
     }
   });
@@ -457,12 +465,12 @@ describe("the one icon and the aside", () => {
     expect(state()).toContain("|pinned|rest");
   });
 
-  it("has no list on a job's own page, where the icon is dimmed, and never writes that as the choice (B9)", () => {
+  it("has no list on a job's own page, where the icon is not shown, and never writes that as the choice (B9)", () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "open a job" }));
     expect(state()).toContain("/jobs/job-7|hidden|rest");
     expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
-    expect(screen.getByRole("button", { name: "Show sidebar" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Show sidebar" })).toBeNull();
     expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
     fireEvent.click(screen.getByRole("button", { name: "leave the job" }));
     expect(state()).toContain("/dashboard|pinned|rest");
@@ -500,13 +508,17 @@ describe("the one icon and the aside", () => {
     expect(icon.parentElement!.className).toBe(TOGGLE_HOLDER);
   });
 
-  it("leaves its icon where it is in a wider window, where the rail stays under it", () => {
+  it("centres its icon on the tabs' header band in a wider window while the list isn't floating, and returns to the 52px row while it floats", () => {
     const width = window.innerWidth;
     window.innerWidth = 1600;
     try {
       render(<Harness />);
       fireEvent.click(screen.getByRole("button", { name: "wide preview" }));
       fireEvent.click(screen.getByRole("button", { name: "preview on" }));
+      expect(document.querySelector("[data-sidebar-toggle-holder]")!.className).toBe(
+        `${TOGGLE_HOLDER} md:translate-y-[var(--shell-bell-top)]`,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "start peek" }));
       expect(document.querySelector("[data-sidebar-toggle-holder]")!.className).toBe(TOGGLE_HOLDER);
     } finally {
       window.innerWidth = width;
@@ -648,7 +660,11 @@ describe("the menu's rows (NavMenu)", () => {
   });
 });
 
-describe("the project row", () => {
+describe("the project row (Compact Sidebar)", () => {
+  beforeEach(() => {
+    showSidebarLayout("compact");
+  });
+
   it("is the avatar as the Dashboard button, the name with its line, and the picker below the row", async () => {
     render(<Harness />);
     const dashboard = screen.getByLabelText("Open Client Launch dashboard");
@@ -745,21 +761,21 @@ describe("the project row", () => {
 });
 
 describe("the rail's foot", () => {
-  it("opens the account panel from the person's entry, beside the rail: who, Admin's tiles and rows, Theme, Help, Log out", async () => {
+  it("opens the person's own panel in the sidebar's place from the person's entry: who, personal Admin rows, Theme, Help, Log out", async () => {
     render(<Harness />);
     fireEvent.click(personCard());
     const panel = await screen.findByRole("dialog", { name: "Your account" });
-    expect(panel).toHaveAttribute("data-presentation", "desktop");
+    expect(panel).toHaveAttribute("data-sidebar-panel", "account");
     const head = panel.querySelector("[data-account-panel-head]")!;
     expect(head).toHaveTextContent("Ada Example");
     expect(head).toHaveTextContent("Head of AI");
-    expect(panel.querySelectorAll("[data-account-panel-tile]")).toHaveLength(6);
+    expect(panel.querySelectorAll("[data-sidebar-panel-row]")).toHaveLength(5);
     expect(within(panel).getByRole("button", { name: "Help" })).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Log out" })).toBeInTheDocument();
 
     // A page picked there opens, the panel closes, and focus is back on the entry.
-    fireEvent.click(within(panel).getByRole("link", { name: "Routing & Models" }));
-    await waitFor(() => expect(state()).toContain("/admin/routing|"));
+    fireEvent.click(within(panel).getByRole("link", { name: "Resources" }));
+    await waitFor(() => expect(state()).toContain("/admin/resources|"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(personCard()));
   });
@@ -772,11 +788,11 @@ describe("the rail's foot", () => {
     await waitFor(() => expect(state()).toContain("/manage/contacts?list=list_main&contact=op-card|"));
   });
 
-  it("offers the Player One dashboard where people sign in with a Player One account, and only there (operator 2026-11-05)", async () => {
+  it("offers Player One account where people sign in with a Player One account, and only there (operator 2026-11-05)", async () => {
     signIn.mode = "platform";
     const { unmount } = render(<Harness />);
     fireEvent.click(personCard());
-    const link = within(await screen.findByRole("dialog")).getByRole("link", { name: /^Dashboard/ });
+    const link = within(await screen.findByRole("dialog")).getByRole("link", { name: /^Player One account/ });
     expect(link).toHaveAttribute("href", "https://dashboard.1p.dev");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
@@ -785,7 +801,7 @@ describe("the rail's foot", () => {
     signIn.mode = "password";
     render(<Harness />);
     fireEvent.click(personCard());
-    expect(within(await screen.findByRole("dialog")).queryByRole("link", { name: /^Dashboard/ })).toBeNull();
+    expect(within(await screen.findByRole("dialog")).queryByRole("link", { name: /^Player One account/ })).toBeNull();
     signIn.mode = null;
   });
 
@@ -809,44 +825,50 @@ describe("the rail's foot", () => {
 
 describe("the drawer", () => {
   const drawer = () => document.querySelector<HTMLElement>("aside[data-mobile-sidebar-drawer]")!;
-  const pages = () => [...document.querySelectorAll("[data-app-rail-pages] a")].map((row) => row.textContent);
   const below = () => document.querySelector("[data-sidebar-below-project]")!;
   const pressEntry = (name: string) => fireEvent.click(rail().querySelector<HTMLElement>(`[aria-label="${name}"]`)!);
 
-  it("is the rail and, beside it, the chats under the project selector", () => {
+  it("is the rail with logo, project entry and Settings, and beside it the chat list with no project selector above it", () => {
     render(<Harness presentation="drawer" />);
     expect(rail()).toHaveAttribute("data-app-rail", "drawer");
     expect(rail().compareDocumentPosition(drawer())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(drawer().contains(screen.getByLabelText("Choose project. Current project: Client Launch"))).toBe(true);
-    expect(below()).toHaveClass("contents");
+    expect(rail().querySelector("[data-app-rail-logo]")).not.toBeNull();
+    expect(rail().querySelector('[data-app-rail-project] [aria-label="Client Launch"]')).not.toBeNull();
+    expect(rail().querySelector('[data-app-rail-settings] [aria-label="Settings"]')).not.toBeNull();
+    expect(drawer().querySelector("[data-sidebar-title-row]")).toBeNull();
+    expect(below()).toHaveClass("pt-12");
     expect(screen.queryByRole("button", { name: /sidebar/i })).toBeNull();
   });
 
-  it("lists the pages under Dashboard or Manage in place of the chats, which stay mounted, and stays open", () => {
+  it("opens Projects in place of the mounted chat list, keeps the drawer open, and opens Dashboard directly", () => {
     const close = vi.fn();
     render(<MemoryRouter><SidebarCollapseProvider><Sidebar presentation="drawer" onNavigate={close} /><Probe /></SidebarCollapseProvider></MemoryRouter>);
     const list = screen.getByTestId("chat-list");
-    pressEntry("Dashboard");
-    expect(pages()).toEqual(["Dashboard", "Flows", "Jobs", "Scheduled", "Active Agents"]);
+    pressEntry("Client Launch");
+    expect(drawer().querySelector("[data-drawer-projects-panel]")).not.toBeNull();
     expect(below()).toHaveClass("hidden");
-    pressEntry("Manage");
-    expect(pages()).toEqual(["Agents", "Teams", "Project", "Memories", "Files", "Contacts", "Apps"]);
+    expect(rail().querySelector('[aria-label="Manage"]')).toBeNull();
     pressEntry("Chats");
-    expect(pages()).toEqual([]);
-    expect(below()).toHaveClass("contents");
+    expect(drawer().querySelector("[data-drawer-projects-panel]")).toBeNull();
+    expect(below()).not.toHaveClass("hidden");
     expect(screen.getByTestId("chat-list")).toBe(list);
     expect(close).not.toHaveBeenCalled();
 
     pressEntry("Dashboard");
-    fireEvent.click(screen.getByRole("link", { name: "Jobs" }));
-    expect(state()).toContain("/jobs|");
+    expect(state()).toContain("/dashboard|");
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it("starts with the pages of the section the person is in", () => {
-    render(<Harness path="/manage/memories" presentation="drawer" />);
-    expect(pages()).toContain("Memories");
-    expect(screen.getByRole("link", { name: "Memories" })).toHaveAttribute("aria-current", "page");
+  it("opens Settings as a full-height phone sheet over the drawer with Manage's and Dashboard's pages", async () => {
+    const close = vi.fn();
+    render(<MemoryRouter initialEntries={["/manage/memories"]}><SidebarCollapseProvider><Sidebar presentation="drawer" onNavigate={close} /><Probe /></SidebarCollapseProvider></MemoryRouter>);
+    pressEntry("Settings");
+    const sheet = await screen.findByRole("dialog", { name: "Settings" });
+    expect(sheet).toHaveAttribute("data-phone-panel-sheet", "settings");
+    expect(within(sheet).getByRole("link", { name: "Memories" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(within(sheet).getByRole("link", { name: "Jobs" }));
+    expect(state()).toContain("/jobs|");
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it("never reads or writes the hidden choice", () => {
@@ -916,15 +938,21 @@ describe("Compact Sidebar (desktop)", () => {
 
     const userRow = aside().querySelector<HTMLElement>("[data-sidebar-user-row]")!;
     const card = within(userRow).getByRole("button", { name: /Ada Example/ });
+    const settingsBtn = within(userRow).getByRole("button", { name: "Settings" });
     expect(card).toBeInTheDocument();
+    expect(settingsBtn).toBeInTheDocument();
     const trashButton = within(userRow).getByRole("button", { name: "Trash, 3 chats" });
+    expect(card.compareDocumentPosition(settingsBtn)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(settingsBtn.compareDocumentPosition(trashButton)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     const trashBadge = trashButton.querySelector("[data-trash-count-badge]");
     expect(trashBadge).toHaveClass(...COUNT_CIRCLE_FILL.split(" "));
     expect(trashBadge).not.toHaveClass("bg-primary", "text-primary-foreground");
 
-    // Account panel opens from the user card with no rail nub.
+    // Account panel covers Compact Sidebar from its left edge with no rail nub.
     fireEvent.click(card);
     const panel = await screen.findByRole("dialog", { name: "Your account" });
+    expect(panel).toHaveAttribute("data-sidebar-panel", "account");
+    expect(panel.style.left).toBe("0px");
     expect(panel.querySelector("[data-popup-arrow]")).toBeNull();
   });
 
@@ -995,12 +1023,15 @@ describe("Compact Sidebar (drawer)", () => {
     fireEvent.click(within(nav).getByRole("button", { name: "Manage" }));
     expect(within(nav).getByRole("link", { name: "Agents" })).toBeInTheDocument();
 
-    // Foot holds the person's card and a 44px Trash target; account panel opens in phone presentation.
+    // Foot holds the person's card, a 44px Settings cog and a 44px Trash target; both panels open as phone sheets.
     const userRow = drawerEl.querySelector<HTMLElement>("[data-sidebar-user-row]")!;
+    const settingsBtn = within(userRow).getByRole("button", { name: "Settings" });
+    expect(settingsBtn.className).toContain("min-h-11");
     const trashBtn = within(userRow).getByRole("button", { name: "Trash, 2 chats" });
     expect(trashBtn.className).toContain("min-h-11");
     fireEvent.click(within(userRow).getByRole("button", { name: /Ada Example/ }));
     const panel = await screen.findByRole("dialog", { name: "Your account" });
+    expect(panel).toHaveAttribute("data-phone-panel-sheet", "account");
     expect(panel).toHaveAttribute("data-presentation", "phone");
     fireEvent.keyDown(panel, { key: "Escape" });
 

@@ -16,6 +16,12 @@ const mocks = vi.hoisted(() => ({
   callGatewayTool: vi.fn(),
 }));
 
+// No Vault is open in this test: it counts as one that has answered and holds nothing.
+vi.mock("./tool-result-mask/secrets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./tool-result-mask/secrets.js")>()),
+  vaultAnswered: () => true,
+}));
+
 vi.mock("./tools/gateway.js", () => ({
   callGatewayTool: mocks.callGatewayTool,
   readGatewayCallOptions: vi.fn(() => ({})),
@@ -23,6 +29,9 @@ vi.mock("./tools/gateway.js", () => ({
 
 import { deliverNodeShellExit, deliverNodeShellOutput, resetNodeShellRunsForTests } from "../infra/node-shell-runs.js";
 import { withSidekickAccessCaps } from "../infra/sidekick-mode.js";
+import { createEndpoint } from "../infra/webhook-endpoints.js";
+import { setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
+import { SESSION_NOTICE_KIND } from "../run-notice/mint.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import {
   registerAgentExecVaultReferenceSecretsHandler,
@@ -38,10 +47,11 @@ import {
   resetDurableWakeLedgerForTests,
   setDurableWakeLedgerPathForTests,
 } from "./durable-wake-ledger.js";
+import { withResultCheck } from "./tool-result-mask/as-written.js";
 
 const SIDEKICK: NodeListNode = {
   nodeId: "sidekick-1",
-  displayName: "Frank's PC",
+  displayName: "Workstation",
   platform: "windows",
   connected: true,
   commands: ["shell.run", "shell.close"],
@@ -82,7 +92,7 @@ function runResult(overrides: Record<string, unknown> = {}) {
       stderr: "",
       truncated: { stdout: false, stderr: false },
       totalBytes: { stdout: 6, stderr: 0 },
-      computer: { name: "Frank's PC", platform: "windows", osVersion: "11" },
+      computer: { name: "Workstation", platform: "windows", osVersion: "11" },
       shell: { name: "pwsh", version: "7.4.2" },
       session: { state: "reused", idleTimeoutMs: 1_800_000, cwd: "C:\\Users\\operator" },
       substitutedRefs: [],
@@ -207,7 +217,7 @@ describe("the result the model reads", () => {
     mocks.callGatewayTool.mockResolvedValue(runResult({ stderr: "a warning\n" }));
     const result = await executeNodeShellCommand(baseParams());
     const text = result.content[0].type === "text" ? result.content[0].text : "";
-    expect(text).toContain("computer: Frank's PC (windows 11)");
+    expect(text).toContain("computer: Workstation (windows 11)");
     expect(text).toContain("shell: pwsh 7.4.2");
     expect(text).toContain("shell session: reused");
     expect(text).toContain("stdout:\nhello");
@@ -245,19 +255,111 @@ describe("the result the model reads", () => {
     expect(aggregated.length).toBe(1_000);
   });
 
+  it("leaves out a stored value its cut would run through, in the result, its details and a refusal", async () => {
+    const value = ["made", "up", "value", "0123456789"].join("-");
+    const params = baseParams({ nodeOutput: { defaultOutputChars: 1_000 }, storedValues: [value] });
+    const stdout = `${"a".repeat(990)}${value}${"b".repeat(500)}`;
+    const output = { stdout, totalBytes: { stdout: stdout.length, stderr: 0 } };
+    mocks.callGatewayTool.mockResolvedValue(runResult(output));
+    const result = await executeNodeShellCommand(params);
+    expect(JSON.stringify(result)).toContain("a".repeat(990));
+    expect(JSON.stringify(result)).not.toContain(value.slice(0, 8));
+    // `process log` has the whole of it, where the check of its result finds the value.
+    expect(getFinishedSession(sessionIdOf(result))?.aggregated).toBe(stdout);
+
+    const error = { code: "SIDEKICK_SHELL_EXITED", message: "the shell ended before the command finished" };
+    mocks.callGatewayTool.mockResolvedValue(runResult({ ...output, ok: false, error }));
+    const refused = await executeNodeShellCommand(params).catch((caught: unknown) => String(caught));
+    expect(refused).toContain("a".repeat(900));
+    expect(refused).not.toContain(value.slice(0, 8));
+  });
+
+  it.each([
+    ["the operator", "operator", true],
+    ["a contact", "contact", false],
+    ["an unknown sender", undefined, false],
+  ] as const)("keeps a link whole in the log for a turn of %s: %s, %s", async (_who, origin, whole) => {
+    const link = `https://app.example.test/cb?client_id=app-1&token=${["Zq7Wx9Pk", "2Lm4Nb6V"].join("")}`;
+    const params = baseParams({ storedValues: [], ...(origin ? { origin } : {}) });
+    mocks.callGatewayTool.mockResolvedValue(runResult({ stdout: `Open ${link}\n` }));
+    const finished = await withResultCheck(true, () => executeNodeShellCommand(params));
+    expect(getFinishedSession(sessionIdOf(finished))?.aggregated.includes(link)).toBe(whole);
+
+    // And for a command that goes on running, whose output comes in pieces.
+    mocks.callGatewayTool.mockResolvedValue({
+      payload: { runId: "r", started: true, session: { state: "new", idleTimeoutMs: 1_800_000, cwd: "C:\\" } },
+    });
+    const started = await withResultCheck(true, () => executeNodeShellCommand({ ...params, startRequested: true }));
+    deliverNodeShellOutput(sessionIdOf(started), "stdout", `Open ${link}\n`);
+    expect(getSession(sessionIdOf(started))?.aggregated.includes(link)).toBe(whole);
+  });
+
   it("returns a mode refusal to the model word for word", async () => {
     mocks.callGatewayTool.mockResolvedValue(
       runResult({
         ok: false,
         error: {
           code: "SIDEKICK_MODE_REFUSED",
-          message: "Sidekick on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
+          message: "Sidekick on Workstation is in Observe only; shell commands need Run commands ticked or Full access",
         },
       }),
     );
     await expect(executeNodeShellCommand(baseParams())).rejects.toThrow(
-      "Sidekick on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
+      "Sidekick on Workstation is in Observe only; shell commands need Run commands ticked or Full access",
     );
+  });
+
+  it("keeps stdout and stderr when the paired shell ends early with output", async () => {
+    mocks.callGatewayTool.mockResolvedValue(
+      runResult({
+        ok: false,
+        stdout: "step 1 ok\n",
+        stderr: "zsh:1: == not found\n",
+        error: {
+          code: "SIDEKICK_SHELL_EXITED",
+          message: "the shell ended before the command finished",
+        },
+      }),
+    );
+    await expect(executeNodeShellCommand(baseParams())).rejects.toThrow(
+      /the shell ended before the command finished[\s\S]*stdout:\nstep 1 ok[\s\S]*stderr:\nzsh:1: == not found/,
+    );
+  });
+
+  it("scrubs substituted Vault values from output returned on an early shell exit", async () => {
+    const secret = "vault-early-exit-value-example-999";
+    registerAgentExecVaultReferenceSecretsHandler(async () => ({
+      values: new Map([["k1", secret]]),
+      sessionIds: ["vs-1"],
+    }));
+    mocks.callGatewayTool.mockResolvedValue(
+      runResult({
+        ok: false,
+        stdout: `leaked ${secret}\n`,
+        stderr: `zsh: ${secret}: not found\n`,
+        error: {
+          code: "SIDEKICK_SHELL_EXITED",
+          message: "the shell ended before the command finished",
+        },
+      }),
+    );
+    let caught: unknown;
+    try {
+      await executeNodeShellCommand(
+        baseParams({
+          node: { ...POSIX_SIDEKICK, caps: ["vault.substitute", "sidekick.mode:full"] },
+          command: "echo vault:{k1}",
+        }),
+      );
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    const msg = (caught as Error).message;
+    expect(msg).toContain("the shell ended before the command finished");
+    expect(msg).not.toContain(secret);
+    expect(msg).toContain("stdout:");
+    expect(msg).toContain("stderr:");
   });
 
   it("fails loudly when the computer returns something that is not a result", async () => {
@@ -279,7 +381,7 @@ describe("the access mode the computer declares", () => {
         }),
       ),
     ).rejects.toThrow(
-      "Sidekick on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
+      "Sidekick on Workstation is in Observe only; shell commands need Run commands ticked or Full access",
     );
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
   });
@@ -294,7 +396,7 @@ describe("the access mode the computer declares", () => {
         }),
       ),
     ).rejects.toThrow(
-      "Sidekick on Frank's PC is in Change things; shell commands need Run commands ticked or Full access",
+      "Sidekick on Workstation is in Change things; shell commands need Run commands ticked or Full access",
     );
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
   });
@@ -315,7 +417,7 @@ describe("the access mode the computer declares", () => {
   it("keeps the desktop words on macOS", async () => {
     await expect(
       executeNodeShellCommand(baseParams({ node: { ...SIDEKICK, platform: "macos", caps: ["sidekick.mode:off"] } })),
-    ).rejects.toThrow("Sidekick on Frank's PC is in Off; shell commands need Run commands ticked or Full access");
+    ).rejects.toThrow("Sidekick on Workstation is in Off; shell commands need Run commands ticked or Full access");
   });
 
   it("runs in Change things once Run commands is ticked", async () => {
@@ -333,7 +435,7 @@ describe("the access mode the computer declares", () => {
     const connected = ["vault.substitute", "sidekick.mode:control", "sidekick.tool:screen", "sidekick.tool:shell"];
     const unticked = withSidekickAccessCaps(connected, "control", ["screen"]);
     await expect(executeNodeShellCommand(baseParams({ node: { ...SIDEKICK, caps: unticked } }))).rejects.toThrow(
-      "Sidekick on Frank's PC is in Change things; shell commands need Run commands ticked or Full access",
+      "Sidekick on Workstation is in Change things; shell commands need Run commands ticked or Full access",
     );
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
 
@@ -477,12 +579,12 @@ describe("vault references", () => {
       { ...SIDEKICK, platform: "linux", caps: ["vault.substitute", "sidekick.shell:PowerShell 7"] },
     ]) {
       await expect(executeNodeShellCommand(baseParams({ node, command: "echo vault:{k1}" }))).rejects.toThrow(
-        /exec denied: Vault references are not supported on Frank's PC \(Windows\).*player-one-vault.*macOS or Linux/,
+        /exec denied: Vault references are not supported on Workstation \(Windows\).*player-one-vault.*macOS or Linux/,
       );
       await expect(
         executeNodeShellCommand(baseParams({ node, command: "Get-ChildItem", env: { TOKEN: "vault:{k1}" } })),
       ).rejects.toThrow(
-        /exec denied: Vault references are not supported on Frank's PC \(Windows\).*player-one-vault.*macOS or Linux/,
+        /exec denied: Vault references are not supported on Workstation \(Windows\).*player-one-vault.*macOS or Linux/,
       );
     }
     await expect(
@@ -573,7 +675,7 @@ describe("a backgrounded run", () => {
     const result = await executeNodeShellCommand(baseParams({ startRequested: true }));
     const text = result.content[0].type === "text" ? result.content[0].text : "";
     const sessionId = result.details?.status === "running" ? result.details.sessionId : "";
-    expect(text.startsWith(`Started on Frank's PC (pwsh 7.4, session ${sessionId}).`)).toBe(true);
+    expect(text.startsWith(`Started on Workstation (pwsh 7.4, session ${sessionId}).`)).toBe(true);
   });
 
   // A companion built to the letter of FULL-ACCESS.md sends no shell at start.
@@ -585,7 +687,7 @@ describe("a backgrounded run", () => {
     const text = result.content[0].type === "text" ? result.content[0].text : "";
     const sessionId = result.details?.status === "running" ? result.details.sessionId : "";
     expect(lastInvoke().params.shell).toBe("pwsh");
-    expect(text.startsWith(`Started on Frank's PC (shell pending, session ${sessionId}).`)).toBe(true);
+    expect(text.startsWith(`Started on Workstation (shell pending, session ${sessionId}).`)).toBe(true);
     expect(text).not.toContain("(pwsh");
   });
 
@@ -626,7 +728,7 @@ describe("a run that ends before the chat is told", () => {
       stderr: "",
       truncated: { stdout: false, stderr: false },
       totalBytes: { stdout: 6, stderr: 0 },
-      computer: { name: "Frank's PC", platform: "windows", osVersion: "11" },
+      computer: { name: "Workstation", platform: "windows", osVersion: "11" },
       shell: { name: "pwsh", version: "7.4.2" },
       session: { state: "new", idleTimeoutMs: 1_800_000, cwd: "C:\\Users\\operator" },
       substitutedRefs: [],
@@ -676,7 +778,7 @@ describe("a run that ends before the chat is told", () => {
     expect(result.details?.status).toBe("completed");
     expect(result.details?.status === "completed" && result.details.exitCode).toBe(0);
     const text = result.content[0].type === "text" ? result.content[0].text : "";
-    expect(text).toContain("computer: Frank's PC (windows 11)");
+    expect(text).toContain("computer: Workstation (windows 11)");
     expect(text).toContain("stdout:\nhello");
     expect(text).toContain("exit code: 0");
     expect(text).not.toContain("Started on");
@@ -701,7 +803,7 @@ describe("a run that ends before the chat is told", () => {
     );
     expect(result.details?.status).toBe("running");
     const text = result.content[0].type === "text" ? result.content[0].text : "";
-    expect(text.startsWith("Started on Frank's PC")).toBe(true);
+    expect(text.startsWith("Started on Workstation")).toBe(true);
     expect(getSession(sessionIdOf(result))?.completionCallbackRegistered).toBe(true);
     expect(listDurableWakes().map((wake) => wake.payload.processId)).toEqual([sessionIdOf(result)]);
   });
@@ -870,5 +972,344 @@ describe("shown computer name on labeled nodes", () => {
     );
     const startedText = started.content[0].type === "text" ? started.content[0].text : "";
     expect(startedText).toContain("Started on devbox (2)");
+  });
+});
+
+describe("run_notice:{id} env substitution on Sidekick nodes", () => {
+  const prevPublicUrl = process.env.PLAYER_ONE_PUBLIC_URL;
+  let dbDir: string;
+
+  beforeEach(() => {
+    dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-shell-rn-db-"));
+    setOrchestrationDbPathForTests(path.join(dbDir, "orch.sqlite"));
+    process.env.PLAYER_ONE_PUBLIC_URL = "https://arc.example.com";
+  });
+
+  afterEach(() => {
+    setOrchestrationDbPathForTests(null);
+    fs.rmSync(dbDir, { recursive: true, force: true });
+    if (prevPublicUrl === undefined) {
+      delete process.env.PLAYER_ONE_PUBLIC_URL;
+    } else {
+      process.env.PLAYER_ONE_PUBLIC_URL = prevPublicUrl;
+    }
+  });
+
+  it("substitutes an active session-owned run_notice ref in env, forgets it after send, and scrubs URL and slug from output", async () => {
+    const endpoint = createEndpoint({
+      kind: SESSION_NOTICE_KIND,
+      target: { sessionKey: "agent:main:aa:chat-1" },
+      source: "agent",
+      oneShot: true,
+      expiresAt: Date.now() + 60_000,
+    });
+    const fullUrl = `https://arc.example.com/webhooks/${endpoint.name}`;
+    const ref = `run_notice:{${endpoint.id}}`;
+    let capturedSecrets: Record<string, string> | undefined;
+    let liveMapRef: Record<string, string> | undefined;
+    mocks.callGatewayTool.mockImplementation(
+      async (_method: string, _opts: unknown, call: { params: Record<string, unknown> }) => {
+        liveMapRef = call.params.secrets as Record<string, string> | undefined;
+        capturedSecrets = liveMapRef ? { ...liveMapRef } : undefined;
+        return runResult({
+          stdout: `posted to ${fullUrl}\n`,
+          stderr: `slug ${endpoint.name}\n`,
+        });
+      },
+    );
+
+    const result = await executeNodeShellCommand(
+      baseParams({
+        node: POSIX_SIDEKICK,
+        command: "bash post.sh",
+        env: { RUN_NOTICE_URL: ref },
+      }),
+    );
+
+    expect(capturedSecrets).toEqual({ [ref]: fullUrl });
+    // Dropped immediately after the wire send.
+    expect(liveMapRef).toEqual({});
+    const out = result.content[0].type === "text" ? result.content[0].text : "";
+    expect(out).not.toContain(fullUrl);
+    expect(out).not.toContain(endpoint.name);
+    expect(out).toContain(`run_notice: substituted ${ref}; 2 value occurrences scrubbed from the output`);
+    expect(out).not.toContain("vault: substituted");
+  });
+
+  it("merges run_notice env refs alongside Vault refs and scrubs both", async () => {
+    const endpoint = createEndpoint({
+      kind: SESSION_NOTICE_KIND,
+      target: { sessionKey: "agent:main:aa:chat-1" },
+      source: "agent",
+      oneShot: true,
+      expiresAt: Date.now() + 60_000,
+    });
+    const fullUrl = `https://arc.example.com/webhooks/${endpoint.name}`;
+    const ref = `run_notice:{${endpoint.id}}`;
+    const vaultSecret = "sk-vault-merged-secret-987654321"; // secret-scan-ok: synthetic fixture
+    registerAgentExecVaultReferenceSecretsHandler(async () => ({
+      sessionIds: ["vs-1"],
+      values: new Map([["item-1", vaultSecret]]),
+    }));
+    const release = vi.fn(async () => {});
+    registerAgentExecVaultReleaseHandler(release);
+
+    let capturedSecrets: Record<string, string> | undefined;
+    mocks.callGatewayTool.mockImplementation(
+      async (_method: string, _opts: unknown, call: { params: Record<string, unknown> }) => {
+        const map = call.params.secrets as Record<string, string> | undefined;
+        capturedSecrets = map ? { ...map } : undefined;
+        return runResult({ stdout: `url=${fullUrl} key=${vaultSecret}\n` });
+      },
+    );
+
+    const result = await executeNodeShellCommand(
+      baseParams({
+        node: POSIX_SIDEKICK,
+        command: "bash run.sh",
+        env: { RUN_NOTICE_URL: ref, API_KEY: "vault:{item-1}" },
+      }),
+    );
+    expect(capturedSecrets).toEqual({ [ref]: fullUrl, "vault:{item-1}": vaultSecret });
+    expect(release).toHaveBeenCalledTimes(1);
+    const out = result.content[0].type === "text" ? result.content[0].text : "";
+    expect(out).not.toContain(fullUrl);
+    expect(out).not.toContain(vaultSecret);
+    expect(out).toContain("vault: substituted vault:{item-1}");
+    expect(out).toContain(`run_notice: substituted ${ref}`);
+  });
+
+  it("scrubs a run_notice URL straddling streamed chunks in a backgrounded run", async () => {
+    const endpoint = createEndpoint({
+      kind: SESSION_NOTICE_KIND,
+      target: { sessionKey: "agent:main:aa:chat-1" },
+      source: "agent",
+      oneShot: true,
+      expiresAt: Date.now() + 60_000,
+    });
+    const fullUrl = `https://arc.example.com/webhooks/${endpoint.name}`;
+    const ref = `run_notice:{${endpoint.id}}`;
+    let sentRunId = "";
+    mocks.callGatewayTool.mockImplementation(
+      async (_method: string, _opts: unknown, call: { params: Record<string, unknown> }) => {
+        sentRunId = typeof call.params.runId === "string" ? call.params.runId : "";
+        return {
+          payload: {
+            started: true,
+            runId: sentRunId,
+            shell: { name: "bash" },
+            session: { state: "new", idleTimeoutMs: 1_800_000 },
+          },
+        };
+      },
+    );
+
+    const started = await executeNodeShellCommand(
+      baseParams({
+        node: POSIX_SIDEKICK,
+        command: "bash long.sh",
+        env: { RUN_NOTICE_URL: ref },
+        startRequested: true,
+      }),
+    );
+    const startText = started.content[0].type === "text" ? started.content[0].text : "";
+    expect(startText).toContain(`run_notice: substituted ${ref}`);
+    expect(startText).not.toContain(endpoint.name);
+
+    const cut = Math.floor(fullUrl.length / 2);
+    deliverNodeShellOutput(sentRunId, "stdout", `before ${fullUrl.slice(0, cut)}`);
+    deliverNodeShellOutput(sentRunId, "stdout", `${fullUrl.slice(cut)} after\n`);
+    deliverNodeShellExit(sentRunId, {
+      runId: sentRunId,
+      ok: true,
+      exitCode: 0,
+      timedOut: false,
+      stdout: "",
+      stderr: "",
+      truncated: { stdout: false, stderr: false },
+      totalBytes: { stdout: 0, stderr: 0 },
+      computer: { name: "Studio", platform: "darwin" },
+      shell: { name: "bash" },
+      session: { state: "reused" },
+      substitutedRefs: [],
+    });
+
+    const finished = getFinishedSession(sessionIdOf(started));
+    expect(finished?.aggregated).not.toContain(fullUrl);
+    expect(finished?.aggregated).not.toContain(endpoint.name);
+    expect(finished?.aggregated).toContain("before ");
+    expect(finished?.aggregated).toContain(" after");
+  });
+
+  it("refuses another session's notice, command-position refs, Windows/pwsh, and nodes without vault.substitute before invoking", async () => {
+    const other = createEndpoint({
+      kind: SESSION_NOTICE_KIND,
+      target: { sessionKey: "agent:main:aa:other-chat" },
+      source: "agent",
+      oneShot: true,
+      expiresAt: Date.now() + 60_000,
+    });
+    const mine = createEndpoint({
+      kind: SESSION_NOTICE_KIND,
+      target: { sessionKey: "agent:main:aa:chat-1" },
+      source: "agent",
+      oneShot: true,
+      expiresAt: Date.now() + 60_000,
+    });
+
+    await expect(
+      executeNodeShellCommand(
+        baseParams({ node: POSIX_SIDEKICK, command: "echo hi", env: { U: `run_notice:{${other.id}}` } }),
+      ),
+    ).rejects.toThrow(/not an active run_notice/);
+    await expect(
+      executeNodeShellCommand(baseParams({ node: POSIX_SIDEKICK, command: `curl run_notice:{${mine.id}}`, env: {} })),
+    ).rejects.toThrow(/never put/);
+    await expect(
+      executeNodeShellCommand(
+        baseParams({ node: SIDEKICK, command: "echo hi", env: { U: `run_notice:{${mine.id}}` } }),
+      ),
+    ).rejects.toThrow(/Windows/);
+    await expect(
+      executeNodeShellCommand(
+        baseParams({
+          node: POSIX_SIDEKICK,
+          requestedShell: "pwsh",
+          command: "echo hi",
+          env: { U: `run_notice:{${mine.id}}` },
+        }),
+      ),
+    ).rejects.toThrow(/not supported with shell "pwsh"/);
+    await expect(
+      executeNodeShellCommand(
+        baseParams({ node: NO_VAULT_SIDEKICK, command: "echo hi", env: { U: `run_notice:{${mine.id}}` } }),
+      ),
+    ).rejects.toThrow(/does not offer secret substitution/);
+    expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+});
+
+describe("polling a timed-out or lost-computer run", () => {
+  const started = {
+    payload: {
+      runId: "r",
+      started: true,
+      shell: { name: "pwsh", version: "7.4.2" },
+      session: { state: "new", idleTimeoutMs: 1_800_000, cwd: "C:\\work" },
+    },
+  };
+
+  function pollText(result: { content: Array<{ type: string; text?: string }> }): string {
+    return result.content[0]?.type === "text" ? (result.content[0].text ?? "") : "";
+  }
+
+  it("reports a timed-out background run as failed with its timeout reason when polled after exit", async () => {
+    mocks.callGatewayTool.mockResolvedValue(started);
+    const run = await executeNodeShellCommand(baseParams({ startRequested: true, yieldWindowMs: 0 }));
+    const sessionId = sessionIdOf(run);
+    deliverNodeShellExit(sessionId, {
+      runId: sessionId,
+      ok: false,
+      exitCode: null,
+      timedOut: true,
+      stdout: "partial output\n",
+      stderr: "",
+      truncated: { stdout: false, stderr: false },
+      totalBytes: { stdout: 15, stderr: 0 },
+      computer: { name: "Workstation", platform: "windows", osVersion: "11" },
+      shell: { name: "pwsh", version: "7.4.2" },
+      session: { state: "reused", idleTimeoutMs: 1_800_000, cwd: "C:\\work" },
+      substitutedRefs: [],
+      error: {
+        code: "SIDEKICK_RUN_TIMEOUT",
+        message: "the command did not finish in time; the shell session was killed",
+      },
+    });
+
+    const poll = await createProcessTool().execute("poll-after-timeout", { action: "poll", sessionId });
+    const details = poll.details as { status?: string; exitCode?: number; failureKind?: string; reason?: string };
+    expect(details.status).toBe("failed");
+    expect(details.exitCode).toBeUndefined();
+    expect(details.failureKind).toBe("overall-timeout");
+    expect(details.reason).toContain("did not finish in time");
+    expect(pollText(poll)).toContain("without an exit code");
+    expect(pollText(poll)).toContain("the command did not finish in time; the shell session was killed");
+    expect(pollText(poll)).not.toContain("code 0");
+  });
+
+  it("reports a timed-out background run as failed when the timeout arrives during a waiting poll", async () => {
+    mocks.callGatewayTool.mockResolvedValue(started);
+    const run = await executeNodeShellCommand(baseParams({ startRequested: true, yieldWindowMs: 0 }));
+    const sessionId = sessionIdOf(run);
+    setTimeout(() => {
+      deliverNodeShellExit(sessionId, {
+        runId: sessionId,
+        ok: false,
+        exitCode: null,
+        timedOut: true,
+        stdout: "",
+        stderr: "",
+        truncated: { stdout: false, stderr: false },
+        totalBytes: { stdout: 0, stderr: 0 },
+        computer: { name: "Workstation", platform: "windows", osVersion: "11" },
+        shell: { name: "pwsh", version: "7.4.2" },
+        session: { state: "reused", idleTimeoutMs: 1_800_000, cwd: "C:\\work" },
+        substitutedRefs: [],
+        error: {
+          code: "SIDEKICK_RUN_TIMEOUT",
+          message: "timed out after 200s; the shell session was killed",
+        },
+      });
+    }, 10);
+
+    const poll = await createProcessTool().execute("poll-live-timeout", {
+      action: "poll",
+      sessionId,
+      timeout: 2_000,
+    });
+    const details = poll.details as { status?: string; exitCode?: number; failureKind?: string; reason?: string };
+    expect(details.status).toBe("failed");
+    expect(details.exitCode).toBeUndefined();
+    expect(details.failureKind).toBe("overall-timeout");
+    expect(pollText(poll)).toContain("without an exit code");
+    expect(pollText(poll)).toContain("timed out after 200s; the shell session was killed");
+    expect(pollText(poll)).not.toContain("code 0");
+  });
+
+  it("reports a run whose computer sent no readable exit result as failed, never code 0", async () => {
+    mocks.callGatewayTool.mockResolvedValue(started);
+    const run = await executeNodeShellCommand(baseParams({ startRequested: true, yieldWindowMs: 0 }));
+    const sessionId = sessionIdOf(run);
+    deliverNodeShellExit(sessionId, null);
+
+    const poll = await createProcessTool().execute("poll-lost-computer", { action: "poll", sessionId });
+    const details = poll.details as { status?: string; exitCode?: number; failureKind?: string; reason?: string };
+    expect(details.status).toBe("failed");
+    expect(details.exitCode).toBeUndefined();
+    expect(details.failureKind).toBe("runtime-error");
+    expect(pollText(poll)).toContain("without an exit code");
+    expect(pollText(poll)).not.toContain("code 0");
+  });
+
+  it("records the timeout reason on the finished session for a synchronous waiting run too", async () => {
+    mocks.callGatewayTool.mockResolvedValue(
+      runResult({
+        ok: true,
+        exitCode: null,
+        timedOut: true,
+        error: { message: "timed out after 60s on the computer" },
+      }),
+    );
+    const result = await executeNodeShellCommand(baseParams());
+    const sessionId = sessionIdOf(result);
+    expect(result.details?.status).toBe("failed");
+
+    const poll = await createProcessTool().execute("poll-sync-timeout", { action: "poll", sessionId });
+    const details = poll.details as { status?: string; exitCode?: number; failureKind?: string };
+    expect(details.status).toBe("failed");
+    expect(details.exitCode).toBeUndefined();
+    expect(details.failureKind).toBe("overall-timeout");
+    expect(pollText(poll)).toContain("timed out after 60s on the computer");
+    expect(pollText(poll)).not.toContain("code 0");
   });
 });

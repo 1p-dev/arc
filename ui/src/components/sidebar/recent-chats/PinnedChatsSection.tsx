@@ -198,7 +198,7 @@ export function PinnedChatsSection({
                       folderActionFor(s),
                       projectActionFor(s, isRunning),
                     ],
-                    { includePicture: !rowCtx.oneLine },
+                    { includePicture: !rowCtx.oneLine && rowCtx.canChangePicture !== false },
                   );
               const menuItems = chatRowMenuItems({
                 actions,

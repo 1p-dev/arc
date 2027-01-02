@@ -247,6 +247,20 @@ function shouldScanShellFailureText(toolName: unknown): boolean {
 }
 
 /**
+ * A command that ran to its end with exit code 0: `exec` (and `process poll`)
+ * already reports the structured outcome `{ status: "completed", exitCode: 0 }`,
+ * so words inside its output (logs, scripts or source code containing phrases
+ * like "permission denied" or "command not found") must not mark it failed.
+ */
+function isCompletedZeroExitCommand(toolName: unknown, details: Record<string, unknown> | undefined): boolean {
+  if (!details || !shouldScanShellFailureText(toolName)) {
+    return false;
+  }
+  const status = typeof details.status === "string" ? details.status.toLowerCase() : "";
+  return status === "completed" && details.exitCode === 0;
+}
+
+/**
  * A probe that answered with its exit code alone: a shell command that ran to
  * its end (`status: "completed"`), exited non-zero and printed nothing but
  * exec's exit line. `which` for a program that is not installed, `test -f` or
@@ -571,6 +585,9 @@ export function detectToolFailure(input: {
       const summary = summariseError(`exit ${r.exitCode}: ${r.stderr ?? r.stdout ?? "(no output)"}`);
       return { summary, exploratory: isNonLearnableTransientTransport(summary) };
     }
+  }
+  if (isCompletedZeroExitCommand(input?.toolName, envelope)) {
+    return null;
   }
   // Text-shaped results: scan for shell-style failure markers. A refusal whose
   // only copy of its code is the serialised JSON in a text block was already

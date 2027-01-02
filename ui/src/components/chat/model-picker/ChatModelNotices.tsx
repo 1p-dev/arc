@@ -1,4 +1,5 @@
 import { AlertTriangle, Info, X } from "lucide-react";
+import { gonePinWords } from "@/lib/chatModelNotices";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import type { ModelEffortState } from "@/hooks/useModelEffortState";
 import { cn } from "@/lib/utils";
@@ -20,7 +21,7 @@ export function ChatModelNotices({
 }: {
   state: Pick<
     ModelEffortState,
-    "modelRefusal" | "dismissModelRefusal" | "repinNotice" | "dismissRepinNotice" | "temporaryFallback"
+    "modelRefusal" | "dismissModelRefusal" | "repinNotice" | "dismissRepinNotice" | "temporaryFallback" | "servedBilling"
   >;
   compact?: boolean;
   className?: string;
@@ -85,7 +86,13 @@ export function ChatModelNotices({
           )}
         </div>
       )}
-      {temporaryFallback && !compact && (
+      {temporaryFallback && !compact && temporaryFallback.pinGone && (
+        <div data-temporary-fallback-banner className={WARN_LINE} role="status">
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
+          <span>{gonePinWords({ ...temporaryFallback, billing: state.servedBilling }).banner}</span>
+        </div>
+      )}
+      {temporaryFallback && !compact && !temporaryFallback.pinGone && (
         <div data-temporary-fallback-banner className={WARN_LINE} role="status">
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
           <span>

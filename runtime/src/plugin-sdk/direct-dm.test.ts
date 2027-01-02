@@ -158,6 +158,7 @@ describe("plugin-sdk/direct-dm", () => {
       BodyForAgent: "hello world",
       From: "nostr:sender-1",
       To: "nostr:bot-1",
+      OriginatingTo: "nostr:sender-1",
       SenderId: "sender-1",
       MessageSid: "event-123",
       CommandAuthorized: true,

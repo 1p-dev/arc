@@ -27,13 +27,14 @@ import {
   type ResolvedPickerProviderState,
 } from "@/lib/pickerProviderState";
 import { servedBillingNote } from "@/lib/billingPhrase";
+import { gonePinWords } from "@/lib/chatModelNotices";
 import { fastModeCostLine } from "@/lib/fastModeCost";
 import { sameModelServedVia } from "@/lib/provider-display";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
 import { clampEffortToSpec, effortName } from "@/lib/effort";
 import {
+  allAccountsOffInArc,
   availabilityToneClasses,
-  isModelNotUsedInArc,
   localizeInstantsInText,
   nearestModelAvailabilityDeadline,
 } from "@/lib/modelAvailability";
@@ -272,7 +273,7 @@ export function ModelPickerPanel({
             effectiveModel,
             state.fallback?.active,
             state.fallback?.selected,
-            state.temporaryFallback?.active ? state.temporaryFallback.fallbackModel : null,
+            state.temporaryFallback?.active ? state.temporaryFallback.fallbackModel || null : null,
             state.temporaryFallback?.active ? state.temporaryFallback.pinnedModel : null,
           ]
         : undefined,
@@ -760,6 +761,8 @@ export function ModelPickerPanel({
         <b className="font-semibold">{nameOfRef(draft.ref)}</b> answers every message in this chat: {harnessName} keeps
         the model a chat starts on, so start a new chat to use another.
       </>
+    ) : draft.kind === "model" && draftIsCurrent && state.temporaryFallback?.active && state.temporaryFallback.pinGone ? (
+      gonePinWords(state.temporaryFallback).bar
     ) : draft.kind === "model" ? (
       <>
         <b className="font-semibold">{nameOfRef(draft.ref)}</b> answers every message in this chat.
@@ -1011,11 +1014,7 @@ export function ModelPickerPanel({
     );
   } else {
     const allOffInArc =
-      !loading &&
-      !error &&
-      !harnessName &&
-      ((connected.models.length > 0 && connected.models.every((m) => isModelNotUsedInArc(m))) ||
-        (providers.length > 0 && providers.every((p) => p.uses?.arc?.allowed === false)));
+      !loading && !error && !harnessName && allAccountsOffInArc({ models: connected.models, providers });
     modelsBody = allOffInArc ? (
       <div className={cn("space-y-2 px-2 py-3 text-muted-foreground", TEXT_11)} data-empty-all-off-in-arc>
         <p>No models you can pick: every account is off in Arc</p>
@@ -1270,7 +1269,7 @@ export function ModelPickerPanel({
         onPick={(level) => setEffortEdit({ ref: effortRef, level, fast: edit?.fast })}
         onFast={(on) => setEffortEdit({ ref: effortRef, level: edit?.level, fast: on })}
       />
-    ) : drafting || !effectiveModel ? null : (
+    ) : drafting || !effectiveModel || Boolean(state.temporaryFallback?.pinGone) ? null : (
       <EffortControl
         modelName={state.label}
         spec={state.spec}
@@ -1346,7 +1345,7 @@ export function ModelPickerPanel({
       autoUnavailable={autoChose ? undefined : autoUnavailable}
       description={barDescription}
       canUse={canUse}
-      inUse={!canUse && !stagedRunOnRefused && !stagedRunOnPending && !unlistedOnArc && Boolean(effectiveModel || state.autoModel || harnessName)}
+      inUse={!canUse && !stagedRunOnRefused && !stagedRunOnPending && !unlistedOnArc && !(draftIsCurrent && state.temporaryFallback?.pinGone) && Boolean(effectiveModel || state.autoModel || harnessName)}
       onChoose={onBarChoose}
       onUse={() => use(draft)}
     />

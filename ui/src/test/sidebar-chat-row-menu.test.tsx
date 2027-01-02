@@ -311,4 +311,43 @@ describe("the row's look", () => {
     expect(screen.getByTitle("Alpha chat")).toHaveClass("font-medium");
     expect(rowOf("Beta chat")).not.toHaveClass("bg-sidebar-primary");
   });
+
+  it("shows upright dots at the end of line two as a 44px target on touch without changing desktop", () => {
+    const unread = chatSession("agent:main:chat:gamma", "Gamma chat", { unread: true, unreadAgentCount: 3 } as never);
+    render(<ChatRowsHarness rows={[ALPHA, unread]} />);
+
+    const dots = screen.getByRole("button", { name: "Gamma chat chat actions" });
+    // Desktop hover classes stay intact.
+    expect(dots).toHaveClass("opacity-0", "group-hover:opacity-100", "bg-gradient-to-r", "top-px", "bottom-px");
+    // Coarse-pointer (phone) classes make the dots visible, upright, and a 44x44 tap target anchored at the row's bottom right.
+    expect(dots).toHaveClass(
+      "[@media(pointer:coarse)]:opacity-100",
+      "[@media(pointer:coarse)]:bg-none",
+      "[@media(pointer:coarse)]:top-auto",
+      "[@media(pointer:coarse)]:h-11",
+      "[@media(pointer:coarse)]:w-11",
+    );
+    const span = dots.firstElementChild as HTMLElement;
+    expect(dots.children).toHaveLength(1);
+    expect(span.tagName).toBe("SPAN");
+    const icons = [...span.querySelectorAll("svg")];
+    expect(icons).toHaveLength(2);
+    expect(icons[0]).toHaveClass("lucide-ellipsis", "[@media(pointer:coarse)]:hidden");
+    expect(icons[1]).toHaveClass("lucide-ellipsis-vertical", "hidden", "[@media(pointer:coarse)]:block");
+
+    // Line two reserves room only on touch when the row carries an actions button, keeping the unread pill last.
+    const lineTwo = rowOf("Gamma chat").querySelector("[data-sidebar-chat-line-two]")!;
+    expect(lineTwo).toHaveClass("[@media(pointer:coarse)]:group-has-[[data-sidebar-chat-action]]:pr-3.5");
+  });
+
+  it("drops the row dots while selecting and leaves one-line Sidekick rows without the phone target", () => {
+    render(<ChatRowsHarness rows={[ALPHA, BETA]} initialSelected={[ALPHA.key]} />);
+    expect(screen.queryByRole("button", { name: /chat actions$/ })).toBeNull();
+
+    cleanup();
+    render(<ChatRowsHarness rows={[ALPHA]} oneLine />);
+    const dots = screen.getByRole("button", { name: "Alpha chat chat actions" });
+    expect(dots.className).not.toContain("[@media(pointer:coarse)]:h-11");
+    expect(dots.className).not.toContain("[@media(pointer:coarse)]:opacity-100");
+  });
 });

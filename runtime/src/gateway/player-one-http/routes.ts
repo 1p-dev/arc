@@ -45,7 +45,7 @@ import { createBrandingHttpHandler } from "../../branding/http-handler.js";
 import { readBrandingIndex } from "../../branding/materialise.js";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
-import { notifyOpenChat } from "../../channels/operator/registry.js";
+import { isOperatorNoticeCoolingDown, notifyOpenChat } from "../../channels/operator/registry.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { mcpHttpHandler } from "../../mcp-server/http-route.js";
 import { MCP_HTTP_PATH } from "../../mcp-server/path.js";
@@ -137,6 +137,9 @@ export function installPlayerOneHttpRoutes(): void {
     refreshProviderDiscoveryNow: (opts) => refreshProviderDiscoveryNow(opts),
     notifyOperator: async (params) => {
       try {
+        if (params.dedupeKey && isOperatorNoticeCoolingDown(params.dedupeKey, params.message ?? params.prompt)) {
+          return;
+        }
         await notifyOpenChat({
           message: params.message,
           prompt: params.prompt,

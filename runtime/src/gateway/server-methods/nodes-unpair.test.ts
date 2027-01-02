@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { deviceAccessEndedSince, deviceAccessMark } from "../device-access-endings.js";
 import { isNodeRoleMethod } from "../method-scopes.js";
 import type { PlayerOneAuthService } from "../player-one-auth-service.js";
 import { isRoleAuthorizedForMethod } from "../role-policy.js";
@@ -81,11 +82,13 @@ describe("node.unpair.self", () => {
   });
 
   it("removes the calling connection's own device without revoking it and revokes its companion renewal keys", async () => {
+    const before = deviceAccessMark();
     const { context, respond } = await callUnpairSelf({}, sidekickClient());
 
     expect(mocks.removePairedDevice).toHaveBeenCalledWith(DEVICE_ID, undefined, { revoke: false });
     expect(mocks.removePushRegistrationsForDevices).not.toHaveBeenCalled();
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(deviceAccessEndedSince(before, { deviceId: DEVICE_ID })).toBe(true);
     expect(context.logGateway.info).toHaveBeenCalledWith(expect.stringContaining("companionKeys=1"));
     expect(respond).toHaveBeenCalledWith(true, { deviceId: DEVICE_ID, removed: true, revoked: false }, undefined);
   });

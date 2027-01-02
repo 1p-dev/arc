@@ -24,6 +24,14 @@ export type Parsed = { records: ParsedRecord[]; truncated: boolean };
 export type FileEntry = Pick<Stats, "dev" | "ino" | "size" | "mtimeMs" | "ctimeMs"> & {
   readAt: number;
   record: ParsedRecord | null;
+  rawText: string | null;
+  masked: boolean;
+};
+export type FileCache = {
+  files: Map<string, FileEntry>;
+  patterns: readonly string[];
+  secretsHash: string;
+  rawBytes: number;
 };
 export type WorkspaceScan = {
   exhausted: boolean;
@@ -47,16 +55,18 @@ export function makeRoomForRepos(repos: number): void {
 }
 /** The most records the kept lists hold between them (about 1.5 KB each); the oldest lists go first, the newest always stays. */
 export const PARSED_RECORDS_MAX = 30_000;
+/** Cap on total kept raw file texts across checkouts; past this, oldest raw texts are dropped. */
+export const RAW_TEXT_BYTES_MAX = 64 * 1024 * 1024;
 const LOCATION_ENTRIES = 64;
 /** How long a list kept for a checkout whose HEAD cannot be read is answered again. */
 export const UNREADABLE_HEAD_TTL_MS = 30_000;
 /** How long a list parsed while the checkout was changing (a pull under way) is answered again. */
 export const UNSETTLED_TTL_MS = 5_000;
 /** How long the place a checkout was found is tried first. */
-export const LOCATION_TTL_MS = 60_000;
+export const LOCATION_TTL_MS = 5 * 60_000;
 
-const parsedLists = new Map<string, { parsed: Parsed; until: number }>();
-const parsedFiles = new Map<string, Map<string, FileEntry>>();
+const parsedLists = new Map<string, { parsed: Parsed; until: number; stamp?: string }>();
+const parsedFiles = new Map<string, FileCache>();
 const locations = new Map<string, { segments: readonly string[]; until: number }>();
 const workspaceScans = new Map<string, WorkspaceScan & { until: number }>();
 const inFlight = new Map<string, Promise<unknown>>();
@@ -79,13 +89,21 @@ function fresh<V extends { until: number }>(map: Map<string, V>, key: string, no
   return entry;
 }
 
-export function keptParsed(key: string, now: number): Parsed | undefined {
-  return fresh(parsedLists, key, now)?.parsed;
+export const keptParsedEntry = (key: string, now: number) => fresh(parsedLists, key, now);
+
+export function keptParsed(key: string, now: number, stamp?: string): Parsed | undefined {
+  const entry = fresh(parsedLists, key, now);
+  if (!entry || entry.stamp !== stamp) {
+    return undefined;
+  }
+  parsedLists.delete(key);
+  parsedLists.set(key, entry);
+  return entry.parsed;
 }
 
-/** Keeps a parsed list until `until` (`Infinity` for a list keyed by HEAD, which changes when the list can). */
-export function keepParsed(key: string, parsed: Parsed, until: number): void {
-  keep(parsedLists, key, { parsed, until }, parsedEntries);
+/** Keeps one parsed list per checkout key until `until` (`Infinity` when keyed by HEAD). */
+export function keepParsed(key: string, parsed: Parsed, until: number, stamp?: string): void {
+  keep(parsedLists, key, { parsed, until, stamp }, parsedEntries);
   while (parsedLists.size > 1 && recordsKept() > PARSED_RECORDS_MAX) {
     parsedLists.delete(parsedLists.keys().next().value as string);
   }
@@ -99,21 +117,39 @@ function recordsKept(): number {
   return total;
 }
 
-export function keptFiles(key: string): ReadonlyMap<string, FileEntry> | undefined {
-  return parsedFiles.get(key);
+export function keptFiles(key: string): FileCache | undefined {
+  const entry = parsedFiles.get(key);
+  if (entry) {
+    parsedFiles.delete(key);
+    parsedFiles.set(key, entry);
+  }
+  return entry;
 }
 
-export function keepFiles(key: string, files: Map<string, FileEntry>): void {
-  if (files.size === 0) {
+export function keepFiles(key: string, cache: FileCache | null): void {
+  if (!cache || cache.files.size === 0) {
     parsedFiles.delete(key);
     return;
   }
-  keep(parsedFiles, key, files, parsedEntries);
-  let total = [...parsedFiles.values()].reduce((n, entries) => n + entries.size, 0);
+  keep(parsedFiles, key, cache, parsedEntries);
+  let total = [...parsedFiles.values()].reduce((n, c) => n + c.files.size, 0);
   while (parsedFiles.size > 1 && total > PARSED_RECORDS_MAX) {
     const oldest = parsedFiles.keys().next().value as string;
-    total -= parsedFiles.get(oldest)?.size ?? 0;
+    total -= parsedFiles.get(oldest)?.files.size ?? 0;
     parsedFiles.delete(oldest);
+  }
+  let rawTotal = [...parsedFiles.values()].reduce((n, c) => n + c.rawBytes, 0);
+  for (const entry of parsedFiles.values()) {
+    if (rawTotal <= RAW_TEXT_BYTES_MAX) {
+      break;
+    }
+    if (entry.rawBytes > 0) {
+      rawTotal -= entry.rawBytes;
+      entry.rawBytes = 0;
+      for (const file of entry.files.values()) {
+        file.rawText = null;
+      }
+    }
   }
 }
 
@@ -138,10 +174,25 @@ export function keepLocation(key: string, segments: readonly string[] | null, un
   keep(locations, key, { segments, until }, LOCATION_ENTRIES);
 }
 
+export function dropCached(target: string, tree = false, keep?: ReadonlySet<string>): void {
+  const prefix = `${target}/`;
+  for (const map of [parsedLists, parsedFiles]) {
+    for (const key of map.keys()) {
+      if ((key === target || (tree && key.startsWith(prefix))) && !keep?.has(key)) {
+        map.delete(key);
+      }
+    }
+  }
+  if (tree && !keep) {
+    workspaceScans.delete(target);
+  }
+}
+
 /** Runs `work` once for every caller that asks for `key` while it is running; each gets its answer or its failure. */
-export function singleFlight<T>(key: string, work: () => Promise<T>): Promise<T> {
+export function singleFlight<T>(key: string, work: () => Promise<T>, onWait?: () => void): Promise<T> {
   const running = inFlight.get(key) as Promise<T> | undefined;
   if (running) {
+    onWait?.();
     return running;
   }
   const started = work().finally(() => {
@@ -159,6 +210,7 @@ export const __testing = {
     workspaceScans.clear();
   },
   parsedSize: () => parsedLists.size,
+  filesSize: () => parsedFiles.size,
   parsedRecords: recordsKept,
   inFlightSize: () => inFlight.size,
 };

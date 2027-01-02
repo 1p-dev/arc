@@ -4,18 +4,9 @@ import { redactTeamChatMessage } from "./team-chat/runtime-thread.js";
 import { createSessionsHistoryTool } from "./tools/sessions-history-tool.js";
 
 /**
- * The two surfaces the 0.3.198 shakedown compared, over the controls it planted.
- *
- * Transport is a teammate delivery (`redactTeamChatMessage`); storage is the
- * read path (`sessions_history`). Both call the one shared dictionary in
- * `logging/redact.ts`, and this suite drives the REAL tools rather than that
- * function, because the finding was about the two surfaces disagreeing and the
- * only honest way to read that is to run both.
- *
- * The tenant's own composition is the third assertion: a message is redacted on
- * delivery and then read back out of the transcript, so the read path sees the
- * DELIVERED bytes, not the original. That is where `password=shakedown0006password`
- * became `password=shaked…word` in flight and `password=***` at rest.
+ * Two ways a text reaches another agent: a teammate delivery (`redactTeamChatMessage`) and a history read
+ * (`sessions_history`). Both hand it over as it was written. A sandboxed reader can carry a
+ * key outside, so its history read still hides one. Driven through the real tool.
  */
 
 // secret-scan-ok: redaction fixtures, none of these are real credentials.
@@ -48,9 +39,10 @@ const CONTROLS: { name: string; text: string; secret: string }[] = [
 ];
 
 /** What `sessions_history` hands the reading agent for one stored message. */
-async function readBack(stored: string): Promise<string> {
+async function readBack(stored: string, sandboxed = false): Promise<string> {
   const tool = createSessionsHistoryTool({
-    agentSessionKey: "agent:ops:subagent:redaction-surfaces",
+    agentSessionKey: "agent:ops:main",
+    sandboxed,
     config: {} as PlayerOneConfig,
     callGateway: vi.fn(async () => ({
       found: true,
@@ -74,34 +66,21 @@ async function readBack(stored: string): Promise<string> {
   return typeof content === "string" ? content : JSON.stringify(content);
 }
 
-describe("team-chat delivery and sessions_history redact the same shapes", () => {
-  it.each(CONTROLS)("$name is redacted on both surfaces", async ({ text, secret }) => {
-    const delivered = redactTeamChatMessage(text);
-    expect(delivered.redacted).toBe(true);
-    expect(delivered.text).not.toContain(secret);
-
-    const stored = await readBack(text);
-    expect(stored).not.toContain(secret);
-  });
-
-  it.each(CONTROLS)("$name reads back byte-identical to what was delivered", async ({ text }) => {
-    // The notice is delivery's own addition and is not part of the message.
-    const delivered = redactTeamChatMessage(text).text.replace(
-      "\n\n[Notice: sensitive content redacted before delivery.]",
-      "",
-    );
-    // The tenant's composition: the transcript holds the DELIVERED bytes, and
-    // the read path redacts those again.
-    expect(await readBack(delivered)).toBe(delivered);
-    // And reading the original directly gives the same answer.
-    expect(await readBack(text)).toBe(delivered);
-  });
-
-  it("leaves an ordinary message untouched on both surfaces, with no notice", async () => {
-    const text = "verdict 2.1 passed, the vault reference vault:{551135d4-2242-404e-a29a-f1f1659c6446} is intact";
-    const delivered = redactTeamChatMessage(text);
-    expect(delivered.redacted).toBe(false);
-    expect(delivered.text).toBe(text);
+describe("a text on its way to another agent", () => {
+  it.each(CONTROLS)("$name arrives as it was written, delivered and read back", async ({ text }) => {
+    expect(redactTeamChatMessage(text)).toEqual({ text, redacted: false });
     expect(await readBack(text)).toBe(text);
+  });
+
+  it.each(CONTROLS)("$name stays hidden from a sandboxed reader", async ({ text, secret }) => {
+    const read = await readBack(text, true);
+    expect(read).not.toBe("undefined");
+    expect(read).not.toContain(secret);
+  });
+
+  it("leaves an ordinary message untouched for both readers", async () => {
+    const text = "verdict 2.1 passed, the vault reference vault:{551135d4-2242-404e-a29a-f1f1659c6446} is intact";
+    expect(await readBack(text)).toBe(text);
+    expect(await readBack(text, true)).toBe(text);
   });
 });

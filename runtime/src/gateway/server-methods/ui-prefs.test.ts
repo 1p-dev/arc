@@ -20,11 +20,15 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-async function call(method: "ui.prefs.get" | "ui.prefs.set", params: Record<string, unknown> = {}) {
-  let result: { ok: boolean; payload?: unknown; error?: { message?: string } } | undefined;
+type CallError = { code?: string; message?: string; details?: { code?: string } };
+type CallResult = { ok: boolean; payload?: unknown; error?: CallError };
+
+async function call(method: "ui.prefs.get" | "ui.prefs.set", params: Record<string, unknown> = {}, client?: unknown) {
+  let result: CallResult | undefined;
   await uiPrefsHandlers[method]({
     params,
-    respond: (ok: boolean, payload?: unknown, error?: { message?: string }) => {
+    ...(client !== undefined ? { client } : {}),
+    respond: (ok: boolean, payload?: unknown, error?: CallError) => {
       result = { ok, payload, error };
     },
   } as never);
@@ -84,14 +88,20 @@ describe("UI preferences gateway handlers", () => {
     expect(await call("ui.prefs.get")).toMatchObject({ ok: true, payload: { prefs: {} } });
   });
 
-  it("refuses the apps.rail key, which only the rail's own methods write, and leaves what is stored as it was", async () => {
+  it("refuses both apps.rail and apps.rail.zones, which only the rail's own methods write, and leaves what is stored as it was", async () => {
     updateUiPref("apps.rail", () => ({ v: 1, entries: [{ kind: "builtin", ref: "inbox", addedBy: "person" }] }));
+    updateUiPref("apps.rail.zones", () => ({
+      v: 3,
+      entries: [{ kind: "builtin", ref: "inbox", zone: "top", addedBy: "person" }],
+    }));
     const before = await call("ui.prefs.get");
-    for (const key of ["apps.rail", " apps.rail "]) {
-      for (const value of [{ v: 1, entries: [] }, null]) {
-        const result = await call("ui.prefs.set", { prefs: { density: "compact", [key]: value } });
-        expect(result.ok).toBe(false);
-        expect(result.error?.message).toContain("apps.rail");
+    for (const base of ["apps.rail", "apps.rail.zones"]) {
+      for (const key of [base, ` ${base} `]) {
+        for (const value of [{ v: 3, entries: [] }, null]) {
+          const result = await call("ui.prefs.set", { prefs: { density: "compact", [key]: value } });
+          expect(result.ok, key).toBe(false);
+          expect(result.error?.message).toContain(base);
+        }
       }
     }
     expect(await call("ui.prefs.get")).toEqual(before);
@@ -115,5 +125,47 @@ describe("UI preferences gateway handlers", () => {
         sourceId: "browser-tab-a",
       },
     ]);
+  });
+
+  it("refuses non-owner callers on ui.prefs.set and permits owner connections and owner-minted apps", async () => {
+    const writeOnlyDevice = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        device: { id: "dev-write-only" },
+        client: { id: "player-one-control-ui", mode: "ui" },
+      },
+    };
+    const nonOwnerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: false },
+      },
+    };
+    const ownerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: true },
+      },
+    };
+
+    for (const caller of [writeOnlyDevice, nonOwnerApp]) {
+      const refused = await call("ui.prefs.set", { prefs: { density: "compact" } }, caller);
+      expect(refused.ok).toBe(false);
+      expect(refused.error).toMatchObject({ code: "INVALID_REQUEST", details: { code: "owner_only" } });
+    }
+    expect(await call("ui.prefs.get")).toMatchObject({ ok: true, payload: { prefs: {} } });
+
+    const allowed = await call("ui.prefs.set", { prefs: { density: "compact" } }, ownerApp);
+    expect(allowed.ok).toBe(true);
+    expect(await call("ui.prefs.get")).toMatchObject({ ok: true, payload: { prefs: { density: "compact" } } });
   });
 });

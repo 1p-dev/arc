@@ -28,7 +28,13 @@ import { skillSearchResult, toolSearchResult } from "../context-search-providers
 import type { UnifiedResult } from "../context-search-shared.js";
 import { isChannelSkill } from "./catalogue.js";
 
-export type CatalogueContext = { agentId: string; workspaceDir?: string; sessionKey?: string };
+export type CatalogueContext = {
+  agentId: string;
+  workspaceDir?: string;
+  sessionKey?: string;
+  senderIsOwner?: boolean;
+  runId?: string;
+};
 
 /** Every skill this agent may see, as search rows. */
 export async function catalogueSkills(ctx: CatalogueContext): Promise<UnifiedResult[]> {
@@ -49,7 +55,11 @@ export async function catalogueSkills(ctx: CatalogueContext): Promise<UnifiedRes
  * summary naming its server, under the same ceiling the attach reads.
  */
 export async function catalogueTools(ctx: CatalogueContext): Promise<UnifiedResult[]> {
-  const allowlist = await readAgentToolLoadCeiling(ctx.agentId);
+  const allowlist = await readAgentToolLoadCeiling(ctx.agentId, {
+    sessionKey: ctx.sessionKey,
+    senderIsOwner: ctx.senderIsOwner,
+    runId: ctx.runId,
+  });
   return [...listTools(), ...agentMcpToolEntries(ctx.agentId)]
     .filter((tool) => !isDiscoveryTool(tool.name))
     .filter((tool) => !toolHardExclusion(tool.name, { agentId: ctx.agentId, isSandbox: false }))

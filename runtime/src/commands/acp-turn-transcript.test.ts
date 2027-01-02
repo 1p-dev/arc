@@ -337,7 +337,7 @@ describe("an ACP harness turn in its transcript", () => {
     expect(cutOff.turn.hasOutput()).toBe(false);
   });
 
-  it("writes no stored secret, eh_ credential or bearer token in a step's title, input or output, or sends one live", () => {
+  it("writes no stored secret or eh_ credential of its own in a step's title, input or output, or sends one live", () => {
     // A Vault value a harness read from its key file has no shape: only its exact value finds it (review H1).
     const STORED = "plainStoredSecretNoShape0123456789"; // secret-scan-ok: a fixture, stored nowhere
     const EH = `eh_${"A".repeat(43)}`; // secret-scan-ok: a fixture, minted nowhere
@@ -347,7 +347,7 @@ describe("an ACP harness turn in its transcript", () => {
       append: (message) => written.push(message),
       emit: (event) => live.push(event),
       now: () => 1,
-      storedSecrets: () => [STORED],
+      storedSecrets: () => [STORED, EH],
     });
     turn.onEvent(
       harnessUpdateEvent({
@@ -371,7 +371,8 @@ describe("an ACP harness turn in its transcript", () => {
 
     const everything = JSON.stringify({ written, live });
     expect(everything).not.toContain(STORED);
-    expect(everything).not.toContain("abcdefghijklmnopqrstu");
+    // A value that is stored nowhere stays as it was written, whatever it looks like.
+    expect(everything).toContain("Bearer abcdefghijklmnopqrstu");
     expect(everything).not.toContain(EH.slice(0, 16));
     // The step is still there to read, with what was masked marked as such.
     expect(JSON.stringify(written)).toContain("[masked]");
@@ -430,6 +431,37 @@ describe("an ACP harness turn in its transcript", () => {
       expect(written[0]).toMatchObject({ content: [{ type: "text", text: "The token is [masked] and it works." }] });
     });
 
+    it("keeps a link with a token whole in its reply and its step, beside a stored value that stays hidden", () => {
+      const link = `https://app.example.test/callback?token=${"z9Y8x7".repeat(6)}&state=${"aB3dE5gH7".repeat(5)}`;
+      const { turn, written, live } = maskedTurn([STORED]);
+      turn.onEvent(
+        harnessUpdateEvent({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "t1",
+          kind: "fetch",
+          title: link,
+          status: "completed",
+          rawInput: { url: link, key: STORED },
+          content: [{ type: "content", content: { type: "text", text: `Open ${link} with ${STORED}` } }],
+        })!,
+      );
+      turn.onEvent({ type: "text_delta", text: `Sign in: ${link.slice(0, 60)}`, stream: "output" });
+      turn.onEvent({ type: "text_delta", text: `${link.slice(60)} with ${STORED}.`, stream: "output" });
+      turn.finish({ interrupted: false });
+
+      const reply = `Sign in: ${link} with [masked].`;
+      expect(turn.finalText()).toBe(reply);
+      const deltas = live.filter((event) => event.stream === "assistant").map((event) => event.data.delta);
+      expect(deltas.join("")).toBe(reply);
+      const call = JSON.stringify(written.find((row) => JSON.stringify(row).includes('"harness_fetch"')));
+      expect(call).toContain(`"title":"${link}"`);
+      // The link stands in the input as well as in the title.
+      expect(call.split(link).length).toBeGreaterThanOrEqual(3);
+      const result = JSON.stringify(written.find((row) => row.role === "toolResult"));
+      expect(result).toContain(`Open ${link} with [masked]`);
+      expect(JSON.stringify({ written, live })).not.toContain(STORED);
+    });
+
     it("masks a stored value split across its thinking", () => {
       const { turn, written, live } = maskedTurn([STORED]);
       turn.onEvent({ type: "text_delta", text: `Reading ${STORED.slice(0, 20)}`, stream: "thought" });
@@ -479,10 +511,11 @@ describe("an ACP harness turn in its transcript", () => {
       expect(result.content[0]?.text.endsWith("\n…(truncated)")).toBe(true);
     });
 
-    it("masks a hostile step output in bounded time, and a PEM block that starts before the cap whole", () => {
+    it("masks a hostile step output in bounded time, and a stored PEM block that starts before the cap whole", () => {
       // Whatever the harness read: BEGINs that never end once took one pass each (security review L1).
+      const pem = ["-----BEGIN PRIVATE KEY-----", "Q".repeat(3_000), "-----END PRIVATE KEY-----"].join("\n"); // secret-scan-ok: a fixture
       const started = performance.now();
-      const { turn, written } = maskedTurn([]);
+      const { turn, written } = maskedTurn([pem]);
       turn.onEvent(
         harnessUpdateEvent({
           sessionUpdate: "tool_call_update",
@@ -492,7 +525,6 @@ describe("an ACP harness turn in its transcript", () => {
           rawOutput: "-----BEGIN A-----".repeat(200_000),
         })!,
       );
-      const pem = ["-----BEGIN PRIVATE KEY-----", "Q".repeat(3_000), "-----END PRIVATE KEY-----"].join("\n"); // secret-scan-ok: a fixture
       turn.onEvent(
         harnessUpdateEvent({
           sessionUpdate: "tool_call_update",

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
+import { scaleTestTimeout } from "../../../test/helpers/timeout-scale.js";
 import {
   loadOrCreateDeviceIdentity,
   publicKeyRawBase64UrlFromPem,
@@ -21,13 +22,30 @@ import { PROTOCOL_VERSION } from "../protocol/index.js";
 import { createGatewayBroadcaster } from "../server-broadcast.js";
 import type { GatewayRequestContext } from "../server-methods/types.js";
 import { attachGatewayWsConnectionHandler } from "./ws-connection.js";
+import { countDevicesSigningInForTest } from "./ws-connection/platform-sign-in-writes.js";
 import type { GatewayWsClient } from "./ws-types.js";
+
+/**
+ * Sentinel delay used so the test can capture the exact `handshakeTimer`
+ * registered by `ws-connection.ts` and trigger it deterministically once the
+ * connect handler reaches the hook under test, avoiding wall-clock races on
+ * loaded hosts before the hook is entered.
+ */
+const CONTROLLED_HANDSHAKE_TIMEOUT_MS = 60_123;
+const WAIT_MS = scaleTestTimeout(10_000);
+
+type CapturedHandshakeTimer = {
+  handle: ReturnType<typeof globalThis.setTimeout>;
+  cleared: boolean;
+  fire: () => void;
+};
 
 const hooks = vi.hoisted(() => ({
   helloOnboarding: undefined as
     | undefined
     | (() => Promise<{ hasCredentials: boolean; onboarded: boolean } | undefined>),
   ensureDeviceToken: undefined as undefined | (() => Promise<void>),
+  onEnsureDeviceTokenDone: undefined as undefined | (() => void),
   markDevicePairingConnected: undefined as undefined | (() => Promise<void>),
   revokeCompanionKeys: undefined as undefined | (() => Promise<void>),
 }));
@@ -50,8 +68,12 @@ vi.mock("../../infra/device-pairing.js", async (importOriginal) => {
   return {
     ...actual,
     ensureDeviceToken: async (...args: Parameters<typeof actual.ensureDeviceToken>) => {
-      await hooks.ensureDeviceToken?.();
-      return await actual.ensureDeviceToken(...args);
+      try {
+        await hooks.ensureDeviceToken?.();
+        return await actual.ensureDeviceToken(...args);
+      } finally {
+        hooks.onEnsureDeviceTokenDone?.();
+      }
     },
     markDevicePairingConnected: async (...args: Parameters<typeof actual.markDevicePairingConnected>) => {
       await hooks.markDevicePairingConnected?.();
@@ -87,25 +109,37 @@ function createGate(): { wait: Promise<void>; open: () => void } {
   return { wait, open };
 }
 
-function waitForGate(promise: Promise<void>, label: string, timeoutMs = 10_000): Promise<void> {
+function waitForGate(
+  promise: Promise<void>,
+  label: string,
+  closedPromise?: Promise<{ code: number; reason: string }>,
+  timeoutMs = WAIT_MS,
+): Promise<void> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`timed out waiting for ${label}`)), timeoutMs);
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+    const timer = setTimeout(() => finish(() => reject(new Error(`timed out waiting for ${label}`))), timeoutMs);
     promise.then(
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      },
+      () => finish(resolve),
+      (err) => finish(() => reject(err)),
+    );
+    closedPromise?.then(
+      ({ code, reason }) => finish(() => reject(new Error(`socket closed before ${label} (${code} ${reason})`))),
+      () => {},
     );
   });
 }
 
 function waitForClose(ws: WebSocket): Promise<{ code: number; reason: string }> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("socket did not close in time")), 5_000);
+    const timer = setTimeout(() => reject(new Error("socket did not close in time")), WAIT_MS);
     ws.once("close", (code, reason) => {
       clearTimeout(timer);
       resolve({ code, reason: reason.toString() });
@@ -116,7 +150,7 @@ function waitForClose(ws: WebSocket): Promise<{ code: number; reason: string }> 
 async function openWsAndReadChallenge(port: number): Promise<{ ws: WebSocket; nonce: string }> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}`);
   const noncePromise = new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("timeout waiting for connect.challenge")), 5_000);
+    const timer = setTimeout(() => reject(new Error("timeout waiting for connect.challenge")), WAIT_MS);
     const onMessage = (raw: unknown) => {
       try {
         const parsed = JSON.parse(String(raw)) as { type?: string; event?: string; payload?: { nonce?: string } };
@@ -140,7 +174,7 @@ async function openWsAndReadChallenge(port: number): Promise<{ ws: WebSocket; no
     });
   });
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("timeout waiting for ws open")), 5_000);
+    const timer = setTimeout(() => reject(new Error("timeout waiting for ws open")), WAIT_MS);
     ws.once("open", () => {
       clearTimeout(timer);
       resolve();
@@ -224,6 +258,17 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
   let registerNode: ReturnType<typeof vi.fn>;
   let serverSocketSends: Array<{ socket: WebSocket; frames: string[] }>;
   const openClientSockets: WebSocket[] = [];
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  let capturedHandshakeTimers: CapturedHandshakeTimer[] = [];
+
+  function fireHandshakeTimeout(index = 0): void {
+    const entry = capturedHandshakeTimers[index];
+    if (!entry) {
+      throw new Error(`expected captured handshake timer at index ${index}`);
+    }
+    entry.fire();
+  }
 
   beforeEach(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ws-conn-timeout-"));
@@ -232,7 +277,45 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
     prevHandshakeTimeout = process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS;
     process.env.PLAYER_ONE_STATE_DIR = tmpDir;
     process.env.PLAYER_ONE_CONFIG_PATH = path.join(tmpDir, "1p.json");
-    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = "500";
+    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = String(CONTROLLED_HANDSHAKE_TIMEOUT_MS);
+
+    capturedHandshakeTimers = [];
+    const wrappedSetTimeout = (
+      callback: (...args: unknown[]) => void,
+      delay?: number,
+      ...args: unknown[]
+    ): ReturnType<typeof origSetTimeout> => {
+      const handle = origSetTimeout(callback, delay, ...args);
+      if (delay === CONTROLLED_HANDSHAKE_TIMEOUT_MS && typeof callback === "function") {
+        const entry: CapturedHandshakeTimer = {
+          handle,
+          cleared: false,
+          fire: () => {
+            if (entry.cleared) {
+              throw new Error("handshake timer was already cleared before firing");
+            }
+            entry.cleared = true;
+            origClearTimeout(handle);
+            callback(...args);
+          },
+        };
+        capturedHandshakeTimers.push(entry);
+      }
+      return handle;
+    };
+    const wrappedClearTimeout = (handle?: Parameters<typeof origClearTimeout>[0]): void => {
+      if (handle !== undefined) {
+        const match = capturedHandshakeTimers.find((entry) => entry.handle === handle);
+        if (match) {
+          match.cleared = true;
+        }
+      }
+      origClearTimeout(handle);
+    };
+    globalThis.setTimeout = Object.assign(wrappedSetTimeout, {
+      __promisify__: origSetTimeout.__promisify__,
+    }) as unknown as typeof globalThis.setTimeout;
+    globalThis.clearTimeout = wrappedClearTimeout;
 
     clients = new Set<GatewayWsClient>();
     const broadcaster = createGatewayBroadcaster({ clients });
@@ -311,9 +394,16 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
   afterEach(async () => {
     hooks.helloOnboarding = undefined;
     hooks.ensureDeviceToken = undefined;
+    hooks.onEnsureDeviceTokenDone = undefined;
     hooks.markDevicePairingConnected = undefined;
     hooks.revokeCompanionKeys = undefined;
     setProcessPlatformTokenVerifier(null);
+
+    for (const entry of capturedHandshakeTimers.splice(0)) {
+      origClearTimeout(entry.handle);
+    }
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
 
     for (const ws of openClientSockets.splice(0)) {
       try {
@@ -384,14 +474,22 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
       },
     });
 
-    await waitForGate(entered.wait, "helloOnboarding hook");
+    await waitForGate(entered.wait, "helloOnboarding hook", closedPromise);
+    fireHandshakeTimeout();
     const closeResult = await closedPromise;
     expect(closeResult.code).toBe(1000);
     expect(closeResult.reason).toBe("handshake timeout");
 
     const framesBeforeRelease = serverSocketSends[0]?.frames.length ?? 0;
     release.open();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    // Presence is flipped to disconnect at the end of abortClosedHandshake(), after
+    // markDevicePairingDisconnected() completes on disk.
+    await expect
+      .poll(() => listSystemPresence().find((entry) => entry.deviceId === identity.deviceId)?.reason, {
+        timeout: WAIT_MS,
+      })
+      .toBe("disconnect");
 
     expect(clients.size).toBe(0);
 
@@ -444,7 +542,8 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
       },
     });
 
-    await waitForGate(entered.wait, "markDevicePairingConnected hook");
+    await waitForGate(entered.wait, "markDevicePairingConnected hook", closedPromise);
+    fireHandshakeTimeout();
     const closeResult = await closedPromise;
     expect(closeResult.code).toBe(1000);
     expect(closeResult.reason).toBe("handshake timeout");
@@ -453,7 +552,7 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
     release.open();
 
     await expect
-      .poll(async () => (await getPairedDevice(identity.deviceId))?.lastDisconnectedAtMs, { timeout: 5_000 })
+      .poll(async () => (await getPairedDevice(identity.deviceId))?.lastDisconnectedAtMs, { timeout: WAIT_MS })
       .toBeTypeOf("number");
 
     expect(clients.size).toBe(0);
@@ -481,9 +580,13 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
 
     const entered = createGate();
     const release = createGate();
+    const ensureDone = createGate();
     hooks.ensureDeviceToken = async () => {
       entered.open();
       await release.wait;
+    };
+    hooks.onEnsureDeviceTokenDone = () => {
+      ensureDone.open();
     };
 
     const { ws, nonce } = await openWsAndReadChallenge(port);
@@ -504,11 +607,15 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
       },
     });
 
-    await waitForGate(entered.wait, "ensureDeviceToken hook");
-    await closedPromise;
+    await waitForGate(entered.wait, "ensureDeviceToken hook", closedPromise);
+    fireHandshakeTimeout();
+    const closeResult = await closedPromise;
+    expect(closeResult.code).toBe(1000);
+    expect(closeResult.reason).toBe("handshake timeout");
 
     release.open();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForGate(ensureDone.wait, "ensureDeviceToken completion");
+    await new Promise((resolve) => setImmediate(resolve));
 
     expect(clients.size).toBe(0);
     const after = await getPairedDevice(identity.deviceId);
@@ -519,7 +626,7 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
   });
 
   it("does not register a platform connect whose socket closes during renewal-key revocation, and marks it disconnected", async () => {
-    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = "5000";
+    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = String(scaleTestTimeout(5_000));
     const identityPath = path.join(tmpDir, "platform-revoke-identity.json");
     const identity = loadOrCreateDeviceIdentity(identityPath);
     const phoneScopes = ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.pairing"];
@@ -576,20 +683,24 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
       },
     });
 
-    await waitForGate(entered.wait, "revokeCompanionKeys hook");
+    await waitForGate(entered.wait, "revokeCompanionKeys hook", closedPromise);
     ws.close();
     await closedPromise;
 
     const framesBeforeRelease = serverSocketSends[0]?.frames.length ?? 0;
     release.open();
 
-    // Presence is written last, after the disconnected stamp.
+    // Presence is written last, after the disconnected stamp, and platformWrites.leave()
+    // finishes in the connect handler's finally block.
     await expect
       .poll(() => listSystemPresence().find((entry) => entry.deviceId === identity.deviceId)?.reason, {
-        timeout: 5_000,
+        timeout: WAIT_MS,
       })
       .toBe("disconnect");
-    expect((await getPairedDevice(identity.deviceId))?.lastDisconnectedAtMs).toBeTypeOf("number");
+    await expect.poll(() => countDevicesSigningInForTest(), { timeout: WAIT_MS }).toBe(0);
+    const pairedAfter = await getPairedDevice(identity.deviceId);
+    expect(pairedAfter?.lastDisconnectedAtMs).toBeTypeOf("number");
+    expect(pairedAfter?.platformSignIn).toBeUndefined();
 
     expect(clients.size).toBe(0);
     broadcast("tick", { ts: Date.now() });
@@ -648,14 +759,15 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
       },
     });
 
-    await waitForGate(entered.wait, "first ensureDeviceToken hook");
+    await waitForGate(entered.wait, "first ensureDeviceToken hook", firstClosed);
+    fireHandshakeTimeout(0);
     const firstCloseResult = await firstClosed;
     expect(firstCloseResult.code).toBe(1000);
     expect(firstCloseResult.reason).toBe("handshake timeout");
 
     // Socket B reconnects for the same device and registers cleanly while A is still paused.
     // Only the first sign-in is meant to time out.
-    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = "10000";
+    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = String(scaleTestTimeout(10_000));
     const second = await openWsAndReadChallenge(port);
     openClientSockets.push(second.ws);
     sendSignedConnect(second.ws, {
@@ -672,11 +784,11 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
         mode: GATEWAY_CLIENT_MODES.UI,
       },
     });
-    await expect.poll(() => clients.size, { timeout: 5_000 }).toBe(1);
+    await expect.poll(() => clients.size, { timeout: WAIT_MS }).toBe(1);
 
-    // Resume A so its abort path runs after B is already live.
+    // Resume A and wait for its abort + platformWrites.leave() undo to settle after B is live.
     release.open();
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await expect.poll(() => countDevicesSigningInForTest(), { timeout: WAIT_MS }).toBe(0);
 
     expect(clients.size).toBe(1);
     const presenceEntry = listSystemPresence().find((entry) => entry.deviceId === identity.deviceId);
@@ -744,14 +856,15 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
       },
     });
 
-    await waitForGate(entered.wait, "first old-way ensureDeviceToken hook");
+    await waitForGate(entered.wait, "first old-way ensureDeviceToken hook", firstClosed);
+    fireHandshakeTimeout(0);
     const firstCloseResult = await firstClosed;
     expect(firstCloseResult.code).toBe(1000);
     expect(firstCloseResult.reason).toBe("handshake timeout");
 
     // Socket B reconnects with the same platform identity and registers cleanly.
     // Only the first sign-in is meant to time out.
-    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = "10000";
+    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = String(scaleTestTimeout(10_000));
     const second = await openWsAndReadChallenge(port);
     openClientSockets.push(second.ws);
     sendSignedConnect(second.ws, {
@@ -768,11 +881,11 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
         mode: GATEWAY_CLIENT_MODES.UI,
       },
     });
-    await expect.poll(() => clients.size, { timeout: 5_000 }).toBe(1);
+    await expect.poll(() => clients.size, { timeout: WAIT_MS }).toBe(1);
 
-    // Resume A; its abort must leave B's presence and connected stamp as they are.
+    // Resume A and wait for its abort + platformWrites.leave() undo to finish; B must stay untouched.
     release.open();
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await expect.poll(() => countDevicesSigningInForTest(), { timeout: WAIT_MS }).toBe(0);
 
     expect(clients.size).toBe(1);
     expect((await getPairedDevice(identity.deviceId))?.lastDisconnectedAtMs).toBeUndefined();
@@ -781,7 +894,7 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
   });
 
   it("completes a slow handshake that finishes inside the handshake timeout window", async () => {
-    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = "1000";
+    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = String(scaleTestTimeout(5_000));
     const identityPath = path.join(tmpDir, "slow-ok-identity.json");
     const identity = loadOrCreateDeviceIdentity(identityPath);
     const req = await requestDevicePairing({
@@ -805,7 +918,7 @@ describe("ws-connection handshake timeout ghost-socket guard", () => {
     const { ws, nonce } = await openWsAndReadChallenge(port);
     openClientSockets.push(ws);
     const helloPromise = new Promise<{ ok?: boolean; payload?: { type?: string } }>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("timed out waiting for hello-ok")), 5_000);
+      const timer = setTimeout(() => reject(new Error("timed out waiting for hello-ok")), WAIT_MS);
       const onMessage = (raw: unknown) => {
         try {
           const parsed = JSON.parse(String(raw)) as { type?: string; ok?: boolean; payload?: { type?: string } };

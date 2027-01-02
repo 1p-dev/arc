@@ -1,5 +1,4 @@
 import { MASKED_VALUE } from "../../browser/secret-fields.js";
-import { maskSecretShapes } from "../../infra/redact-command-text.js";
 import { scrubExactValues } from "../../vault/exact-scrub.js";
 import { capJsonInput, mapJsonStrings, parseJsonInput } from "./harness-json.js";
 
@@ -9,14 +8,13 @@ import { capJsonInput, mapJsonStrings, parseJsonInput } from "./harness-json.js"
  * through `harness-text-stream.ts`), what the start relay brings its starter, a channel's copy, and what it sends
  * other sessions through its MCP (`harness-secrets.ts`, `scrubHarnessTextFor`).
  *
- * The order is fixed (security re-read of lane J, G4): every exact stored value first (the Vault's maskable values,
- * the gateway's credential environment and the session's own credentials), longest first, then every known secret
- * shape (`infra/redact-command-text.ts`), then the cap. A value with a shape of its own (`sk-…`) is then masked whole,
- * never shape-masked first into a form the exact scrub no longer finds, and a cap never cuts a raw value.
+ * Only exact stored values are masked (the Vault's maskable values, the gateway's credential environment and the
+ * session's own credentials), longest first, and then comes the cap, so a cap never cuts a raw value. Nothing is
+ * masked for looking like a key: that guess broke links and words.
  *
  * A harness reads its keys from files and its model has seen them, so it can print them in a step or repeat them in
  * prose; a random key has no shape to find it by, so the exact values are what keep a key granted to one harness agent
- * out of everyone's reading of its chat (security review of 21 Nov 2026, H1; re-read G1).
+ * out of everyone's reading of its chat.
  */
 
 /** What ends a text a cap cut short. */
@@ -34,7 +32,7 @@ const CUT_VALUE_MIN_CHARS = 8;
 /**
  * A step's text bounded for masking: its head, the cap and the room past it, marked when it was cut. Masking reads only
  * that much: the text is whatever the harness read (a web page, a file), and a pattern over all of it would run on the
- * gateway's loop (security review, L1). The masking and the cap come after (`scrubAndCapHarnessText`).
+ * gateway's loop. The masking and the cap come after (`scrubAndCapHarnessText`).
  */
 export function boundHarnessText(value: string, max: number): string {
   return value.length > max + MASK_LOOKAHEAD_CHARS
@@ -66,7 +64,7 @@ function cutValueTail(body: string, values: readonly string[]): number {
   return longest;
 }
 
-/** `text` masked of every exact value in `values` and every known secret shape, in that order. */
+/** `text` masked of every exact value in `values`, and otherwise as it was written. */
 export function scrubHarnessText(text: string, values: readonly string[]): string {
   if (!text) {
     return text;
@@ -80,7 +78,7 @@ export function scrubHarnessText(text: string, values: readonly string[]): strin
       out = `${body.slice(0, body.length - cut)}${MASKED_VALUE}${marked ? HARNESS_TEXT_TRUNCATED : ""}`;
     }
   }
-  return maskSecretShapes(out);
+  return out;
 }
 
 /** `text` masked (`scrubHarnessText`), then capped at `max`, marked when anything was cut. */

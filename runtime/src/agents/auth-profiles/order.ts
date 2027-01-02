@@ -6,6 +6,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { planRowAccounts } from "../providers/player-one-plan-in-use.js";
 import { accountListsModel } from "../providers/router-account-lists.js";
+import { readOperatorDisabledProviderIds, switchedOffRouterOf } from "../providers/switched-off.js";
 import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
 import { isPoolFenceSeen, isRoutingStoreAvailable, warnRoutingDbDegraded } from "../routing/pool-fence-seen.js";
 import {
@@ -30,6 +31,7 @@ import {
 import { isAbsentDirectSubscriptionProfile, mayCredentialExtensionServe } from "./extension-ready.js";
 import { getActiveModelCooldown, isProfileModelInCooldown } from "./model-cooldowns.js";
 import { namedAccountOff } from "./named-account-off.js";
+import { reservedLast } from "./placement-strategy.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./provider-profiles.js";
 import { type AccountUse, type OnlyWhenPickedRefusal, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
@@ -156,7 +158,30 @@ export type AuthProfileOrderParams = {
    * are placed after open healthy accounts and ahead of cooled accounts. A healthy `preferredProfile` still comes first.
    */
   isPastPlanStop?: (profileId: string) => boolean;
+  /**
+   * Leave the account the owner keeps back (`auth.placement.reserve`) where the order has it: for the placer, which
+   * says itself which session may take it (`placer.ts`). Everybody else gets it after the accounts that have room.
+   */
+  reservedInPlace?: boolean;
+  /**
+   * Keep the accounts behind a switched-off router, to tell "every account is behind it" from "there is none", or which
+   * plan a chat goes back to once it is on. Never for a choice. A harness's own list (`listed`) keeps them too: its session is refused, not moved.
+   */
+  keepSwitchedOffRouters?: boolean;
 };
+
+/** The switched-off providers an order leaves a router's accounts out for; none where it keeps them. */
+function switchedOffFor(params: AuthProfileOrderParams): ReadonlySet<string> {
+  return params.listed || params.keepSwitchedOffRouters ? new Set() : readOperatorDisabledProviderIds();
+}
+
+/** Paused in its router, or behind a router the operator switched off: it answers no chat now. */
+function stoppedByRouter(store: AuthProfileStore, profileId: string, switchedOff: ReadonlySet<string>): boolean {
+  return (
+    isProfileDisabledUpstream(store, profileId) ||
+    (switchedOff.size > 0 && switchedOffRouterOf(store, profileId, switchedOff) !== undefined)
+  );
+}
 
 /** True when a virtual account's parent router connection is currently in an unreachable hold (20 s backoff). */
 export function isVirtualConnectionUnreachable(
@@ -262,10 +287,11 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
   const { poolFenced, storeUnavailableFenced } = fenced;
   // The account's use switches and router pause are the operator's last word: an account they refuse leaves the order,
   // a named pin included.
+  const switchedOff = switchedOffFor(params);
   const full = fenced.order.filter(
     (profileId) =>
       !accountUseRefusal(params.store, profileId, params.turnContext) &&
-      !isProfileDisabledUpstream(params.store, profileId),
+      !stoppedByRouter(params.store, profileId, switchedOff),
   );
   const blockPaidApiSpillover = pinsAbsentDirectSubscription({
     store: params.store,
@@ -287,6 +313,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
       store: params.store,
       profileId,
       provider: params.provider,
+      ...(params.modelId ? { modelId: params.modelId } : {}),
       ...(params.poolId ? { poolId: params.poolId } : {}),
       ...(params.turnContext ? { turnContext: params.turnContext } : {}),
       ...(params.now !== undefined ? { now: params.now } : {}),
@@ -350,6 +377,7 @@ function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly st
   const now = params.now ?? Date.now();
   const listed = new Set(full);
   const excludeManaged = params.excludeManagedInfrastructure === true || params.routableFor === "chat";
+  const switchedOff = switchedOffFor(params);
   const usable = listProfilesForProvider(params.store, params.provider).filter(
     (profileId) =>
       !listed.has(profileId) &&
@@ -360,7 +388,7 @@ function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly st
       ) &&
       !isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now) &&
       !accountUseRefusal(params.store, profileId, params.turnContext) &&
-      !isProfileDisabledUpstream(params.store, profileId) &&
+      !stoppedByRouter(params.store, profileId, switchedOff) &&
       resolveAuthProfileEligibility({
         cfg: params.cfg,
         store: params.store,
@@ -650,6 +678,14 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     : filtered;
   const deduped = planRowAccounts(provider, dedupeProfileIds(modelServed));
 
+  // An account the owner keeps back is asked once the others that chat may use have no room, unless the call names it.
+  // A list that says whom to ask in turn has its own place for it (`routing/route-accounts.ts`), and a harness's list is
+  // put in order by its walk (`gateway/protocol-proxy-account-walk.ts`).
+  const keptBackLast = (ids: string[]): string[] =>
+    params.routableFor === "chat" && !params.listed && !params.allowedInOrder && !params.reservedInPlace
+      ? reservedLast(ids, cfg, { ...(params.poolId ? { poolId: params.poolId } : {}), named: params.named })
+      : ids;
+
   // If user specified explicit order (pool accountOrder, store override or config), respect it
   // exactly, but still apply cooldown sorting (account cooldown, per-model cooldown, or unreachable router)
   // to avoid repeatedly selecting known-bad/rate-limited accounts as the first candidate.
@@ -673,7 +709,10 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       .toSorted((a, b) => a.cooldownUntil - b.cooldownUntil)
       .map((entry) => entry.profileId);
 
-    const ordered = [...awakeFirst([...available, ...pastPlanStop], params.modelId, now), ...cooldownSorted];
+    const ordered = [
+      ...awakeFirst([...keptBackLast(available), ...pastPlanStop], params.modelId, now),
+      ...cooldownSorted,
+    ];
 
     // Still put preferredProfile first if specified -- but only when it is NOT
     // itself in cooldown, so a stale preference can never outrank a healthy
@@ -702,7 +741,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   // Otherwise, use round-robin: sort by lastUsed (oldest first)
   // preferredProfile goes first if specified (for explicit user choice)
   // lastGood is NOT prioritized - that would defeat round-robin
-  const sorted = orderProfilesByMode(deduped, store, params.modelId, now, params.isPastPlanStop);
+  const sorted = orderProfilesByMode(deduped, store, params.modelId, now, params.isPastPlanStop, keptBackLast);
 
   // Only front-load an explicit preference that is not itself cooled, so a
   // cooled pin cannot outrank a healthy account (it keeps its cooldown-sorted
@@ -763,6 +802,7 @@ function orderProfilesByMode(
   modelId: string | undefined,
   now: number,
   isPastPlanStop: ((profileId: string) => boolean) | undefined,
+  keptBackLast: (ids: string[]) => string[],
 ): string[] {
   // Partition into open healthy, past-plan-stop healthy, and in-cooldown
   const available: string[] = [];
@@ -809,7 +849,7 @@ function orderProfilesByMode(
   // Infrastructure credentials are gateway-managed fallbacks, matching their
   // former ENV precedence after operator-owned profiles. Other profiles retain
   // the normal type preference and round-robin order.
-  const sorted = sortHealthy(available);
+  const sorted = keptBackLast(sortHealthy(available));
   const sortedPastPlanStop = sortHealthy(pastPlanStop);
 
   // Append cooldown profiles at the end (sorted by cooldown expiry, soonest first)

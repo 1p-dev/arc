@@ -6,6 +6,7 @@ import {
   commitDictationBuffer,
   createDictationBuffer,
   isAutoSendEligibleTranscript,
+  reconcileUserEdit,
 } from "@/lib/dictation-buffer";
 
 describe("dictation-buffer", () => {
@@ -209,5 +210,22 @@ describe("dictation-buffer", () => {
     expect(isAutoSendEligibleTranscript("Hello there")).toBe(false); // 2 words (< 3)
     expect(isAutoSendEligibleTranscript("Check the build")).toBe(true);
     expect(isAutoSendEligibleTranscript("Deploy to staging now please")).toBe(true);
+  });
+
+  it("flags detachedInterim only when an edit touches or lands inside an active interim span", () => {
+    const s0 = createDictationBuffer("Note: ", { start: 6, end: 6 });
+    const i1 = applyDictationInterim(s0, "Note: ", { start: 6, end: 6 }, "I went to the stroe");
+    // Unchanged text -> not detached
+    expect(reconcileUserEdit(i1.state, i1.text, i1.selection).detachedInterim).toBeFalsy();
+    // Edit strictly before interim -> anchor shifts, not detached
+    expect(reconcileUserEdit(i1.state, "Urgent Note: I went to the stroe", { start: 7, end: 7 }).detachedInterim).toBeFalsy();
+    // Edit strictly after interim -> not detached
+    expect(reconcileUserEdit(i1.state, "Note: I went to the stroe!", { start: 26, end: 26 }).detachedInterim).toBeFalsy();
+    // Edit inside interim -> detached
+    const inside = reconcileUserEdit(i1.state, "Note: I went to the store", { start: 25, end: 25 });
+    expect(inside.detachedInterim).toBe(true);
+    expect(inside.state.interimLength).toBe(0);
+    // Subsequent edit after detach (interimLength === 0) -> not detached again
+    expect(reconcileUserEdit(inside.state, "Note: I went to the store today", { start: 31, end: 31 }).detachedInterim).toBeFalsy();
   });
 });

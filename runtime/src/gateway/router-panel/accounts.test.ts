@@ -205,8 +205,8 @@ describe("readRouterAccounts", () => {
 
   it("counts only a service's catalogued models, leaving out retired and unknown upstream ids", () => {
     // CLIProxyAPI's built-in Claude list: Opus 4 to 5.5 and the old Sonnets beside the current rows, plus an id Arc's
-    // catalogue has never listed. Opus 5.5 is superseded since catalogue revision 248, so only Opus 5.6 and Sonnet 5.5
-    // count.
+    // catalogue has never listed. Opus 5.5 (rev 248) and Sonnet 5.5 (rev 250) are superseded, so only Opus 5.6 and
+    // Sonnet 5.6 count.
     const claude: RouterUpstream = {
       id: "claude-code",
       company: "anthropic",
@@ -225,6 +225,7 @@ describe("readRouterAccounts", () => {
         "claude-sonnet-4-5",
         "claude-sonnet-4-6",
         "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
         "claude-router-only-preview",
       ],
       source: "management",

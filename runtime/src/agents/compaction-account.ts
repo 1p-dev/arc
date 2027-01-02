@@ -7,13 +7,15 @@ import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { agentsMayUseAccount } from "./auth-profiles/agent-use.js";
 import { withoutAgentNamedAccount } from "./auth-profiles/drop-agent-named-account.js";
 import { pinnedAccountMissingExtension } from "./auth-profiles/extension-ready.js";
+import { chatAccountAt } from "./auth-profiles/kept-account.js";
+import { isProfileModelInCooldown } from "./auth-profiles/model-cooldowns.js";
 import { operatorRouterPick } from "./auth-profiles/operator-router-pick.js";
 import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
 import { pickedAccountUnableToServe } from "./auth-profiles/picked-account-extension-failure.js";
 import { pickedAccountToHold } from "./auth-profiles/picked-account-hold.js";
 import { planOwnStopMatcher } from "./auth-profiles/plan-own-stop.js";
 import { listProfilesForProvider } from "./auth-profiles/profiles.js";
-import { staysOnAccountAtLimit } from "./auth-profiles/stays-at-limit.js";
+import { staysOnItsAccount } from "./auth-profiles/stays-on-account.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "./auth-profiles/virtual-account-fields.js";
@@ -37,8 +39,8 @@ export type CompactionAccountDecision =
 /**
  * The account for a chat on a `<router>/<model>` the operator picked, as its turns choose it: a synced account that
  * serves the model, the one the chat is on first, else the router's own connection. With neither it is a skip, as the
- * turn is refused. It is a skip too while the account the chat is on is at a limit that its provider allows no move from
- * (`stays-at-limit.ts`). Undefined for any other chat.
+ * turn is refused. It is a skip too while the account the chat is on rests and its provider allows no move to another
+ * (`stays-on-account.ts`). Undefined for any other chat.
  */
 function routerPickAccount(
   entry: SessionEntry,
@@ -64,11 +66,12 @@ function routerPickAccount(
   }
   const allowed = pick.profileIds.filter(mayUse);
   const ready = allowed.filter((id) => !isProfileInCooldown(store, id));
-  const current = resolveSessionAccount(entry, pick.provider)?.profileId;
+  const current = chatAccountAt(entry, pick.provider);
   if (
     current &&
     allowed.includes(current) &&
-    staysOnAccountAtLimit({ store, profileId: current, provider: pick.provider, modelId: params.modelId })
+    (isProfileInCooldown(store, current) || isProfileModelInCooldown(store, current, params.modelId ?? "")) &&
+    staysOnItsAccount({ store, profileId: current, provider: pick.provider, modelId: params.modelId })
   ) {
     return { skip: "account_unavailable" };
   }

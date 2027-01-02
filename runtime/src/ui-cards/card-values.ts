@@ -1,5 +1,13 @@
 import { DECK_MARKS } from "../canon/a2ui-chat-catalogue.mjs";
-import { collectDeclaredFields, FORM_SKIPPED_KEY, formAllowsSkip, readDataPath } from "./spec-fields.js";
+import {
+  collectDeclaredFields,
+  collectRequiredFieldsForAction,
+  type DeclaredField,
+  FORM_SKIPPED_KEY,
+  formActionAllowsSkip,
+  formAllowsSkip,
+  readDataPath,
+} from "./spec-fields.js";
 import type { CardLimits, CardRecord } from "./types.js";
 
 /**
@@ -32,6 +40,58 @@ export function isPrimitive(value: unknown): boolean {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
+function isChoiceField(field: DeclaredField): boolean {
+  return field.options !== undefined && !field.marks && !field.files;
+}
+
+/**
+ * Normalize a choice field's value against its cardinality and starting data:
+ * - Strip `""` from a choice list unless the field offers `""` as an option.
+ * - A single-pick choice matches the card's starting shape (string or list of at most one); several picks against a
+ *   starting text stay a list for `checkValues` to refuse.
+ * - A multi-select choice keeps its list (also with one pick) even when the card seeded a string.
+ */
+function shapeChoiceValue(field: DeclaredField, seeded: unknown, raw: unknown): unknown {
+  if (!isChoiceField(field)) {
+    return raw;
+  }
+  const offersEmpty = Boolean(field.options?.includes(""));
+  if (typeof raw === "string") {
+    return Array.isArray(seeded) ? (raw === "" && !offersEmpty ? [] : [raw]) : raw;
+  }
+  if (!Array.isArray(raw) || !raw.every((item) => typeof item === "string")) {
+    return raw;
+  }
+  const cleaned = !offersEmpty && raw.includes("") ? raw.filter((item) => item !== "") : raw;
+  if (!field.multiple && typeof seeded === "string" && cleaned.length <= 1) {
+    return cleaned[0] ?? "";
+  }
+  return cleaned;
+}
+
+export function normalizeChoiceValues(
+  card: Pick<CardRecord, "spec" | "data">,
+  values: Record<string, unknown>,
+): Record<string, unknown> {
+  const declared = collectDeclaredFields(card.spec, card.data);
+  let out: Record<string, unknown> | null = null;
+  for (const [key, raw] of Object.entries(values)) {
+    if (PROTOTYPE_KEYS.has(key)) {
+      continue;
+    }
+    const field = declared.get(key);
+    if (!field) {
+      continue;
+    }
+    const value = shapeChoiceValue(field, readDataPath(card.data, `/${key}`), raw);
+    if (value !== raw) {
+      out ??= { ...values };
+      out[key] = value;
+    }
+  }
+  return out ?? values;
+}
+
 export function checkValues(
   card: CardRecord,
   values: Record<string, unknown>,
@@ -52,7 +112,13 @@ export function checkValues(
       return { path: `/values/${key}`, message: `"${key}" is not a field of this card` };
     }
     const seeded = readDataPath(card.data, `/${key}`);
-    if (seeded !== undefined && seeded !== null && jsonType(seeded) !== jsonType(value)) {
+    const multiListOnString =
+      isChoiceField(field) &&
+      field.multiple === true &&
+      typeof seeded === "string" &&
+      Array.isArray(value) &&
+      value.every((item) => typeof item === "string");
+    if (seeded !== undefined && seeded !== null && jsonType(seeded) !== jsonType(value) && !multiListOnString) {
       return { path: `/values/${key}`, message: `"${key}" must be a ${jsonType(seeded)}, not a ${jsonType(value)}` };
     }
     if (typeof value === "string") {
@@ -127,11 +193,85 @@ export function checkValues(
       return { path: `/values/${key}`, message: `"${key}" is a list of the offered files' paths, each once` };
     }
     if (field.options) {
-      const chosen = Array.isArray(value) ? value : [value];
+      const chosen = Array.isArray(value) ? value : value === "" && isChoiceField(field) ? [] : [value];
       const outside = chosen.find((item) => !field.options?.includes(String(item)));
       if (outside !== undefined) {
         return { path: `/values/${key}`, message: `"${String(outside)}" is not one of the options for "${key}"` };
       }
+    }
+  }
+  return null;
+}
+
+/**
+ * Verify that every required field in scope for `action` has a real value on a
+ * final submit (matching each UI input component's `blocking` rule). A
+ * legitimate `FormFlow` skip (`allowSkip: true` with `skipped: true`) bypasses
+ * required fields. Never logs or prints secret values.
+ */
+export function checkRequiredFields(
+  card: Pick<CardRecord, "spec" | "data">,
+  action: string,
+  values: Record<string, unknown>,
+  providedVaultKeys?: ReadonlySet<string>,
+): ValueProblem | null {
+  if (values[FORM_SKIPPED_KEY] === true && formActionAllowsSkip(card.spec, action)) {
+    return null;
+  }
+  const required = collectRequiredFieldsForAction(card.spec, card.data, action);
+  for (const field of required) {
+    if (field.vault) {
+      if (!providedVaultKeys?.has(field.key)) {
+        return { path: `/values/${field.key}`, message: `"${field.label}" is required` };
+      }
+      continue;
+    }
+    const value = values[field.key];
+    let complete = false;
+    switch (field.component) {
+      case "TextField":
+        complete =
+          (typeof value === "string" && value.trim().length > 0) ||
+          (typeof value === "number" && Number.isFinite(value));
+        break;
+      case "DateTimeInput":
+        complete = typeof value === "string" && value.trim().length > 0;
+        break;
+      case "CheckBox":
+        complete = value === true;
+        break;
+      case "ConfirmField":
+        complete = typeof value === "boolean";
+        break;
+      case "KeyValueField":
+        complete =
+          isPlainObject(value) &&
+          Object.values(value).some((inner) =>
+            typeof inner === "string" ? inner.trim().length > 0 : inner !== undefined && inner !== null,
+          );
+        break;
+      case "ChoicePicker": {
+        if (field.files && !field.hasOfferedFiles) {
+          complete = true;
+          break;
+        }
+        const need = field.minSelections ?? 1;
+        const count = Array.isArray(value)
+          ? value.filter((item) =>
+              typeof item === "string" ? item.trim().length > 0 : item !== undefined && item !== null,
+            ).length
+          : typeof value === "string" && value.trim().length > 0
+            ? 1
+            : 0;
+        complete = count >= need;
+        break;
+      }
+      default:
+        complete = value !== undefined && value !== null && value !== "";
+        break;
+    }
+    if (!complete) {
+      return { path: `/values/${field.key}`, message: `"${field.label}" is required` };
     }
   }
   return null;

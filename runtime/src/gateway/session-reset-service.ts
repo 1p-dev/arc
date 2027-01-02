@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
+import { clearLiveHarnessSteps } from "../acp/harness-client/harness-steps.js";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { clearBootstrapSnapshot } from "../agents/bootstrap-cache.js";
+import { clearStoppedCliTurn } from "../agents/cli-active-runs.js";
 import { abortEmbeddedPiRun, waitForEmbeddedPiRunEnd } from "../agents/pi-embedded.js";
 import { accountPickedByPerson } from "../agents/routing/helper-picked-account.js";
 import { bindPayingSessionRowKey, rowPoolInheritedFromOperator } from "../agents/routing/session-pool-rule.js";
@@ -294,14 +296,22 @@ async function ensureSessionRuntimeCleanup(params: {
     cfg: params.cfg,
     requesterSessionKey: params.target.canonicalKey,
   });
+  const clearStoppedCliTurnNotes = () => {
+    const noteKeys = new Set<string>([params.key, params.target.canonicalKey, ...params.target.storeKeys]);
+    for (const noteKey of noteKeys) {
+      clearStoppedCliTurn(noteKey);
+    }
+  };
   if (!params.sessionId) {
     clearBootstrapSnapshot(params.target.canonicalKey);
+    clearStoppedCliTurnNotes();
     await releaseSessionBrowserHolds();
     return undefined;
   }
   abortEmbeddedPiRun(params.sessionId);
   const ended = await waitForEmbeddedPiRunEnd(params.sessionId, 15_000);
   clearBootstrapSnapshot(params.target.canonicalKey);
+  clearStoppedCliTurnNotes();
   if (ended) {
     await releaseSessionBrowserHolds();
     return undefined;
@@ -393,12 +403,16 @@ export async function cleanupSessionBeforeMutation(params: {
   if (cleanupError) {
     return cleanupError;
   }
-  return await closeAcpRuntimeForSession({
+  const acpError = await closeAcpRuntimeForSession({
     cfg: params.cfg,
     sessionKey: params.legacyKey ?? params.canonicalKey ?? params.target.canonicalKey ?? params.key,
     entry: params.entry,
     reason: params.reason,
   });
+  if (!acpError) {
+    clearLiveHarnessSteps(params.legacyKey ?? params.canonicalKey ?? params.target.canonicalKey ?? params.key);
+  }
+  return acpError;
 }
 
 /**
@@ -823,6 +837,7 @@ export async function performGatewaySessionReset(params: {
   for (const sessionKey of new Set(
     [resetSessionKey, target.canonicalKey, params.key].filter((k): k is string => Boolean(k)),
   )) {
+    clearLiveHarnessSteps(sessionKey);
     cancelSessionRunNotices(sessionKey, "run_terminated");
     await releaseHeldOperatorRequestsForSession(sessionKey, undefined, { onlyIfStoreOpen: true }).catch((error) => {
       logVerbose(

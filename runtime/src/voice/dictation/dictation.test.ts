@@ -12,7 +12,11 @@ import {
   createVoiceDictationHandlers,
   resolveDictationTurnUseContext,
 } from "../../gateway/server-methods/voice-dictation.js";
-import { AUDIO_SILENCE_SAMPLE_RATE, encodePcm16Wav } from "../../media-understanding/audio-silence.js";
+import {
+  AUDIO_SILENCE_SAMPLE_RATE,
+  encodePcm16Wav,
+  tryDecodePcm16WavBuffer,
+} from "../../media-understanding/audio-silence.js";
 import { withStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import * as ElevenLabsMod from "./providers-elevenlabs.js";
 const { buildElevenLabsSttUrl, ElevenLabsLiveSttSession } = ElevenLabsMod;
@@ -1542,20 +1546,22 @@ describe("Chunked dictation silence skip & trim (T-1212)", () => {
     );
     expect(started.mode).toBe("chunked");
 
+    const decodePcm16 = async (filePath: string) => tryDecodePcm16WavBuffer(fs.readFileSync(filePath))!.pcm16;
+
     // Chunk 1: 1 s speech followed by 2 s trailing silence -> trimmed to ~1.25 s WAV before transcribing.
     const speechWithTail = encodePcm16Wav(
       Buffer.concat([makeTonePcm16(1_000, 0.16), Buffer.alloc(AUDIO_SILENCE_SAMPLE_RATE * 2 * 2)]),
     );
     await pushDictationAudio(
       { connId: "conn-t1212-silence", dictationId: started.dictationId, audio: speechWithTail, mimeType: "audio/wav" },
-      { transcribeFile: transcribeFile as never },
+      { transcribeFile: transcribeFile as never, decodePcm16 },
     );
 
     // Chunk 2 (silent final chunk on Stop / Auto-send): 2 s pure silence -> skipped completely, never calls STT.
     const pureSilence = encodePcm16Wav(Buffer.alloc(AUDIO_SILENCE_SAMPLE_RATE * 2 * 2));
     await pushDictationAudio(
       { connId: "conn-t1212-silence", dictationId: started.dictationId, audio: pureSilence, mimeType: "audio/wav" },
-      { transcribeFile: transcribeFile as never },
+      { transcribeFile: transcribeFile as never, decodePcm16 },
     );
 
     await stopDictationSession({ connId: "conn-t1212-silence", dictationId: started.dictationId });
@@ -1563,7 +1569,7 @@ describe("Chunked dictation silence skip & trim (T-1212)", () => {
     expect(transcribeFile).toHaveBeenCalledTimes(1);
     expect(seenMimes).toEqual(["audio/wav"]);
     expect(seenByteLengths[0]).toBeLessThan(speechWithTail.byteLength / 2);
-    expect(events.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
+    expect(events.filter((e) => e.kind === "interim").map((e) => (e.kind === "interim" ? e.text : ""))).toEqual([
       "Real spoken line.",
     ]);
     expect(activeDictationSessionCount()).toBe(0);

@@ -4,6 +4,7 @@ import { resolveEffectiveHintedSkills } from "../../../agents/prompt-config/conf
 import { resolveAgentSkillRole } from "../../../agents/skills/agent-skill-role.js";
 import { projectSkillScope, readScopeVisibility } from "../../../agents/skills/project-skill-scope.js";
 import { searchSkillsProvider } from "../../context-search-providers.js";
+import { DEFAULT_SKILLS_TIMEOUT_MS } from "../../context-search-shared.js";
 import type { SourceKind } from "../types.js";
 import { catalogueSource } from "./catalogue-source.js";
 
@@ -23,6 +24,7 @@ export const skillsKind: SourceKind = {
         ref: "skills",
         bucket: "skills",
         limitName: "skills",
+        deadlineMs: caller.profile.timeout ?? DEFAULT_SKILLS_TIMEOUT_MS,
         search: (query, limit) =>
           searchSkillsProvider(
             query.keywords,

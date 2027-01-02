@@ -6,7 +6,7 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { VoiceLiveCallNotice } from "@/components/voice/VoiceLiveCallNotice";
 import { VoiceSettingRow } from "../VoiceSettingRow";
-import { callSentence, fastCallProblem } from "./agent-voice-words";
+import { callSentence, fastCallProblem, noVoiceAccount } from "./agent-voice-words";
 import { FastCallVoice } from "./FastCallVoice";
 import type { AgentVoiceNow } from "./useAgentVoiceNow";
 
@@ -32,7 +32,8 @@ export function AgentCallRow({ agentName, now }: { agentName: string; now: Agent
   const value: Choice = fastVoice.mode ?? "default";
   const wantsFast = value === "realtime" || (value === "default" && installationCalls === "realtime");
   const needs = fastCallNeeds(voice);
-  const problem = fastCallProblem(answers, wantsFast);
+  const noAccount = noVoiceAccount(voice);
+  const problem = fastCallProblem(answers, wantsFast, noAccount);
   const fastVoiceChoice = wantsFast || (value === "default" && fastCalls) ? <FastCallVoice realtimeWith={realtimeWith} /> : null;
 
   return (
@@ -40,7 +41,7 @@ export function AgentCallRow({ agentName, now }: { agentName: string; now: Agent
       name="calls"
       title="When you call it"
       help={
-        callSentence(answers, agentName, now.voiceName) ??
+        callSentence(answers, agentName, now.voiceName, noAccount) ??
         (now.answersFailed ? "What a call does now could not be read." : undefined)
       }
     >
@@ -67,7 +68,7 @@ export function AgentCallRow({ agentName, now }: { agentName: string; now: Agent
             value="default"
             title="Same as other agents"
             help={
-              installationCalls
+              !noAccount && installationCalls
                 ? `A ${installationCalls === "realtime" ? "fast" : "standard"} call now. Set in Services.`
                 : "Set in Services."
             }

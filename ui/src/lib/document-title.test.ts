@@ -54,4 +54,9 @@ describe("the browser tab title", () => {
   it("leaves the Sidekick viewer window's own title alone", () => {
     expect(title("/sidekick/view")).toBeNull();
   });
+
+  it("leaves the title of an item's own window to the item", () => {
+    expect(title("/items/window/todo")).toBeNull();
+    expect(title("/items/window/card/ui_market")).toBeNull();
+  });
 });

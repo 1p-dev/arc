@@ -13,7 +13,7 @@ import { MIN_MASKABLE_SECRET_LENGTH } from "../../vault/maskable-values.js";
 import { recheckAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { extractAuthProfileSecrets } from "./auth-profiles.runtime.js";
-import { type MaskSecretsVault, maskableSecrets, resetMaskableSecretsForTests } from "./secrets.js";
+import { type MaskSecretsVault, maskableSecrets, resetMaskableSecretsForTests, vaultAnswered } from "./secrets.js";
 
 const stored = (label: string) => `sample-${label}-${"q7Lm".repeat(4)}`;
 
@@ -47,8 +47,23 @@ describe("maskableSecrets", () => {
       authProfiles: () => [],
       env: () => [],
     });
-    expect(entries.map((entry) => entry.value)).toEqual([JSON.stringify(pem).slice(1, -1), pem]);
+    const windows = pem.replace("\n", "\r\n");
+    const inJson = (value: string) => JSON.stringify(value).slice(1, -1);
+    // And with the line end a terminal or a Windows computer prints.
+    expect(entries.map((entry) => entry.value).toSorted()).toEqual(
+      [pem, inJson(pem), windows, inJson(windows)].toSorted(),
+    );
     expect(entries.every((entry) => entry.name === "Deploy key")).toBe(true);
+  });
+
+  it("finds a value stored with Windows line ends where the output has plain ones", async () => {
+    const lines = ["first line of a sample", "second line of a sample"];
+    const entries = await maskableSecrets({
+      loadVault: async () => fakeVault([{ name: "Deploy key", values: [lines.join("\r\n")] }]),
+      authProfiles: () => [],
+      env: () => [],
+    });
+    expect(entries.map((entry) => entry.value)).toContain(lines.join("\n"));
   });
 
   it("does not hold a tool call for a slow vault: the environment goes on while the rebuild lands", async () => {
@@ -73,6 +88,41 @@ describe("maskableSecrets", () => {
       release([{ name: "Stripe key", values: [stored("stripe")] }]);
       await vi.advanceTimersByTimeAsync(0);
       expect((await maskableSecrets(deps)).map((entry) => entry.name)).toEqual(["GATEWAY_TOKEN", "Stripe key"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says whether the vault has answered: not before it has, and not after it failed", async () => {
+    const base = { authProfiles: () => [], env: () => [] };
+    await maskableSecrets({ ...base, loadVault: async () => undefined });
+    expect(vaultAnswered()).toBe(false);
+    await maskableSecrets({ ...base, loadVault: async () => fakeVault([]) });
+    expect(vaultAnswered()).toBe(true);
+    await maskableSecrets({ ...base, loadVault: async () => Promise.reject(new Error("closed")) });
+    expect(vaultAnswered()).toBe(false);
+  });
+
+  it("says no while a newer list is on its way, and yes once it is there", async () => {
+    vi.useFakeTimers();
+    try {
+      const base = { authProfiles: () => [], env: () => [] };
+      await maskableSecrets({ ...base, loadVault: async () => fakeVault([]) });
+      let release: (items: Array<{ name: string; values: string[] }>) => void = () => {};
+      const newer = {
+        generation: 99,
+        listMaskableSecrets: () =>
+          new Promise<Array<{ name: string; values: string[] }>>((resolve) => {
+            release = resolve;
+          }),
+      };
+      const waited = maskableSecrets({ ...base, loadVault: async () => newer as MaskSecretsVault });
+      await vi.advanceTimersByTimeAsync(2_001);
+      await waited;
+      expect(vaultAnswered()).toBe(false);
+      release([]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vaultAnswered()).toBe(true);
     } finally {
       vi.useRealTimers();
     }

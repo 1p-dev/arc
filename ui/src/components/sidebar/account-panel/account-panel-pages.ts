@@ -1,30 +1,24 @@
 import type { NavNode } from "@/components/nav/nav-tree";
 
-/**
- * The Admin pages the account panel offers (Frank, 2026-11-15: "the main things from admin"), read from the Admin
- * tree (`ADMIN_NAV`) by key, so each tile's name, icon and route are the page's own and cannot drift from the menu,
- * the hubs and the Overview.
- *
- * The tiles are six of the tree's most-used pages (`common`), in the order an operator reaches for them: the AI
- * accounts and their models, the spend, what waits to be answered on Sharing, the Vault and the machine's health.
- * Three of them carry the hubs' live hints (Accounts, Sharing, Resources).
- *
- * The rows under them keep what the old account menu offered that is not a tile, Runtime, and end with the way into
- * the rest of Admin, its Overview.
- */
-export const ACCOUNT_PANEL_TILE_KEYS = [
+/** Pages standing in the Settings panel, read by key from `MAIN_NAV` and `ADMIN_NAV`. */
+export const SETTINGS_ACTIVITY_KEYS = ["flows", "jobs", "cron", "active-agents"] as const;
+export const SETTINGS_AGENTS_DATA_KEYS = ["agents", "teams", "project", "memories", "workspaces", "contacts", "apps"] as const;
+export const SETTINGS_ADMIN_KEYS = [
+  "admin-overview",
   "admin-providers",
   "admin-routing",
-  "admin-usage",
   "admin-agent-connections",
   "admin-vault",
-  "admin-resources",
 ] as const;
 
-export const ACCOUNT_PANEL_ROW_KEYS = ["admin-maintenance", "admin-overview"] as const;
-
-/** The Overview's row reads "Admin overview": in the panel, "Overview" alone would not say of what. */
-export const ADMIN_OVERVIEW_ROW = { label: "Admin overview" } as const;
+/** Admin pages standing in the person's own panel, read by key from `ADMIN_NAV`. */
+export const ACCOUNT_OWN_PANEL_KEYS = [
+  "admin-usage",
+  "admin-resources",
+  "admin-external-connections",
+  "admin-phone-lines",
+  "admin-devices",
+] as const;
 
 function byKey(tree: readonly NavNode[]): Map<string, NavNode> {
   const nodes = new Map<string, NavNode>();
@@ -38,13 +32,8 @@ function byKey(tree: readonly NavNode[]): Map<string, NavNode> {
   return nodes;
 }
 
-/**
- * The panel's tiles and rows from a gated Admin tree (`useAdminNavTree`), in the panel's order. A page the tree
- * does not hold (gated off) is left out rather than shown dead.
- */
-export function accountPanelPages(tree: readonly NavNode[]): { tiles: NavNode[]; rows: NavNode[] } {
+/** Picks navigable nodes from a gated tree in `keys` order, omitting any page the tree left out. */
+export function pickNavNodesByKey(tree: readonly NavNode[], keys: readonly string[]): NavNode[] {
   const nodes = byKey(tree);
-  const pick = (keys: readonly string[]) =>
-    keys.map((key) => nodes.get(key)).filter((node): node is NavNode => node?.to !== undefined);
-  return { tiles: pick(ACCOUNT_PANEL_TILE_KEYS), rows: pick(ACCOUNT_PANEL_ROW_KEYS) };
+  return keys.map((key) => nodes.get(key)).filter((node): node is NavNode => node?.to !== undefined);
 }

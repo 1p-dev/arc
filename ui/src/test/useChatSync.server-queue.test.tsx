@@ -45,6 +45,7 @@ interface MockServerQueueItem {
   steerRejectReason?: string;
   ownTurn?: true;
   ownTurnStarted?: true;
+  waitReason?: "other_chat" | "after_reply";
   deliveryIssue?: string;
   attachmentAtFault?: true;
   cancellable: boolean;
@@ -59,6 +60,7 @@ interface MockQueueSnapshot {
   paused: boolean;
   pauseReason: "user" | "error" | null;
   revision: number;
+  cliWaitReason?: "other_chat" | "after_reply";
   items: MockServerQueueItem[];
 }
 
@@ -906,6 +908,65 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
     expect(waiting).not.toHaveProperty("attachmentAtFault");
     expect(failed).not.toHaveProperty("ownTurn");
     expect(failed).not.toHaveProperty("ownTurnStarted");
+  });
+
+  it("exposes command-line backend cliWaitReason and per-item waitReason from the server queue snapshot", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.features = null;
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 7,
+      cliWaitReason: "other_chat",
+      items: [
+        makeMessageItem({
+          idempotencyKey: "m-other-chat",
+          text: "Waiting on other chat",
+          state: "queued",
+          ownTurn: true,
+          waitReason: "other_chat",
+        }),
+      ],
+    };
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(1));
+    expect(result.current.cliWaitReason).toBe("other_chat");
+    expect(result.current.queuedMessages[0]).toMatchObject({
+      id: "m-other-chat",
+      ownTurn: true,
+      waitReason: "other_chat",
+    });
+
+    act(() => {
+      gw.emit("chat.queue", {
+        sessionKey: SESSION,
+        paused: false,
+        pauseReason: null,
+        revision: 8,
+        cliWaitReason: "after_reply",
+        items: [
+          makeMessageItem({
+            idempotencyKey: "m-other-chat",
+            text: "Waiting on other chat",
+            state: "queued",
+            ownTurn: true,
+            waitReason: "after_reply",
+          }),
+        ],
+      });
+    });
+
+    await waitFor(() => expect(result.current.cliWaitReason).toBe("after_reply"));
+    expect(result.current.queuedMessages[0]).toMatchObject({
+      id: "m-other-chat",
+      ownTurn: true,
+      waitReason: "after_reply",
+    });
   });
 
   it("handles typed stop while busy through chat.queue.enqueue without adding stop as a queued row", async () => {

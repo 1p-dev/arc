@@ -16,7 +16,8 @@ import { registerHarnessSeatLockBackend } from "../acp/harness-seat.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveMachineSeatLimitForResource } from "../machines/seat-limit.js";
 import { boardOf, mergeLockRows, type LockBoardEntry } from "./board.js";
-import { admits, breakRow, queuePosition, releaseRow, settleResource } from "./decide.js";
+import { admits, breakRow, claimsLostIn, queuePosition, releaseRow, settleResource, startClaim } from "./decide.js";
+import { startSeatedGrants } from "./grant-start.js";
 import {
   lockServiceState as state,
   registerLockNoticeSuppressor,
@@ -59,13 +60,6 @@ function entryOf(board: readonly LockBoardEntry[], id: string): LockBoardEntry {
  * call's result, and timed out here, it is claiming again right now, so
  * neither owes it a wake.
  */
-/** Held claims that ended in `settled` (timed out during settlement). */
-function expiredHeldClaims(settled: readonly LockRow[]): EndedHeldLockClaim[] {
-  return settled
-    .filter((row) => row.state === "ended" && row.endReason === "expired")
-    .map((row) => ({ id: row.id, sessionKey: row.sessionKey }));
-}
-
 export async function claimLock(
   holder: LockHolder,
   input: LockClaimInput,
@@ -76,20 +70,28 @@ export async function claimLock(
   const { outcome, endedHeld } = await changeResource<{
     outcome: LockClaimOutcome;
     endedHeld: EndedHeldLockClaim[];
-  }>(input.resource, (rows) => {
+  }>(input.resource, (stored) => {
     const resourceCeiling = resolveMachineSeatLimitForResource(input.resource);
-    const mine = rows.find((row) => row.sessionKey === holder.sessionKey)?.id;
+    const mine = stored.find((row) => row.sessionKey === holder.sessionKey)?.id;
+    // Its own call is its turn: a grant it has not started yet starts here, and is never passed over by this call.
+    const rows = stored.map((row) =>
+      row.id === mine && row.state === "held" && row.startBy !== undefined ? startClaim(row, now) : row,
+    );
+    const started = rows.filter((row, index) => row !== stored[index]);
     const settled = settleResource(rows, now, mine, resourceCeiling).map((row) =>
       row.id === mine && row.state === "ended" ? { ...row, notice: undefined } : row,
     );
-    const endedHeld = expiredHeldClaims(settled);
+    const endedHeld = claimsLostIn(settled);
     const current = mergeLockRows(rows, settled);
     const own = current.find((row) => row.sessionKey === holder.sessionKey);
     if (own && own.kind !== input.kind) {
       const board = boardOf(current);
       return {
-        write: { update: settled },
-        result: { outcome: { status: "kind-mismatch", claim: entryOf(board, own.id), board }, endedHeld },
+        write: { update: [...started, ...settled] },
+        result: {
+          outcome: { status: "kind-mismatch", claim: entryOf(board, own.id), board },
+          endedHeld,
+        },
       };
     }
     if (own) {
@@ -121,12 +123,6 @@ export async function claimLock(
     const holders = current.filter((row) => row.state === "held");
     const queueEmpty = !current.some((row) => row.state === "waiting");
     const free = queueEmpty && admits(holders, input, resourceCeiling);
-    if (!free && !opts.queue) {
-      return {
-        write: { update: settled },
-        result: { outcome: { status: "busy", board: boardOf(current) }, endedHeld },
-      };
-    }
     const row: LockRow = {
       id,
       resource: input.resource,
@@ -143,13 +139,31 @@ export async function claimLock(
       createdAt: now,
       updatedAt: now,
     };
-    const after = [...current, row];
+    // Somebody wants it now, so a grant whose session has not started in its time goes on at once. A claim that does not
+    // queue takes one only while nobody does: it never goes past a session in the queue.
+    const joined = [...current, row];
+    const served = free || !(opts.queue || queueEmpty) ? [] : settleResource(joined, now, id, resourceCeiling);
+    const taken = served.find((changed) => changed.id === id);
+    if (!free && !opts.queue && taken?.state !== "held") {
+      return {
+        write: { update: settled },
+        result: { outcome: { status: "busy", board: boardOf(current) }, endedHeld },
+      };
+    }
+    const after = mergeLockRows(joined, served);
     const board = boardOf(after);
     const claim = entryOf(board, id);
-    const result: LockClaimOutcome = free
-      ? { status: "held", claim, renewed: false, board }
-      : { status: "queued", claim, position: queuePosition(after, id) ?? 1, board };
-    return { write: { insert: [row], update: settled }, result: { outcome: result, endedHeld } };
+    const result: LockClaimOutcome =
+      claim.state === "held"
+        ? { status: "held", claim, renewed: false, board }
+        : { status: "queued", claim, position: queuePosition(after, id) ?? 1, board };
+    return {
+      write: {
+        insert: [taken ?? row],
+        update: [...settled, ...served.filter((changed) => changed.id !== id)],
+      },
+      result: { outcome: result, endedHeld: [...endedHeld, ...claimsLostIn(served)] },
+    };
   });
   await afterLockChange(endedHeld, [input.resource]);
   return outcome;
@@ -181,7 +195,7 @@ export async function releaseLock(
         write: { update: settled },
         result: {
           outcome: { status: own ? "refused" : "not-held", board: boardOf(mergeLockRows(rows, settled)) },
-          endedHeld: expiredHeldClaims(settled),
+          endedHeld: claimsLostIn(settled),
         },
       };
     }
@@ -189,8 +203,8 @@ export async function releaseLock(
     const rest = rows.filter((row) => row.id !== own.id);
     const settled = settleResource(rest, now, undefined, resourceCeiling);
     const endedHeld = [
-      ...(own.state === "held" ? [{ id: own.id, sessionKey: own.sessionKey }] : []),
-      ...expiredHeldClaims(settled),
+      ...(own.state === "held" ? [{ id: own.id, sessionKey: own.sessionKey, passedOver: own.passedOver }] : []),
+      ...claimsLostIn(settled),
     ];
     return {
       write: { update: [released, ...settled] },
@@ -217,7 +231,19 @@ export async function releaseLock(
  * resources it left.
  */
 export async function leaveLockQueues(sessionKey: string): Promise<string[]> {
-  return await endSessionClaims(sessionKey, new Set(["waiting"]));
+  return await endSessionClaims(sessionKey, (row) => row.state === "waiting");
+}
+
+/**
+ * Give up every lock `sessionKey` was granted whose turn has not started, with
+ * no notice to it, and serve the queue behind it. A halt does this once the
+ * sessions it stops have left their queues (`agents/session-halt-locks.ts`):
+ * kept, the claim would go back to the queue after its time, and its next
+ * grant would start the halted session. One that went back to the queue
+ * meanwhile is left too. Returns the resources it gave up.
+ */
+export async function giveUpUnstartedLocks(sessionKey: string): Promise<string[]> {
+  return await endSessionClaims(sessionKey, (row) => row.state === "waiting" || row.startBy !== undefined);
 }
 
 /**
@@ -229,7 +255,7 @@ export async function leaveLockQueues(sessionKey: string): Promise<string[]> {
  * chat. Returns the resources it gave up.
  */
 export async function releaseSessionLocks(sessionKey: string): Promise<string[]> {
-  return await endSessionClaims(sessionKey, new Set(["held", "waiting"]));
+  return await endSessionClaims(sessionKey, () => true);
 }
 
 /**
@@ -263,11 +289,11 @@ export async function releaseLocksOfSessions(
   return { left, released };
 }
 
-/** Ends the session's claims in the given states, one resource at a time, settling each queue behind them. */
-async function endSessionClaims(sessionKey: string, states: ReadonlySet<LockRow["state"]>): Promise<string[]> {
+/** Ends the session's held and waiting claims that `ends` picks, one resource at a time, settling each queue behind them. */
+async function endSessionClaims(sessionKey: string, ends: (row: LockRow) => boolean): Promise<string[]> {
   const resources = new Set(
     listActiveLockRows()
-      .filter((row) => row.sessionKey === sessionKey && states.has(row.state))
+      .filter((row) => row.sessionKey === sessionKey && ends(row))
       .map((row) => row.resource),
   );
   if (resources.size === 0) {
@@ -285,12 +311,12 @@ async function endSessionClaims(sessionKey: string, states: ReadonlySet<LockRow[
         // Read again under the change: a wait granted since the read is held
         // now, and stays when only waits are being left.
         const resourceCeiling = resolveMachineSeatLimitForResource(resource);
-        const own = rows.find((row) => row.sessionKey === sessionKey && states.has(row.state));
+        const own = rows.find((row) => row.sessionKey === sessionKey && ends(row));
         if (!own) {
           const settled = settleResource(rows, now, undefined, resourceCeiling);
           return {
             write: { update: settled },
-            result: { endedIt: false, endedHeldForResource: expiredHeldClaims(settled) },
+            result: { endedIt: false, endedHeldForResource: claimsLostIn(settled) },
           };
         }
         const rest = rows.filter((row) => row.id !== own.id);
@@ -300,8 +326,8 @@ async function endSessionClaims(sessionKey: string, states: ReadonlySet<LockRow[
           result: {
             endedIt: true,
             endedHeldForResource: [
-              ...(own.state === "held" ? [{ id: own.id, sessionKey: own.sessionKey }] : []),
-              ...expiredHeldClaims(settled),
+              ...(own.state === "held" ? [{ id: own.id, sessionKey: own.sessionKey, passedOver: own.passedOver }] : []),
+              ...claimsLostIn(settled),
             ],
           },
         };
@@ -352,8 +378,12 @@ export async function breakLock(params: {
           board: boardOf(mergeLockRows(rest, settled)),
         },
         endedHeld: [
-          ...targets.map((row) => ({ id: row.id, sessionKey: row.sessionKey })),
-          ...expiredHeldClaims(settled),
+          ...targets.map((row) => ({
+            id: row.id,
+            sessionKey: row.sessionKey,
+            passedOver: row.passedOver,
+          })),
+          ...claimsLostIn(settled),
         ],
       },
     };
@@ -384,7 +414,7 @@ export async function settleLockResource(resource: string): Promise<number> {
     const settled = settleResource(rows, now, undefined, resourceCeiling);
     return {
       write: { update: settled },
-      result: { changed: settled.length, endedHeld: expiredHeldClaims(settled) },
+      result: { changed: settled.length, endedHeld: claimsLostIn(settled) },
     };
   });
   await afterLockChange(endedHeld, [resource]);
@@ -408,7 +438,7 @@ export async function updateSharedLockSeats(params: {
   }>(params.resource, (rows) => {
     const resourceCeiling = resolveMachineSeatLimitForResource(params.resource);
     const expired = settleResource(rows, now, undefined, resourceCeiling);
-    const endedHeld = expiredHeldClaims(expired);
+    const endedHeld = claimsLostIn(expired);
     const current = mergeLockRows(rows, expired);
     const updatedSeats: LockRow[] = [];
     for (const row of current) {
@@ -441,7 +471,7 @@ export async function updateSharedLockSeats(params: {
     }
     return {
       write: { update: [...updatesById.values()] },
-      result: { changed: updatesById.size, endedHeld },
+      result: { changed: updatesById.size, endedHeld: [...endedHeld, ...claimsLostIn(served)] },
     };
   });
   if (changed > 0) {
@@ -469,4 +499,5 @@ registerHarnessSeatLockBackend({
   sweepDueLocks,
   registerLockNoticeSuppressor,
   subscribeLockResourceChange,
+  startSeatedGrants,
 });

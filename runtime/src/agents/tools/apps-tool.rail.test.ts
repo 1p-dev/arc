@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppsRail } from "../../apps/rail-store.js";
-import { RAIL_ENTRY_KINDS } from "../../apps/rail.js";
+import { RAIL_ENTRY_KINDS, RAIL_FIXED_BOTTOM_KEYS, RAIL_FIXED_TOP_KEYS, RAIL_ZONES } from "../../apps/rail.js";
 import type { AppsService } from "../../apps/service.js";
 import type { SidebarLayout } from "../../apps/sidebar-layout.js";
 import type { AgentProfileId } from "../agent-profiles/table.js";
@@ -14,7 +14,7 @@ vi.mock("./inside-turn.js", async (importOriginal) => ({
 }));
 
 const INBOX = { kind: "builtin", ref: "inbox" } as const;
-const WHOLE = [{ ...INBOX, addedBy: "system" as const }];
+const WHOLE = [{ ...INBOX, zone: "top" as const, addedBy: "system" as const }];
 const change = vi.fn<AppsRail["change"]>(async () => ({ ok: true, entries: [] }));
 const full = vi.fn<AppsRail["full"]>(() => WHOLE);
 const service = {} as AppsService;
@@ -48,8 +48,9 @@ const CHANGES = [
 ] as const;
 
 describe("the apps tool's rail actions", () => {
-  it("name the same kinds of entry in the schema as the store knows", () => {
+  it("name the same kinds of entry and zones in the schema as the store knows", () => {
     expect([...AppsInput.properties.entry.properties.kind.enum]).toEqual([...RAIL_ENTRY_KINDS]);
+    expect([...AppsInput.properties.zone.enum]).toEqual([...RAIL_ZONES]);
     expect([...AppsInput.properties.before.properties.kind.enum]).toEqual([...RAIL_ENTRY_KINDS]);
   });
 
@@ -57,10 +58,18 @@ describe("the apps tool's rail actions", () => {
     "read and change the rail for a %s agent, marked with that agent",
     async (name) => {
       profile = name;
-      expect(await run({ action: "rail" })).toMatchObject({ entries: WHOLE });
+      expect(await run({ action: "rail" })).toMatchObject({
+        entries: WHOLE,
+        fixed: { top: [...RAIL_FIXED_TOP_KEYS], bottom: [...RAIL_FIXED_BOTTOM_KEYS] },
+      });
       for (const [action, op] of CHANGES) {
-        expect(await run({ action, entry: INBOX, addedBy: "person" }), action).toMatchObject({ entries: WHOLE });
-        expect(change).toHaveBeenLastCalledWith({ op, entry: INBOX }, { addedBy: "agent:helper", pages: service });
+        expect(await run({ action, entry: INBOX, zone: "bottom", addedBy: "person" }), action).toMatchObject({
+          entries: WHOLE,
+        });
+        expect(change).toHaveBeenLastCalledWith(
+          { op, entry: INBOX, zone: "bottom" },
+          { addedBy: "agent:helper", pages: service },
+        );
       }
     },
   );
@@ -79,9 +88,14 @@ describe("the apps tool's rail actions", () => {
     expect(change).not.toHaveBeenCalled();
   });
 
-  it("are refused without a chat, and on an entry that does not read", async () => {
+  it("are refused without a chat, and on an entry, zone or before that does not read", async () => {
     expect(await run({ action: "rail_add", entry: INBOX }, {})).toMatchObject({ error: "no_chat" });
-    for (const params of [{}, { entry: { kind: "user", ref: "x" } }, { entry: INBOX, before: "chats" }]) {
+    for (const params of [
+      {},
+      { entry: { kind: "user", ref: "x" } },
+      { entry: INBOX, zone: "middle" },
+      { entry: INBOX, before: "chats" },
+    ]) {
       expect(await run({ action: "rail_move", ...params })).toMatchObject({ error: "invalid_params" });
     }
     expect(change).not.toHaveBeenCalled();

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAIN_NAV, filterNavTree } from "@/components/nav/nav-tree";
@@ -38,6 +38,15 @@ const state = vi.hoisted(() => ({
   inboxToList: vi.fn(() => false),
 }));
 
+vi.mock("@/contexts/SiteSettingsContext", () => ({
+  useSiteSettings: () => ({
+    settings: { siteName: "Acme", siteDescription: "" },
+    ready: true,
+    siteIconUrl: undefined,
+    siteLogoUrl: undefined,
+    update: vi.fn(),
+  }),
+}));
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => state.project }));
 vi.mock("@/contexts/SessionContext", () => ({ useSession: () => state.session }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => state.mobile }));
@@ -91,7 +100,7 @@ async function mountRail(
   initialPath = "/",
   railEntries: Array<{ kind: string; ref: string }> = [],
 ) {
-  const onListed = vi.fn();
+  const onShowChats = vi.fn();
   const onNavigate = vi.fn();
   render(
     <MemoryRouter initialEntries={[initialPath]}>
@@ -110,11 +119,9 @@ async function mountRail(
           pagesRead
           scopedAgentId={null}
           inboxBadge={null}
-          activeFlowRuns={0}
           trashCount={0}
           card={null}
-          listed={null}
-          onListed={onListed}
+          onShowChats={onShowChats}
           onEditPage={vi.fn()}
           onDeletePage={vi.fn()}
           onEmptyTrash={vi.fn()}
@@ -126,7 +133,7 @@ async function mountRail(
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
-  return { onListed, onNavigate };
+  return { onShowChats, onNavigate };
 }
 
 beforeEach(() => {
@@ -177,46 +184,39 @@ afterEach(cleanup);
 
 describe("untouched sidebar scope (never clicked a project)", () => {
   const litTileNames = () =>
-    [...document.querySelectorAll("nav [data-app-rail-entry] [data-sidebar-touch-target].bg-sidebar-primary")].map(
-      (el) => el.querySelector("[data-app-rail-name]")?.textContent?.trim(),
+    [...document.querySelectorAll("nav [data-app-rail-entry] [data-sidebar-touch-target][data-app-rail-chosen]")].map(
+      (el) => el.querySelector("[data-app-rail-name]")?.textContent?.trim() ?? el.getAttribute("aria-label")?.split(",")[0]?.trim(),
     );
 
-  it("starts a never-arranged ribbon empty of pins with Manage at top, lights only Chats on /, and lights only All on Manage and Dashboard", async () => {
+  it("starts a never-arranged desktop ribbon with the fixed project entry and no All/passing in middle, lights only Chats on /, lights the project entry on Manage, and lights Dashboard on /dashboard", async () => {
     await mountRail("desktop", "/");
 
-    const railEntryNames = [...document.querySelectorAll("nav [data-app-rail-entry] [data-app-rail-name]")].map(
-      (el) => el.textContent?.trim(),
+    const railEntryNames = [...document.querySelectorAll("nav [data-app-rail-entry] [data-sidebar-touch-target]")].map(
+      (el) => el.querySelector("[data-app-rail-name]")?.textContent?.trim() ?? el.getAttribute("aria-label")?.split(",")[0]?.trim(),
     );
-    expect(railEntryNames).toEqual(["Chats", "Inbox", "Dashboard", "Manage", "All"]);
+    expect(railEntryNames).toEqual(["All projects", "Chats", "Inbox", "Dashboard", "Settings"]);
     expect(litTileNames()).toEqual(["Chats"]);
-    const allButton = screen.getByRole("button", { name: /^All/ });
-    expect(allButton).not.toHaveClass("bg-sidebar-primary");
-    expect(allButton).toHaveAttribute("aria-haspopup", "dialog");
+    const projectButton = screen.getByRole("button", { name: /^All projects/ });
+    expect(projectButton).not.toHaveAttribute("data-app-rail-chosen");
+    expect(projectButton).not.toHaveClass("bg-sidebar-primary");
+    expect(projectButton).toHaveAttribute("aria-haspopup", "dialog");
     expect(screen.queryByRole("button", { name: /^Kiln/ })).not.toBeInTheDocument();
 
-    // Chats badge reflects all-projects unread count (9) rather than Kiln's (4).
+    // Chats and project entry badges reflect all-projects unread count (9) rather than Kiln's (4).
     const chatsEntry = document.querySelector('[data-app-rail-entry="builtin:chats"]');
     expect(chatsEntry?.textContent).toContain("9");
-
-    // Clicking All still opens the project switcher with All projects marked current.
-    await act(async () => {
-      fireEvent.click(allButton);
-    });
-    const dialog = screen.getByRole("dialog", { name: "Switch project" });
-    const allOption = within(dialog).getByRole("option", { name: "All projects" });
-    expect(allOption).toHaveAttribute("aria-current", "true");
-    expect(within(dialog).getByRole("option", { name: /Kiln/ })).not.toHaveAttribute("aria-current", "true");
+    expect(projectButton.textContent).toContain("9");
 
     cleanup();
     await mountRail("desktop", "/agents");
-    expect(litTileNames()).toEqual(["All"]);
+    expect(litTileNames()).toEqual(["All projects"]);
 
     cleanup();
     await mountRail("desktop", "/dashboard");
-    expect(litTileNames()).toEqual(["All"]);
+    expect(litTileNames()).toEqual(["Dashboard"]);
   });
 
-  it("lights a clicked project while staying on a chat, then returns light to the pinned chat on a fresh chat click", async () => {
+  it("opens that project's chats screen when pressing a pinned project from an open chat, lighting Chats", async () => {
     const pinnedKey = "agent:marlow:aa:fair-1";
     resetProjectState({ selectedProject: HARBOUR, selectedProjectId: HARBOUR.id, scopeProjectId: HARBOUR.id });
     await mountRail("desktop", "/chat/agent/marlow/aa/fair-1", [
@@ -226,16 +226,12 @@ describe("untouched sidebar scope (never clicked a project)", () => {
 
     expect(litTileNames()).toEqual(["Summer fair"]);
 
+    const pinnedHarbour = document.querySelector<HTMLButtonElement>('[data-app-rail-entry="project:harbour"] button')!;
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /^Harbour/ }));
+      fireEvent.click(pinnedHarbour);
     });
-    expect(litTileNames()).toEqual(["Harbour"]);
-
-    // Clicking the already-open pinned chat returns the light to it.
-    await act(async () => {
-      fireEvent.click(screen.getByRole("link", { name: /^Summer fair/ }));
-    });
-    expect(litTileNames()).toEqual(["Summer fair"]);
+    expect(state.session.resetChat).toHaveBeenCalledWith(undefined);
+    expect(litTileNames()).toEqual(["Chats"]);
   });
 
   it("shows All projects in red above the chat list on desktop and phone drawer while ProjectContext keeps its concrete project", () => {
@@ -257,14 +253,14 @@ describe("untouched sidebar scope (never clicked a project)", () => {
   });
 
   it("switches to explicit All projects and asks which project when clicking lit All by hand on a blank chat", () => {
-    const onListed = vi.fn();
+    const onShowChats = vi.fn();
     const onNavigate = vi.fn();
     const wrapper = ({ children }: { children: ReactNode }) => (
       <MemoryRouter initialEntries={["/"]}>{children}</MemoryRouter>
     );
     const { result } = renderHook(
       () => ({
-        rail: useRailPress({ presentation: "desktop", scopedAgentId: null, onListed, onNavigate }),
+        rail: useRailPress({ presentation: "desktop", scopedAgentId: null, onShowChats, onNavigate }),
         path: useLocation().pathname,
       }),
       { wrapper },
@@ -283,15 +279,15 @@ describe("untouched sidebar scope (never clicked a project)", () => {
     expect(result.current.path).toBe("/new-chat");
   });
 
-  it("narrows to the already-active concrete project without kicking an entity detail page off route", () => {
-    const onListed = vi.fn();
+  it("opens that project's chats screen when picking a concrete project from an entity detail page on desktop", () => {
+    const onShowChats = vi.fn();
     const onNavigate = vi.fn();
     const wrapper = ({ children }: { children: ReactNode }) => (
       <MemoryRouter initialEntries={["/jobs/job-1"]}>{children}</MemoryRouter>
     );
     const { result } = renderHook(
       () => ({
-        rail: useRailPress({ presentation: "desktop", scopedAgentId: null, onListed, onNavigate }),
+        rail: useRailPress({ presentation: "desktop", scopedAgentId: null, onShowChats, onNavigate }),
         path: useLocation().pathname,
       }),
       { wrapper },
@@ -303,39 +299,32 @@ describe("untouched sidebar scope (never clicked a project)", () => {
 
     expect(readSidebarProjectScope()).toBe("project");
     expect(state.project.setSelectedProjectId).not.toHaveBeenCalled();
-    expect(result.current.path).toBe("/jobs/job-1");
+    expect(result.current.path).toBe("/");
   });
 
-  it("keeps the concrete project in scope once explicitly selected without opening a project list, while Chats stays lit on /", async () => {
+  it("shows the concrete project on the fixed top project entry once explicitly selected, with Chats lit on /", async () => {
     writeSidebarProjectScope("project");
     await mountRail("desktop", "/");
 
     expect(litTileNames()).toEqual(["Chats"]);
     const kilnButton = screen.getByRole("button", { name: /^Kiln/ });
     expect(kilnButton).toHaveAttribute("aria-current", "true");
+    expect(kilnButton).not.toHaveAttribute("data-app-rail-chosen");
     expect(kilnButton).not.toHaveClass("bg-sidebar-primary");
-    expect(kilnButton).not.toHaveAttribute("aria-haspopup", "dialog");
-    expect(kilnButton).not.toHaveAttribute("title", "Kiln, switch project");
-    expect(screen.getByRole("button", { name: /^All/ })).not.toHaveAttribute("aria-haspopup", "dialog");
-    expect(screen.getByRole("button", { name: /^All/ })).not.toHaveAttribute("title", "All, switch project");
-
-    // Pressing the already-selected project opens nothing and lights Kiln while on the chat.
-    await act(async () => {
-      fireEvent.click(kilnButton);
-    });
-    expect(screen.queryByRole("dialog", { name: "Switch project" })).toBeNull();
-    expect(litTileNames()).toEqual(["Kiln"]);
+    expect(kilnButton).toHaveAttribute("aria-haspopup", "dialog");
+    expect(kilnButton.textContent).toContain("4");
+    expect(screen.queryByRole("button", { name: /^All/ })).toBeNull();
   });
 
   it("in the phone drawer, clicking lit All enters explicit All projects and opens /new-chat on a blank chat", () => {
-    const onListed = vi.fn();
+    const onShowChats = vi.fn();
     const onNavigate = vi.fn();
     const wrapper = ({ children }: { children: ReactNode }) => (
       <MemoryRouter initialEntries={["/"]}>{children}</MemoryRouter>
     );
     const { result } = renderHook(
       () => ({
-        rail: useRailPress({ presentation: "drawer", scopedAgentId: null, onListed, onNavigate }),
+        rail: useRailPress({ presentation: "drawer", scopedAgentId: null, onShowChats, onNavigate }),
         path: useLocation().pathname,
       }),
       { wrapper },
@@ -352,7 +341,7 @@ describe("untouched sidebar scope (never clicked a project)", () => {
       });
     });
 
-    expect(onListed).toHaveBeenCalledWith("chats");
+    expect(onShowChats).toHaveBeenCalledOnce();
     expect(state.project.setAllProjects).toHaveBeenCalledWith(true);
     expect(result.current.path).toBe("/new-chat");
   });

@@ -52,6 +52,7 @@ import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-sessio
 import type { HarnessConnection, SessionListener } from "./connection.js";
 import { type HarnessContextFillDeps, HarnessContextFillRecorder } from "./context-fill.js";
 import { harnessNeedsOwnProcess } from "./delivery.js";
+import { clearLiveHarnessSteps, recordLiveHarnessSteps } from "./harness-steps.js";
 import type { relayArcMcpMessage } from "./mcp-over-acp.js";
 import { type HarnessOwnTurnRecorder, HarnessOwnTurns } from "./own-turn.js";
 import type { HarnessPlace } from "./place/types.js";
@@ -140,6 +141,11 @@ export type LiveSessionDeps = {
    * (`acp/control-plane/own-sign-in-restart.ts`); every start of one asks it. Nothing is asked when absent.
    */
   checkOwnSignIn?: (restart: OwnSignInRestart) => Promise<void>;
+  /**
+   * When the sign-in a harness runs on last changed on its computer (`gateway/harness-pool/machine-sessions.ts`). A
+   * process started before that is started again at the session's next turn. Never when absent.
+   */
+  signInChangedAt?: (signIn: { harness: string; nodeId: string; home?: string }) => number | undefined;
   /** Clock for idle tracking and process-ended notices; `Date.now` when absent. */
   now?: () => number;
   /** Acquires or renews the session's configured machine seat right before spawning a process. */
@@ -148,6 +154,7 @@ export type LiveSessionDeps = {
   releaseSeat?: (sessionKey: string, why: string, expectedGeneration?: number) => Promise<void>;
   /** Re-ensures Vault key files onto a freshly reopened remote stream (`open-keys` pre-spawn staging). */
   ensureKeyFiles?: (input: { sessionKey: string; harness: string; workdir: string }) => Promise<unknown>;
+  secretValues?: (sessionKey: string) => Promise<readonly string[]>;
 };
 
 /** A turn's sink: what the session hears while a turn runs, and its mid-turn prompt steer when declared (`turn.ts`). */
@@ -155,6 +162,7 @@ export type TurnSink = {
   update(update: unknown): void;
   lost(reason: string): void;
   steerPrompt?: (text: string, withdrawn?: () => boolean) => Promise<AcpSteerOutcome>;
+  onSteered?: () => void;
 };
 
 type Opened = {
@@ -163,6 +171,8 @@ type Opened = {
   signature: string;
   unlisten: () => void;
   seatGeneration?: number;
+  /** When its sign-in was checked for this process: one that changed since is not the one that was checked. */
+  connectedAt: number;
 };
 
 export class HarnessLiveSession {
@@ -183,6 +193,7 @@ export class HarnessLiveSession {
   private nudgeSending: string | undefined;
   /** While it opens (a load replays its history), what it hears is no turn. */
   private opening = false;
+  private closing = false;
   /** The folders its listener holds it to, which its subagents' approval prompts follow too. */
   private listenFolders: readonly string[] | undefined;
   private lostReason: string | undefined;
@@ -227,7 +238,11 @@ export class HarnessLiveSession {
   /** When its last turn ended with no open wait, for fast done-session reaping (`acp.runtime.doneProcessIdleSeconds`). */
   private doneIdleSince: number | undefined;
   /** Why and when Arc last ended its idle process between turns, until its next turn is told (`takeProcessEndedNotice`). */
-  private processEndedNotice: { at: number; reason: "reclaimed" | "idle" | "done" } | undefined;
+  private processEndedNotice: { at: number; reason: "reclaimed" | "idle" | "done" | "sign-in-changed" } | undefined;
+  /** When the check of its sign-in before its last connection began (`Opened.connectedAt`). */
+  private connectAskedAt = 0;
+  /** When its sign-in was last asked about (`checkOwnSignIn`). */
+  private signInAskedAt = 0;
 
   private constructor(
     readonly plan: HarnessSessionPlan,
@@ -544,6 +559,12 @@ export class HarnessLiveSession {
         "conversation in a new one. Any command you left running there has ended; start it again if you still need it."
       );
     }
+    if (ended.reason === "sign-in-changed") {
+      return (
+        `Arc: at ${at} Arc ended your process${place} because its sign-in there changed, and has resumed your ` +
+        "conversation in a new one. Any command you left running there has ended; start it again if you still need it."
+      );
+    }
     return (
       `Arc: at ${at} Arc ended your idle process${place}, and has resumed your conversation in a new one. ` +
       "Any command you left running there has ended; start it again if you still need it."
@@ -589,10 +610,32 @@ export class HarnessLiveSession {
       await this.reopen(this.opened ? "adapter-gone" : "not-open", signal);
       return;
     }
+    if (this.signInChangedSinceOpened()) {
+      // Who is signed in there now is read before its process goes (`reopen`): a chat never goes on as another account.
+      await this.reopen("sign-in-changed", signal);
+      return;
+    }
     const next = await this.prepare();
     if (next.signature !== this.opened?.signature) {
       await this.reopen("facts-changed", signal);
     }
+  }
+
+  /**
+   * Whether its harness's sign-in on its computer changed since its process started. The process still holds the old
+   * one, so what a turn on it finds out is not the account's now (`runtime.ts`).
+   */
+  signInChangedSinceOpened(): boolean {
+    const { computer, definition } = this.plan;
+    if (!this.opened || !computer || definition.transportMode !== "machine-signed-in") {
+      return false;
+    }
+    const changedAt = this.deps.signInChangedAt?.({
+      harness: definition.id,
+      nodeId: computer.nodeId,
+      ...(computer.home ? { home: computer.home } : {}),
+    });
+    return changedAt !== undefined && changedAt >= this.opened.connectedAt;
   }
 
   /** Points what the session hears during a turn at `sink`; undefined between turns. Arc's turn ends one of its own. */
@@ -619,6 +662,10 @@ export class HarnessLiveSession {
       return "no-turn";
     }
     return await this.sink.steerPrompt(text, withdrawn);
+  }
+
+  markSteered(): void {
+    this.sink?.onSteered?.();
   }
 
   async request<T>(method: string, params: Record<string, unknown>): Promise<T> {
@@ -699,11 +746,13 @@ export class HarnessLiveSession {
 
   /** Closes the session for good: its ACP session, and its own adapter process when it has one. */
   async close(): Promise<void> {
+    this.closing = true;
     this.doneIdleSince = undefined;
     const seatGen = currentHarnessSeatGeneration(this.plan.sessionKey) ?? this.opened?.seatGeneration;
     this.ownTurns.end("closed");
     this.subagents.closed();
     this.contextFill.closed();
+    clearLiveHarnessSteps(this.plan.sessionKey);
     this.releaseOnClose();
     await this.computerSide?.release("closed");
     const pending = this.pending;
@@ -943,6 +992,7 @@ export class HarnessLiveSession {
           await pending.connection.stop().catch(() => {});
         }
       }
+      this.connectAskedAt = this.signInAskedAt;
       return await this.deps.connect({
         definition: this.plan.definition,
         poolKey: prepared.poolKey,
@@ -994,8 +1044,15 @@ export class HarnessLiveSession {
     if (!computer || definition.transportMode !== "machine-signed-in") {
       return;
     }
+    this.signInAskedAt = this.now();
     try {
-      await this.deps.checkOwnSignIn?.({ sessionKey, harness: definition.id, computer, prompted: this.prompted });
+      await this.deps.checkOwnSignIn?.({
+        sessionKey,
+        harness: definition.id,
+        computer,
+        prompted: this.prompted,
+        ...(this.signInChangedSinceOpened() ? { signInChanged: true as const } : {}),
+      });
     } catch (error) {
       const pending = this.pending;
       this.pending = undefined;
@@ -1021,6 +1078,9 @@ export class HarnessLiveSession {
       throw resume ? resumeHeldError(error) : error;
     }
     if (previous) {
+      if (why === "sign-in-changed") {
+        this.processEndedNotice = { at: this.now(), reason: "sign-in-changed" };
+      }
       // A session of its own starts again with the new facts; a shared adapter keeps running for the others.
       if (harnessNeedsOwnProcess(this.plan.definition)) {
         this.detach(previous, { streamEnded: true });
@@ -1246,6 +1306,7 @@ export class HarnessLiveSession {
       poolKey: prepared.poolKey,
       signature: prepared.signature,
       unlisten,
+      connectedAt: this.connectAskedAt,
       ...(seatGen !== undefined ? { seatGeneration: seatGen } : {}),
     };
     await this.applyModes({
@@ -1298,9 +1359,10 @@ export class HarnessLiveSession {
         }
         // A message between the parent and a subagent is the parent's step for it.
         const update = (this.opening ? undefined : this.subagents.stepFor(heard)) ?? heard;
-        if (!this.opening) {
+        if (!this.opening && !this.closing) {
           this.contextFill.heard(update);
           this.nudges?.heard(update);
+          void recordLiveHarnessSteps(this.plan, update, this.deps.secretValues, () => this.now()).catch(() => {});
         }
         if (this.sink) {
           this.turnToolCalls.heard(update);

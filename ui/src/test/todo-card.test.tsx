@@ -294,6 +294,62 @@ describe("TodoCard", () => {
     });
   });
 
+  it("says a list with a place of its own is empty, under its title, where a reply draws nothing", async () => {
+    mocks.gateway.request.mockResolvedValue({ ok: true, payload: { status: "ok", revision: 2, updatedAt: 1, items: [] } });
+    render(<TodoCard isRunning={false} list="Cleared" result={undefined} standalone />);
+
+    expect(await screen.findByText("Nothing on this list.")).toHaveClass("todo-sub");
+    expect(screen.getByText("Cleared")).toHaveClass("todo-title");
+    expect(screen.queryByText("0/0 done")).not.toBeInTheDocument();
+  });
+
+  it("says of a list with a place of its own that it could not be loaded or is gone, never that it is empty, and reads it again once connected", async () => {
+    let connected: (status: string) => void = () => undefined;
+    const gateway = mocks.gateway as typeof mocks.gateway & { onStatus?: (listener: (status: string) => void) => () => void };
+    gateway.onStatus = (listener) => {
+      connected = listener;
+      return () => undefined;
+    };
+    try {
+      mocks.gateway.request.mockRejectedValueOnce(new Error("not connected"));
+      const view = render(<TodoCard isRunning={false} result={undefined} standalone />);
+      expect(await screen.findByText("This list could not be loaded.")).toBeInTheDocument();
+      expect(screen.queryByText("Nothing on this list.")).toBeNull();
+      act(() => connected("connected"));
+      expect(await screen.findByText("Ship the feature")).toBeInTheDocument();
+      view.unmount();
+
+      mocks.gateway.request.mockResolvedValueOnce({ ok: false, payload: { error: "todo_list_not_found", message: "This conversation has no such list." } });
+      render(<TodoCard isRunning={false} result={undefined} list="Checks" standalone />);
+      expect(await screen.findByText("This is no longer here.")).toBeInTheDocument();
+    } finally {
+      delete gateway.onStatus;
+    }
+  });
+
+  it("reads a list with a place of its own again as the agent's turn ends, without a spinner, and one in a reply only once", async () => {
+    mocks.gateway.request.mockResolvedValue({ ok: true, payload: laptop });
+    const tree = (standalone: boolean, live: boolean) => <TodoCard isRunning={false} live={live} result={laptop} standalone={standalone} />;
+    const { container, rerender, unmount } = render(tree(true, true));
+    await waitFor(() => expect(container.querySelector(".todo-spinner")).toBeNull());
+    expect(mocks.gateway.request).toHaveBeenCalledTimes(1);
+
+    // The agent ticked an item in a call whose result never reached this page.
+    const ticked = { ...laptop, revision: 4, items: laptop.items.map((item) => ({ ...item, status: "completed" })) };
+    mocks.gateway.request.mockResolvedValue({ ok: true, payload: ticked });
+    rerender(tree(true, false));
+    expect(container.querySelector(".todo-spinner")).toBeNull();
+    expect(await screen.findByText("3/3 done")).toBeInTheDocument();
+    unmount();
+
+    mocks.gateway.request.mockClear();
+    const inReply = render(tree(false, true));
+    await act(async () => {});
+    inReply.rerender(tree(false, false));
+    await act(async () => {});
+    expect(mocks.gateway.request).toHaveBeenCalledTimes(1);
+  });
+
   it("does not let a late historical result replace a newer fetched revision", async () => {
     const current = {
       status: "ok",

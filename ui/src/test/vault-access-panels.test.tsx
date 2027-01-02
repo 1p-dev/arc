@@ -143,6 +143,95 @@ describe("Vault access review", () => {
     expect(within(dialog).getByRole("button", { name: "Deny request" })).toBeEnabled();
   });
 
+  it("recognizes a flow connected-account recipient, shows plain-language permissions and note, and enables Approve access", async () => {
+    const onDecide = vi.fn().mockResolvedValue(true);
+    mocks.item.mockResolvedValue({
+      ref: { source: "vault", provider: "player-one", id: "item-1" },
+      metadata: { title: "Google Workspace (ops@example.com)" },
+    });
+    const flowRequest: VaultAccessRequest = {
+      ...request,
+      id: "request-flow-1",
+      itemTitle: "Google Workspace (ops@example.com)",
+      target: { principalType: "agent", principalId: "flow:ws-1:weekly-digest", projectId: "project-a" },
+      flowConnection: { flow: "weekly-digest", access: "readwrite" },
+    };
+    renderWithProviders(
+      <AccessRequestsPanel
+        requests={[flowRequest]}
+        isPending={false}
+        busyId={null}
+        onDecide={onDecide}
+        showItemLink
+      />,
+    );
+
+    expect(screen.getByText(/Flow · weekly-digest/)).toBeVisible();
+    expect(screen.getByText(/Can view and change/)).toBeVisible();
+    expect(screen.queryByText("No current agent matches this ID.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Review approval" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(await within(dialog).findByText("Google Workspace (ops@example.com)")).toBeVisible();
+    expect(within(dialog).getByText("Can view and change")).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        "The flow can use this connected account whenever it runs, including after it is changed. Agents that can change the flow can change what it does with the account. Access stays until you revoke it in Vault.",
+      ),
+    ).toBeVisible();
+    expect(within(dialog).queryByText("No current agent matches this ID.")).toBeNull();
+
+    const approve = within(dialog).getByRole("button", { name: "Approve access" });
+    expect(approve).toBeEnabled();
+    fireEvent.click(approve);
+    await waitFor(() => expect(onDecide).toHaveBeenCalledWith("request-flow-1", "approve"));
+  });
+
+  it("shows a cross-project warning naming both projects on a cross-project flow request", async () => {
+    const onDecide = vi.fn().mockResolvedValue(true);
+    mocks.projects = [
+      { id: "project-a", name: "Alpha" },
+      { id: "project-b", name: "Beta" },
+    ];
+    mocks.item.mockResolvedValue({
+      ref: { source: "vault", provider: "player-one", id: "item-1" },
+      projectId: "project-a",
+      metadata: { title: "Google Workspace (ops@example.com)" },
+    });
+    const crossProjectFlowRequest: VaultAccessRequest = {
+      ...request,
+      id: "request-flow-cross",
+      itemTitle: "Google Workspace (ops@example.com)",
+      itemProjectId: "project-a",
+      requester: { principalType: "agent", principalId: "requester-a", projectId: "project-b" },
+      target: { principalType: "agent", principalId: "flow:ws-1:weekly-digest", projectId: "project-b" },
+      flowConnection: { flow: "weekly-digest", access: "readwrite" },
+    };
+    try {
+      renderWithProviders(
+        <AccessRequestsPanel
+          requests={[crossProjectFlowRequest]}
+          isPending={false}
+          busyId={null}
+          onDecide={onDecide}
+          showItemLink
+        />,
+      );
+
+      const rowWarning = document.querySelector("[data-vault-request-cross-project]")?.textContent ?? "";
+      expect(rowWarning).toContain("Alpha");
+      expect(rowWarning).toContain("Beta");
+
+      fireEvent.click(screen.getByRole("button", { name: "Review approval" }));
+      const dialog = await screen.findByRole("alertdialog");
+      const dialogWarning = dialog.querySelector("[data-vault-review-cross-project]")?.textContent ?? "";
+      expect(dialogWarning).toContain("Alpha");
+      expect(dialogWarning).toContain("Beta");
+    } finally {
+      mocks.projects = [{ id: "project-a", name: "Alpha" }];
+    }
+  });
+
   it("shows grant state, the item's deep link and, behind Details, the exact identity in Activity", async () => {
     const events: VaultAccessEvent[] = [
       {

@@ -251,6 +251,7 @@ describe("devices cli local fallback", () => {
       paired: [],
     });
     approveDevicePairing.mockResolvedValueOnce({
+      status: "approved",
       requestId: "req-latest",
       device: {
         deviceId: "device-1",
@@ -258,12 +259,13 @@ describe("devices cli local fallback", () => {
         approvedAtMs: 1,
         createdAtMs: 1,
       },
+      replaced: [],
     });
     summarizeDeviceTokens.mockReturnValue(undefined);
 
     await runDevicesApprove(["--latest"]);
 
-    expect(approveDevicePairing).toHaveBeenCalledWith("req-latest");
+    expect(approveDevicePairing).toHaveBeenCalledWith("req-latest", { signInMethod: "manual" });
     expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining(fallbackNotice));
     expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("Approved"));
   });

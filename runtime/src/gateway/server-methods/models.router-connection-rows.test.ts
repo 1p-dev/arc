@@ -212,10 +212,10 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
         capabilities: { agentic: "native", chat: "native" },
       },
       {
-        id: "claude-sonnet-5-5",
-        name: "Claude Sonnet 5.5",
+        id: "claude-sonnet-5-6",
+        name: "Claude Sonnet 5.6",
         provider: "cliproxy",
-        canonicalRef: "anthropic/claude-sonnet-5-5",
+        canonicalRef: "anthropic/claude-sonnet-5-6",
         capabilities: { agentic: "native", coding: "native", reasoning: "native" },
       },
       ...olderClaudeIds.map((id) => ({ id, name: id, provider: "cliproxy", maker: "anthropic" })),
@@ -236,7 +236,7 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
     expect(payload.models.map((m) => `${m.provider}/${m.id}`).toSorted()).toEqual([
       "cliproxy/claude-3-7-sonnet-20250219",
       "cliproxy/claude-haiku-5-5",
-      "cliproxy/claude-sonnet-5-5",
+      "cliproxy/claude-sonnet-5-6",
     ]);
     // The one never-catalogued id stays unknown (no canonicalRef, no capabilities) and is never marked testModel.
     const unknown = payload.models.find((m) => m.id === "claude-3-7-sonnet-20250219") as
@@ -267,7 +267,7 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
       resolvePlayerOneCodingAgentDir(),
     );
     const catalog: ModelCatalogEntry[] = [
-      { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "work-router" },
+      { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", provider: "work-router" },
       { id: "claude-3-5-haiku-20241022", name: "claude-3-5-haiku-20241022", provider: "work-router" },
       { id: "claude-3-7-sonnet-20250219", name: "claude-3-7-sonnet-20250219", provider: "work-router" },
       { id: "claude-haiku-4-5-20251001", name: "claude-haiku-4-5-20251001", provider: "work-router" },
@@ -278,7 +278,7 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
     ];
     expect(await listedProviders(catalog)).toEqual([
       "work-router/claude-3-7-sonnet-20250219",
-      "work-router/claude-sonnet-5-5",
+      "work-router/claude-sonnet-5-6",
     ]);
   });
 
@@ -296,8 +296,8 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
     );
     const catalog: ModelCatalogEntry[] = [
       {
-        id: "claude-sonnet-5-5",
-        name: "Claude Sonnet 5.5",
+        id: "claude-sonnet-5-6",
+        name: "Claude Sonnet 5.6",
         provider: "custom-router",
         mappingStatus: "catalogue-match",
       },
@@ -312,7 +312,7 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
     ];
     expect(await listedProviders(catalog)).toEqual([
       "custom-router/claude-3-7-sonnet-20250219",
-      "custom-router/claude-sonnet-5-5",
+      "custom-router/claude-sonnet-5-6",
       "lan-box/claude-sonnet-5",
     ]);
   });

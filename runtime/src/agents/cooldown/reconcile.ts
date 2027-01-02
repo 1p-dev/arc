@@ -1,6 +1,7 @@
 import type { UsageSummary } from "../../infra/provider-usage.types.js";
 import { syncUsageSummaryPaidExtra } from "../auth-profiles/paid-extra.js";
 import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
+import type { ProfileUsageStats } from "../auth-profiles/types.js";
 import {
   clearProfileUsageAndRateLimitCooldowns,
   hasActiveUsageOrRateLimitCooldown,
@@ -34,6 +35,7 @@ import {
 export async function reconcileProviderUsageCooldowns(
   summary: UsageSummary,
   now: number = Date.now(),
+  options?: { onlyIfStats?: (profileId: string, existing: ProfileUsageStats) => boolean },
 ): Promise<string[]> {
   const authoritative = summary.providers.filter(
     (snapshot) =>
@@ -129,7 +131,9 @@ export async function reconcileProviderUsageCooldowns(
 
     // Only clear per-model holds when the snapshot shows no blocked/full supplemental
     // or group-scoped window; an account-level reading must never wipe a still-blocked
-    // supplemental model hold.
+    // supplemental model hold. A cpa-key-billing meter measures only the key's own
+    // plan/trial balance, never upstream shared-router model holds.
+    const isKeyBilling = snapshot.usageKind === "cpa-key-billing";
     const hasBlockedScopedWindow = snapshot.windows.some(
       (window) => window.accountWide === false && (window.usedPercent >= 100 || window.blocked === true),
     );
@@ -138,12 +142,14 @@ export async function reconcileProviderUsageCooldowns(
       const group = modelGroupOf(groups, modelId);
       return group !== undefined && servingGroups?.serving.includes(group) === true;
     };
+    const onlyIfStats = options?.onlyIfStats;
     const didClear = await clearProfileUsageAndRateLimitCooldowns({
       store,
       profileId,
       now,
       observedAt: lastSuccessfulObservation,
-      clearModelCooldowns: servingGroups ? servingModel : !hasBlockedScopedWindow,
+      clearModelCooldowns: isKeyBilling ? false : servingGroups ? servingModel : !hasBlockedScopedWindow,
+      ...(onlyIfStats ? { onlyIfStats: (existing) => onlyIfStats(profileId, existing) } : {}),
     });
     if (didClear === false) {
       continue;

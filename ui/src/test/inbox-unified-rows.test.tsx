@@ -1,12 +1,15 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Where a row goes when pressed (the bell's handlers, moved into the Inbox): a routed reply alert opens its chat and
- * is cleared; job mail is marked read and opens its chat (or the job's team); an action prompt (open chat, Help,
- * restore settings) runs through the action runner; any other entry opens where entries open today.
+ * is cleared; job mail is marked read and opens its chat (or the job's team); a page-opening action (`open_path`) runs
+ * directly through the action runner; an action that sends a message or changes settings (`open_chat`, `site_assist`,
+ * `restore_settings`) opens the entry so the person reads it and presses its button; any other entry opens in the entry view.
  */
 const mocks = vi.hoisted(() => ({
+  phone: false,
   listeners: new Map<string, Set<(payload: unknown) => void>>(),
   navigateInProject: vi.fn(),
   runAction: vi.fn(async () => undefined),
@@ -88,7 +91,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ enabled: false, ready: true, allProjects: false, scopeProjectId: undefined, lastProjectId: undefined }),
 }));
 
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mocks.phone }));
 
 // The entry view (the real Thread and composer) has its own tests; here it only needs to show which entry opened.
 vi.mock("@/components/inbox-unified/InboxEntryView", () => ({
@@ -105,8 +108,10 @@ vi.mock("@/lib/inbox/useInboxList", async () => ({
 }));
 
 import { location, openPanel, openRow, renderInboxApp, resetFakeInboxList, row, section, setInboxEntries, tray } from "./helpers/inbox-unified";
+import OperatorInbox from "@/components/OperatorInbox";
+import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
-import { openInbox } from "@/lib/inbox/inbox-open";
+import { openInbox, resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
 import { whenLabel } from "@/components/inbox-unified/inbox-items";
 import {
   INBOX_PANEL_ENTRY_HEIGHT,
@@ -115,6 +120,12 @@ import {
   INBOX_PANEL_LIST_WIDTH,
   INBOX_PANEL_MAX_HEIGHT,
 } from "@/components/inbox-unified/InboxSurfaces";
+import InboxRoute from "@/pages/Inbox";
+
+function PhoneLocationProbe() {
+  const loc = useLocation();
+  return <p data-testid="phone-location">{loc.pathname}</p>;
+}
 
 function emitWebAlert(payload: unknown) {
   for (const handler of mocks.listeners.get("notification.web.alert") ?? []) handler(payload);
@@ -152,6 +163,8 @@ const message = {
 
 beforeEach(() => {
   resetFakeInboxList();
+  resetInboxPanelForTests();
+  mocks.phone = false;
   mocks.listeners.clear();
   mocks.navigateInProject.mockClear();
   mocks.runAction.mockClear();
@@ -161,6 +174,7 @@ beforeEach(() => {
   mocks.play.mockClear();
   mocks.messages = [];
   mocks.catalogue.clear();
+  Element.prototype.scrollIntoView = vi.fn();
 });
 
 describe("Routed reply alerts (N-10)", () => {
@@ -273,38 +287,112 @@ describe("Job mail", () => {
   });
 });
 
-describe("Action prompts run through the action runner", () => {
-  const actions: Array<[string, Record<string, unknown>]> = [
-    [
-      "open chat",
-      {
-        kind: "open_chat",
-        agentId: "main",
-        prompt: "Load the organize-projects skill.",
-        label: "Review Projects",
-        projectId: "00000000-0000-0000-0000-000000000000",
-        hidden: true,
-      },
-    ],
+describe("Action prompts: sending or changing actions open the entry, page links open directly", () => {
+  const openChatAction = {
+    kind: "open_chat",
+    agentId: "main",
+    prompt: "Load the organize-projects skill.",
+    label: "Review Projects",
+    projectId: "00000000-0000-0000-0000-000000000000",
+    hidden: true,
+  };
+  const entryFirstActions: Array<[string, Record<string, unknown>]> = [
+    ["open chat", openChatAction],
     ["Help (site assist)", { kind: "site_assist", prompt: "Fix passthrough model routing now.", label: "Fix with Arc" }],
     ["restore settings", { kind: "restore_settings", label: "Restore my settings" }],
   ];
 
-  for (const [name, action] of actions) {
-    it(`a ${name} entry runs its action on a press, not before`, async () => {
+  for (const [name, action] of entryFirstActions) {
+    it(`a ${name} row opens the entry in the pop-up without running its action`, async () => {
       setInboxEntries([entry("request-1", { action })]);
       renderInboxApp();
       openPanel();
       expect(mocks.runAction).not.toHaveBeenCalled();
 
       openRow("entry:request-1");
-      await waitFor(() => expect(mocks.runAction).toHaveBeenCalledTimes(1));
-      expect(mocks.runAction).toHaveBeenCalledWith(expect.objectContaining({ id: "request-1", action }));
-      expect(mocks.gatewayRequest).toHaveBeenCalledWith("operator.markNoticesRead", { requestIds: ["request-1"] });
-      // It never falls through to the entry's own view.
+      const view = await screen.findByTestId("inbox-entry-view");
+      expect(view.getAttribute("data-entry-id")).toBe("request-1");
+      expect(mocks.runAction).not.toHaveBeenCalled();
+      expect(panelOpen()).toBe(true);
       expect(location()).toBe("/");
     });
   }
+
+  it("a safe open_path row still opens its page directly and marks it read", async () => {
+    const action = { kind: "open_path", path: "/jobs/job-1", label: "Open job" };
+    setInboxEntries([entry("request-path", { action })]);
+    renderInboxApp();
+    openPanel();
+
+    openRow("entry:request-path");
+    await waitFor(() => expect(mocks.runAction).toHaveBeenCalledTimes(1));
+    expect(mocks.runAction).toHaveBeenCalledWith(expect.objectContaining({ id: "request-path", action }));
+    expect(mocks.gatewayRequest).toHaveBeenCalledWith("operator.markNoticesRead", { requestIds: ["request-path"] });
+    expect(screen.queryByTestId("inbox-entry-view")).toBeNull();
+    expect(location()).toBe("/");
+  });
+
+  it("opens an action notice as an entry on the phone page, returns with Backspace, and still runs safe open_path directly", async () => {
+    mocks.phone = true;
+    const openPathAction = { kind: "open_path", path: "/jobs/job-1", label: "Open job" };
+    setInboxEntries([
+      entry("request-chat", { expectReply: false, action: openChatAction }),
+      entry("request-path", { action: openPathAction }),
+    ]);
+    render(
+      <MemoryRouter initialEntries={["/inbox"]}>
+        <InboxSourcesProvider>
+          <PhoneLocationProbe />
+          <Routes>
+            <Route path="/inbox" element={<InboxRoute />} />
+            <Route path="/inbox/:segment" element={<InboxRoute />} />
+          </Routes>
+        </InboxSourcesProvider>
+      </MemoryRouter>,
+    );
+
+    const chatButton = row("entry:request-chat")?.querySelector("button");
+    expect(chatButton?.tagName).toBe("BUTTON");
+    expect(chatButton?.getAttribute("type")).toBe("button");
+
+    openRow("entry:request-chat");
+    const view = await screen.findByTestId("inbox-entry-view");
+    expect(view.getAttribute("data-entry-id")).toBe("request-chat");
+    expect(screen.getByTestId("phone-location").textContent).toBe("/inbox/request-chat");
+    expect(mocks.runAction).not.toHaveBeenCalled();
+
+    const backEvent = new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true });
+    act(() => {
+      document.body.dispatchEvent(backEvent);
+    });
+    expect(screen.getByTestId("phone-location").textContent).toBe("/inbox");
+    expect(screen.queryByTestId("inbox-entry-view")).toBeNull();
+    expect(mocks.runAction).not.toHaveBeenCalled();
+
+    openRow("entry:request-path");
+    await waitFor(() => expect(mocks.runAction).toHaveBeenCalledTimes(1));
+    expect(mocks.runAction).toHaveBeenCalledWith(expect.objectContaining({ id: "request-path", action: openPathAction }));
+  });
+
+  it("opens an action notice as an entry inside the phone sheet without running its action", async () => {
+    mocks.phone = true;
+    setInboxEntries([entry("request-sheet", { expectReply: false, action: openChatAction })]);
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <InboxSourcesProvider>
+          <OperatorInbox />
+        </InboxSourcesProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(tray());
+    await waitFor(() => expect(document.querySelector("[data-bell-sheet]")).not.toBeNull());
+    openRow("entry:request-sheet");
+
+    const view = await screen.findByTestId("inbox-entry-view");
+    expect(view.getAttribute("data-entry-id")).toBe("request-sheet");
+    expect(mocks.runAction).not.toHaveBeenCalled();
+  });
 
   it("an entry with no runnable action opens in the panel's entry view, and the page stays", async () => {
     setInboxEntries([entry("request-2", { action: { kind: "open_path", path: "//evil.example" } })]);

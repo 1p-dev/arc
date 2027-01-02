@@ -48,7 +48,7 @@ import { resumeSentence } from "../../sessions/session-stopped.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntime } from "../runtime/types.js";
 import { sessionTurnIsOperator } from "./operator-turn-slot.js";
-import { type OwnSignInAccountFacts, ownSignInAccountRefusal } from "./own-sign-in-account.js";
+import { type OwnSignInAccountFacts, ownSignInAccountRefusal, type OwnSignInChat } from "./own-sign-in-account.js";
 
 const log = createSubsystemLogger("acp/harness-endpoint");
 
@@ -106,6 +106,10 @@ export type HarnessEndpointDeps = {
     home?: string;
     now: number;
     pinnedModel?: string;
+    /** A chat that has run there before: who is signed in is read again when its sign-in was made again since. */
+    chat?: OwnSignInChat;
+    /** Read who is signed in on the computer now, whatever is stored. */
+    signInChanged?: true;
   }) => Promise<OwnSignInAccountFacts | undefined>;
   /**
    * The refusal when the provider of a harness's own sign-in is switched off on Accounts: asked at every turn, since
@@ -195,7 +199,7 @@ type RouteHarnessSessionParams = {
 };
 
 /** Why a session does not go through the endpoint, and what to do about it, in words for the person. */
-type Unrouted = { why: string; fix: string };
+type Unrouted = { why: string; fix: string; failoverReason?: string };
 
 /**
  * The route, and for a session that does not go through the endpoint, why not. A routed session whose turn finds no
@@ -272,7 +276,7 @@ export async function routeHarnessSession(params: RouteHarnessSessionParams): Pr
     throw new AcpRuntimeError(
       "ACP_SESSION_INIT_FAILED",
       `${named(params.agent)} runs only through Arc's endpoint, and ${refusal.why}, so it was not started. ${refusal.fix}`,
-      { knownRefusal: true },
+      { knownRefusal: true, ...(refusal.failoverReason ? { failoverReason: refusal.failoverReason } : {}) },
     );
   }
   return routed;
@@ -305,16 +309,39 @@ async function routeOwnSignInSession(params: RouteHarnessSessionParams): Promise
   return false;
 }
 
+/** Whether this start or turn is the operator's own call. */
+function isOperatorSessionCall(
+  params: Pick<RouteHarnessSessionParams, "sessionKey" | "starting" | "forOperator"> & {
+    deps: Pick<HarnessEndpointDeps, "turnIsOperator">;
+  },
+): boolean {
+  return params.deps.turnIsOperator
+    ? params.deps.turnIsOperator(params.sessionKey) === true
+    : params.starting
+      ? params.forOperator === true
+      : sessionTurnIsOperator(params.sessionKey) === true;
+}
+
 /**
  * What the checks of a session on its harness's own sign-in read, at a start, a resume, or before its process starts
  * again (`own-sign-in-restart.ts`).
  */
 type OwnSignInCheck = Pick<
   RouteHarnessSessionParams,
-  "cfg" | "sessionKey" | "agent" | "starting" | "startedAs" | "pickedPoolId" | "pinnedModel" | "signInHome"
+  | "cfg"
+  | "sessionKey"
+  | "agent"
+  | "starting"
+  | "forOperator"
+  | "startedAs"
+  | "pickedPoolId"
+  | "pinnedModel"
+  | "signInHome"
 > & {
   machine: string;
   nodeId?: string;
+  chat?: OwnSignInChat;
+  signInChanged?: true;
   deps: Pick<
     HarnessEndpointDeps,
     "ownSignInProviderOff" | "poolAllowed" | "ownSignInAccount" | "turnIsOperator" | "now"
@@ -325,7 +352,7 @@ type OwnSignInCheck = Pick<
 export async function checkOwnSignInProvider(params: Pick<OwnSignInCheck, "agent" | "deps">): Promise<void> {
   const refusal = await params.deps.ownSignInProviderOff?.(params.agent);
   if (refusal) {
-    throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", refusal);
+    throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", refusal, { failoverReason: "no_usable_account" });
   }
 }
 
@@ -340,8 +367,10 @@ export async function checkOwnSignInPool(params: OwnSignInCheck): Promise<void> 
       ...pickedPoolScope(params),
     });
     if (!allowance.ok) {
-      throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", [allowance.error, allowance.fix].filter(Boolean).join(" "), {
+      const fix = isOperatorSessionCall(params) ? allowance.fix : undefined;
+      throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", [allowance.error, fix].filter(Boolean).join(" "), {
         knownRefusal: true,
+        failoverReason: allowance.code === "pool_unreadable" ? "unknown" : "no_usable_account",
       });
     }
   }
@@ -365,6 +394,8 @@ export async function checkOwnSignInAccount(params: OwnSignInCheck): Promise<voi
         ...(params.signInHome ? { home: params.signInHome } : {}),
         now,
         ...(params.pinnedModel ? { pinnedModel: params.pinnedModel } : {}),
+        ...(params.chat ? { chat: params.chat } : {}),
+        ...(params.signInChanged ? { signInChanged: true as const } : {}),
       });
     } catch (error) {
       // An account that cannot be read now refuses nothing: the computer is still the deciding setting.
@@ -372,6 +403,14 @@ export async function checkOwnSignInAccount(params: OwnSignInCheck): Promise<voi
         `evt=harness-own-sign-in-account-unread session=${sessionKey} error=${error instanceof Error ? error.name : "Error"}`,
       );
     }
+    if (!facts && params.signInChanged) {
+      throw new AcpRuntimeError(
+        "ACP_SESSION_INIT_FAILED",
+        `${named(params.agent)} was not resumed: its sign-in changed there, and Arc couldn't read the account it keeps for it. Try again in a moment.`,
+        { knownRefusal: true, failoverReason: "unknown" },
+      );
+    }
+    let failoverReason: string | undefined;
     const refusal = facts
       ? ownSignInAccountRefusal({
           harness: named(params.agent),
@@ -379,14 +418,21 @@ export async function checkOwnSignInAccount(params: OwnSignInCheck): Promise<voi
           now,
           ...(params.starting ? {} : { resuming: true }),
           ...(params.startedAs ? { startedAs: params.startedAs } : {}),
+          ...(params.chat ? { chat: params.chat } : {}),
           ...((deps.turnIsOperator ?? sessionTurnIsOperator)(sessionKey) ? { forOperator: true } : {}),
+          onFailoverReason: (reason) => {
+            failoverReason = reason;
+          },
         })
       : undefined;
     if (refusal) {
       log.info(
         `evt=harness-own-sign-in-refused session=${sessionKey} harness=${params.agent} profile=${facts?.profileId}`,
       );
-      throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", refusal, { knownRefusal: true });
+      throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", refusal, {
+        knownRefusal: true,
+        ...(failoverReason ? { failoverReason } : {}),
+      });
     }
   }
 }
@@ -421,14 +467,16 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
     }
     if (!allowance.ok && allowance.code === "pool_unreadable") {
       // Its harness's own settings, when they are what can't be read: another repair than the project's pools.
-      return await unrouted(
-        allowance.settingsFault ?? { why: "its account pools could not be read", fix: ACCOUNT_POOLS_REPAIR },
-      );
+      return await unrouted({
+        ...(allowance.settingsFault ?? { why: "its account pools could not be read", fix: ACCOUNT_POOLS_REPAIR }),
+        failoverReason: "unknown",
+      });
     }
     if (!allowance.ok) {
       return await unrouted({
         why: allowance.error.replace(/\.\s*Nothing was started\.?$/u, ""),
         fix: "Update the account pool's Allowed harnesses setting or choose another pool.",
+        failoverReason: "no_usable_account",
       });
     }
   }
@@ -444,11 +492,7 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
     ...(params.profileNotByPerson ? { profileNotByPerson: true } : {}),
   };
   const shownModel = displayHarnessModelRef(params.pinnedModel);
-  const forOperator = deps.turnIsOperator
-    ? deps.turnIsOperator(sessionKey) === true
-    : params.starting
-      ? params.forOperator === true
-      : sessionTurnIsOperator(sessionKey) === true;
+  const forOperator = isOperatorSessionCall(params);
   let routes: boolean;
   let reason: Unrouted;
   try {
@@ -480,8 +524,8 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
                   : otherList
                     ? noPoolSetFix({ ownHarness: otherList, harness })
                     : "pool" in payer
-                      ? "Add one there, or choose another model or routing profile in the agent's settings."
-                      : "Ask your main assistant to add one to that list, or choose another model or routing profile in the agent's settings.",
+                      ? "Add one there, switch Chat on for one there, or choose another model or routing profile in the agent's settings."
+                      : "Ask your main assistant to add one to that list, switch Chat on for one there, or choose another model or routing profile in the agent's settings.",
               };
       if (!routes && account !== "no-model" && !params.pinnedModel) {
         // An entry that names the account is what to fix, not the list.
@@ -504,7 +548,7 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
     routes =
       heldHarnessSessionKey(sessionKey)?.access !== undefined ||
       (!params.starting && harnessSessionGoesThroughEndpoint(sessionKey));
-    reason = { why: "its account list could not be read just now", fix: TRY_AGAIN };
+    reason = { why: "its account list could not be read just now", fix: TRY_AGAIN, failoverReason: "unknown" };
   }
   let models: HarnessEndpointModels | undefined;
   if (routes) {
@@ -547,8 +591,8 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
               fix: `Add an entry for ${named(harness)} to that profile, or choose another routing profile in the agent's settings.`,
             }
           : {
-              // No model was chosen and none may be chosen for it: a profile's models all unserved, or a harness that
-              // bills per token, which gets no model nobody chose (`served-models.ts`).
+              // No model was chosen and none may be chosen for it: a profile's models are all unserved, or no account
+              // on its provider is switched on (`served-models.ts`).
               why: `Arc's endpoint serves none of the models it may start on`,
               fix: "Choose a model or routing profile in the agent's settings.",
             };
@@ -565,7 +609,7 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
   const stop = await deps.stopOf?.(sessionKey);
   const noKey = stop
     ? { why: "its session is stopped (halted by its lead or the operator)", fix: resumeSentence(stop) }
-    : { why: "no endpoint key could be made for its session just now", fix: TRY_AGAIN };
+    : { why: "no endpoint key could be made for its session just now", fix: TRY_AGAIN, failoverReason: "unknown" };
   if (params.starting) {
     // A start Arc can serve is routed, and its key is made at its first turn: a new chat's first message starts its
     // session before the chat's row is written, and a key for a session with no row is refused (live check, 21 Nov,

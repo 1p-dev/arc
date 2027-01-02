@@ -22,6 +22,8 @@ const listeners = new Set<() => void>();
 const setView = vi.fn();
 const refresh = vi.fn();
 const loadMore = vi.fn(async () => undefined);
+export const fakeDismiss = vi.fn(async (_row?: WaitingRow) => ({ ok: true }));
+export const fakeUndoDismiss = vi.fn(async (_requestId?: string) => ({ ok: true }));
 
 function build() {
   const rows = waitingRows;
@@ -42,9 +44,9 @@ function build() {
     refresh,
     reopen: vi.fn(),
     counts: { waiting: rows.length, others: othersRows.length, history: 0, unread: 0 },
-    dismiss: vi.fn(),
+    dismiss: fakeDismiss,
     undo: null,
-    undoDismiss: vi.fn(),
+    undoDismiss: fakeUndoDismiss,
     clearUndo: vi.fn(),
     findRow: (id: string) => {
       const row = rows.find((r) => r.id === id);
@@ -94,6 +96,8 @@ export function resetFakeInboxList(): void {
   state = build();
   setView.mockClear();
   refresh.mockClear();
+  fakeDismiss.mockReset().mockResolvedValue({ ok: true });
+  fakeUndoDismiss.mockReset().mockResolvedValue({ ok: true });
   try {
     globalThis.localStorage?.removeItem(INBOX_LOCAL_READ_KEY);
   } catch {

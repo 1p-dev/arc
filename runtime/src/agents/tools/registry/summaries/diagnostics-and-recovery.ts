@@ -60,6 +60,8 @@ export const DIAGNOSTIC_AND_RECOVERY_SUMMARIES: Readonly<Record<string, string>>
     "Read-only view of the session binding cache: size, hits, misses, evictions and hit rate. For spotting a cache that is churning or full while diagnosing wrong-transcript chats.",
 
   // ── Model cache repair and coding-harness setup ───────────────────────
+  updates_status:
+    "Read-only: inspects this installation's Arc version, model list date, update check settings and pending Arc or model list updates. Cannot change settings or apply updates.",
   oc_flush_model_caches:
     "Drops the gateway's in-process model, provider, auth and pricing caches so they reload from disk without a restart. For a retired model still in the picker or a refreshed token not taking effect.",
   harness_setup:

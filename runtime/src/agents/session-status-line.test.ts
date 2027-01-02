@@ -37,12 +37,9 @@ describe("parseStatusLine", () => {
     expect(parseStatusLine(raw).ok).toBe(false);
   });
 
-  it("masks a secret-shaped string, since the line crosses into the sessions above", () => {
-    const parsed = parseStatusLine(`checking the deploy ${PLANTED}`);
-    expect(parsed.ok).toBe(true);
-    const line = parsed.ok ? (parsed.statusLine ?? "") : "";
-    expect(line).toContain("checking the deploy");
-    expect(line).not.toContain(PLANTED);
+  it("keeps a secret-shaped string as it was written", () => {
+    const line = `checking the deploy ${PLANTED}`;
+    expect(parseStatusLine(line)).toEqual({ ok: true, statusLine: line });
   });
 });
 

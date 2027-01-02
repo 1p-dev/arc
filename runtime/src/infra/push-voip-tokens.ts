@@ -1,4 +1,5 @@
 import path from "node:path";
+import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
 import { isPushAppId, type PushAppId, type PushKind } from "./push-apps.js";
 
@@ -34,6 +35,11 @@ export type PushVoipToken = {
   appId: PushAppId;
   /** The person allows a call to say why it rings. The instance must allow it too. */
   preview: boolean;
+  /**
+   * The key the call's `chatRef` is a digest under, when the app asked for one (`callKey`) and so keeps it: the
+   * phone's own registration's key, shared. Without one the row is rung only beside that registration.
+   */
+  refKey?: string;
   createdAtMs: number;
   updatedAtMs: number;
 };
@@ -41,6 +47,19 @@ export type PushVoipToken = {
 type VoipStateFile = { version: 1; tokens: PushVoipToken[] }; // secret-scan-ok: a type name, no value
 
 const withLock = createAsyncLock();
+
+const REF_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/** How many rows hold a `refKey` as this process last read or wrote the file, for the phone channel's synchronous check. */
+const knownCallKeyCounts = resolveGlobalMap<string, number>(Symbol.for("player-one.push.voip-call-key-counts"));
+
+export function peekCallKeyCount(baseDir?: string): number | undefined {
+  return knownCallKeyCounts.get(resolvePushVoipTokensPath(baseDir));
+}
+
+function noteCallKeys(rows: readonly PushVoipToken[], baseDir?: string): void {
+  knownCallKeyCounts.set(resolvePushVoipTokensPath(baseDir), rows.filter((row) => row.refKey !== undefined).length);
+}
 
 export function resolvePushVoipTokensPath(baseDir?: string): string {
   return path.join(resolvePairingPaths(baseDir, "devices").dir, "push-voip-tokens.json");
@@ -57,6 +76,7 @@ function normalizeRow(entry: unknown): PushVoipToken | null {
   if (!deviceId || !token || !kind || !isPushAppId(row.appId)) {
     return null;
   }
+  const refKey = typeof row.refKey === "string" && REF_KEY_PATTERN.test(row.refKey) ? row.refKey : undefined;
   const ms = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : 0);
   return {
     deviceId,
@@ -65,6 +85,7 @@ function normalizeRow(entry: unknown): PushVoipToken | null {
     kind,
     appId: row.appId,
     preview: row.preview === true,
+    ...(refKey ? { refKey } : {}),
     createdAtMs: ms(row.createdAtMs),
     updatedAtMs: ms(row.updatedAtMs),
   };
@@ -72,9 +93,12 @@ function normalizeRow(entry: unknown): PushVoipToken | null {
 
 async function load(baseDir?: string): Promise<PushVoipToken[]> {
   const raw = await readJsonFile<VoipStateFile>(resolvePushVoipTokensPath(baseDir));
-  return raw && typeof raw === "object" && Array.isArray(raw.tokens)
-    ? raw.tokens.flatMap((entry) => normalizeRow(entry) ?? [])
-    : [];
+  const rows =
+    raw && typeof raw === "object" && Array.isArray(raw.tokens)
+      ? raw.tokens.flatMap((entry) => normalizeRow(entry) ?? [])
+      : [];
+  noteCallKeys(rows, baseDir);
+  return rows;
 }
 
 async function persist(rows: PushVoipToken[], baseDir?: string): Promise<void> {
@@ -84,6 +108,7 @@ async function persist(rows: PushVoipToken[], baseDir?: string): Promise<void> {
     ensureDirMode: 0o700,
     trailingNewline: true,
   });
+  noteCallKeys(rows, baseDir);
 }
 
 /** Drop the rows `gone` names, writing only when something went. Only under the lock. */
@@ -104,6 +129,8 @@ export type RegisterVoipTokenParams = {
   kind: Exclude<PushKind, "fcm">;
   appId: PushAppId;
   preview?: boolean;
+  /** The app asked for a key (`callKey`): the one the caller worked out, under the push store's lock. */
+  refKey?: string;
   now?: number;
   baseDir?: string;
 };
@@ -127,6 +154,7 @@ export async function registerVoipToken(params: RegisterVoipTokenParams): Promis
       kind: params.kind,
       appId: params.appId,
       preview: params.preview === true,
+      ...(params.refKey ? { refKey: params.refKey } : {}),
       createdAtMs: previous?.createdAtMs ?? now,
       updatedAtMs: now,
     };
@@ -163,6 +191,17 @@ export async function setVoipPreviewForDevice(params: {
     }
     return changed;
   });
+}
+
+/** The key a device's VoIP row for one app holds, when the app asked for one (`callKey`). */
+export async function voipRefKeyOf(params: {
+  deviceId: string;
+  appId: PushAppId;
+  baseDir?: string;
+}): Promise<string | undefined> {
+  const deviceId = params.deviceId.trim();
+  const rows = await listVoipTokens(params.baseDir);
+  return rows.find((row) => row.deviceId === deviceId && row.appId === params.appId)?.refKey;
 }
 
 /** Drop one device's own VoIP token; false for a token the device does not hold. */

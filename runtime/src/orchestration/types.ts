@@ -592,6 +592,13 @@ export type Job = {
   /** And by id, the maker the runtime stamped on each as it fired, written with them. */
   scheduledJobMakers?: ScheduledJobMakers;
   /**
+   * Whether the turn that created this job had owner authority withheld (for
+   * example, a waking harness-notice turn). Written once and never cleared, so
+   * callbacks and notices for the job never regain owner authority
+   * (`sessions/message-origin.ts`).
+   */
+  ownerAuthorityWithheld?: true;
+  /**
    * Written by an older build when the turn that created this job could not
    * reach the operator's paired devices, with that turn's reason. No longer
    * written; read as an outside origin (`jobs/store/job-origin.ts`).

@@ -37,6 +37,8 @@ import { redactSensitiveToolResult } from "./sensitive-tool-result.js";
 import { createToolFailureBreakerState, recordToolFailureForAbort } from "./tool-failure-circuit-breaker.js";
 import { buildToolMutationState, isSameToolMutationAction } from "./tool-mutation.js";
 import { normalizeToolName } from "./tool-policy.js";
+import { isKnownToolName } from "./tools/registry/mcp-catalogue.js";
+import { normalizeRouterToolNamesInArgs } from "./tools/registry/tool-name-alias.js";
 import { classifyToolError } from "./tools/tool-error-context.js";
 
 type ToolStartRecord = {
@@ -409,7 +411,8 @@ export async function handleToolExecutionStart(
     }
   }
 
-  const meta = extendExecMeta(toolName, args, inferToolMetaFromArgs(toolName, args));
+  const displayArgs = normalizeRouterToolNamesInArgs(toolName, args, isKnownToolName);
+  const meta = extendExecMeta(toolName, displayArgs, inferToolMetaFromArgs(toolName, displayArgs));
   ctx.state.toolMetaById.set(toolCallId, buildToolCallSummary(toolName, args, meta));
   ctx.log.debug(`embedded run tool start: runId=${ctx.params.runId} tool=${toolName} toolCallId=${toolCallId}`);
 
@@ -421,7 +424,7 @@ export async function handleToolExecutionStart(
       phase: "start",
       name: toolName,
       toolCallId,
-      args: args as Record<string, unknown>,
+      args: displayArgs as Record<string, unknown>,
     },
   });
   // Best-effort typing signal; do not block tool summaries on slow emitters.

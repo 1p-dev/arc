@@ -19,7 +19,7 @@ import {
   type InboxOptionFromCard,
 } from "./entry-fields.js";
 import { currentTurnCarriesOperatorAuthority, type HeldAnswerOwnerContext } from "./operator-turn-authority.js";
-import { asksForAnswer, isQuestionExpiry, quietReminderDelayMs } from "./question.js";
+import { asksForAnswer, isQuestionExpiry, quietReminderDelayMs, WITHDRAWN_BY_ASKING_CHAT_REASON } from "./question.js";
 import {
   cancelOperatorRequest,
   closeOperatorRequest,
@@ -28,7 +28,6 @@ import {
   listOperatorRequests,
   moveOperatorReminder,
   respondToOperatorRequest,
-  settleDeliveredMessages,
   updateOperatorQuestionText,
   type OperatorRequest,
 } from "./registry.js";
@@ -62,8 +61,8 @@ export type WithdrawReason = "answered_in_chat" | "out_of_date";
 export const WITHDRAW_REASONS: readonly WithdrawReason[] = ["answered_in_chat", "out_of_date"];
 
 const REASON_TEXT: Record<WithdrawReason, string> = {
-  answered_in_chat: "withdrawn by the asking chat: the operator answered it in the chat",
-  out_of_date: "withdrawn by the asking chat: out of date",
+  answered_in_chat: `${WITHDRAWN_BY_ASKING_CHAT_REASON}: the operator answered it in the chat`,
+  out_of_date: `${WITHDRAWN_BY_ASKING_CHAT_REASON}: out of date`,
 };
 
 /** What an action reports when it did not happen; an answered question says what the answer was. */
@@ -227,7 +226,6 @@ export async function withdrawOwnQuestion(params: {
   if (!result.ok) {
     return { ok: false, error: result.error ?? "not_withdrawn" };
   }
-  settleDeliveredMessages({ ...request, status: "cancelled" }, "expired");
   return { ok: true };
 }
 

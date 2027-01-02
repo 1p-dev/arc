@@ -102,16 +102,16 @@ export type GuideSpace = {
  * change that.
  */
 function searchLine(row: MemorySystemRow, space: GuideSpace): string {
-  // Legacy engrams index the whole system root (root-level inbox/, engram/concepts/);
+  // Legacy engrams index the whole Space root (root-level inbox/, engram/concepts/);
   // modern two-zone systems only index the `memory/` subtree. Branch on the flag so
   // agents don't file into a non-indexed `memory/` subdir on legacy engrams.
-  const zone = row.is_legacy_engram ? row.system_root : `${row.system_root}/memory`;
   if (!space.searchable) {
-    return `- **Not searchable yet**: this Space has no search index here, so nothing saved to it is found by search until one is attached: ${attachSearchIndexStep(row.slug)}. Then everything under \`${zone}\` is indexed.`;
+    const indexedScope = row.is_legacy_engram ? "the whole Space root" : "everything under `memory/`";
+    return `- **Not searchable yet**: this Space has no search index here, so nothing saved to it is found by search until one is attached: ${attachSearchIndexStep(row.slug)}. Then ${indexedScope} is indexed.`;
   }
   return row.is_legacy_engram
-    ? `- **Fold-indexed zone**: this legacy Space's registered root, \`${row.system_root}\`, is indexed for semantic search.`
-    : `- **Fold-indexed zone**: everything under \`${zone}\` is indexed for semantic search. Root contracts, \`system/\` and other root-level siblings are not indexed.`;
+    ? "- **Fold-indexed zone**: this legacy Space's whole root is indexed for semantic search."
+    : "- **Fold-indexed zone**: everything under `memory/` is indexed for semantic search. Root contracts, `system/` and other root-level siblings are not indexed.";
 }
 
 function appendQuotedDescription(lines: string[], description: string): void {
@@ -139,7 +139,6 @@ function renderSingleSystemGuide(
   lines.push(GUIDE_LINE);
   lines.push("");
   lines.push(`- **Writable through**: ${writeScopeLabel}`);
-  lines.push(`- **Root**: \`${row.system_root}\``);
   lines.push(...renderWorkspaceTarget(row.slug, target));
   lines.push(`- **Audience**: ${row.audience}`);
   lines.push(searchLine(row, space));

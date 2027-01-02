@@ -189,23 +189,23 @@ describe("an agent's pin to a model of an account kept out of chat", () => {
     saveAuthProfileStore({
       version: 1,
       accountYesSince: 1,
-      profiles: { "my-router:key": { type: "api_key", provider: "my-router", key: "fixture-router" } }, // secret-scan-ok
-      accountPlace: { "my-router:key": "routable" },
+      profiles: { "ollama:key": { type: "api_key", provider: "ollama", key: "ollama-local" } }, // secret-scan-ok
+      accountPlace: { "ollama:key": "routable" },
       ownerBilling: {
-        "my-router:key": {
+        "ollama:key": {
           default: { mode: "flat_rate", by: "operator", at },
-          models: { "paid-y": { mode: "pay_per_use", by: "operator", at } },
+          models: { "paid-y:cloud": { mode: "pay_per_use", by: "operator", at } },
         },
       },
     });
-    const message = () => resolveAgentNotRoutablePinRefusal({ provider: "my-router", model: "paid-y" })?.message;
+    const message = () => resolveAgentNotRoutablePinRefusal({ provider: "ollama", model: "paid-y:cloud" })?.message;
     // Not allowed yet: one pin can be asked for, and the reason is the model's, not the account's switch.
     expect(message()).toContain("it can add to the operator's bill and has no yes of its own");
     expect(message()).toContain("ask_pin");
 
-    setModelSwitch("chat", "my-router/paid-y", "always");
+    setModelSwitch("chat", "ollama/paid-y:cloud", "always");
     expect(message()).toContain("needs a yes of its own");
-    expect(message()).toContain('models(action=allow, model="my-router/paid-y", kind="chat"');
+    expect(message()).toContain('models(action=allow, model="ollama/paid-y:cloud", kind="chat"');
     expect(message()).not.toContain("use_for");
     setAgentsMayAskOutsideRouting(false);
     expect(message()).not.toContain("models(action=allow");

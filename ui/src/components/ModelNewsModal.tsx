@@ -14,7 +14,6 @@
 // it needs load from ModelNewsDialog.tsx only once there is news to show.
 
 import { Suspense } from "react";
-import { isHomeAnnouncementPending } from "@/components/HomeAnnouncementModal";
 import { useBootstrapOnboarded } from "@/contexts/BootstrapOnboardedContext";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { useUnseenModelNews } from "@/lib/modelNews";
@@ -22,16 +21,11 @@ import { useUnseenModelNews } from "@/lib/modelNews";
 const ModelNewsDialog = lazyWithRetry(() => import("@/components/ModelNewsDialog"));
 
 export default function ModelNewsModal() {
-  // One modal at a time: while this browser still owes the home announcement,
-  // or while a pre-onboarding bypass route renders before setup has finished
-  // (and seeded modelNews.seenRevision), the news waits. It is recorded as seen
-  // only when shown, so waiting loses nothing. Read at each render, not once:
-  // the news box sits in the layout and outlives the home page where the
-  // announcement is dismissed.
+  // While a pre-onboarding bypass route renders before setup has finished (and seeded modelNews.seenRevision), the
+  // news waits. It is recorded as seen only when shown, so waiting loses nothing.
   const onboarded = useBootstrapOnboarded();
-  const announcementPending = isHomeAnnouncementPending();
   const { news, markSeen } = useUnseenModelNews(onboarded);
-  if (!onboarded || announcementPending || !news) return null;
+  if (!onboarded || !news) return null;
 
   return (
     <Suspense fallback={null}>

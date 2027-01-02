@@ -10,6 +10,7 @@ import {
 } from "../infra/exec-output-redaction.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import type { MessageOrigin } from "../sessions/message-origin.js";
+import { cutBesideValues, scrubOrderedValues, storedValueSafeCut } from "../vault/exact-scrub.js";
 import { createSessionSlug as createSessionSlugId } from "./session-slug.js";
 
 const DEFAULT_JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
@@ -119,6 +120,15 @@ export interface ProcessSession {
   exited: boolean;
   truncated: boolean;
   backgrounded: boolean;
+  /**
+   * Stored values, longest first. One that is still arriving is held back, so every buffer holds it whole and a reader
+   * can hide it.
+   */
+  storedValues?: readonly string[];
+  /** Keep the output as it was written (`tool-result-mask/as-written.ts`); else what looks like a key is hidden. */
+  asWritten?: boolean;
+  /** The last of the output with stored values hidden (`shownTail`). */
+  shownTail?: string;
   /** Per-stream state for redacting secrets split across streaming output chunks. */
   streamRedaction?: Partial<Record<"stdout" | "stderr", StreamRedactionState>>;
   /**
@@ -132,6 +142,8 @@ export interface ProcessSession {
    * "head is kept").
    */
   retainHead?: boolean;
+  /** The kept head has reached its cap. */
+  headFull?: boolean;
   /** How long this session stays pageable once finished; the global TTL if unset. */
   retainMs?: number;
   /**
@@ -268,8 +280,14 @@ export function deleteSession(id: string) {
 }
 
 const MIN_STREAM_LINE_TAIL = 256;
+/** What stands for a stored value in the live view. */
+const MASKED = "[masked]";
 
 type StreamRedactionState = {
+  /** The end of the output while it may still be completing a stored value. */
+  unfinished: string;
+  /** What of that end a poll has already shown. */
+  shownAhead: string;
   /** Unredacted tail held back when a chunk ended on a short/known-prefix assignment value. */
   held: string;
   /** Already-emitted tail of the current unfinished line on this stream, for split-key recognition. */
@@ -284,7 +302,7 @@ function getStreamRedactionState(session: ProcessSession, stream: "stdout" | "st
   session.streamRedaction ??= {};
   let state = session.streamRedaction[stream];
   if (!state) {
-    state = { held: "", lineTail: "", lineTailMidLine: false, openAssignment: null };
+    state = { unfinished: "", shownAhead: "", held: "", lineTail: "", lineTailMidLine: false, openAssignment: null };
     session.streamRedaction[stream] = state;
   }
   return state;
@@ -303,6 +321,7 @@ function redactStreamChunk(
   state: StreamRedactionState,
   rawChunk: string,
   credentials: readonly KnownCredential[],
+  asWritten: boolean,
   flush = false,
 ): { emit: string; removedPrior: string } {
   let chunk = redactKnownCredentials(rawChunk, credentials);
@@ -327,11 +346,13 @@ function redactStreamChunk(
   const prior = state.lineTail;
   const combined = prior + input;
   const knownRedacted = redactKnownCredentials(combined, credentials);
-  const assigned = redactCredentialAssignments(knownRedacted, {
-    deferKnownPrefixes: flush ? undefined : credentials,
-    flush,
-    startsAtLineStart: !state.lineTailMidLine,
-  });
+  const assigned = asWritten
+    ? { text: knownRedacted, openAssignment: null, deferredTail: "" }
+    : redactCredentialAssignments(knownRedacted, {
+        deferKnownPrefixes: flush ? undefined : credentials,
+        flush,
+        startsAtLineStart: !state.lineTailMidLine,
+      });
   state.openAssignment = assigned.openAssignment;
   state.held = assigned.deferredTail;
 
@@ -360,7 +381,7 @@ function redactStreamChunk(
       let cut = lineTail.length - maxTail;
       // Never start lineTail mid-identifier, or a non-secret name such as
       // `COMPASS` could be truncated into `PASS` on the next chunk.
-      if (cut > 0 && /[A-Za-z0-9_.-]/u.test(lineTail[cut - 1])) {
+      if (!asWritten && cut > 0 && /[A-Za-z0-9_.-]/u.test(lineTail[cut - 1])) {
         while (cut < lineTail.length && /[A-Za-z0-9_.-]/u.test(lineTail[cut])) {
           cut += 1;
         }
@@ -416,7 +437,7 @@ function applyRedactedStreamOutput(
   const pendingCap = Math.min(session.pendingMaxOutputChars ?? DEFAULT_PENDING_OUTPUT_CHARS, session.maxOutputChars);
   if (pendingChars > pendingCap) {
     session.truncated = true;
-    pendingChars = capPendingBuffer(buffer, pendingChars, pendingCap);
+    pendingChars = capPendingBuffer(buffer, pendingChars, pendingCap, session.storedValues);
   }
   if (stream === "stdout") {
     session.pendingStdoutChars = pendingChars;
@@ -428,13 +449,20 @@ function applyRedactedStreamOutput(
     removedPrior.length > 0 && session.aggregated.endsWith(removedPrior)
       ? session.aggregated.slice(0, -removedPrior.length)
       : session.aggregated;
-  const joined = baseAggregated + emit;
+  const joined = session.headFull ? baseAggregated : baseAggregated + emit;
   const aggregated = session.retainHead
-    ? capTextHead(joined, session.maxOutputChars)
-    : trimWithCap(joined, session.maxOutputChars);
+    ? capTextHead(joined, session.maxOutputChars, session.storedValues)
+    : trimWithCap(joined, session.maxOutputChars, session.storedValues);
+  // A head cut short beside a stored value takes nothing after it.
+  session.headFull ||= session.retainHead === true && aggregated.length < joined.length;
   session.truncated = session.truncated || aggregated.length < joined.length;
   session.aggregated = aggregated;
   session.tail = tail(session.aggregated, 2000);
+  // Each piece holds its stored values whole, so they are hidden in it once; only a change to earlier output starts over.
+  const values = session.storedValues ?? [];
+  const before = removedPrior ? "" : (session.shownTail ?? "");
+  const piece = tail(removedPrior ? session.aggregated : emit, 2000, values);
+  session.shownTail = tail(before + scrubOrderedValues(piece, values, MASKED).text, 2000, [MASKED]);
 }
 
 export function flushPendingOutput(session: ProcessSession) {
@@ -456,10 +484,12 @@ function flushHeldStreamRedaction(session: ProcessSession) {
       state.openAssignment = null;
       applyRedactedStreamOutput(session, stream, "'", "");
     }
-    if (!state.held) {
+    if (!state.held && !state.unfinished) {
       continue;
     }
-    const { emit, removedPrior } = redactStreamChunk(state, "", credentials, true);
+    const rest = state.unfinished;
+    state.unfinished = "";
+    const { emit, removedPrior } = redactStreamChunk(state, rest, credentials, session.asWritten === true, true);
     applyRedactedStreamOutput(session, stream, emit, removedPrior);
   }
 }
@@ -472,13 +502,61 @@ export function appendOutput(session: ProcessSession, stream: "stdout" | "stderr
   // chunks without cross-contaminating stdout and stderr.
   const credentials = knownCredentials();
   const state = getStreamRedactionState(session, stream);
-  const { emit, removedPrior } = redactStreamChunk(state, rawChunk, credentials);
+  const arrived = state.unfinished + rawChunk;
+  const cut = storedValueSafeCut(arrived, session.storedValues ?? []);
+  state.unfinished = arrived.slice(cut);
+  const { emit, removedPrior } = redactStreamChunk(
+    state,
+    arrived.slice(0, cut),
+    credentials,
+    session.asWritten === true,
+  );
   applyRedactedStreamOutput(session, stream, emit, removedPrior);
 }
 
+/** From this many characters on, the start of a stored value is taken for the value itself and not shown. */
+const VALUE_START_CHARS = 8;
+
+/** The end of a running command's output that waits in `unfinished`, where it is short: a prompt has to be readable. */
+function waitingEnd(session: ProcessSession, stream: "stdout" | "stderr"): string {
+  const end = session.streamRedaction?.[stream]?.unfinished ?? "";
+  return end.length < VALUE_START_CHARS ? end : "";
+}
+
+/** A running command's whole output for a reader, its waiting ends included. */
+export function readableOutput(session: ProcessSession): string {
+  return session.aggregated + waitingEnds(session);
+}
+
+function waitingEnds(session: ProcessSession): string {
+  return waitingEnd(session, "stdout") + waitingEnd(session, "stderr");
+}
+
+/** One poll of a stream: what came since the last one, and the waiting end, which the next poll doesn't repeat. */
+function drainStream(session: ProcessSession, stream: "stdout" | "stderr"): string {
+  const state = getStreamRedactionState(session, stream);
+  let text = (stream === "stdout" ? session.pendingStdout : session.pendingStderr).join("");
+  const repeated = Math.min(state.shownAhead.length, text.length);
+  const valueStartsInIt = (session.storedValues ?? []).some((value) => {
+    const at = repeated > 0 ? text.indexOf(value) : -1;
+    return at !== -1 && at < repeated;
+  });
+  // A stored value that turned out to start there goes out whole, so the reader's check finds it.
+  if (repeated > 0 && !valueStartsInIt && state.shownAhead.startsWith(text.slice(0, repeated))) {
+    text = text.slice(repeated);
+  }
+  state.shownAhead = state.shownAhead.slice(repeated);
+  const end = waitingEnd(session, stream);
+  if (end.startsWith(state.shownAhead)) {
+    text += end.slice(state.shownAhead.length);
+    state.shownAhead = end;
+  }
+  return text;
+}
+
 export function drainSession(session: ProcessSession) {
-  const stdout = session.pendingStdout.join("");
-  const stderr = session.pendingStderr.join("");
+  const stdout = drainStream(session, "stdout");
+  const stderr = drainStream(session, "stderr");
   session.pendingStdout = [];
   session.pendingStderr = [];
   session.pendingStdoutChars = 0;
@@ -535,7 +613,7 @@ export function markExited(
   if (exitFailure) {
     session.exitFailure = exitFailure;
   }
-  session.tail = tail(session.aggregated, 2000);
+  session.tail = tail(session.aggregated, 2000, session.storedValues);
   moveToFinished(session, status);
 }
 
@@ -698,11 +776,17 @@ function enforceFinishedCaps(starterKey: string | undefined, now = Date.now()) {
   }
 }
 
-export function tail(text: string, max = 2000) {
+/** The last of a running command's output with stored values hidden, for a reader no later check covers. */
+export function shownTail(session: ProcessSession): string {
+  return tail((session.shownTail ?? "") + waitingEnds(session), 2000, [MASKED]);
+}
+
+/** The last `max` characters, or fewer where a stored value of `values` would be cut. */
+export function tail(text: string, max = 2000, values: readonly string[] = []) {
   if (text.length <= max) {
     return text;
   }
-  return text.slice(text.length - max);
+  return text.slice(cutBesideValues(text, text.length - max, values, "on"));
 }
 
 function sumPendingChars(buffer: string[]) {
@@ -713,41 +797,38 @@ function sumPendingChars(buffer: string[]) {
   return total;
 }
 
-function capPendingBuffer(buffer: string[], pendingChars: number, cap: number) {
+function capPendingBuffer(buffer: string[], pendingChars: number, cap: number, values?: readonly string[]) {
   if (pendingChars <= cap) {
     return pendingChars;
   }
   const last = buffer.at(-1);
   if (last && last.length >= cap) {
     buffer.length = 0;
-    buffer.push(last.slice(last.length - cap));
-    return cap;
+    buffer.push(tail(last, cap, values));
+    return buffer[0].length;
   }
   while (buffer.length && pendingChars - buffer[0].length >= cap) {
     pendingChars -= buffer[0].length;
     buffer.shift();
   }
   if (buffer.length && pendingChars > cap) {
-    const overflow = pendingChars - cap;
-    buffer[0] = buffer[0].slice(overflow);
-    pendingChars = cap;
+    const rest = pendingChars - buffer[0].length;
+    buffer[0] = tail(buffer[0], cap - rest, values);
+    pendingChars = rest + buffer[0].length;
   }
   return pendingChars;
 }
 
-export function trimWithCap(text: string, max: number) {
-  if (text.length <= max) {
-    return text;
-  }
-  return text.slice(text.length - max);
+export function trimWithCap(text: string, max: number, values?: readonly string[]) {
+  return tail(text, max, values);
 }
 
 /** The counterpart of `trimWithCap` for sessions that keep the start. */
-export function capTextHead(text: string, max: number) {
+export function capTextHead(text: string, max: number, values: readonly string[] = []) {
   if (text.length <= max) {
     return text;
   }
-  return text.slice(0, max);
+  return text.slice(0, cutBesideValues(text, max, values, "back"));
 }
 
 export function listRunningSessions() {

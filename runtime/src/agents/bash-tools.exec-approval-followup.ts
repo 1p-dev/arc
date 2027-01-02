@@ -4,7 +4,6 @@ import {
   withoutExecApprovalCommandReference,
 } from "../infra/exec-approval-command-display.js";
 import type { AllowAlwaysShortfall } from "../infra/exec-approvals.js";
-import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { DEFAULT_NODE_SHOWN_CHARS, formatCount } from "./bash-tools.exec-node-output.js";
@@ -213,8 +212,8 @@ function readableReason(reason: string): string {
  * the secret it carried (#682). It gets the same rendering the approval request
  * got -- redacted literals, masked token shapes, and the hash that names the
  * command -- because both sides render deterministically from the same raw
- * string. The echoed output is masked for token shapes only: stripping quoted
- * literals is a command-line rule and would destroy structured output.
+ * string. The output comes as its reader may see it
+ * (`bash-tools.exec-host-shared.ts`).
  */
 export function buildExecApprovalFollowupPrompt(params: {
   command: string;
@@ -264,7 +263,7 @@ export function buildExecApprovalFollowupPrompt(params: {
     lines.push(describeExecApprovalGrant(result.grant));
   }
   if ("output" in result && result.output?.trim()) {
-    lines.push("", "Command output:", maskSecretShapes(result.output.trim()));
+    lines.push("", "Command output:", result.output.trim());
   }
   lines.push("", "Briefly tell the operator what happened and include useful output.");
   return lines.join("\n");
@@ -314,7 +313,7 @@ function buildQuietExecApprovalFollowupPrompt(
     lines.push(describeQuietExecApprovalGrant(result.grant));
   }
   if ("output" in result && result.output?.trim()) {
-    lines.push("", "Command output:", maskSecretShapes(result.output.trim()));
+    lines.push("", "Command output:", result.output.trim());
   }
   lines.push(
     "",

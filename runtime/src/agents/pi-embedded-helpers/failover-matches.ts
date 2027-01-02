@@ -96,6 +96,9 @@ const REVOKED_AUTH_TOKEN_PATTERNS = [
   /\b(?:oauth|authentication|refresh)\s+token(?:\s+(?:has|was|is))?\s+(?:been\s+)?(?:invalidated|revoked)\b/i,
 ] as const;
 
+// What Node reports when the connection is cut during a request. Whole text only: inside a longer text the word means other things.
+export const BARE_TERMINATED_RE = /^\s*terminated\s*$/i;
+
 const ERROR_PATTERNS = {
   rateLimit: [
     /rate[_ ]limit|too many requests|429/,
@@ -139,10 +142,18 @@ const ERROR_PATTERNS = {
     "deadline exceeded",
     "context deadline exceeded",
     "connection error",
+    BARE_TERMINATED_RE,
     "network error",
     "network request failed",
+    "network connection was interrupted",
     "fetch failed",
     "socket hang up",
+    "socket connection was closed",
+    "other side closed",
+    "connection reset",
+    /\bconnection aborted\b/i,
+    /\bconnection lost\b/i,
+    "reset before headers",
     /\beconn(?:refused|reset|aborted)\b/i,
     /\benetunreach\b/i,
     /\behostunreach\b/i,
@@ -277,6 +288,7 @@ export function isTimeoutErrorMessage(raw: string): boolean {
 
 const TRANSIENT_NETWORK_OR_STREAM_DROP_PATTERNS: readonly ErrorPattern[] = [
   "connection error",
+  BARE_TERMINATED_RE,
   "network connection error",
   "network connection was interrupted",
   "network error",
@@ -286,8 +298,8 @@ const TRANSIENT_NETWORK_OR_STREAM_DROP_PATTERNS: readonly ErrorPattern[] = [
   "socket connection was closed",
   "other side closed",
   "connection reset",
-  "connection aborted",
-  "connection lost",
+  /\bconnection aborted\b/i,
+  /\bconnection lost\b/i,
   "reset before headers",
   /\beconn(?:reset|aborted)\b/i,
   /\benetreset\b/i,

@@ -1,8 +1,14 @@
-import { getTurnHoldForSession, isSessionWaitingInTurnBudget } from "../../process/turn-budget.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { getTurnHoldForSession } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { sessionTreeKind, sessionTreeState, type SessionTreeNode } from "../../sessions/session-subtree.js";
-import { isSessionRunQueued } from "../pi-embedded-runner/queued-runs.js";
-import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
+import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
+import {
+  isSessionLiveQueued,
+  isSessionLiveRunning,
+  sessionTreeKind,
+  sessionTreeState,
+  type SessionTreeNode,
+} from "../../sessions/session-subtree.js";
 import type { SessionsListScope } from "./sessions-list-scope.js";
 import { depthFirst, sessionLine } from "./subagents-tree-view.js";
 
@@ -42,6 +48,24 @@ export type CompactListing = {
  * listing gives the key as the model names it and the name as the listing
  * fenced it. A public chat keeps only what is not its visitors' words.
  */
+/** Whether `key` is a coding-harness session (by key, row hint, or stored `entry.acp` lookup). */
+export function isHarnessSession(key: string, entry?: unknown): boolean {
+  if (isAcpSessionKey(key)) {
+    return true;
+  }
+  if (entry && typeof entry === "object") {
+    const row = entry as { acp?: unknown; sessionTarget?: { kind?: string } };
+    if (row.acp || row.sessionTarget?.kind === "harness") {
+      return true;
+    }
+  }
+  try {
+    return Boolean(loadSessionEntry(key).entry?.acp);
+  } catch {
+    return false;
+  }
+}
+
 export function compactSessionRow(params: {
   /** The key as the model names it, and its parent's, both display keys. */
   key: string;
@@ -53,11 +77,16 @@ export function compactSessionRow(params: {
   sessionId?: string;
   updatedAt?: number | null;
   publicChat?: { agentId: string };
+  entry?: unknown;
   node?: SessionTreeNode;
 }): CompactSessionRow {
   const { node } = params;
-  const runActive = Boolean(params.sessionId && isEmbeddedPiRunActive(params.sessionId, { orWaiting: true }));
+  const runActive = isSessionLiveRunning({ sessionKey: params.internalKey, sessionId: params.sessionId });
   const hold = !node && !runActive ? getTurnHoldForSession(params.internalKey) : undefined;
+  const hasAcp =
+    !node && !runActive && params.status === "running" && isHarnessSession(params.internalKey, params.entry);
+  const kind = sessionTreeKind({ key: params.internalKey, hasAcp });
+  const acpState = hasAcp ? "running" : undefined;
   const base: SessionTreeNode = node
     ? { ...node, key: params.key, parentKey: params.parentKey }
     : {
@@ -65,13 +94,12 @@ export function compactSessionRow(params: {
         parentKey: null,
         depth: 0,
         agentId: resolveAgentIdFromSessionKey(params.internalKey),
-        kind: sessionTreeKind({ key: params.internalKey, hasAcp: false }),
+        kind,
         state: sessionTreeState({
           status: params.status,
+          ...(acpState ? { acpState } : {}),
           runActive,
-          runQueued:
-            isSessionRunQueued({ sessionKey: params.internalKey, sessionId: params.sessionId }) ||
-            isSessionWaitingInTurnBudget(params.internalKey),
+          runQueued: isSessionLiveQueued({ sessionKey: params.internalKey, sessionId: params.sessionId }),
           ...(hold ? { pauseReason: hold.pauseReason } : {}),
         }),
         ...(hold ? { pauseReason: hold.pauseReason } : {}),
@@ -98,7 +126,10 @@ export function compactSessionRow(params: {
   return compact;
 }
 
-/** How many of the tree's sessions the caller may see, and how many run now: the whole tree, not one page. */
+/**
+ * How many of the tree's sessions the caller may see, and how many run now: every session the tree read returned, not
+ * one page. A tree larger than one read (`tree.truncated`) has more below, which are in neither number.
+ */
 export function countRunning(visible: readonly SessionTreeNode[]): { sessions: number; running: number } {
   return { sessions: visible.length, running: visible.filter((node) => node.state === "running").length };
 }
@@ -126,7 +157,10 @@ export function renderCompactListing(listing: CompactListing, callerKey: string)
     lines.push(
       listing.tree.sessions === 0
         ? "Your tree: nothing below you."
-        : `Your tree: ${plural(listing.tree.sessions, "session")} below you, ${listing.tree.running} running.`,
+        : listing.tree.truncated
+          ? `Your tree is larger than one read. Of its nearest ${plural(listing.tree.sessions, "session")}, ` +
+            `${listing.tree.running} running; sessions further down are not counted, and some may be running.`
+          : `Your tree: ${plural(listing.tree.sessions, "session")} below you, ${listing.tree.running} running.`,
     );
   } else {
     lines.push(`Every session you may see: ${total}.`);
@@ -151,9 +185,6 @@ export function renderCompactListing(listing: CompactListing, callerKey: string)
     for (const row of listing.sessions) {
       lines.push(`- ${sessionLine(row)}${updatedPhrase(row.updatedAt)}`);
     }
-  }
-  if (listing.tree?.truncated) {
-    lines.push("(Your tree is larger than one read: its nearest levels are listed.)");
   }
   for (const note of [listing.instanceHint, listing.publicChatsHint, listing.publicChatNotice]) {
     if (note) {

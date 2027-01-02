@@ -56,7 +56,13 @@ vi.mock("../../voice/sessions.js", () => ({
   armVoiceSessionPreparationLease,
   // The real projection, so the test pins what the browser actually gets.
   browserVoiceSession: (record: Record<string, unknown>) => {
-    const { realtimeInstructions: _hidden, ...rest } = record;
+    const {
+      realtimeInstructions: _hidden,
+      realtimeTools: _tools,
+      realtimeContext: _context,
+      startedOnNewRow: _startedOnNewRow,
+      ...rest
+    } = record;
     return rest;
   },
   endVoiceSession,
@@ -332,11 +338,12 @@ describe("voice.* as core handlers", () => {
   });
 
   it("defers a new-chat prime until the UI has applied its session model", async () => {
-    getVoiceSession.mockReturnValueOnce(undefined).mockReturnValueOnce(session);
+    getVoiceSession.mockReturnValue(undefined);
     const api = makeApi();
 
     await expect(api.callStart({ deferPrime: true })).resolves.toMatchObject({ ok: true });
     expect(primeVoiceCall).not.toHaveBeenCalled();
+    getVoiceSession.mockReturnValue(session);
 
     await expect(api.callPrime()).resolves.toMatchObject({
       ok: true,
@@ -552,8 +559,9 @@ describe("voice.* as core handlers", () => {
       await expect(makeApi().callStart()).resolves.toMatchObject({
         ok: false,
         error: {
-          code: "voice_session_start_error",
-          message: expect.stringContaining("The model catalogue has no elevenlabs live transcription model"),
+          code: "voice_session_start_refused",
+          message:
+            "Arc has no ElevenLabs model that can listen on a live call. Ask the agent to choose another voice provider.",
         },
       });
     } finally {
@@ -571,12 +579,22 @@ describe("voice.* as core handlers", () => {
     await expect(api.callStart()).resolves.toMatchObject({
       ok: false,
       error: {
-        code: "voice_session_start_error",
+        code: "voice_session_start_refused",
         message: expect.stringContaining("Connect ElevenLabs on the Accounts page"),
       },
     });
     expect(startVoiceSession).not.toHaveBeenCalled();
     expect(primeVoiceCall).not.toHaveBeenCalled();
+  });
+
+  it("gives an unexpected error of a start another code than a refusal", async () => {
+    getVoiceSession.mockReturnValue(undefined);
+    resolveVoiceCallConnections.mockRejectedValue(new Error("database is locked"));
+    await expect(makeApi().callStart()).resolves.toMatchObject({
+      ok: false,
+      error: { code: "voice_session_start_error" },
+    });
+    expect(startVoiceSession).not.toHaveBeenCalled();
   });
 
   describe("a chat whose account pool holds no voice account", () => {
@@ -608,7 +626,7 @@ describe("voice.* as core handlers", () => {
         ),
       );
       const answer = await listCall();
-      expect(answer).toMatchObject({ ok: false, error: { code: "voice_session_start_error", message: POOL_G1 } });
+      expect(answer).toMatchObject({ ok: false, error: { code: "voice_session_start_refused", message: POOL_G1 } });
       expect(JSON.stringify(answer)).not.toMatch(/\(API key\)|openai:default/);
       expect(startVoiceSession).not.toHaveBeenCalled();
     });
@@ -921,7 +939,8 @@ describe("voice.bot.* reaches the voice-bot for the browser", () => {
       ok: false,
       error: {
         code: "voice_bot_start_error",
-        message: expect.stringContaining("cannot reach the voice bot (ECONNREFUSED)"),
+        message:
+          "Arc's voice service didn't answer. Try again in a moment. If it goes on, whoever runs this Arc needs to restart the voice service.",
       },
     });
   });
@@ -930,6 +949,46 @@ describe("voice.bot.* reaches the voice-bot for the browser", () => {
     getVoiceSession.mockReturnValue(undefined);
     const response = await invoke("voice.bot.start", { sessionKey: session.sessionKey, instanceId: "attempt-stale" });
     expect(response).toMatchObject({ ok: false, error: { code: "voice_session_not_found" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("starts an operator call on the voice-bot only from an owner connection", async () => {
+    getVoiceSession.mockReturnValue({ ...session, startedByOrigin: "operator" });
+    fetchMock.mockResolvedValue(
+      answer(200, {
+        sessionId: "vb-session-owner",
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+        instanceId: session.instanceId,
+        wsUrl: "/ws/vb-session-owner",
+      }),
+    );
+
+    const nonOwner = await invoke(
+      "voice.bot.start",
+      { sessionKey: session.sessionKey, instanceId: session.instanceId },
+      { connect: { scopes: ["operator.write"], client: { id: "player-one-control-ui", mode: "ui" } } },
+    );
+    expect(nonOwner).toMatchObject({ ok: false, error: { code: "owner_only" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const owner = await invoke(
+      "voice.bot.start",
+      { sessionKey: session.sessionKey, instanceId: session.instanceId },
+      { connect: { scopes: ["operator.admin"], client: { id: "player-one-control-ui", mode: "ui" } } },
+    );
+    expect(owner?.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("refuses to start a telephony session on the voice-bot", async () => {
+    getVoiceSession.mockReturnValue({ ...session, transport: "telephony", startedByOrigin: "phone" });
+    const response = await invoke(
+      "voice.bot.start",
+      { sessionKey: session.sessionKey, instanceId: session.instanceId },
+      { connect: { scopes: ["operator.admin"], client: { id: "player-one-control-ui", mode: "ui" } } },
+    );
+    expect(response).toMatchObject({ ok: false, error: { code: "voice_bot_start_forbidden" } });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -1012,5 +1071,83 @@ describe("voice.bot.* reaches the voice-bot for the browser", () => {
     await invoke("voice.session.end", { sessionKey: session.sessionKey, instanceId: session.instanceId });
     expect(recordVoiceCallStartFailed).not.toHaveBeenCalled();
     expect(recordVoiceCallEnded).toHaveBeenCalledWith(session);
+  });
+
+  it("redacts tunnel-only fields from voice.session.end responses", async () => {
+    endVoiceSession.mockReturnValue({
+      ...session,
+      realtimeInstructions: "System instructions with operator notes.",
+      realtimeTools: [{ name: "internal_tool" }],
+      realtimeContext: { recentMessages: [{ role: "user", text: "private turn" }] },
+      startedOnNewRow: true,
+    });
+    const response = await invoke("voice.session.end", {
+      sessionKey: session.sessionKey,
+      instanceId: session.instanceId,
+    });
+    expect(response?.ok).toBe(true);
+    expect(response?.payload?.session).not.toHaveProperty("realtimeInstructions");
+    expect(response?.payload?.session).not.toHaveProperty("realtimeTools");
+    expect(response?.payload?.session).not.toHaveProperty("realtimeContext");
+    expect(response?.payload?.session).not.toHaveProperty("startedOnNewRow");
+  });
+
+  it("requires an owner connection for voice.session.start, voice.session.prime, and voice.session.end", async () => {
+    const writeOnlyDevice = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        device: { id: "dev-write-only" },
+        client: { id: "player-one-control-ui", mode: "ui" },
+      },
+    };
+    const nonOwnerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: false },
+      },
+    };
+    const ownerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: true },
+      },
+    };
+
+    for (const caller of [writeOnlyDevice, nonOwnerApp]) {
+      for (const method of ["voice.session.start", "voice.session.prime", "voice.session.end"] as const) {
+        const res = await invoke(
+          method,
+          { sessionKey: session.sessionKey, callId: session.callId, instanceId: session.instanceId },
+          caller,
+        );
+        expect(res?.ok, method).toBe(false);
+        expect(res?.error, method).toMatchObject({ code: "owner_only" });
+      }
+    }
+    expect(startVoiceSession).not.toHaveBeenCalled();
+    expect(primeVoiceCall).not.toHaveBeenCalled();
+    expect(endVoiceSession).not.toHaveBeenCalled();
+
+    // Owner-minted installation app is allowed.
+    getVoiceSession.mockReturnValue(session);
+    endVoiceSession.mockReturnValue(session);
+    expect(
+      (
+        await invoke(
+          "voice.session.end",
+          { sessionKey: session.sessionKey, callId: session.callId, instanceId: session.instanceId },
+          ownerApp,
+        )
+      )?.ok,
+    ).toBe(true);
   });
 });

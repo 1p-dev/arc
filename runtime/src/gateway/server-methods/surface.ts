@@ -13,12 +13,35 @@ import {
   SURFACE_ENV_VALUE_MAX,
 } from "../../sessions/surface-presence.js";
 import type { SurfaceEnv } from "../../sessions/surface-presence.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+/** Strip ASCII control characters (including CR/LF) so surface fields stay single-line. */
+function sanitizeSurfaceField(raw: unknown, maxLength: number): string {
+  if (typeof raw !== "string") {
+    return "";
+  }
+  let cleaned = "";
+  let inControlRun = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      if (!inControlRun) {
+        cleaned += " ";
+        inControlRun = true;
+      }
+      continue;
+    }
+    inControlRun = false;
+    cleaned += raw[i];
+  }
+  return cleaned.trim().slice(0, maxLength);
+}
 
 /** The descriptor's meta slot: whatever the client named, else the computer it
  *  reported in `env`. Trimmed and capped like every other env value. */
 function resolveSurfaceMeta(raw: unknown, env: SurfaceEnv | undefined): string | undefined {
-  const explicit = typeof raw === "string" ? raw.trim().slice(0, SURFACE_ENV_VALUE_MAX) : "";
+  const explicit = sanitizeSurfaceField(raw, SURFACE_ENV_VALUE_MAX);
   return explicit || env?.device;
 }
 
@@ -68,16 +91,22 @@ function readFrontTab(raw: unknown): { host: string; title: string; at: string }
   if (typeof raw !== "object") {
     return undefined;
   }
-  const host = typeof (raw as { host?: unknown }).host === "string" ? (raw as { host: string }).host.trim() : "";
-  const title = typeof (raw as { title?: unknown }).title === "string" ? (raw as { title: string }).title.trim() : "";
+  const host = sanitizeSurfaceField((raw as { host?: unknown }).host, 200);
+  const title = sanitizeSurfaceField((raw as { title?: unknown }).title, 200);
   if (!host) {
     return null;
   }
-  return { host: host.slice(0, 200), title: title.slice(0, 200), at: new Date().toISOString() };
+  return { host, title, at: new Date().toISOString() };
 }
 
 export const surfaceHandlers: GatewayRequestHandlers = {
-  "surface.presence": async ({ params, respond, context }) => {
+  "surface.presence": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      return respond(false, undefined, {
+        code: "owner_only",
+        message: "Only an owner connection may update surface presence.",
+      });
+    }
     try {
       const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
       const surface = typeof params?.surface === "string" ? params.surface.trim() : "";

@@ -25,7 +25,8 @@ import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { initLocalWorkspace } from "../../workspaces/files.js";
 import { COPY_SHARED_FILE, COPY_SPECIAL_FILE, CopyRefusedError } from "../../workspaces/pinned-copy.js";
 import { workspaceFailureMessage } from "../../workspaces/tools/failure-message.js";
-import { saveJob } from "../store/jobs.js";
+import { withJobLock } from "../orchestrator/job-mutex.js";
+import { getJob, saveJob } from "../store/jobs.js";
 
 export function workspaceErrorMessage(error: unknown): string {
   if (!(error instanceof Error)) {
@@ -423,6 +424,16 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
   return lines.join("\n");
 }
 
+function needsWorkspaceBackfill(workspaces: WorkspaceRef[] | undefined): boolean {
+  if (!Array.isArray(workspaces) || workspaces.length === 0) {
+    return true;
+  }
+  return workspaces.some(
+    (workspace) =>
+      workspace?.provider === "local" && (typeof workspace.uri !== "string" || workspace.uri.trim().length === 0),
+  );
+}
+
 export async function ensureJobWorkspaceSelection(
   job: Job,
   selector?: { workspaceIndex?: number; workspaceLabel?: string },
@@ -482,9 +493,25 @@ export async function ensureJobWorkspaceSelection(
   }
 
   if (changed) {
-    job.workspaces = ensured;
-    job.updatedAt = new Date().toISOString();
-    await saveJob(job);
+    // Re-read and merge under the job lock instead of writing back this
+    // caller's snapshot. `initLocalWorkspace` awaits filesystem I/O, so a
+    // slow pass racing `resumeJob` (or any other locked job writer) used to
+    // overwrite the entire row -- resetting `orchestrator.resumeAttempts`
+    // and letting a second resume pass claim the last attempt again.
+    await withJobLock(job.id, async () => {
+      const latest = await getJob(job.id);
+      if (!latest) {
+        job.workspaces = ensured;
+        return;
+      }
+      if (needsWorkspaceBackfill(latest.workspaces)) {
+        latest.workspaces = ensured;
+        latest.updatedAt = new Date().toISOString();
+        await saveJob(latest);
+        job.updatedAt = latest.updatedAt;
+      }
+      job.workspaces = latest.workspaces;
+    });
   }
 
   return { workspace: ensured[resolvedIndex], workspaceIndex: resolvedIndex, workspaces: ensured };

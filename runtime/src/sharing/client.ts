@@ -18,8 +18,9 @@
  */
 
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
-import { A2A_OUTBOUND_CAPS, type A2aOutboundCaps } from "../a2a/outbound-fetch.js";
+import { A2A_OUTBOUND_CAPS, A2aOutboundBlockedError, type A2aOutboundCaps } from "../a2a/outbound-fetch.js";
 import { createA2aSignedFetch } from "../a2a/signed-fetch.js";
+import { A2A_NEVER_ARRIVED_CODES, readA2aFailureCode } from "../a2a/transport/failure.js";
 import { A2A_REFUSAL_HEADER } from "../canon/wire-headers.js";
 import type { LookupFn } from "../infra/net/ssrf.js";
 import { shareAskUrl } from "./link.js";
@@ -76,6 +77,35 @@ async function readBody(response: Response): Promise<Record<string, unknown> | u
   }
 }
 
+const EXTRA_NEVER_REACHED_CODES: ReadonlySet<string> = new Set(["EAI_NONAME", "EAI_NODATA"]);
+
+/**
+ * True only when the call failed before any request bytes could reach the peer
+ * (refused destination, unresolvable name, refused connection, uncompleted
+ * connect or TLS handshake). Everything else, above all a response deadline,
+ * may have arrived, so it is `unconfirmed`.
+ */
+function neverReachedPeer(error: unknown, depth = 0): boolean {
+  if (depth >= 8) {
+    return false;
+  }
+  if (error instanceof A2aOutboundBlockedError) {
+    return true;
+  }
+  const code = readA2aFailureCode(error);
+  if (code !== undefined && (A2A_NEVER_ARRIVED_CODES.has(code) || EXTRA_NEVER_REACHED_CODES.has(code))) {
+    return true;
+  }
+  let current: unknown = error;
+  for (let hops = 0; current && hops < 8; hops += 1) {
+    if (current instanceof AggregateError && current.errors.length > 0) {
+      return current.errors.every((entry) => neverReachedPeer(entry, depth + 1));
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /**
  * One signed POST of a JSON body to `url`, which must sit under `origin`.
  * `personApproved` false is an address no person vouched for (a refused
@@ -112,8 +142,8 @@ export async function postSignedShareJson(params: {
         body: JSON.stringify(params.body),
       });
     }
-  } catch {
-    return { ok: false, status: null, reason: "unreachable" };
+  } catch (error) {
+    return { ok: false, status: null, reason: neverReachedPeer(error) ? "unreachable" : "unconfirmed" };
   }
   const body = await readBody(response);
   if (response.ok && body) {

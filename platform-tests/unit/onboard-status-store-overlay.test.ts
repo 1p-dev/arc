@@ -573,6 +573,62 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     });
   });
 
+  it("marks single turned-off accounts with billing and trial warnings while their provider is on", () => {
+    writeConfig({ models: {} });
+    const now = Date.now();
+    makeProvidersDb(dir, [
+      { id: "openai", enabled: true },
+      { id: "anthropic", enabled: true },
+      { id: "volcengine-plan", enabled: true },
+    ]);
+    writeAuthStore({
+      profiles: {
+        "openai:disabled-key": { type: "api_key", provider: "openai", key: "test-openai" }, // secret-scan-ok: inert fixture
+        "anthropic:disabled-extra": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "a",
+          refresh: "r",
+          expires: now + 3_600_000,
+          metadata: { paidExtra: "on" },
+        },
+        "volcengine-plan:disabled-flat": {
+          type: "api_key",
+          provider: "volcengine-plan",
+          key: "test-volcengine", // secret-scan-ok: inert fixture
+        },
+        "player-one-trial:plan-trial": {
+          type: "api_key",
+          provider: "player-one-trial",
+          keyRef: { source: "vault", provider: "player-one", id: "trial-1" },
+        },
+      },
+      accountPlace: {
+        "openai:disabled-key": "routable",
+        "anthropic:disabled-extra": "not_routable",
+        "volcengine-plan:disabled-flat": "not_routable",
+      },
+      operatorDisabled: {
+        "openai:disabled-key": { setAt: now - 1_000 },
+        "anthropic:disabled-extra": { setAt: now - 1_000 },
+        "volcengine-plan:disabled-flat": { setAt: now - 1_000 },
+      },
+    });
+
+    expect(billingBySwitch()).toEqual({
+      "openai:disabled-key": "any_use",
+      "anthropic:disabled-extra": "past_plan",
+      "volcengine-plan:disabled-flat": undefined,
+      "player-one-trial:plan-trial": undefined,
+    });
+    expect(endsTrialBySwitch()).toEqual({
+      "openai:disabled-key": true,
+      "anthropic:disabled-extra": undefined,
+      "volcengine-plan:disabled-flat": undefined,
+      "player-one-trial:plan-trial": undefined,
+    });
+  });
+
   it("says that Bedrock can bill beside an environment key only where the host's AWS login serves it", () => {
     vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "test-bedrock"); // secret-scan-ok: inert fixture
     makeProvidersDb(dir, [{ id: "amazon-bedrock", enabled: false }]);

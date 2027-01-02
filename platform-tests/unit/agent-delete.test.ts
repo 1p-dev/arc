@@ -632,6 +632,8 @@ describe("agent_delete confirm lock", () => {
         stored_exec_approvals: true,
         stored_card: true,
         stored_team_memberships: true,
+        // routing.db, not the database that cannot open.
+        stored_account_pool: true,
       });
       expect(report.steps.find((step) => step.step === "memory_space_registrations")).toMatchObject({ ok: false });
       expect(report.steps.find((step) => step.step === "trash_data")).toMatchObject({ ok: true });

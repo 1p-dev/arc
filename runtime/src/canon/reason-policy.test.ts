@@ -55,16 +55,18 @@ describe("canon reason policy derived views", () => {
       "model_unavailable_on_account",
       "no_usable_account",
       "overloaded",
+      // own_fault: Arc's own code failed, so the account did nothing wrong.
+      "own_fault",
       "timeout",
     ]);
   });
 
   it("stops the walk on exactly the reasons that are about this instance", () => {
-    // Both mean "no other model and no other account can serve either": a
-    // drain (#542) and a broken local configuration (#715). Everything else --
+    // All mean "no other model and no other account can serve either": a
+    // drain (#542), a broken local configuration (#715) and a fault in Arc's own code. Everything else --
     // including `unknown` -- keeps walking, because the next provider may
     // answer. Widening this set is how a fix to #715 would break failover.
-    expect(reasonsPassing(doesReasonStopWalk)).toEqual(["gateway_restarting", "invalid_config"]);
+    expect(reasonsPassing(doesReasonStopWalk)).toEqual(["gateway_restarting", "invalid_config", "own_fault"]);
     expect(doesReasonStopWalk("unknown")).toBe(false);
     expect(doesReasonStopWalk(null)).toBe(false);
     expect(doesReasonStopWalk(undefined)).toBe(false);

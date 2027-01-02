@@ -25,7 +25,7 @@ type InlineImageCandidate =
 
 export const IMAGE_EXT_RE = /\.(avif|bmp|gif|heic|heif|jpe?g|png|tiff?|webp)$/i;
 
-export const IMG_SRC_RE = /<img[^>]+src=["']([^"']+)["'][^>]*>/gi;
+export const IMG_SRC_RE = /<img[^>][^>]*src=["']([^"'][^"']*)["'][^>]*>/gi;
 export const ATTACHMENT_TAG_RE = /<attachment[^>]+id=["']([^"']+)["'][^>]*>/gi;
 
 export const DEFAULT_MEDIA_HOST_ALLOWLIST = [

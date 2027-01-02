@@ -516,3 +516,148 @@ describe("registerPlatformCallerChecker operator-only guard and single-registrat
     expect(getPlatformCallerChecker()?.checker).toBe(secondChecker);
   });
 });
+
+describe("mintInstanceServiceToken operator-only seam", () => {
+  it("refuses ordinary plugins, forged apis, missing bridge, and invalid params", async () => {
+    const { operator, ordinary, forged } = apis();
+    for (const caller of [ordinary, forged, null, undefined, "player-one-cloud"] as unknown[]) {
+      expect(await sdk.mintInstanceServiceToken(caller as object)).toEqual({
+        ok: false,
+        code: "operator_only",
+        message: expect.any(String),
+      });
+    }
+    expect(await sdk.mintInstanceServiceToken(operator, { audience: "bad audience" })).toMatchObject({
+      ok: false,
+      code: "invalid_params",
+    });
+    expect(await sdk.mintInstanceServiceToken(operator, { audience: "" })).toMatchObject({
+      ok: false,
+      code: "invalid_params",
+    });
+    expect(await sdk.mintInstanceServiceToken(operator, { forceRefresh: "yes" as never })).toMatchObject({
+      ok: false,
+      code: "invalid_params",
+    });
+
+    registerHostAppsOperatorBridge(null);
+    expect(await sdk.mintInstanceServiceToken(operator)).toEqual({
+      ok: false,
+      code: "unavailable",
+      message: expect.any(String),
+    });
+  });
+
+  it("mints audience-scoped and default-audience service tokens, supports forceRefresh and rotation, and maps errors", async () => {
+    const { operator } = apis();
+    const tokenCalls: Array<{ body: string }> = [];
+    let currentSecret = "secret-v1"; // secret-scan-ok: inert fixture
+    let tokenCounter = 0;
+    let tokenStatus = 200;
+
+    const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/.well-known/openid-configuration")) {
+        return new Response(
+          JSON.stringify({
+            issuer: "https://auth.example.test/",
+            token_endpoint: "https://auth.example.test/connect/token",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url === "https://auth.example.test/connect/token") {
+        const body =
+          typeof init?.body === "string"
+            ? init.body
+            : init?.body instanceof URLSearchParams
+              ? init.body.toString()
+              : "";
+        tokenCalls.push({ body });
+        if (tokenStatus !== 200) {
+          return new Response(JSON.stringify({ error: "invalid_client" }), {
+            status: tokenStatus,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        tokenCounter += 1;
+        return new Response(
+          JSON.stringify({
+            access_token: `jwt-${tokenCounter}`, // secret-scan-ok: inert fixture
+            token_type: "Bearer",
+            expires_in: 300,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    let resolutionMode: "available" | "not-configured" | "vault-unavailable" = "available";
+    registerHostAppsOperatorBridge(
+      createHostAppsOperatorBridge({
+        resolveInstanceOidcClient: async () => {
+          if (resolutionMode === "not-configured") {
+            return { status: "not-configured" };
+          }
+          if (resolutionMode === "vault-unavailable") {
+            return { status: "vault-unavailable", error: new Error("Vault locked") };
+          }
+          return {
+            status: "available",
+            client: {
+              issuer: "https://auth.example.test/",
+              clientId: "app-host-1",
+              clientSecret: currentSecret, // secret-scan-ok: inert fixture
+            },
+          };
+        },
+        instanceTokenFetch: fakeFetch,
+      }),
+    );
+
+    // Default platform audience (omits audience parameter) and caches.
+    const first = await sdk.mintInstanceServiceToken(operator);
+    expect(first).toEqual({ ok: true, accessToken: "jwt-1", expiresAtMs: expect.any(Number) });
+    expect(await sdk.mintInstanceServiceToken(operator)).toEqual(first);
+    expect(tokenCalls).toHaveLength(1);
+    expect(tokenCalls[0].body).not.toContain("audience=");
+
+    // Explicit audience ("connect") uses separate cache entry.
+    const connectTok = await sdk.mintInstanceServiceToken(operator, { audience: "connect" });
+    expect(connectTok).toEqual({ ok: true, accessToken: "jwt-2", expiresAtMs: expect.any(Number) });
+    expect(tokenCalls).toHaveLength(2);
+    expect(tokenCalls[1].body).toContain("audience=connect");
+
+    // forceRefresh mints a fresh token.
+    const refreshed = await sdk.mintInstanceServiceToken(operator, { audience: "connect", forceRefresh: true });
+    expect(refreshed).toEqual({ ok: true, accessToken: "jwt-3", expiresAtMs: expect.any(Number) });
+    expect(tokenCalls).toHaveLength(3);
+
+    // Live secret rotation invalidates cache and uses new secret.
+    currentSecret = "secret-v2"; // secret-scan-ok: inert fixture
+    const rotated = await sdk.mintInstanceServiceToken(operator, { audience: "connect" });
+    expect(rotated).toEqual({ ok: true, accessToken: "jwt-4", expiresAtMs: expect.any(Number) });
+    expect(tokenCalls).toHaveLength(4);
+
+    // 401 maps to credentials_refused.
+    tokenStatus = 401;
+    expect(await sdk.mintInstanceServiceToken(operator, { audience: "connect", forceRefresh: true })).toMatchObject({
+      ok: false,
+      code: "credentials_refused",
+    });
+
+    // Vault unavailable maps to token_unavailable, unconfigured maps to not_configured.
+    tokenStatus = 200;
+    resolutionMode = "vault-unavailable";
+    expect(await sdk.mintInstanceServiceToken(operator)).toMatchObject({
+      ok: false,
+      code: "token_unavailable",
+    });
+    resolutionMode = "not-configured";
+    expect(await sdk.mintInstanceServiceToken(operator)).toMatchObject({
+      ok: false,
+      code: "not_configured",
+    });
+  });
+});

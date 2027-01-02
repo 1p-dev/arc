@@ -18,6 +18,7 @@ import { agentPictureDigest } from "../../flowdown/runtime/agent-card-names.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { fetchWithSsrFGuard, type GuardedFetchOptions } from "../../infra/net/fetch-guard.js";
+import { everyPieceMatches } from "../../media/base64.js";
 import { readResponseWithLimit } from "../../media/read-response-with-limit.js";
 import { AVATAR_UPLOAD_MAX_BYTES, normaliseAvatarImage } from "../avatar-upload.js";
 
@@ -90,14 +91,19 @@ export async function downloadAvatarImage(url: string, fetchImpl?: GuardedFetchO
   }
 }
 
-function decodeDataUrl(dataUrl: string): Buffer | null {
+export function decodeDataUrl(dataUrl: string): Buffer | null {
   // Any image media type (`svg+xml` included); what the bytes are is decided
   // when they are decoded, not from this claim.
-  const match = /^data:image\/[\w.+-]+;base64,(.+)$/.exec(dataUrl);
-  if (!match) {
+  const marker = dataUrl.indexOf(";base64,");
+  if (marker === -1 || !/^data:image\/[\w.+-]+$/.test(dataUrl.slice(0, marker))) {
     return null;
   }
-  return Buffer.from(match[1], "base64");
+  const body = dataUrl.slice(marker + ";base64,".length);
+  // In pieces: one pattern over 4 million characters can end in "Maximum call stack size exceeded".
+  if (!everyPieceMatches(body, /^[^\n\r\u2028\u2029]+$/)) {
+    return null;
+  }
+  return Buffer.from(body, "base64");
 }
 
 /** Read a spare-pool avatar image by slug. Returns null if absent or if the

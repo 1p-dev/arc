@@ -188,7 +188,7 @@ function InboxPanel() {
   );
 }
 
-/** The phone's sheet: the corner's tray icon is its trigger, and the corner's readouts stay at its foot. */
+/** The phone's sheet: the corner's tray icon is its trigger, and the corner's readouts stay at its foot on the list. */
 export function InboxPhoneSheet({ trigger, status }: { trigger: ReactElement; status?: BellStatus }) {
   const { panel, tab, setTab, entry, openEntry, toList, close, markedId } = usePanelPlace();
   return (
@@ -200,8 +200,9 @@ export function InboxPhoneSheet({ trigger, status }: { trigger: ReactElement; st
       head={null}
       readouts={status?.readouts ?? []}
       onSheetOpenChange={status?.onSheetOpenChange}
+      bounded={Boolean(entry)}
     >
-      <div className="flex flex-col">
+      <div className={cn("flex flex-col", entry && "min-h-0 flex-1")}>
         <InboxView
           form="phone"
           tab={tab}
@@ -252,13 +253,14 @@ function InboxListColumn({ tabs, children }: { tabs: ReactNode; children: ReactN
   const keepScroll = (event: UIEvent<HTMLElement>) => {
     if (event.target instanceof HTMLElement && event.target.matches(INBOX_LIST_SCROLLER)) scrolledTo.current = event.target.scrollTop;
   };
+  const inShellFrame = !(overrideHidden && !hidden);
   const column = (
     <div ref={paneRef} data-inbox-list-pane="" onScrollCapture={keepScroll} className="flex min-h-0 flex-1 flex-col bg-sidebar text-sidebar-foreground">
-      <InboxTopBar tabs={tabs} />
+      <InboxTopBar tabs={tabs} clearsSidebarIcon={inShellFrame} />
       {children}
     </div>
   );
-  const inFrame = useShellList(overrideHidden && !hidden ? undefined : { width: INBOX_FRAME_LIST_PX, content: column });
+  const inFrame = useShellList(inShellFrame ? { width: INBOX_FRAME_LIST_PX, content: column } : undefined);
   // Moving between the two places draws the list anew: it comes back at the row it was left at, before the paint.
   const framed = inFrame !== null;
   useLayoutEffect(() => {
@@ -284,13 +286,19 @@ export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | n
   const toList = useInboxPageToList();
   const phone = useIsMobile();
   const compact = useSidebarLayoutValue() === "compact";
+  const { hidden } = useSidebarCollapse();
   const boxRef = useRef<HTMLDivElement | null>(null);
   const split = usePageWithListAtLeast(boxRef, INBOX_SPLIT_MIN_PX) && !phone;
   const framed = split && !compact;
+  const entryClearsSidebarIcon = framed && hidden;
   // An entry keeps the tab its list was on, so the list under it is not swapped for another while it is open.
   const listTab = entryId ? pageEntryFromOf(location.state) ?? "waiting" : tab;
   return (
-    <div ref={boxRef} className="flex h-full min-h-0 flex-col" data-inbox-page={split ? "split" : "single"}>
+    <div
+      ref={boxRef}
+      className={cn("flex h-full min-h-0 flex-col", !framed && "md:pt-14")}
+      data-inbox-page={split ? "split" : "single"}
+    >
       <InboxView
         form="page"
         split={split}
@@ -314,11 +322,16 @@ export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | n
               {/* The rail names the page on screen. */}
               <h1 className="sr-only">Inbox</h1>
               <InboxListColumn tabs={tabs}>{list}</InboxListColumn>
-              <div data-inbox-entry-pane="" className="relative h-full min-w-0 flex-1">
+              <div
+                data-inbox-entry-pane=""
+                data-clears-sidebar-icon={entryClearsSidebarIcon ? "" : undefined}
+                className="relative h-full min-w-0 flex-1"
+              >
                 <PageShell fillBody>
-                  {/* With the entry's own margins (32px) this starts it 40px down, clear of the status corner, which
-                      stands over the end of its first row in a window of 1280. */}
-                  <div className="flex min-h-0 flex-1 flex-col pt-2">{pane}</div>
+                  {/* With the entry's own margins (32px) this starts it 56px down, clear of the full status corner row
+                      which ends at 42px. When the Inbox list is hidden, indent so the entry clears the top-left
+                      sidebar toggle icon. */}
+                  <div className={cn("flex min-h-0 flex-1 flex-col pt-6", entryClearsSidebarIcon && "pl-4")}>{pane}</div>
                 </PageShell>
               </div>
             </div>

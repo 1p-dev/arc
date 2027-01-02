@@ -5,10 +5,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
+  clearPlayerOneMigrationMarkersIntroducedAfter,
   PLAYER_ONE_MIGRATION_MARKER_PREFIX,
   PLAYER_ONE_MIGRATIONS,
+  playerOneMigrationDeferredKey,
   playerOneMigrationMarkerKey,
   playerOneMigrationRetireAfter,
+  preparePlayerOneMigrations,
   isValidPlayerOneMigrationId,
   runPlayerOneMigrations,
 } from "./index.js";
@@ -39,6 +42,13 @@ function readMarker(id: string): string | undefined {
   const row = getPlayerOneDb()
     .prepare("SELECT value FROM player_one_meta WHERE key = ?")
     .get(playerOneMigrationMarkerKey(id)) as { value?: unknown } | undefined;
+  return typeof row?.value === "string" ? row.value : undefined;
+}
+
+function readDeferredState(id: string): string | undefined {
+  const row = getPlayerOneDb()
+    .prepare("SELECT value FROM player_one_meta WHERE key = ?")
+    .get(playerOneMigrationDeferredKey(id)) as { value?: unknown } | undefined;
   return typeof row?.value === "string" ? row.value : undefined;
 }
 
@@ -302,6 +312,56 @@ describe("runPlayerOneMigrations: a deferral", () => {
     expect(result).toMatchObject({ outcome: "failed", error: "cannot tell" });
     expect(runs).toBe(0);
     expect(readMarker("2026-09-24-waits")).toBeUndefined();
+  });
+
+  it("persists deferredState write-once, passes it to subsequent prepare calls, and removes it on completion or clear", async () => {
+    claimGatewayProcessOwnership();
+    const seenDeferredStates: Array<string | undefined> = [];
+    let waiting: string | undefined = "waiting for prerequisite";
+    let snapshotToReturn = '{"captured":"boot-1"}';
+    const migration = testMigration("2026-09-24-stateful", {
+      introducedIn: "4.2.5",
+      prepare: async ({ deferredState }) => {
+        seenDeferredStates.push(deferredState);
+        return { snapshot: snapshotToReturn };
+      },
+      deferral: () => waiting,
+      deferredState: (context) => (context.prepared as { snapshot?: string } | undefined)?.snapshot,
+    });
+
+    const firstPrepared = await preparePlayerOneMigrations({ migrations: [migration], log: silentLog });
+    const first = runPlayerOneMigrations({ migrations: [migration], log: silentLog, prepared: firstPrepared });
+    expect(first.results[0]?.outcome).toBe("deferred");
+    expect(readDeferredState("2026-09-24-stateful")).toBe('{"captured":"boot-1"}');
+
+    // Second deferral receives Boot 1's snapshot and does not overwrite it.
+    snapshotToReturn = '{"captured":"boot-2"}';
+    const secondPrepared = await preparePlayerOneMigrations({ migrations: [migration], log: silentLog });
+    const second = runPlayerOneMigrations({ migrations: [migration], log: silentLog, prepared: secondPrepared });
+    expect(second.results[0]?.outcome).toBe("deferred");
+    expect(readDeferredState("2026-09-24-stateful")).toBe('{"captured":"boot-1"}');
+
+    // Completion removes the deferred state row in the same transaction as the marker.
+    waiting = undefined;
+    const thirdPrepared = await preparePlayerOneMigrations({ migrations: [migration], log: silentLog });
+    const third = runPlayerOneMigrations({ migrations: [migration], log: silentLog, prepared: thirdPrepared });
+    expect(third.results[0]?.outcome).toBe("ran");
+    expect(readMarker("2026-09-24-stateful")).toBeDefined();
+    expect(readDeferredState("2026-09-24-stateful")).toBeUndefined();
+    expect(seenDeferredStates).toEqual([undefined, '{"captured":"boot-1"}', '{"captured":"boot-1"}']);
+
+    // Clearing markers introduced after an older release also clears deferred state rows.
+    const deferredOnly = testMigration("2026-09-25-deferred-only", {
+      introducedIn: "4.2.5",
+      deferral: () => "still waiting",
+      deferredState: () => '{"captured":"stale"}',
+    });
+    expect(runPlayerOneMigrations({ migrations: [deferredOnly], log: silentLog }).results[0]?.outcome).toBe("deferred");
+    expect(readDeferredState("2026-09-25-deferred-only")).toBe('{"captured":"stale"}');
+    expect(clearPlayerOneMigrationMarkersIntroducedAfter(getPlayerOneDb(), "4.2.1", [deferredOnly])).toEqual([
+      "2026-09-25-deferred-only",
+    ]);
+    expect(readDeferredState("2026-09-25-deferred-only")).toBeUndefined();
   });
 });
 

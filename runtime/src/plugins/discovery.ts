@@ -116,11 +116,12 @@ function buildDiscoveryCacheKey(params: {
   const configExtensionsRoot = roots.global ?? "";
   const bundledRoot = roots.stock ?? "";
   const ownershipUid = params.ownershipUid ?? currentUid();
+  const containerKey = ownershipUid === 0 && isContainerEnvironment(params.env) ? "container" : "";
   const operatorKey = getOperatorExtensions()
     .packages.filter((pkg) => pkg.hasCode)
     .map((pkg) => `${pkg.id}@${pkg.root}`)
     .join(",");
-  return `${workspaceKey}::${ownershipUid ?? "none"}::${configExtensionsRoot}::${bundledRoot}::${operatorKey}::${JSON.stringify(loadPaths)}`;
+  return `${workspaceKey}::${ownershipUid ?? "none"}::${containerKey}::${configExtensionsRoot}::${bundledRoot}::${operatorKey}::${JSON.stringify(loadPaths)}`;
 }
 
 function currentUid(overrideUid?: number | null): number | null {
@@ -284,6 +285,51 @@ function formatCandidateBlockMessage(issue: CandidateBlockIssue): string {
   return `blocked plugin candidate: suspicious ownership (${issue.targetPath}, uid=${issue.foundUid}, expected uid=${issue.expectedUid} or root)`;
 }
 
+const rootOwnershipDiagnostics = new WeakMap<PluginDiagnostic, CandidateBlockIssue>();
+
+function isContainerEnvironment(env: NodeJS.ProcessEnv): boolean {
+  return (
+    env.PLAYER_ONE_DEPLOY === "compose" ||
+    Boolean(env.KUBERNETES_SERVICE_HOST?.trim()) ||
+    fs.existsSync("/.dockerenv") ||
+    fs.existsSync("/run/.containerenv")
+  );
+}
+
+// Running a CLI command as root inside the container trips the ownership check
+// on node-owned paths (including image-pinned load paths such as WhatsApp,
+// which still loads via the bundled root). Keep the ownership check unchanged,
+// collapse root-caused warnings into one -u node hint, and name any plugin path
+// that did not load another way.
+function collapseContainerRootOwnershipDiagnostics(
+  diagnostics: PluginDiagnostic[],
+  candidates: PluginCandidate[],
+  env: NodeJS.ProcessEnv,
+): PluginDiagnostic[] {
+  if (!diagnostics.some((diag) => rootOwnershipDiagnostics.has(diag)) || !isContainerEnvironment(env)) {
+    return diagnostics;
+  }
+  const realPath = (target: string) => safeRealpathSync(target) ?? path.resolve(target);
+  const loadedSources = new Set(candidates.map((candidate) => realPath(candidate.source)));
+  const skippedByRealPath = new Map<string, string>();
+  for (const diag of diagnostics) {
+    const issue = rootOwnershipDiagnostics.get(diag);
+    if (!issue) {
+      continue;
+    }
+    const realSource = realPath(issue.sourcePath);
+    if (!loadedSources.has(realSource) && !skippedByRealPath.has(realSource)) {
+      skippedByRealPath.set(realSource, issue.sourcePath);
+    }
+  }
+  const skipped = [...skippedByRealPath.values()];
+  const message =
+    skipped.length > 0
+      ? `running as root inside the container; skipped plugins not owned by root: ${skipped.join(", ")}. Run container commands as node (e.g. -u node).`
+      : "running as root inside the container; run container commands as node (e.g. -u node) so plugin ownership matches";
+  return [{ level: "warn", message }, ...diagnostics.filter((diag) => !rootOwnershipDiagnostics.has(diag))];
+}
+
 function isUnsafePluginCandidate(params: {
   source: string;
   rootDir: string;
@@ -300,11 +346,15 @@ function isUnsafePluginCandidate(params: {
   if (!issue) {
     return false;
   }
-  params.diagnostics.push({
+  const diag: PluginDiagnostic = {
     level: "warn",
     source: issue.targetPath,
     message: formatCandidateBlockMessage(issue),
-  });
+  };
+  if (issue.reason === "path_suspicious_ownership" && issue.expectedUid === 0) {
+    rootOwnershipDiagnostics.set(diag, issue);
+  }
+  params.diagnostics.push(diag);
   return true;
 }
 
@@ -998,7 +1048,7 @@ export function discoverPlayerOnePlugins(params: {
     seen,
   });
 
-  const result = { candidates, diagnostics };
+  const result = { candidates, diagnostics: collapseContainerRootOwnershipDiagnostics(diagnostics, candidates, env) };
   const hasReadError = diagnostics.some((diag) => diag.message.startsWith("failed to read extensions dir:"));
   if (cacheEnabled) {
     const baseTtl = resolveDiscoveryCacheMs(env);

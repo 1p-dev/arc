@@ -33,7 +33,7 @@ vi.mock("@/monitors/hooks", () => ({ useAgentList: () => state.agents }));
 
 import AdminVoice from "@/pages/admin/AdminVoice";
 
-const OWN_REFUSAL = "OpenAI's connection names an endpoint of its own, and live calls reach OpenAI only at its public address.";
+const OWN_REFUSAL = "OpenAI is connected through an address of its own, and live calls work only at OpenAI's public address.";
 
 function answer(purpose: ModelPurpose): PurposeAnswer {
   return (state.purposes as ModelPurposes).purposes[purpose];
@@ -150,6 +150,67 @@ describe("Voice > Services at a glance", () => {
   it("opens the part a link names", async () => {
     await renderServices("allowed");
     expect(document.querySelector('[data-kind-lists="live-voice"]')).not.toBeNull();
+  });
+
+  it("drops call claims on Services when no voice account can serve, and keeps today's words once one is connected", async () => {
+    const off = (provider: string, reason = "not-connected") => ({
+      provider,
+      connected: false,
+      reason,
+      message: "Not connected.",
+    });
+    answer("speech").lists = kindLists([
+      listRow({ key: "microsoft", provider: "microsoft", name: "Microsoft", label: "Microsoft", billing: "free", uses: ["spoken-replies"] }),
+    ]);
+    answer("realtime-voice").lists = kindLists([]);
+    (state.purposes as ModelPurposes).liveVoice = { lists: kindLists([]) };
+    state.agents = [{ id: "plain", name: "Plain", executionKind: "embedded" }];
+    state.routes = {
+      plain: {
+        speech: { decidedBy: "list", provider: "microsoft" },
+        call: { speaksWith: { provider: "openai", decidedBy: "list" } },
+      },
+    };
+
+    // Unconnected: no voice account at all.
+    state.connections = [off("elevenlabs"), off("openai")];
+    await renderServices();
+    await waitFor(() => expect(part("allowed")).toHaveTextContent("No voice account is connected."));
+    expect(part("speaks")).toHaveTextContent("Speaks replies. Nothing takes over if it can’t.");
+    expect(part("speaks")).not.toHaveTextContent("OpenAI speaks calls.");
+    expect(part("fast-calls")).toHaveTextContent(
+      "No call can start, fast or standard: no voice account is connected. Connect a service in Accounts & Pools.",
+    );
+    expect(part("fast-calls")).not.toHaveTextContent("every call is a standard one");
+    cleanup();
+
+    // Unusable: account exists but switched off; Services allowed on calls keeps its words.
+    answer("realtime-voice").lists = kindLists([
+      listRow({ key: "openai/rt", provider: "openai", name: "OpenAI", label: "OpenAI", usable: false, reason: "switched-off" }),
+    ]);
+    state.connections = [off("elevenlabs"), off("openai", "switched-off")];
+    await renderServices();
+    await waitFor(() =>
+      expect(part("fast-calls")).toHaveTextContent(
+        "No call can start, fast or standard: no voice account can be used right now. OpenAI: Switched off.",
+      ),
+    );
+    expect(part("speaks")).toHaveTextContent("Speaks replies. Nothing takes over if it can’t.");
+    expect(part("speaks")).not.toHaveTextContent("OpenAI speaks calls.");
+    expect(part("allowed")).toHaveTextContent("No service is allowed on calls.");
+    cleanup();
+
+    // Twin with one difference: an account connected keeps today's words on all three rows.
+    answer("realtime-voice").lists = kindLists([]);
+    state.connections = [{ provider: "elevenlabs", connected: true, liveCalls: true }, off("openai")];
+    await renderServices();
+    await waitFor(() =>
+      expect(part("speaks")).toHaveTextContent("Speaks replies. OpenAI speaks calls. Nothing takes over if it can’t."),
+    );
+    expect(part("fast-calls")).toHaveTextContent(
+      "No live model can serve now, so every call is a standard one. Connect a service in Accounts & Pools.",
+    );
+    expect(part("allowed")).toHaveTextContent("No service is allowed on calls.");
   });
 });
 

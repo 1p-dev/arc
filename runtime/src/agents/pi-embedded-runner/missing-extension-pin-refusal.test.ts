@@ -457,7 +457,7 @@ describe("missing-extension refusal for operator-picked accounts", () => {
       sessionId: "sess-reconcile",
       updatedAt: NOW,
       providerOverride: "anthropic",
-      modelOverride: "claude-sonnet-5-5",
+      modelOverride: "claude-sonnet-5-6",
       authProfileOverride: EMAIL_PROFILE,
       authProfileOverrideSource: "user",
     };
@@ -487,7 +487,7 @@ describe("missing-extension refusal for operator-picked accounts", () => {
       },
     });
     expect(result.repinned).toBe(false);
-    expect(entry.modelOverride).toBe("claude-sonnet-5-5");
+    expect(entry.modelOverride).toBe("claude-sonnet-5-6");
     expect(entry.authProfileOverride).toBe(EMAIL_PROFILE);
   });
 

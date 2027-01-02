@@ -14,16 +14,28 @@
  * reached all of them as a paragraph of prose followed by the JSON
  * (private-repo/1p/plans/ui-cards/, open item 2).
  *
- * The model reads the note where history becomes model context
- * (`sanitizeSessionHistory`): `toolResultNotesForModel` puts it in a text
- * block of its own in front of the result's blocks, the same words it used to
- * read at the head of the first block.
+ * The model reads the note in a text block of its own in front of the result's
+ * blocks (`toolResultNotesForModel`), and reads it the same way in the run that
+ * made the result as in every later one: the running copy gets the field as the
+ * stored one is written (`carryToolResultNote`), and both are read through the
+ * same function, where history becomes model context (`sanitizeSessionHistory`)
+ * and before each request (`tool-result-context-guard.ts`). Added on the replay
+ * alone, it changed the middle of a prompt the provider had cached, and the next
+ * turn paid for everything after it again.
  */
 export const TOOL_RESULT_NOTE_FIELD = "modelNote";
 
 /** The message with the note beside its content. The content is not touched. */
 export function withToolResultNote<T extends object>(message: T, note: string): T {
   return { ...message, [TOOL_RESULT_NOTE_FIELD]: note };
+}
+
+/** Give the running copy of a tool result the note its stored copy was written with. */
+export function carryToolResultNote(running: object, stored: unknown): void {
+  const note = readToolResultNote(stored);
+  if (note !== null) {
+    (running as Record<string, unknown>)[TOOL_RESULT_NOTE_FIELD] = note;
+  }
 }
 
 /** The note a tool result carries, or null. */

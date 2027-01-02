@@ -15,6 +15,7 @@
  * what it decides is whether a send is RECORDED, and as what.
  */
 
+import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The one fact that says a hosted chat still crosses by its agent's reply,
@@ -58,6 +59,7 @@ import { createContact, mergeContacts } from "../../flowdown/runtime/contacts.js
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { closeOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
+import { invalidateAgentLocalResourcePrincipalCache } from "../policy/local-resource-principal.js";
 import { createRemoteSendTool } from "../tools/remote-send-tool.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
@@ -121,12 +123,14 @@ beforeEach(async () => {
     returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
   });
   env.writeAgentsConfig([{ id: ADVISOR }]);
+  invalidateAgentLocalResourcePrincipalCache();
 });
 
 afterEach(() => {
   facts.jailed = false;
   lateWatch.started = [];
   env.dispose();
+  invalidateAgentLocalResourcePrincipalCache();
 });
 
 describe("a send to the other side of a shared chat", () => {
@@ -156,6 +160,241 @@ describe("a send to the other side of a shared chat", () => {
     // model are shown of the record.
     expect(JSON.stringify(descriptor?.teamChat)).not.toContain(grantId);
     expect(JSON.stringify(descriptor?.teamChat)).not.toContain(PEER_CONTEXT);
+  });
+
+  it("stamps the turn origin on the row's provenance for owner and remote turns and omits it when unknown", async () => {
+    await openTask();
+
+    const ownerAnswer = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: "owner reply" },
+      context: {
+        requesterSessionKey: hostedChat,
+        hostedOwnerTurn: true,
+        outsideTurn: true,
+        senderOrigin: { origin: "operator", passedOn: false, sessionRefused: true },
+      },
+    });
+    expect(ownerAnswer.kind === "answered" ? ownerAnswer.teamChatMessages[0]?.provenance?.origin : null).toBe(
+      "operator",
+    );
+
+    const remoteAnswer = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: "peer reply" },
+      context: {
+        requesterSessionKey: hostedChat,
+        outsideTurn: true,
+        senderOrigin: { origin: "remote", passedOn: false },
+      },
+    });
+    expect(remoteAnswer.kind === "answered" ? remoteAnswer.teamChatMessages[0]?.provenance?.origin : null).toBe(
+      "remote",
+    );
+
+    const unstampedAnswer = send({ message: "no turn origin" });
+    expect(
+      unstampedAnswer.kind === "answered" ? unstampedAnswer.teamChatMessages[0]?.provenance?.origin : "unexpected",
+    ).toBeUndefined();
+
+    const operatorWithoutHostedFlag = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: "without hosted owner flag" },
+      context: {
+        requesterSessionKey: hostedChat,
+        senderOrigin: { origin: "operator", passedOn: false },
+      },
+    });
+    expect(
+      operatorWithoutHostedFlag.kind === "answered"
+        ? operatorWithoutHostedFlag.teamChatMessages[0]?.provenance?.origin
+        : "unexpected",
+    ).toBeUndefined();
+
+    const scheduledOutsideJob = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: "from scheduled job" },
+      context: {
+        requesterSessionKey: hostedChat,
+        outsideTurn: true,
+        senderOrigin: {
+          origin: "remote",
+          passedOn: true,
+          scheduledJobs: ["job-out"],
+          scheduledJobMakers: { "job-out": { makerSessionKey: hostedChat } },
+        },
+      },
+    });
+    expect(
+      scheduledOutsideJob.kind === "answered" ? scheduledOutsideJob.teamChatMessages[0]?.provenance : null,
+    ).toEqual({
+      kind: "inter_session",
+      sourceSessionKey: hostedChat,
+      sourceTool: "teammate",
+      origin: "remote",
+      scheduledJobs: ["job-out"],
+      scheduledJobMakers: { "job-out": { makerSessionKey: hostedChat } },
+    });
+
+    const scheduledOperatorWithoutHostedFlag = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: "scheduled without hosted owner flag" },
+      context: {
+        requesterSessionKey: hostedChat,
+        senderOrigin: {
+          origin: "operator",
+          passedOn: false,
+          scheduledJobs: ["job-inside"],
+          scheduledJobMakers: { "job-inside": { writtenBy: "operator" } },
+        },
+      },
+    });
+    expect(
+      scheduledOperatorWithoutHostedFlag.kind === "answered"
+        ? scheduledOperatorWithoutHostedFlag.teamChatMessages[0]?.provenance
+        : null,
+    ).toEqual({
+      kind: "inter_session",
+      sourceSessionKey: hostedChat,
+      sourceTool: "teammate",
+      scheduledJobs: ["job-inside"],
+      scheduledJobMakers: { "job-inside": { writtenBy: "operator" } },
+    });
+  });
+
+  it("warns in the send result when a named workspace file will not be sent along", async () => {
+    await openTask();
+    const expectedWarning =
+      "The message was sent without its file: from this chat a file goes only when your operator asks for it here.";
+    const link = "workspace://ws-1/out/report.pdf";
+
+    const remoteWithFile = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: `Here it is: ${link}` },
+      context: {
+        requesterSessionKey: hostedChat,
+        outsideTurn: true,
+        senderOrigin: { origin: "remote", passedOn: false },
+      },
+    });
+    expect(remoteWithFile.kind).toBe("answered");
+    if (remoteWithFile.kind === "answered") {
+      expect(remoteWithFile.payload.status).toBe("accepted");
+      expect(remoteWithFile.payload.warning).toBe(expectedWarning);
+    }
+
+    const remoteMarkdownLink = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: `See [the report](${link})` },
+      context: {
+        requesterSessionKey: hostedChat,
+        outsideTurn: true,
+        senderOrigin: { origin: "remote", passedOn: false },
+      },
+    });
+    expect(remoteMarkdownLink.kind === "answered" ? remoteMarkdownLink.payload.warning : null).toBe(expectedWarning);
+
+    const remoteWithoutFile = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: "No files here, or invalid workspace://ws-1/../escape.txt" },
+      context: {
+        requesterSessionKey: hostedChat,
+        outsideTurn: true,
+        senderOrigin: { origin: "remote", passedOn: false },
+      },
+    });
+    expect(remoteWithoutFile.kind === "answered" ? remoteWithoutFile.payload.warning : "unexpected").toBeUndefined();
+
+    const unstampedWithFile = send({ message: `Here it is: ${link}` });
+    expect(unstampedWithFile.kind === "answered" ? unstampedWithFile.payload.warning : null).toBe(expectedWarning);
+
+    const operatorWithoutHostedFlag = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: `Here it is: ${link}` },
+      context: {
+        requesterSessionKey: hostedChat,
+        senderOrigin: { origin: "operator", passedOn: false },
+      },
+    });
+    expect(operatorWithoutHostedFlag.kind === "answered" ? operatorWithoutHostedFlag.payload.warning : null).toBe(
+      expectedWarning,
+    );
+
+    const ownerWithFile = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: `Here it is: ${link}` },
+      context: {
+        requesterSessionKey: hostedChat,
+        hostedOwnerTurn: true,
+        outsideTurn: true,
+        senderOrigin: { origin: "operator", passedOn: false, sessionRefused: true },
+      },
+    });
+    expect(ownerWithFile.kind === "answered" ? ownerWithFile.payload.warning : "unexpected").toBeUndefined();
+
+    const scheduledOperatorWithFile = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: `Here it is: ${link}` },
+      context: {
+        requesterSessionKey: hostedChat,
+        hostedOwnerTurn: true,
+        senderOrigin: {
+          origin: "operator",
+          passedOn: false,
+          scheduledJobs: ["job-1"],
+          scheduledJobMakers: { "job-1": { writtenBy: "operator" } },
+        },
+      },
+    });
+    expect(scheduledOperatorWithFile.kind === "answered" ? scheduledOperatorWithFile.payload.warning : null).toBe(
+      expectedWarning,
+    );
+
+    // Through the full teammate tool surface, the model reads the warning in both text and details.
+    const toolResult = await createTeammateTool({ agentSessionKey: hostedChat }).execute("send-file-warn", {
+      action: "send",
+      message: `Here it is: ${link}`,
+    });
+    const toolText = toolResult.content.map((block) => ("text" in block ? block.text : "")).join("\n");
+    expect((toolResult.details as { warning?: unknown } | undefined)?.warning).toBe(expectedWarning);
+    expect(toolText).toContain(expectedWarning);
+
+    // A sandboxed agent's own jail is the bound, so its send carries no warning.
+    env.writeAgentsConfig([{ id: ADVISOR, sandbox: { mode: "all" } }]);
+    invalidateAgentLocalResourcePrincipalCache();
+    const jailedWithFile = answerHostedPeerSend({
+      action: "send",
+      args: { sessionKey: hostedChat, message: `Here it is: ${link}` },
+      context: {
+        requesterSessionKey: hostedChat,
+        outsideTurn: true,
+        senderOrigin: { origin: "remote", passedOn: false },
+      },
+    });
+    expect(jailedWithFile.kind === "answered" ? jailedWithFile.payload.warning : "unexpected").toBeUndefined();
+
+    // Unreadable agent config fails closed and warns.
+    const configPath = process.env.PLAYER_ONE_CONFIG_PATH!;
+    const savedConfig = fs.readFileSync(configPath, "utf8");
+    try {
+      fs.writeFileSync(configPath, "{ not valid json\n");
+      invalidateAgentLocalResourcePrincipalCache();
+      const unknownJailWithFile = answerHostedPeerSend({
+        action: "send",
+        args: { sessionKey: hostedChat, message: `Here it is: ${link}` },
+        context: {
+          requesterSessionKey: hostedChat,
+          outsideTurn: true,
+          senderOrigin: { origin: "remote", passedOn: false },
+        },
+      });
+      expect(unknownJailWithFile.kind === "answered" ? unknownJailWithFile.payload.warning : null).toBe(
+        expectedWarning,
+      );
+    } finally {
+      fs.writeFileSync(configPath, savedConfig);
+      invalidateAgentLocalResourcePrincipalCache();
+    }
   });
 
   /**

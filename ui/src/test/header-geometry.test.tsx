@@ -125,7 +125,7 @@ describe("there is no top bar", () => {
     // centre on the tabs' header band while tabs are open (private-repo/1p/plans/panels/ B7).
     const sidebarSource = read("components/sidebar/SidebarFrame.tsx");
     expect(sidebarSource).toMatch(
-      /<div\s+data-sidebar-toggle-holder\s+className=\{overrideHidden && previewActive && \(!rail \|\| tight\) \? TOGGLE_HOLDER_BAND_CLASS : TOGGLE_HOLDER_CLASS\}[^<]*style=\{rail && !tight \? toggleOnRail\(railWidth\) : undefined\}\s*>\s*<SidebarToggle ref=\{iconRef\} /,
+      /<div\s+data-sidebar-toggle-holder\s+data-sidebar-toggle-floating=\{toggleFloating \? "" : undefined\}\s+className=\{overrideHidden && previewActive && \(!rail \|\| !out\) \? TOGGLE_HOLDER_BAND_CLASS : TOGGLE_HOLDER_CLASS\}[^<]*style=\{rail && !toggleAtFarLeft \? toggleBesideRail\(railWidth\) : undefined\}\s*>\s*<SidebarToggle ref=\{iconRef\} /,
     );
     expect(sidebarSource).toContain('"absolute left-3 top-0 z-50 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none"');
     expect(sidebarSource).toContain("const TOGGLE_HOLDER_BAND_CLASS = `${TOGGLE_HOLDER_CLASS} md:translate-y-[var(--shell-bell-top)]`;");

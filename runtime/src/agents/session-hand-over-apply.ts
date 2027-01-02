@@ -11,6 +11,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { HAND_OVER_LEFT_UNDONE, isEmptyHandOver, type SessionHandOver } from "../sessions/session-hand-over.js";
 import { pinHandOver } from "./pins/pins-service.js";
 import { readPinTargetEntry } from "./pins/pins-store.js";
+import { storedOwnerMarkCounts } from "./tools/policy/inside-session.js";
 
 const log = createSubsystemLogger("agents/session-hand-over");
 
@@ -38,7 +39,7 @@ export async function applySessionHandOver(params: {
       sessionKey: params.sessionKey,
       self: false,
       pinnedBy: { sessionKey: params.pinnedBy, ...(label ? { label } : {}) },
-      ownerRuns: readPinTargetEntry(params.sessionKey)?.ownerAuthority === true,
+      ownerRuns: storedOwnerMarkCounts(params.sessionKey, readPinTargetEntry(params.sessionKey)),
       now: Date.now(),
     },
     params.handOver,

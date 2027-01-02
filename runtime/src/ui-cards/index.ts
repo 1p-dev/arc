@@ -33,6 +33,7 @@ import { createQueuedPresses, type QueuedPresses } from "./queued-presses.js";
 import { rebuildSessionCards } from "./rebuild.js";
 import { createUiCardsHandlers } from "./rpc.js";
 import { createUiCardsSaveHandlers } from "./save-rpc.js";
+import { cardHasInteractiveInputs } from "./spec-fields.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 import { readCurrentTranscriptEntries } from "./transcript-entries.js";
 import type { CardRecord } from "./types.js";
@@ -474,6 +475,9 @@ export function recordInboxCardResponse(params: {
       return false;
     }
     if (!card.finalActions.includes(params.action)) {
+      return false;
+    }
+    if (cardHasInteractiveInputs(card.spec, card.data, params.action)) {
       return false;
     }
     const moved = store.transition(card.uiId, "open", "answered", {

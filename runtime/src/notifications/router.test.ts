@@ -1795,15 +1795,20 @@ describe("N-07 planNotificationRoute unit checks", () => {
 });
 
 describe("incoming calls: the phone rings only for an Urgent item the operator's mode routes to it", () => {
-  function registerRingingPhone(ringOutcome: () => Promise<PhoneRingOutcome> = async () => ({ rung: 1, phones: 1 })) {
+  function registerRingingPhone(
+    ringOutcome: () => Promise<PhoneRingOutcome> = async () => ({ rung: 1, phones: 1 }),
+    /** False: a phone registered only for calls, notifications off. */
+    ordinary = true,
+  ) {
     const rings: PhoneRingInput[] = [];
     const phoneSends: NotificationDeliveryInput[] = [];
     registerNotificationChannel(
       createPhoneNotificationChannel({
-        hasPhone: () => true,
+        hasPhone: () => ordinary,
+        hasCallPhone: () => !ordinary,
         notify: async (input) => {
           phoneSends.push(input);
-          return true;
+          return ordinary;
         },
         ring: async (input) => {
           rings.push(input);
@@ -1995,6 +2000,38 @@ describe("incoming calls: the phone rings only for an Urgent item the operator's
     expect(notice.failedChannels).toContainEqual({ channel: "push", error: "call_not_rung" });
   });
 
+  it("rings a phone registered only for calls and counts it delivered, with nothing failed", async () => {
+    const { rings } = registerRingingPhone(async () => ({ rung: 1, phones: 1 }), false);
+    registerNotificationChannel(makeMockChannel({ id: "telegram", addressKey: "chat_id" }).channel);
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "home", now: START_MS });
+
+    const notice = await notifyOperator({
+      message: "The deploy is stuck",
+      source: AGENT_SOURCE,
+      urgency: "urgent",
+      reason: "Production is down",
+    });
+    expect(rings).toHaveLength(1);
+    expect(notice.notifiedChannels).toContain("push");
+    expect(notice.failedChannels).toEqual([]);
+  });
+
+  it("fails a call-only phone's step when the ring was taken by none, so the router fails over", async () => {
+    registerRingingPhone(async () => ({ rung: 0, phones: 1 }), false);
+    const { operatorId } = seedMaiOperatorCardAndJson();
+    switchContactMode({ contactId: operatorId, modeId: "home", now: START_MS });
+
+    const notice = await notifyOperator({
+      message: "The deploy is stuck",
+      source: AGENT_SOURCE,
+      urgency: "urgent",
+      reason: "Production is down",
+    });
+    expect(notice.notifiedChannels).not.toContain("push");
+    expect(notice.failedChannels).toContainEqual({ channel: "push", error: "call_not_rung" });
+  });
+
   it("keeps the ordinary notification when no phone here can take a call", async () => {
     registerRingingPhone(async () => "no-phone");
     const { operatorId } = seedMaiOperatorCardAndJson();
@@ -2007,5 +2044,71 @@ describe("incoming calls: the phone rings only for an Urgent item the operator's
       reason: "Production is down",
     });
     expect(notice.notifiedChannels).toContain("push");
+  });
+});
+
+describe("an ordinary notice with a phone registered only for calls", () => {
+  const NOTICE: NotificationRouteItem = {
+    kind: "notice",
+    tags: ["source:agent", "kind:notice"],
+    senderName: "Main",
+    text: "Hello",
+    expectReply: false,
+  };
+
+  beforeEach(() => {
+    seedMaiOperatorCardAndJson();
+  });
+
+  /** The phone channel as the gateway builds it: `callOnly` is a phone holding a call key and no notification registration. */
+  async function route(callOnly: boolean, strategy: "all-at-once" | "best-one" | "one-after-another", extra = {}) {
+    const ring = vi.fn(async (): Promise<PhoneRingOutcome> => ({ rung: 1, phones: 1 }));
+    registerNotificationChannel(
+      createPhoneNotificationChannel({
+        hasPhone: () => false,
+        hasCallPhone: () => callOnly,
+        notify: async () => false,
+        ring,
+      }),
+    );
+    const telegram = makeMockChannel({ id: "telegram", addressKey: "chat_id" });
+    registerNotificationChannel(telegram.channel);
+    const result = await routeNotification(NOTICE, "normal", undefined, {
+      ruleOverride: { channels: ["push", "telegram"], strategy },
+      ...extra,
+    });
+    return { result, telegram, ring };
+  }
+
+  it.each(["all-at-once", "best-one", "one-after-another"] as const)(
+    "%s: the same result and failures as with no phone at all, and the next channel is tried",
+    async (strategy) => {
+      const without = await route(false, strategy);
+      const callOnly = await route(true, strategy);
+      expect(callOnly.result.failedChannels).toEqual(without.result.failedChannels);
+      expect(callOnly.result.failedChannels).toEqual([]);
+      expect(callOnly.result.notifiedChannels).toEqual(without.result.notifiedChannels);
+      expect(callOnly.result.notifiedChannels).toEqual(["telegram"]);
+      // The step list holds the phone's step only when the phone can be reached, so the index of the step that delivered differs.
+      expect(callOnly.result.deliveredStepIndex).not.toBeNull();
+      expect(callOnly.telegram.deliveries).toHaveLength(1);
+      expect(callOnly.ring).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still reports no_phone_registered on a strict route", async () => {
+    const strict = await route(true, "all-at-once", { strictAvailability: true });
+    expect(strict.result.failedChannels).toEqual([{ channel: "push", error: "no_phone_registered" }]);
+    expect(strict.result.notifiedChannels).toEqual(["telegram"]);
+  });
+
+  it("still reports it for a channel test", async () => {
+    registerNotificationChannel(
+      createPhoneNotificationChannel({ hasPhone: () => false, hasCallPhone: () => true, notify: async () => false }),
+    );
+    const tested = await routeNotification({ ...NOTICE, kind: "test" }, "normal", undefined, {
+      ruleOverride: { channels: ["push"], strategy: "all-at-once" },
+    });
+    expect(tested.failedChannels).toEqual([{ channel: "push", error: "no_phone_registered" }]);
   });
 });

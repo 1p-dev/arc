@@ -27,6 +27,9 @@ export function registerGhostLayer(scroller: Element, layer: GhostLayer): () => 
   };
 }
 
+/** Where a secret is typed: a password, or the text area of a card's vault field that takes a block. */
+const SECRET_FIELDS = 'input[type="password"], [data-view="VaultField"] textarea';
+
 export const LEAVE_MS = 160;
 const FRAMES = 8;
 
@@ -59,6 +62,8 @@ export function captureLeaving(el: HTMLElement): Leaving | null {
   // At its end the rows above come down over the place; otherwise the rows below come up.
   const fromTop = scroller.scrollHeight > scroller.clientHeight + 1 && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 2;
   const copy = el.cloneNode(true) as HTMLElement;
+  // A copied field holds what was typed in it, and a secret is to be in the page once.
+  for (const secret of copy.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(SECRET_FIELDS)) secret.value = "";
   const scrolled = scrolledIn(el);
 
   return {

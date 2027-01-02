@@ -17,7 +17,6 @@
 import type { Refusal } from "./limit-signal.js";
 
 export const ROUTER_CONNECTION_BACKOFF_MS = 20_000;
-const MAX_RETRY_AFTER_MS = 32 * 24 * 60 * 60 * 1000;
 
 type BackoffEntry = {
   unreachableUntil: number;
@@ -145,72 +144,6 @@ export function isSharedRouterConnectionRefusal(refusal: Refusal): boolean {
     return true;
   }
   return refusal.status === 401 && isSharedRouterAuthFailure(refusal.body);
-}
-
-function parseRetryAfterMs(headers: Headers, body: string, now: number): number | undefined {
-  const headerVal = headers.get("retry-after")?.trim();
-  if (headerVal) {
-    const asNumber = Number(headerVal);
-    if (Number.isFinite(asNumber) && asNumber > 0) {
-      const ms = Math.round(asNumber * 1000);
-      if (ms <= MAX_RETRY_AFTER_MS) {
-        return ms;
-      }
-    } else {
-      const parsedDate = Date.parse(headerVal);
-      if (Number.isFinite(parsedDate)) {
-        const delta = parsedDate - now;
-        if (delta > 0 && delta <= MAX_RETRY_AFTER_MS) {
-          return delta;
-        }
-      }
-    }
-  }
-  try {
-    const parsed = JSON.parse(body) as unknown;
-    if (parsed && typeof parsed === "object") {
-      const err = (parsed as { error?: unknown }).error;
-      const obj =
-        err && typeof err === "object" ? (err as Record<string, unknown>) : (parsed as Record<string, unknown>);
-      const retryAfterMs = Number(obj.retry_after_ms);
-      if (Number.isFinite(retryAfterMs) && retryAfterMs > 0 && retryAfterMs <= MAX_RETRY_AFTER_MS) {
-        return Math.round(retryAfterMs);
-      }
-      const retryAfterSec = Number(obj.retry_after);
-      if (Number.isFinite(retryAfterSec) && retryAfterSec > 0 && retryAfterSec * 1000 <= MAX_RETRY_AFTER_MS) {
-        return Math.round(retryAfterSec * 1000);
-      }
-    }
-  } catch {
-    // Non-JSON error body carries no structured retry_after.
-  }
-  return undefined;
-}
-
-export type RouterPerAccountRefusal = {
-  /** Rotate to the next account in the harness pool rather than stopping on this single router account. */
-  rotate: true;
-  /** When the router stated a Retry-After window for this single account, cool only this account until then. */
-  restUntil?: number;
-  reason?: string;
-};
-
-/**
- * Classifies a per-account 502/503/504 refusal on a router-derived profile (including CLIProxyAPI's
- * `auth_unavailable`, `auth_not_found`, and `model_cooldown`): rotates to the next account and
- * honours `Retry-After` / `retry_after_ms` on the hitting account alone when present.
- */
-export function readRouterPerAccountRefusal(
-  refusal: Refusal,
-  now: number = Date.now(),
-): RouterPerAccountRefusal | undefined {
-  if (refusal.status !== 502 && refusal.status !== 503 && refusal.status !== 504) {
-    return undefined;
-  }
-  const retryAfterMs = parseRetryAfterMs(refusal.headers, refusal.body, now);
-  return retryAfterMs !== undefined
-    ? { rotate: true, restUntil: now + retryAfterMs, reason: "router-cooldown" }
-    : { rotate: true };
 }
 
 const ROUTER_TRANSPORT_ERROR_RE =

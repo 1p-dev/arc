@@ -29,6 +29,7 @@ vi.mock("../../player-one-db/database.js", () => ({
     }
     return mocks.db;
   },
+  runPlayerOneDbWrite: <T>(fn: () => T) => Promise.resolve(fn()),
 }));
 
 vi.mock("../../config/config.js", async (importOriginal) => ({

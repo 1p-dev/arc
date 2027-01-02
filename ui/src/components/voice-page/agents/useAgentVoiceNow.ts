@@ -5,7 +5,7 @@ import { firstServing } from "@/components/settings/voice-service";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import type { VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
 import { voiceProviderLabel } from "@/lib/voice-providers";
-import { builtInVoiceName, voiceTraits } from "./agent-voice-words";
+import { builtInVoiceName, noVoiceAccount, ownVoiceCannotSpeak, voiceTraits } from "./agent-voice-words";
 import { useProviderVoices } from "./useProviderVoices";
 
 /** A voice's sample, for a play button; absent when its provider gives none. */
@@ -38,10 +38,14 @@ export type AgentVoiceNow = {
   voiceName: (provider: string, voiceId: string) => string | undefined;
 };
 
-function usedFor(answers: Answers | null, reply: Step | undefined): string {
+/** What no connected voice account leaves out, for a person: the runtime's own sentence for it is written for an agent. */
+const NO_AUDIO_ACCOUNT = "It can’t make audio files until ElevenLabs or OpenAI is connected, under Accounts & Pools.";
+
+export function usedFor(answers: Answers | null, reply: Step | undefined, noAccount: boolean): string {
   if (!answers) return "";
   const call = answers.call;
-  const speaking = call?.refusal ? undefined : call?.steps.find((step) => step.step === "speaking");
+  // With no voice account no call speaks, whoever the list would have named.
+  const speaking = call?.refusal || noAccount ? undefined : call?.steps.find((step) => step.step === "speaking");
   const replies = !speaking?.provider
     ? "Used for its spoken replies."
     : speaking.provider === reply?.provider
@@ -49,7 +53,10 @@ function usedFor(answers: Answers | null, reply: Step | undefined): string {
       : `Used for its spoken replies. Its calls speak with ${voiceProviderLabel(speaking.provider)}.`;
   // Audio it makes reads the same order, and passes by a service that makes no clips.
   const clip = answers["audio-say"];
-  if (clip?.refusal && !answers["spoken-reply"]?.refusal) return `${replies} It can’t make audio: ${clip.refusal.message}`;
+  if (clip?.refusal && !answers["spoken-reply"]?.refusal) {
+    const why = clip.refusal.code === "provider_not_connected" ? NO_AUDIO_ACCOUNT : `It can’t make audio: ${clip.refusal.message}`;
+    return `${replies} ${why}`;
+  }
   const clipProvider = clip?.steps[0]?.provider;
   return clipProvider && clipProvider !== reply?.provider
     ? `${replies} Audio it makes speaks with ${voiceProviderLabel(clipProvider)}.`
@@ -93,9 +100,14 @@ export function useAgentVoiceNow(agentId: string): AgentVoiceNow {
   const sampleOf = (entry: VoiceProviderVoiceRecord | undefined): VoiceSample | undefined =>
     entry?.previewUrl ? { voiceId: entry.voiceId, name: entry.name, url: entry.previewUrl } : undefined;
 
+  const fastCalls = answers?.call ? answers.call.steps.some((step) => step.step === "conversing") : undefined;
   const ownProvider = config.ttsProvider?.trim().toLowerCase() || undefined;
+  const callOwn = !fastCalls && speaking?.decidedBy === "agent" ? speaking.provider?.trim().toLowerCase() : undefined;
+  const ownVoiceProvider = ownProvider ?? (callOwn || undefined);
   const own = record(ownProvider ?? voice.provider, config.ttsVoiceId);
-  const uses = usedFor(answers, reply);
+  const uses = usedFor(answers, reply, noVoiceAccount(voice) !== undefined);
+  const cannotSpeak = ownVoice ? ownVoiceCannotSpeak(ownVoiceProvider, voice.services.connections) : undefined;
+  const shownProvider = (cannotSpeak ? ownVoiceProvider : reply?.provider) ?? (ownVoice ? ownProvider : undefined);
   const spokenName = reply?.provider && reply.voice ? voiceName(reply.provider, reply.voice) : undefined;
   const onNow = (name: string | undefined, provider: string) =>
     name ? `${name} on ${voiceProviderLabel(provider)} now.` : `${voiceProviderLabel(provider)} now.`;
@@ -116,11 +128,11 @@ export function useAgentVoiceNow(agentId: string): AgentVoiceNow {
         (config.ttsVoiceId ? (builtInVoiceName(config.ttsVoiceId) ?? config.ttsVoiceId) : undefined) ??
         (ownProvider ? `${voiceProviderLabel(ownProvider)}’s usual voice` : "Its own voice"))
       : "Standard voice",
-    provider: reply?.provider ? voiceProviderLabel(reply.provider) : ownVoice && ownProvider ? voiceProviderLabel(ownProvider) : undefined,
+    provider: shownProvider ? voiceProviderLabel(shownProvider) : undefined,
     about: ownVoice
       ? [
-          [voiceTraits(own), ownProvider ? voiceProviderLabel(ownProvider) : ""].filter(Boolean).join(" · ").replace(/(.)$/, "$1."),
-          uses,
+          cannotSpeak ? "" : [voiceTraits(own), ownProvider ? voiceProviderLabel(ownProvider) : ""].filter(Boolean).join(" · ").replace(/(.)$/, "$1."),
+          cannotSpeak ?? uses,
         ]
           .filter(Boolean)
           .join(" ")
@@ -130,10 +142,12 @@ export function useAgentVoiceNow(agentId: string): AgentVoiceNow {
       line: [standardLine, "Follows Services."].filter(Boolean).join(" "),
       sample: ownVoice ? undefined : sampleOf(spoken),
     },
-    fastCalls: answers?.call ? answers.call.steps.some((step) => step.step === "conversing") : undefined,
+    fastCalls,
     installationCalls: purposes ? (purposes.callMode ?? "chained") : undefined,
     callsSpeakWith:
-      config.ttsModel?.trim() && speaking?.model && speaking.model !== config.ttsModel.trim() ? speaking.model : undefined,
+      !noVoiceAccount(voice) && config.ttsModel?.trim() && speaking?.model && speaking.model !== config.ttsModel.trim()
+        ? speaking.model
+        : undefined,
     voiceName,
   };
 }

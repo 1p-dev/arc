@@ -189,7 +189,7 @@ describe("voice call ended marker", () => {
         instanceId: "stale-reassertion",
         sessionKey,
       }),
-    ).toThrow("Voice session was replaced by a newer call");
+    ).toThrow("A newer call has taken this one's place");
     expect(getVoiceSession({ sessionKey })?.instanceId).toBe("restored-instance");
     endVoiceSession({ sessionKey });
   });

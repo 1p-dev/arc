@@ -5,11 +5,13 @@ import {
   serializeOwnersModelFailure,
   serializeTerminalModelFailure,
 } from "../agents/model-fallback-failure.js";
+import { refusalCardOf } from "../agents/no-answer/refusal-card.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { withholdsMemoryNotes, withholdsOperatorFacts } from "../agents/prompt/operator-section.js";
 import { sessionSandboxedOrUnknown } from "../agents/sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { isDrainRefusalHeldByQueue, isRetryableSessionInputHeldByQueue } from "../agents/session-input/drain-hold.js";
+import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import { isSamePath } from "../canon/paths.js";
 import { getChat } from "../chat-catalog/store.js";
 import {
@@ -38,6 +40,7 @@ import { prepareTranscriptForSystemEntryAppend } from "./transcript-warm.js";
 
 export type PersistChatRequestFailureResult = AppendSystemEntryResult & {
   recorded?: boolean;
+  permanent?: boolean;
 };
 
 export function buildChatRequestFailureMessage(message: string, attachments: unknown): string {
@@ -72,6 +75,8 @@ type PersistChatRequestFailureParams = {
   failure?: unknown;
   clientMessageId?: string;
   provenance?: Record<string, unknown>;
+  teamChat?: Record<string, unknown>;
+  redactForNonOwner?: boolean;
   /**
    * The typed entry the failed turn carried, when it was a system turn (a
    * lock grant, a timer, a restart's resume). When the turn's message is the
@@ -160,6 +165,7 @@ function persistChatRequestFailureToTranscript(
       idempotencyKey: params.idempotencyKey,
       ...(params.clientMessageId ? { clientMessageId: params.clientMessageId } : {}),
       ...(params.provenance ? { provenance: params.provenance } : {}),
+      ...(params.teamChat ? { teamChat: params.teamChat } : {}),
       ...(broadcastSessionKey ? { broadcastSessionKey } : {}),
     });
     if (!userResult.ok) {
@@ -175,8 +181,12 @@ function persistChatRequestFailureToTranscript(
   // would have shown had the run begun: the limit card, "No model is selected".
   // Written from the failure itself, so a turn refused before any lifecycle
   // event reads the same as one the walk ended.
+  // A refusal of another kind can carry a card beside it.
+  const refusalCard = refusalCardOf(params.failure);
   const classified = classifyRunErrorToSystemEntry(
-    params.rawError,
+    params.redactForNonOwner && (!includeRawErrorInRestartText || params.provenance?.kind === "remote_peer")
+      ? CONTACT_FAILURE_TEXT
+      : params.rawError,
     isModelFallbackFailureError(params.failure)
       ? {
           modelFailure: params.cardOnly
@@ -184,7 +194,9 @@ function persistChatRequestFailureToTranscript(
             : serializeTerminalModelFailure(params.failure),
           rawError: params.rawError,
         }
-      : undefined,
+      : refusalCard
+        ? { modelFailure: refusalCard, rawError: params.rawError }
+        : undefined,
   );
   const entry =
     params.systemEntry &&
@@ -229,10 +241,10 @@ function admitChatFailureGeneration(sessionKey: string):
       requireCatalogueRow: boolean;
       includeRawErrorInRestartText: boolean;
     }
-  | { ok: false; error: string } {
+  | { ok: false; error: string; permanent?: boolean } {
   const loaded = loadSessionEntry(sessionKey);
   if (!loaded.storePath) {
-    return { ok: false, error: "chat failure session store not resolved" };
+    return { ok: false, error: "chat failure session store not resolved", permanent: true };
   }
   const createGeneration = !loaded.entry?.sessionId;
   const sessionId = loaded.entry?.sessionId?.trim() || randomUUID();
@@ -241,7 +253,7 @@ function admitChatFailureGeneration(sessionKey: string):
     config: loaded.cfg,
   });
   if (isEngramAgentId(agentId)) {
-    return { ok: false, error: "engram_coordinator_admission_required" };
+    return { ok: false, error: "engram_coordinator_admission_required", permanent: true };
   }
   if (!isAuthorizedSessionAgent({ cfg: loaded.cfg, sessionKey, entry: loaded.entry })) {
     return {
@@ -249,6 +261,7 @@ function admitChatFailureGeneration(sessionKey: string):
       error: isAcpSessionKey(sessionKey)
         ? "chat failure unavailable ACP session"
         : `chat failure unknown agent id "${agentId}"`,
+      permanent: true,
     };
   }
   try {

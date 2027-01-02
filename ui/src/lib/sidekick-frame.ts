@@ -1,5 +1,5 @@
 import type { ConnectionStatus, GatewayConfig } from "@/gateway/types";
-import { normaliseUrl } from "@/gateway/settings";
+import { getPlayerOneAuthUrl, normaliseUrl } from "@/gateway/settings";
 import type { Presentation } from "./presentation";
 
 /**
@@ -74,7 +74,13 @@ export type SidekickFrameFrontTab = {
   site: { host: string; title: string } | null;
 };
 
-export type SidekickFrameSeed = { type: typeof SIDEKICK_FRAME_SIGN_IN; url: string; bootstrapToken: string };
+export type SidekickFrameSeed = {
+  type: typeof SIDEKICK_FRAME_SIGN_IN;
+  url: string;
+  bootstrapToken: string;
+  /** When true, clear the panel's banked device token so it spends the fresh bootstrap token on reconnect. */
+  refresh?: boolean;
+};
 export type SidekickFrameShowChat = { type: typeof SIDEKICK_FRAME_SHOW_CHAT; path: string | null };
 
 export type SidekickFrameHostMessage =
@@ -132,7 +138,7 @@ export function isSidekickExtensionOrigin(origin: string): boolean {
 
 function isHostMessage(data: unknown): data is SidekickFrameHostMessage {
   if (!data || typeof data !== "object") return false;
-  const message = data as { type?: unknown; url?: unknown; bootstrapToken?: unknown };
+  const message = data as { type?: unknown; url?: unknown; bootstrapToken?: unknown; refresh?: unknown };
   if (message.type === SIDEKICK_FRAME_SIGN_OUT) return true;
   if (message.type === SIDEKICK_FRAME_SHOW_CHAT) {
     const path = (data as SidekickFrameShowChat).path;
@@ -155,7 +161,8 @@ function isHostMessage(data: unknown): data is SidekickFrameHostMessage {
     typeof message.url === "string" &&
     message.url.length > 0 &&
     typeof message.bootstrapToken === "string" &&
-    message.bootstrapToken.length > 0
+    message.bootstrapToken.length > 0 &&
+    (message.refresh === undefined || typeof message.refresh === "boolean")
   );
 }
 
@@ -226,5 +233,18 @@ export function seededGatewayConfig(
   ownHosts: readonly string[],
 ): GatewayConfig | null {
   if (!isOwnGateway(seed.url, ownHosts)) return null;
-  return { ...current, url: normaliseUrl(seed.url), bootstrapToken: seed.bootstrapToken };
+  return {
+    ...current,
+    sidecarUrl: getPlayerOneAuthUrl(),
+    url: normaliseUrl(seed.url),
+    ...(seed.refresh
+      ? {
+          token: "",
+          sidecarToken: "",
+          sidecarIssuedAtMs: undefined,
+          sidecarExpiresAtMs: undefined,
+        }
+      : {}),
+    bootstrapToken: seed.bootstrapToken, // secret-scan-ok: passed on, not a literal
+  };
 }

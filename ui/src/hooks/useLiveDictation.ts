@@ -28,6 +28,7 @@ import {
   commitDictationBuffer,
   createDictationBuffer,
   isAutoSendEligibleTranscript,
+  reconcileUserEdit,
   type DictationBufferState,
   type TextSelection,
 } from "@/lib/dictation-buffer";
@@ -286,9 +287,31 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     });
   }, []);
 
+  const detachEditedInterim = useCallback((sendReset: boolean): boolean => {
+    const buf = bufferRef.current;
+    const active = sessionRef.current;
+    if (!buf || buf.interimLength === 0 || active?.mode !== "chunked") return false;
+    const { text, selection } = optionsRef.current.getTextAndSelection();
+    const rec = reconcileUserEdit(buf, text, selection);
+    if (!rec.detachedInterim) return false;
+    const oldDraftEnd = buf.anchorStart + buf.interimLength + (text.length - buf.lastWrittenText.length);
+    bufferRef.current = { ...rec.state, anchorStart: Math.min(text.length, Math.max(rec.state.anchorStart, oldDraftEnd)) };
+    autoSendPausedRef.current = true;
+    setState((prev) => ({ ...prev, interimRange: null, autoSendPausedWhileEditing: true }));
+    if (sendReset && optionsRef.current.gatewayConnected) {
+      void sendVoiceDictationAudio(optionsRef.current.gateway, {
+        dictationId: active.dictationId,
+        audioBase64: "",
+        resetBuffer: true,
+      }).catch(() => {});
+    }
+    return true;
+  }, []);
+
   const markUserEditing = useCallback(() => {
     if (phaseRef.current === "idle") return;
     pendingAutoSendRef.current = false;
+    if (!detachEditedInterim(true)) setTimeout(() => void detachEditedInterim(true), 0);
     if (bufferRef.current) {
       bufferRef.current = { ...bufferRef.current, userEditedDuringTake: true };
     }
@@ -302,11 +325,13 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         ? prev
         : { ...prev, autoSendPausedWhileEditing: true, autoSendCountdownActive: false },
     );
-  }, [clearCountdown, clearRearmIdleTimer]);
+  }, [clearCountdown, clearRearmIdleTimer, detachEditedInterim]);
 
-  const applyEventToBuffer = useCallback((kind: "interim" | "final", text: string) => {
+  const applyEventToBuffer = useCallback((kind: "interim" | "final", rawText: string) => {
+    detachEditedInterim(true);
     const buf = bufferRef.current;
     if (!buf) return;
+    const text = rawText.replace(/\r\n?/g, "\n");
     const { text: currentText, selection } = optionsRef.current.getTextAndSelection();
     const res =
       kind === "interim"
@@ -316,7 +341,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (res.detectedUserEdit && !autoSendPausedRef.current) {
       autoSendPausedRef.current = true;
     }
-    if (text.trim().length > 0) {
+    if (text.trim().length > 0 && res.text !== currentText) {
       speechDetectedRef.current = true;
       lastTranscriptAtRef.current = Date.now();
       clearRearmIdleTimer();
@@ -345,7 +370,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       interimRange: res.interimRange,
       autoSendPausedWhileEditing: prev.autoSendPausedWhileEditing || res.detectedUserEdit,
     }));
-  }, [clearCountdown, clearRearmIdleTimer]);
+  }, [clearCountdown, clearRearmIdleTimer, detachEditedInterim]);
 
   const finishStop = useCallback(
     async (opts?: { reasonToast?: string; sendAfter?: boolean }) => {
@@ -417,13 +442,16 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
             resolve();
           };
           let timer = setTimeout(() => {
-            if (
-              activeSession.mode === "chunked" &&
-              flushWaitMs === STOP_FLUSH_WAIT_MS &&
-              !pendingAutoSendRef.current
-            ) {
-              timer = setTimeout(finish, CHUNKED_STOP_FLUSH_WAIT_MS - STOP_FLUSH_WAIT_MS);
-              return;
+            if (activeSession.mode === "chunked" && flushWaitMs === STOP_FLUSH_WAIT_MS) {
+              if (!isRearmedRef.current && pendingAutoSendRef.current) {
+                pendingAutoSendRef.current = false;
+                clearCountdown();
+                optionsRef.current.onRearmIdleStop?.();
+              }
+              if (!pendingAutoSendRef.current) {
+                timer = setTimeout(finish, CHUNKED_STOP_FLUSH_WAIT_MS - STOP_FLUSH_WAIT_MS);
+                return;
+              }
             }
             finish();
           }, flushWaitMs);
@@ -617,10 +645,12 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         onChunk: (audioBase64, mimeType) => {
           const active = sessionRef.current;
           if (!active || active.mode !== "chunked") return;
+          const resetBuffer = detachEditedInterim(false);
           void sendVoiceDictationAudio(optionsRef.current.gateway, {
             dictationId: active.dictationId,
             audioBase64,
             mimeType,
+            ...(resetBuffer ? { resetBuffer: true } : {}),
           }).catch(() => {});
         },
       }).then((openedMic) => {
@@ -885,6 +915,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     clearCountdown,
     clearLiveSendQueue,
     clearRearmIdleTimer,
+    detachEditedInterim,
     finishStop,
     resetToIdle,
     sendOneQueuedLiveFrame,

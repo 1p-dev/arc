@@ -1,4 +1,4 @@
-import type { ActiveContactMode, ContactNotificationMode } from "@/gateway/notificationsApi";
+import type { ActiveContactMode, ContactNotificationMode, ModeRoutingTable } from "@/gateway/notificationsApi";
 
 /**
  * The Inbox top bar's mode switch: the operator's day mode, Away (when an Away mode exists), and Sleep.
@@ -19,7 +19,16 @@ export const FALLBACK_DAY_MODE_ID = "current";
 /** The last day mode (neither Away nor Sleep) this browser saw active, kept when the runtime gives no `previousModeId`. */
 export const LAST_DAY_MODE_KEY = "player-one:inbox-last-day-mode";
 
-export type ModeSegment = { modeId: string; label: string };
+export const SLEEP_MODE_DESCRIPTION =
+  "Only urgent things reach you outside Arc. The rest waits in your Inbox. Your agents see this and may act accordingly.";
+export const AWAY_MODE_DESCRIPTION =
+  "Things that matter reach your phone too. Your agents see this and may act accordingly.";
+
+export function generalModeDescription(name: string): string {
+  return `Your alerts, as set for ${name}. Your agents see this and may act accordingly.`;
+}
+
+export type ModeSegment = { modeId: string; label: string; description: string };
 export type ModeSwitchSelection = "day" | "away" | "sleep";
 
 export type ModeSwitchModel = {
@@ -35,6 +44,30 @@ export type ModeSwitchModel = {
 
 function nameOf(modes: readonly ContactNotificationMode[], id: string, fallback: string): string {
   return modes.find((m) => m.id === id)?.name ?? fallback;
+}
+
+function modeChannels(routing: ModeRoutingTable | undefined): [string[], string[], string[]] | null {
+  if (!routing) return null;
+  const levels = [routing.urgent?.channels, routing.normal?.channels, routing.low?.channels];
+  if (!levels.every(Array.isArray)) return null;
+  const norm = levels.map((chs) => (chs as readonly string[]).map((c) => c.trim().toLowerCase()).filter(Boolean)) as [string[], string[], string[]];
+  return norm.some((chs) => chs.some((c) => c.startsWith("row:"))) ? null : norm;
+}
+
+function describeMode(kind: "away" | "sleep", name: string, routing: ModeRoutingTable | undefined): string {
+  const chs = modeChannels(routing);
+  if (!chs) return generalModeDescription(name);
+  const [urgent, normal, low] = chs;
+  if (kind === "sleep") {
+    const outside = (c: string) => c !== "in-app";
+    return urgent.some(outside) && !normal.some(outside) && !low.some(outside) ? SLEEP_MODE_DESCRIPTION : generalModeDescription(name);
+  }
+  const phone = (list: readonly string[]) => list.includes("push") || list.includes("*");
+  return phone(urgent) && phone(normal) ? AWAY_MODE_DESCRIPTION : generalModeDescription(name);
+}
+
+function routingOf(modes: readonly ContactNotificationMode[], id: string, active: ActiveContactMode | null): ModeRoutingTable | undefined {
+  return active?.modeId === id && active.overrideRouting ? active.overrideRouting : modes.find((m) => m.id === id)?.routing;
 }
 
 /**
@@ -65,7 +98,9 @@ export function modeSwitchModel(params: {
   const activeId = active?.modeId ?? null;
   const awayMode = findAwayMode(modes);
   const awayId = awayMode?.id ?? null;
-  const away: ModeSegment | null = awayMode ? { modeId: awayMode.id, label: awayMode.name } : null;
+  const away: ModeSegment | null = awayMode
+    ? { modeId: awayMode.id, label: awayMode.name, description: describeMode("away", awayMode.name, routingOf(modes, awayMode.id, active)) }
+    : null;
   const sleepOn = activeId === SLEEP_MODE_ID;
   const awayOn = awayId !== null && activeId === awayId;
   const nonDayOn = sleepOn || awayOn;
@@ -90,12 +125,13 @@ export function modeSwitchModel(params: {
     dayId = previous ?? remembered ?? FALLBACK_DAY_MODE_ID;
     dayLabel = nameOf(modes, dayId, "Current");
   }
-  const sleep = { modeId: SLEEP_MODE_ID, label: nameOf(modes, SLEEP_MODE_ID, "Sleep") };
-  const others = modes
+  const sleepLabel = nameOf(modes, SLEEP_MODE_ID, "Sleep");
+  const sleep: ModeSegment = { modeId: SLEEP_MODE_ID, label: sleepLabel, description: describeMode("sleep", sleepLabel, routingOf(modes, SLEEP_MODE_ID, active)) };
+  const others: ModeSegment[] = modes
     .filter((m) => m.id !== dayId && m.id !== awayId && m.id !== SLEEP_MODE_ID)
-    .map((m) => ({ modeId: m.id, label: m.name }));
+    .map((m) => ({ modeId: m.id, label: m.name, description: generalModeDescription(m.name) }));
   const selected: ModeSwitchSelection = sleepOn ? "sleep" : awayOn ? "away" : "day";
-  return { day: { modeId: dayId, label: dayLabel }, away, sleep, selected, others };
+  return { day: { modeId: dayId, label: dayLabel, description: generalModeDescription(dayLabel) }, away, sleep, selected, others };
 }
 
 export function readRememberedDayMode(): string | null {

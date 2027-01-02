@@ -12,6 +12,7 @@ import { isSidekickPath } from "@/lib/chat-routes";
 import { isInboxEntryPath } from "@/components/inbox-unified/inbox-entry-seam";
 import { useInboxPanelState } from "@/lib/inbox/inbox-open";
 import { isPageWindowPath } from "@/components/pages/apps-pages-api";
+import { isItemWindowPath } from "@/lib/item-window-routes";
 
 /** Only the dedicated chat surfaces hide the assist button: the homepage
  *  (the main chat), resumed-session routes, and the Sidekick side panel,
@@ -39,6 +40,8 @@ export default function SiteAssistButton() {
   // A configurable page in its own window (`/pages/window/<id>`) is the page alone, with no shell chrome or floating
   // launcher, matching the approved window mockup.
   if (isPageWindowPath(location.pathname)) return null;
+  // A card or a to-do list in its own window is that item alone.
+  if (isItemWindowPath(location.pathname)) return null;
   if (activeDefinition.hidden) return null;
 
   // In Admin the panel reopens from the side toggle at the top right rather

@@ -27,6 +27,10 @@ describe("todo-list.css", () => {
     expect(component).toMatch(/className="ui-card todo-list"/);
   });
 
+  it("keeps no place at the end of the title line where there is no icon", () => {
+    expect(rules(css).find((rule) => rule.selector === ".ui-card .todo-head-end:empty")?.body).toMatch(/display:\s*none/);
+  });
+
   it("scopes every rule under .ui-card", () => {
     for (const rule of rules(css)) {
       for (const part of rule.selector.split(/,(?![^(]*\))/)) expect(part.trim(), rule.selector).toMatch(/^\.ui-card[ .]/);

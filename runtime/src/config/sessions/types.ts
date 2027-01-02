@@ -430,7 +430,8 @@ export type SessionEntry = {
    * (`oc_cron`, `webhook`, `runtime`, ...) would silently disappear for exactly
    * the turns that need to schedule follow-up work. Only ever consulted for
    * runs that are not external-user provenance, so a non-owner reaching the
-   * session cannot inherit owner powers.
+   * session cannot inherit owner powers, and only in the operator's own chats:
+   * `storedOwnerMarkCounts` (agents/tools/policy/inside-session.ts) says where.
    */
   ownerAuthority?: boolean;
   /**
@@ -655,6 +656,11 @@ export type SessionEntry = {
    * plans in `from` and `leftBefore` could not serve. `authProfileOverride` holds the account it moved to; this says why, and from where.
    */
   authProfileMove?: SessionAccountMove;
+  /**
+   * The account the chat's turns last started on, per provider that allows no move between its accounts, with the
+   * transcript it was recorded for (`agents/auth-profiles/kept-account.ts`, its one reader).
+   */
+  keptAccounts?: { sessionId: string; byProvider: Record<string, string> };
   /**
    * A harness session's account on the model endpoint, per provider (lowercased): the account its key was last served
    * on, written by the harness pool (`gateway/harness-pool/session-pin.ts`). On the row, keyed by the session, so it
@@ -926,8 +932,8 @@ export type SessionEntry = {
    */
   haltedAt?: number;
   /**
-   * The row was made only to keep the chat's refused first message: where the chat runs is not settled yet
-   * (`sessions/chat-started.ts`). Dropped when a message starts the chat.
+   * The row was made before the chat started, to keep its refused first message or the origin of one still starting:
+   * where the chat runs is not settled yet (`sessions/chat-started.ts`). Dropped when a message starts the chat.
    */
   startRefused?: true;
   haltedBy?: string;

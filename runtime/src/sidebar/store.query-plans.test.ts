@@ -270,6 +270,10 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
       ).toBe(true);
       for (const plan of plans) {
         expect(readsEveryChat(plan), `analyze=${analyze}: ${plan.join(" | ")}`).toBe(false);
+        expect(
+          plan.some((detail) => /^SCAN queued\b/.test(detail)),
+          `analyze=${analyze}: ${plan.join(" | ")}`,
+        ).toBe(false);
       }
     }
   });

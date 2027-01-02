@@ -145,12 +145,21 @@ export async function callGatewayTool<T = Record<string, unknown>>(
 ) {
   const gateway = resolveGatewayOptions(opts);
   const scopes = resolveLeastPrivilegeOperatorScopesForMethod(method);
+  const rawNodeTimeout =
+    method === "node.invoke" && params && typeof params === "object"
+      ? (params as { timeoutMs?: unknown }).timeoutMs
+      : undefined;
+  const nodeTimeoutMs = typeof rawNodeTimeout === "number" && Number.isFinite(rawNodeTimeout) ? rawNodeTimeout : 30_000;
+  const timeoutMs =
+    method === "node.invoke" && gateway.timeoutMs >= nodeTimeoutMs
+      ? Math.min(2_147_483_647, Math.max(gateway.timeoutMs, nodeTimeoutMs + 5_000))
+      : gateway.timeoutMs;
   return await callGateway<T>({
     url: gateway.url,
     token: gateway.token,
     method,
     params,
-    timeoutMs: gateway.timeoutMs,
+    timeoutMs,
     expectFinal: extra?.expectFinal,
     clientName: GATEWAY_CLIENT_NAMES.GATEWAY_CLIENT,
     clientDisplayName: AGENT_TOOL_CLIENT_DISPLAY_NAME,

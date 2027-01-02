@@ -142,6 +142,7 @@ export function poolStandingSummary(
   now: number,
 ): { text: string; tone: PoolStandingTone } {
   if (!view) return { text: "Loading", tone: "muted" };
+  if (view.poolUnreadable) return { text: "Pool unavailable", tone: "muted" };
   const rawAccounts: readonly OverviewPoolAccount[] | undefined = view.readyAccounts ?? view.list;
   if (!rawAccounts || rawAccounts.length === 0) return { text: "No accounts", tone: "muted" };
   const accounts = harnessSummaryAccounts(view, rawAccounts);
@@ -188,8 +189,8 @@ export function countHarnessWarnings(views: Record<string, HarnessPoolView>, now
   let count = 0;
   for (const view of Object.values(views)) {
     if (view.transportMode === "machine-signed-in") continue;
-    // The accounts in the answer are not in use while the saved settings are damaged or can't be read.
-    if (harnessSettingsFault(view)) continue;
+    // The accounts in the answer are not in use while the saved settings are damaged or the pool can't be read.
+    if (harnessSettingsFault(view) || view.poolUnreadable) continue;
     const rawAccounts: readonly OverviewPoolAccount[] | undefined = view.readyAccounts ?? view.list;
     if (!rawAccounts || rawAccounts.length === 0) continue;
     const accounts = harnessSummaryAccounts(view, rawAccounts);
@@ -260,14 +261,17 @@ function HarnessInventoryRow({
   const mode = harnessTransportMode(id, view);
   const isMachine = mode === "machine-signed-in";
   const fault = harnessSettingsFault(view);
+  const poolUnreadable = !isMachine && view?.poolUnreadable === true;
   // With no answer there is nothing to show as set either, so no default stands in for it.
   const faultLabel = fault
     ? settingsFaultLabel(fault, !isMachine)
-    : view || isMachine
-      ? null
-      : loadFailed
-        ? "Couldn't load settings"
-        : "Loading settings…";
+    : poolUnreadable
+      ? "Pool unavailable"
+      : view || isMachine
+        ? null
+        : loadFailed
+          ? "Couldn't load settings"
+          : "Loading settings…";
 
   const poolId = view?.poolId?.trim() || DEFAULT_POOL_ID;
   const poolName = view?.poolName?.trim() || DEFAULT_POOL_NAME;

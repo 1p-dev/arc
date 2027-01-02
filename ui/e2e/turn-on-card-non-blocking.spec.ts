@@ -156,7 +156,9 @@ function toolOutputsFromCaptures(captures: readonly HarnessCapture[]): Array<Rec
     for (const item of items) {
       if (item?.type !== "function_call_output" || typeof item.output !== "string") continue;
       try {
-        const parsed = JSON.parse(item.output) as unknown;
+        // A failed call's result reaches the model with a note in front of its JSON.
+        const noteEnd = item.output.startsWith("⚠") ? item.output.indexOf("\n---") : -1;
+        const parsed = JSON.parse(noteEnd < 0 ? item.output : item.output.slice(noteEnd + 4)) as unknown;
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
           outputs.push(parsed as Record<string, unknown>);
         }
@@ -280,7 +282,7 @@ test.describe("turn-on cards do not block the agent (#1079, T-1207)", () => {
       // operator answers the card. At the commit before #1079, `providers account_use`
       // blocks the turn for up to 5 minutes and this assertion fails red.
       await expect(
-        page.getByText(turn1CarryOnReply),
+        page.locator("[data-message-id]").getByText(turn1CarryOnReply),
         "agent turn did not finish while the turn-on card was still waiting (blocking regression)",
       ).toBeVisible({ timeout: 30_000 });
 
@@ -312,23 +314,26 @@ test.describe("turn-on cards do not block the agent (#1079, T-1207)", () => {
 
       await capture(page, "01-card-in-chat.png");
 
-      // Open the bell immediately (skipping the 2-minute quiet window, #1053) and check the card is there too.
-      const bell = page.locator("[data-shell-bell]");
-      await expect(bell).toBeVisible({ timeout: 15_000 });
-      await bell.click();
+      // Open the Inbox from the ribbon immediately (skipping the 2-minute quiet window) and check the card
+      // is there too. On the ribbon this opens the Inbox page, not the panel.
+      const inbox = page.locator('[data-app-rail-entry="builtin:inbox"] a');
+      await expect(inbox).toBeVisible({ timeout: 15_000 });
+      await inbox.click();
 
-      const bellCommand = page.locator(`[data-exec-approval-command="${firstApprovalId}"]`);
-      await expect(bellCommand, "card did not appear in the bell under Work to take on").toBeVisible({
-        timeout: 15_000,
-      });
-      await expect(page.getByText("Work to take on")).toBeVisible();
-      await expect(bellCommand).toContainText(expectedLine);
+      await expect(page.locator("[data-inbox-page]")).toBeVisible({ timeout: 15_000 });
+      // The rail draws the list in the column beside the page, so look on the whole document.
+      const row = page.locator(`[data-inbox-row="approval:${firstApprovalId}"]`);
+      await expect(row, "card did not appear in the Inbox").toBeVisible({ timeout: 15_000 });
+      await row.getByRole("button").first().click();
+      const entry = page.locator(`[data-inbox-approval="${firstApprovalId}"]`);
+      await expect(entry).toBeVisible({ timeout: 15_000 });
+      await expect(entry).toContainText(expectedLine);
 
       await capture(page, "02-card-in-bell.png");
 
-      // Close the bell so the operator answers directly on the chat card.
-      await page.keyboard.press("Escape");
-      await expect(bellCommand).toBeHidden({ timeout: 10_000 });
+      // Back to the chat so the operator answers directly on the chat card.
+      await page.goto(chatPathFor(descriptor.sessionKey), { waitUntil: "domcontentloaded" });
+      await expect(page.locator("textarea").first()).toBeVisible({ timeout: 30_000 });
     });
 
     await test.step("3. clicking Yes flips the switch, updates the account window, and posts the turned-on note", async () => {
@@ -341,7 +346,7 @@ test.describe("turn-on cards do not block the agent (#1079, T-1207)", () => {
       // The chat receives the "… is turned on" system note and wakes the agent.
       const expectedYesNote = `The operator said yes on the card, and "Use in Arc" for ${yesAccount.cardName} is turned on.`;
       await expect(
-        page.getByText(expectedYesNote).first(),
+        page.locator("[data-message-id]").getByText(expectedYesNote).first(),
         "chat did not receive the woken turned-on note after operator clicked Yes",
       ).toBeVisible({ timeout: 45_000 });
 
@@ -390,7 +395,7 @@ test.describe("turn-on cards do not block the agent (#1079, T-1207)", () => {
 
       await sendChatMessage(page, `Please turn on Use in Arc for ${noAccount.displayName}.`);
 
-      await expect(page.getByText(turn2CarryOnReply)).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator("[data-message-id]").getByText(turn2CarryOnReply)).toBeVisible({ timeout: 30_000 });
 
       const expectedLine = `Turn on "Use in Arc" for ${noAccount.cardName}?`;
       const secondCard = page.locator('[data-exec-approval-state="requested"]').first();
@@ -402,7 +407,7 @@ test.describe("turn-on cards do not block the agent (#1079, T-1207)", () => {
 
       const expectedNoNote = `The operator said no on the card, so "Use in Arc" for ${noAccount.cardName} stays off. Nothing was changed.`;
       await expect(
-        page.getByText(expectedNoNote).first(),
+        page.locator("[data-message-id]").getByText(expectedNoNote).first(),
         "chat did not receive the woken stays-off note after operator clicked No",
       ).toBeVisible({ timeout: 45_000 });
 

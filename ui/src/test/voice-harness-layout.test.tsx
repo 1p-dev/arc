@@ -185,7 +185,7 @@ describe("the voice harness page", () => {
     cleanup();
 
     const sentence =
-      "OpenAI's connection names an endpoint of its own, and live calls reach OpenAI only at its public address, so its key is not sent there.";
+      "OpenAI is connected through an address of its own, and live calls work only at OpenAI's public address. For calls, connect OpenAI without that address in Accounts & Pools.";
     state.connections = [
       { provider: "elevenlabs", connected: true, liveCalls: true },
       { provider: "openai", connected: true, liveCalls: false, liveCallsMessage: sentence },

@@ -1,4 +1,6 @@
 import path from "node:path";
+import { isKnownToolName } from "../agents/tools/registry/mcp-catalogue.js";
+import { normalizeRouterToolNamesInArgs } from "../agents/tools/registry/tool-name-alias.js";
 import { type InboundMediaNoteAttachment, parseStoredInboundMediaNote } from "../auto-reply/media-note.js";
 import { extractInboundSenderLabel, stripInboundMetadata } from "../auto-reply/reply/strip-inbound-meta.js";
 import { playerOneStatePath, isSamePath } from "../canon/paths.js";
@@ -7,6 +9,10 @@ import { readTrailingFileContextBlocks } from "../media/file-context.js";
 import { extractOriginalFilename, isSavedMediaId } from "../media/store.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../sessions/generated-media-destination.js";
 import { readInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
+import {
+  extractLargeTranscriptReferenceFromText,
+  type LargeTranscriptReference,
+} from "../sessions/large-transcript-reference-strip.js";
 import { stripEnvelope, stripMessageIdHints } from "../shared/chat-envelope.js";
 import { stripTelephonyPinTag } from "../voice/telephony/spoken-stream.js";
 
@@ -44,32 +50,57 @@ function stripEnvelopeFromContentWithRole(
   content: unknown[],
   stripUserEnvelope: boolean,
   stripPinTag: boolean,
-): { content: unknown[]; changed: boolean } {
+  message: Record<string, unknown>,
+): { content: unknown[]; changed: boolean; audioTranscript?: LargeTranscriptReference } {
   let changed = false;
-  const next = content.map((item) => {
+  let audioTranscript: LargeTranscriptReference | undefined;
+  const next: unknown[] = [];
+  for (const item of content) {
     if (!item || typeof item !== "object") {
-      return item;
+      next.push(item);
+      continue;
     }
     const entry = item as Record<string, unknown>;
+    if (stripPinTag && (entry.type === "toolCall" || entry.type === "tool_use") && typeof entry.name === "string") {
+      const argKey = entry.type === "toolCall" ? "arguments" : "input";
+      const updated = normalizeRouterToolNamesInArgs(entry.name, entry[argKey], isKnownToolName);
+      if (updated !== entry[argKey]) {
+        changed = true;
+        next.push({ ...entry, [argKey]: updated });
+        continue;
+      }
+    }
     if (entry.type !== "text" || typeof entry.text !== "string") {
-      return item;
+      next.push(item);
+      continue;
     }
     const inboundStripped = stripInboundMetadata(entry.text);
-    const stripped = stripUserEnvelope
+    const envelopeStripped = stripUserEnvelope
       ? stripMessageIdHints(stripEnvelope(inboundStripped))
       : stripPinTag
         ? stripTelephonyPinTag(inboundStripped)
         : inboundStripped;
+    const largeTranscript = stripUserEnvelope
+      ? extractLargeTranscriptReferenceFromText(message, envelopeStripped)
+      : { text: envelopeStripped };
+    const stripped = largeTranscript.text;
+    if (largeTranscript.transcript) {
+      audioTranscript ??= largeTranscript.transcript;
+    }
     if (stripped === entry.text) {
-      return item;
+      next.push(item);
+      continue;
     }
     changed = true;
-    return {
+    if (largeTranscript.transcript && stripped === "" && content.length > 1) {
+      continue;
+    }
+    next.push({
       ...entry,
       text: stripped,
-    };
-  });
-  return { content: next, changed };
+    });
+  }
+  return { content: next, changed, ...(audioTranscript ? { audioTranscript } : {}) };
 }
 
 /**
@@ -415,34 +446,56 @@ export function stripEnvelopeFromMessage(message: unknown): unknown {
     changed = true;
   }
 
+  let audioTranscript: LargeTranscriptReference | undefined;
   if (typeof entry.content === "string") {
     const inboundStripped = stripInboundMetadata(entry.content);
-    const stripped = stripUserEnvelope
+    const envelopeStripped = stripUserEnvelope
       ? stripMessageIdHints(stripEnvelope(inboundStripped))
       : stripPinTag
         ? stripTelephonyPinTag(inboundStripped)
         : inboundStripped;
-    if (stripped !== entry.content) {
-      next.content = stripped;
+    const largeTranscript = stripUserEnvelope
+      ? extractLargeTranscriptReferenceFromText(entry, envelopeStripped)
+      : { text: envelopeStripped };
+    audioTranscript = largeTranscript.transcript;
+    if (largeTranscript.text !== entry.content) {
+      next.content = largeTranscript.text;
       changed = true;
     }
   } else if (Array.isArray(entry.content)) {
-    const updated = stripEnvelopeFromContentWithRole(entry.content, stripUserEnvelope, stripPinTag);
+    const updated = stripEnvelopeFromContentWithRole(entry.content, stripUserEnvelope, stripPinTag, entry);
+    audioTranscript = updated.audioTranscript;
     if (updated.changed) {
       next.content = updated.content;
       changed = true;
     }
   } else if (typeof entry.text === "string") {
     const inboundStripped = stripInboundMetadata(entry.text);
-    const stripped = stripUserEnvelope
+    const envelopeStripped = stripUserEnvelope
       ? stripMessageIdHints(stripEnvelope(inboundStripped))
       : stripPinTag
         ? stripTelephonyPinTag(inboundStripped)
         : inboundStripped;
-    if (stripped !== entry.text) {
-      next.text = stripped;
+    const largeTranscript = stripUserEnvelope
+      ? extractLargeTranscriptReferenceFromText(entry, envelopeStripped)
+      : { text: envelopeStripped };
+    audioTranscript = largeTranscript.transcript;
+    if (largeTranscript.text !== entry.text) {
+      next.text = largeTranscript.text;
       changed = true;
     }
+  }
+
+  if (audioTranscript) {
+    const existingMeta =
+      next.__playerOne && typeof next.__playerOne === "object" && !Array.isArray(next.__playerOne)
+        ? (next.__playerOne as Record<string, unknown>)
+        : {};
+    next.__playerOne = {
+      ...existingMeta,
+      audioTranscript,
+    };
+    changed = true;
   }
 
   return changed ? next : (projected ?? message);

@@ -8,14 +8,45 @@ export type OperatorAnswerRunStartFacts = {
   inputSystemEntry?: unknown;
   inputSystemEntries?: readonly unknown[];
   telephonyTurn?: boolean;
+  primaryOperatorTurn?: boolean;
+  operatorTypedText?: string;
 };
 
 const GATE_KEY = Symbol.for("player-one.operatorAnswerRunGate");
 const runGate = resolveGlobalSingleton(GATE_KEY, () => new Map<string, "blocked" | "lifted">());
 /** Runs a message the operator typed was queued into, read or not (`hasOperatorJoinedRun`). */
 const joinedRuns = resolveGlobalSingleton(Symbol.for("player-one.operatorJoinedRuns"), () => new Set<string>());
+/** Runs that a notice of the runtime's own started (`WORK_NOTICE_TYPES`). */
+const noticeStartedRuns = resolveGlobalSingleton(Symbol.for("player-one.noticeStartedRuns"), () => new Set<string>());
+/**
+ * The runtime's notices about the session's own work. Not one that carries the operator's answer or press
+ * (`operator-request`, `permission-request`), or goes on with a turn that may be theirs (`gateway-restart`,
+ * `share-wake`): a turn one of those starts counts as the operator's.
+ */
+const WORK_NOTICE_TYPES = new Set([
+  "timer-callback",
+  "session-end",
+  "exec-event",
+  "wait-ended",
+  "open-wait",
+  "run-result",
+  "job-completion",
+]);
+/** Lock notices written by the runtime alone; `broken` carries the operator's break reason (`locks/notice.ts`). */
+const NON_OPERATOR_LOCK_EVENTS = new Set(["granted", "expired", "wait-expired", "passed-over"]);
 const isRec = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === "object" && !Array.isArray(v));
 const hasText = (v: unknown): boolean => typeof v === "string" && v.trim().length > 0;
+
+function isWorkNoticeEntry(entry: unknown): boolean {
+  if (!isRec(entry)) {
+    return false;
+  }
+  if (WORK_NOTICE_TYPES.has(String(entry.type))) {
+    return true;
+  }
+  const d = isRec(entry.data) ? entry.data : undefined;
+  return entry.type === "lock" && d?.source === "lock" && NON_OPERATOR_LOCK_EVENTS.has(String(d.event));
+}
 
 export function isOperatorWordsEntry(entry: unknown, p?: InputProvenance, telephonyTurn?: boolean): boolean {
   if (!isRec(entry)) {
@@ -78,7 +109,34 @@ export function hasOperatorJoinedRun(runId: string | undefined): boolean {
   return joinedRuns.has(id) || runGate.get(id) === "lifted";
 }
 
+/** Whether only the runtime's own notices about the session's work started this run, and no word of the operator's. */
+export const isNoticeStartedRun = (runId?: string) => noticeStartedRuns.has(runId?.trim() ?? "");
+
+function recordNoticeStart(runId: string, f: OperatorAnswerRunStartFacts): void {
+  noticeStartedRuns.delete(runId);
+  const entries = [f.inputSystemEntry, ...(f.inputSystemEntries ?? [])].filter((entry) => entry !== undefined);
+  const notices = entries.length > 0 && entries.every(isWorkNoticeEntry);
+  const systemOnlyProvenance =
+    f.inputProvenance === undefined ||
+    (f.inputProvenance.kind === "internal_system" && !readFlowInputSource(f.inputProvenance));
+  const userMessageStarted = f.primaryOperatorTurn === true || hasText(f.operatorTypedText);
+  if (
+    runId &&
+    notices &&
+    !f.telephonyTurn &&
+    !userMessageStarted &&
+    systemOnlyProvenance &&
+    isNonOperatorStartedRun(f)
+  ) {
+    noticeStartedRuns.add(runId);
+    if (noticeStartedRuns.size > 2_048) {
+      noticeStartedRuns.delete(noticeStartedRuns.values().next().value ?? "");
+    }
+  }
+}
+
 export function recordOperatorAnswerRunStart(runId: string, f: OperatorAnswerRunStartFacts): void {
+  recordNoticeStart(runId.trim(), f);
   if (runId.trim() === f.sessionId?.trim()) {
     joinedRuns.delete(runId.trim());
     runGate.delete(wordKey(runId));
@@ -102,6 +160,7 @@ export function clearOperatorAnswerRunGate(id?: string): void {
   runGate.delete(id?.trim() ?? "");
   runGate.delete(wordKey(id));
   joinedRuns.delete(id?.trim() ?? "");
+  noticeStartedRuns.delete(id?.trim() ?? "");
 }
 export const isOperatorAnswerBlockedForRun = (id?: string) => runGate.get(id?.trim() ?? "") === "blocked";
 /** Whether the running turn has read the operator's own message, or their answer to a question card. */
@@ -110,4 +169,5 @@ export const operatorJoinedRun = (id?: string) =>
 export function resetOperatorAnswerRunGateForTests(): void {
   runGate.clear();
   joinedRuns.clear();
+  noticeStartedRuns.clear();
 }

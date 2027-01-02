@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { appRefKey, type AppEntry, type AppRef } from "../apps/types.js";
 import { appTabForUrl, parseAppTabSource, resolveAppTabSource } from "./app-source.js";
 import { panelSourceKey } from "./state.js";
 
@@ -139,5 +140,78 @@ describe("a project's app as a tab (A-1126-04)", () => {
     ];
     expect(new Set(keys).size).toBe(3);
     expect(panelSourceKey("app", { appName: "arc-live", projectId: P, query: "tab=now" })).toBe(keys[1]);
+  });
+});
+
+describe("resolving an app tab for an agent", () => {
+  const P = "aaaaaaaa-0000-4000-8000-00000000000a";
+  const Q = "bbbbbbbb-0000-4000-8000-00000000000b";
+
+  function panelApp(ref: AppRef): AppEntry {
+    return {
+      ref,
+      key: appRefKey(ref),
+      ok: true,
+      trust: ref.source,
+      manifest: { name: ref.name, title: ref.name, description: "d", places: ["panel"] },
+    };
+  }
+
+  it("opens a chat project app by name alone, checking the project before Arc, and records its projectId", async () => {
+    const seen: AppRef[] = [];
+    const getApp = async (ref: AppRef) => {
+      seen.push(ref);
+      return ref.source === "project" && ref.projectId === P && ref.name === "html-editor" ? panelApp(ref) : null;
+    };
+    expect(await resolveAppTabSource({ appName: "html-editor" }, { getApp, chatProjectId: P })).toEqual({
+      ok: true,
+      source: { appName: "html-editor", projectId: P },
+    });
+    expect(seen).toEqual([
+      { source: "project", projectId: P, name: "html-editor" },
+      { source: "arc", name: "html-editor" },
+    ]);
+  });
+
+  it("opens Arc's own app when the chat's project does not have that name", async () => {
+    const getApp = async (ref: AppRef) => (ref.source === "arc" && ref.name === "arc-live" ? panelApp(ref) : null);
+    expect(await resolveAppTabSource({ appName: "arc-live" }, { getApp, chatProjectId: P })).toEqual({
+      ok: true,
+      source: { appName: "arc-live" },
+    });
+  });
+
+  it("refuses with both ways to disambiguate when the chat's project and Arc share an app name", async () => {
+    const getApp = async (ref: AppRef) => (ref.name === "arc-live" ? panelApp(ref) : null);
+    const result = await resolveAppTabSource({ appName: "arc-live" }, { getApp, chatProjectId: P });
+    expect(result).toMatchObject({ ok: false, code: "ambiguous_app" });
+    expect(!result.ok && result.message).toContain(P);
+    expect(!result.ok && result.message).toContain("/apps/arc/arc-live");
+  });
+
+  it("opens the named project's app directly when projectId is given, including another project's", async () => {
+    const seen: AppRef[] = [];
+    const getApp = async (ref: AppRef) => {
+      seen.push(ref);
+      return panelApp(ref);
+    };
+    expect(await resolveAppTabSource({ appName: "arc-live", projectId: P }, { getApp, chatProjectId: P })).toEqual({
+      ok: true,
+      source: { appName: "arc-live", projectId: P },
+    });
+    expect(await resolveAppTabSource({ appName: "other", projectId: Q }, { getApp, chatProjectId: P })).toEqual({
+      ok: true,
+      source: { appName: "other", projectId: Q },
+    });
+    expect(seen).toEqual([
+      { source: "project", projectId: P, name: "arc-live" },
+      { source: "project", projectId: Q, name: "other" },
+    ]);
+  });
+
+  it("names apps list when no matching app exists", async () => {
+    const result = await resolveAppTabSource({ appName: "missing" }, { getApp: async () => null, chatProjectId: P });
+    expect(result).toMatchObject({ ok: false, code: "app_not_found" });
+    expect(!result.ok && result.message).toContain("apps list");
   });
 });

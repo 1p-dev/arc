@@ -210,6 +210,8 @@ export type MaintenanceRunContext = {
    * does the work anyway: the operator was told it would run.
    */
   requested: boolean;
+  /** Aborted when the maintenance scheduler stops, so jobs can cancel in-flight I/O. */
+  signal?: AbortSignal;
 };
 
 export type MaintenanceJobStats = {
@@ -650,6 +652,7 @@ export function startMaintenanceScheduler(opts: {
   /** True when the last run started was a Run now, so the next turn goes to a due job first. */
   let lastStartWasRunNow = false;
   let stopped = false;
+  const stopController = new AbortController();
   let stopping: Promise<MaintenanceSchedulerStopResult> | null = null;
   let summaryWindowStartedAt = startedAt;
 
@@ -971,7 +974,11 @@ export function startMaintenanceScheduler(opts: {
 
     let result: unknown;
     try {
-      result = runPeriodicTask(record.job.name, () => record.job.run({ requested }), settledByScheduler);
+      result = runPeriodicTask(
+        record.job.name,
+        () => record.job.run({ requested, signal: stopController.signal }),
+        settledByScheduler,
+      );
     } catch (err) {
       syncMs = monotonicNow() - run.startedAt;
       finish({ err });
@@ -993,6 +1000,7 @@ export function startMaintenanceScheduler(opts: {
       return stopping;
     }
     stopped = true;
+    stopController.abort(new Error("maintenance scheduler stopped"));
     if (timer) {
       clearTimeout(timer);
       timer = null;

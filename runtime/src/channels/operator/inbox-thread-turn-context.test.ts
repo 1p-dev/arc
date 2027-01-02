@@ -1,4 +1,8 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { buildAbortNoticeSystemMeta, INTERRUPTED_TURN_ROLLUP_KEY } from "../../agents/abort-notice.js";
+import { buildLargeTranscriptReferenceMessage } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { SYSTEM_ENTRY_TYPE_VALUES } from "../../sessions/system-entry.js";
 import type { InboxThreadPointer } from "./inbox-conversation-contract.js";
@@ -9,6 +13,9 @@ import {
   summarizeRecentThreadForPrompt,
   type RawTranscriptMessage,
 } from "./inbox-thread.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const uiAbortNoticeModule = path.resolve(here, "..", "..", "..", "..", "ui", "src", "lib", "abort-notice.ts");
 
 /**
  * An operator's reply in an Inbox entry, then the turn's own context copy, then the agent's work and answer: the rows
@@ -577,5 +584,339 @@ describe("an Inbox reply with files", () => {
     expect(summarizeRecentThreadForPrompt(read(text("The brief.").text))).toEqual([
       "Operator: The brief. [1 attachment]",
     ]);
+  });
+
+  it("shows words, picture, and recording without agent instructions when an Inbox reply pairs an image with a long recording", () => {
+    const voiceRef = {
+      workspaceId: "ws",
+      path: "uploads/long-voice.webm",
+      fileName: "long-voice.webm",
+      mimeType: "audio/webm",
+      size: 64_000,
+      origin: "voice-recorder" as const,
+    };
+    const transcriptPath = "attachments/transcripts/audio-transcript-d-img-1.txt";
+    const withWordsStored = buildLargeTranscriptReferenceMessage({
+      userMessage: appendAttachmentManifestToText("Check the diagram against my notes.", [PICTURE, voiceRef]),
+      relativePath: transcriptPath,
+      transcriptBytes: 15_600,
+    });
+    const withWordsRow: RawTranscriptMessage = {
+      ...operatorLine,
+      playerOneSystem: undefined,
+      provenance: { kind: "external_user", sourceChannel: "in-app", origin: "operator", passedOn: true },
+      content: [{ type: "text", text: withWordsStored }, held],
+    };
+    const withWordsTurn = extractPointedTurnMessages({ pointer, transcriptMessages: [withWordsRow, answer] });
+    expect(withWordsTurn[0]?.parts).toEqual([
+      { type: "text", text: "Check the diagram against my notes." },
+      held,
+      { type: "audio", url: "", ...voiceRef },
+    ]);
+    expect(JSON.stringify(withWordsTurn[0]?.parts)).not.toMatch(
+      /The attached audio transcript is saved at|summarise_file/,
+    );
+    expect(readReplyTextFromMessage(withWordsRow)).toBe("Check the diagram against my notes.");
+    expect(summarizeRecentThreadForPrompt(withWordsTurn)).toEqual([
+      `Operator: Check the diagram against my notes. [audio transcript: \`${transcriptPath}\` (15,600 UTF-8 bytes)] [2 attachments]`,
+      `Agent: ${ANSWER}`,
+    ]);
+
+    const wordlessStored = buildLargeTranscriptReferenceMessage({
+      userMessage: appendAttachmentManifestToText("", [PICTURE, voiceRef]),
+      relativePath: transcriptPath,
+      transcriptBytes: 15_600,
+    });
+    const wordlessRow: RawTranscriptMessage = {
+      ...operatorLine,
+      playerOneSystem: undefined,
+      provenance: { kind: "external_user", sourceChannel: "in-app", origin: "operator", passedOn: true },
+      content: [{ type: "text", text: wordlessStored }, held],
+    };
+    const wordlessTurn = extractPointedTurnMessages({ pointer, transcriptMessages: [wordlessRow, answer] });
+    expect(wordlessTurn[0]?.parts).toEqual([held, { type: "audio", url: "", ...voiceRef }]);
+    expect(readReplyTextFromMessage(wordlessRow)).toBeUndefined();
+    expect(summarizeRecentThreadForPrompt(wordlessTurn)).toEqual([
+      `Operator: [audio transcript: \`${transcriptPath}\` (15,600 UTF-8 bytes)] [2 attachments]`,
+      `Agent: ${ANSWER}`,
+    ]);
+
+    const preManifestStored = buildLargeTranscriptReferenceMessage({
+      userMessage: "Look at row three.",
+      relativePath: transcriptPath,
+      transcriptBytes: 15_600,
+    });
+    const preManifestRow: RawTranscriptMessage = {
+      ...operatorLine,
+      playerOneSystem: undefined,
+      provenance: { kind: "external_user", sourceChannel: "in-app", origin: "operator", passedOn: true },
+      content: [{ type: "text", text: preManifestStored }, held],
+    };
+    const preManifestTurn = extractPointedTurnMessages({ pointer, transcriptMessages: [preManifestRow, answer] });
+    expect(preManifestTurn[0]?.parts).toEqual([{ type: "text", text: "Look at row three." }, held]);
+    expect(readReplyTextFromMessage(preManifestRow)).toBe("Look at row three.");
+    expect(summarizeRecentThreadForPrompt(preManifestTurn)).toEqual([
+      `Operator: Look at row three. [audio transcript: \`${transcriptPath}\` (15,600 UTF-8 bytes)] [1 attachment]`,
+      `Agent: ${ANSWER}`,
+    ]);
+
+    // A person pasting the exact instruction sentences without a long-recording trailer keeps their words.
+    const pasted = buildLargeTranscriptReferenceMessage({
+      userMessage: "Why did it say this?",
+      relativePath: transcriptPath,
+      transcriptBytes: 15_600,
+    });
+    const pastedRow: RawTranscriptMessage = {
+      ...operatorLine,
+      playerOneSystem: undefined,
+      provenance: { kind: "external_user", sourceChannel: "in-app", origin: "operator", passedOn: true },
+      content: [{ type: "text", text: pasted }],
+    };
+    const pastedTurn = extractPointedTurnMessages({ pointer, transcriptMessages: [pastedRow, answer] });
+    expect(pastedTurn[0]?.parts).toEqual([{ type: "text", text: pasted }]);
+  });
+});
+
+describe("a stopped Inbox reply", () => {
+  const supersededNotice: RawTranscriptMessage = {
+    role: "assistant",
+    stopReason: "stop",
+    timestamp: T + 50,
+    content: [
+      {
+        type: "text",
+        text:
+          "[Response interrupted: Replaced by a newer message. " +
+          "The turn above was stopped and will not be restarted automatically.]",
+      },
+    ],
+    playerOneSystem: buildAbortNoticeSystemMeta({
+      reason: "superseded",
+      severity: "info",
+      interruptedAt: T + 45,
+    }),
+    __playerOne: { id: "abort-superseded-1", seq: 74325 },
+  };
+
+  const restartCloser: RawTranscriptMessage = {
+    role: "assistant",
+    stopReason: "stop",
+    timestamp: T + 55,
+    content: [
+      {
+        type: "text",
+        text:
+          "[Response interrupted at 2:03:22pm 11/Nov/2026 UTC: the gateway restarted before the previous run replied. " +
+          "The user message above may not have been acted on.]",
+      },
+    ],
+    playerOneSystem: buildAbortNoticeSystemMeta({
+      reason: "gateway_restart",
+      severity: "warn",
+      interruptedAt: T + 45,
+      rollupKey: INTERRUPTED_TURN_ROLLUP_KEY,
+    }),
+    __playerOne: { id: "abort-restart-1", seq: 74326 },
+  };
+
+  it("keeps why the reply was stopped without leaking model-facing prose", async () => {
+    const ui = (await import(uiAbortNoticeModule)) as {
+      readAbortNotice: (row: { text: string }) => { line: string };
+    };
+
+    const supersededTurn = extractPointedTurnMessages({
+      pointer,
+      transcriptMessages: [operatorLine, supersededNotice],
+    });
+    const supersededTexts = supersededTurn
+      .filter((m) => m.role === "agent")
+      .flatMap((m) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])));
+    expect(supersededTexts).toEqual(["[Response interrupted: Replaced by a newer message.]"]);
+    expect(ui.readAbortNotice({ text: supersededTexts[0] ?? "" }).line).toBe(
+      "Response interrupted: replaced by a newer message",
+    );
+
+    const restartTurn = extractPointedTurnMessages({
+      pointer,
+      transcriptMessages: [operatorLine, restartCloser],
+    });
+    const restartTexts = restartTurn
+      .filter((m) => m.role === "agent")
+      .flatMap((m) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])));
+    expect(restartTexts).toEqual(["[Response interrupted: The runtime restarted before a reply.]"]);
+    expect(ui.readAbortNotice({ text: restartTexts[0] ?? "" }).line).toBe(
+      "Response interrupted: the runtime restarted before a reply",
+    );
+
+    const unknownNotice: RawTranscriptMessage = {
+      role: "assistant",
+      stopReason: "stop",
+      timestamp: T + 60,
+      content: [{ type: "text", text: "[Response interrupted: Model prose. Second sentence.]" }],
+      playerOneSystem: { type: "abort", data: { reason: "unknown" } },
+      __playerOne: { id: "abort-unknown-1", seq: 74327 },
+    };
+    expect(agentTexts([operatorLine, unknownNotice])).toEqual(["[Response interrupted]"]);
+  });
+
+  it("does not replay abort notice prose into prompt thread summaries, while keeping real prose mentioning it", () => {
+    const stoppedOnly = extractPointedTurnMessages({
+      pointer,
+      transcriptMessages: [operatorLine, supersededNotice],
+    });
+    expect(summarizeRecentThreadForPrompt(stoppedOnly)).toEqual(["Operator: we dont support gemini anymore!"]);
+
+    const spokenThenStopped = extractPointedTurnMessages({
+      pointer,
+      transcriptMessages: [operatorLine, answer, supersededNotice],
+    });
+    expect(summarizeRecentThreadForPrompt(spokenThenStopped)).toEqual([
+      "Operator: we dont support gemini anymore!",
+      `Agent: ${ANSWER}`,
+    ]);
+
+    const quotingProse: RawTranscriptMessage = {
+      role: "assistant",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      stopReason: "stop",
+      timestamp: T + 70,
+      content: [
+        {
+          type: "text",
+          text: 'I saw "[Response interrupted: Replaced by a newer message.]" in the log and checked the job.',
+        },
+      ],
+      __playerOne: { id: "agent-quote-1", seq: 74328 },
+    };
+    expect(
+      summarizeRecentThreadForPrompt(
+        extractPointedTurnMessages({ pointer, transcriptMessages: [operatorLine, quotingProse] }),
+      ),
+    ).toEqual([
+      "Operator: we dont support gemini anymore!",
+      'Agent: I saw "[Response interrupted: Replaced by a newer message.]" in the log and checked the job.',
+    ]);
+
+    const multilineMention: RawTranscriptMessage = {
+      role: "assistant",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      stopReason: "stop",
+      timestamp: T + 72,
+      content: [{ type: "text", text: "Look for [Response interrupted in the log\nthen check line 42." }],
+      __playerOne: { id: "agent-mention-1", seq: 74329 },
+    };
+    expect(
+      summarizeRecentThreadForPrompt(
+        extractPointedTurnMessages({ pointer, transcriptMessages: [operatorLine, multilineMention] }),
+      ),
+    ).toEqual([
+      "Operator: we dont support gemini anymore!",
+      "Agent: Look for [Response interrupted in the log then check line 42.",
+    ]);
+  });
+
+  it("only treats marker-less bracketed notices as stopped replies when gateway-injected and text-only", () => {
+    const modelBracketedText: RawTranscriptMessage = {
+      role: "assistant",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      stopReason: "stop",
+      timestamp: T + 75,
+      content: [{ type: "text", text: "[Response interrupted: Example sentence. Second sentence.]" }],
+      __playerOne: { id: "model-bracket-1", seq: 74330 },
+    };
+    const modelTurn = extractPointedTurnMessages({
+      pointer,
+      transcriptMessages: [operatorLine, modelBracketedText],
+    });
+    expect(
+      modelTurn
+        .filter((m) => m.role === "agent")
+        .flatMap((m) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : []))),
+    ).toEqual(["[Response interrupted: Example sentence. Second sentence.]"]);
+    expect(summarizeRecentThreadForPrompt(modelTurn)).toEqual([
+      "Operator: we dont support gemini anymore!",
+      "Agent: [Response interrupted: Example sentence. Second sentence.]",
+    ]);
+
+    const modelWithCardAndImage: RawTranscriptMessage = {
+      role: "assistant",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      stopReason: "stop",
+      timestamp: T + 76,
+      content: [
+        { type: "text", text: "[Response interrupted: Stopped by command.]" },
+        { type: "toolCall", id: "card-1", name: "ui_show", arguments: { title: "Status" } },
+        { type: "image", workspaceId: "ws-1", path: "attachments/shot.png", mimeType: "image/png" },
+      ],
+      __playerOne: { id: "model-mixed-1", seq: 74331 },
+    };
+    const mixedTurn = extractPointedTurnMessages({
+      pointer,
+      transcriptMessages: [operatorLine, modelWithCardAndImage],
+    });
+    expect(mixedTurn[1]?.parts.map((p) => p.type)).toEqual(["text", "toolCall", "image"]);
+
+    const injectedWithImage: RawTranscriptMessage = {
+      role: "assistant",
+      provider: "player-one",
+      model: "gateway-injected",
+      stopReason: "stop",
+      timestamp: T + 77,
+      content: [
+        { type: "text", text: "[Response interrupted: Stopped by command.]" },
+        { type: "image", workspaceId: "ws-1", path: "attachments/shot.png", mimeType: "image/png" },
+      ],
+      __playerOne: { id: "injected-mixed-1", seq: 74332 },
+    };
+    expect(
+      extractPointedTurnMessages({
+        pointer,
+        transcriptMessages: [operatorLine, injectedWithImage],
+      })[1]?.parts.map((p) => p.type),
+    ).toEqual(["text", "image"]);
+
+    const legacyInjectedStop: RawTranscriptMessage = {
+      role: "assistant",
+      provider: "player-one",
+      model: "gateway-injected",
+      stopReason: "stop",
+      timestamp: T + 78,
+      content: [{ type: "text", text: "[Response interrupted: Stopped by command.]" }],
+      __playerOne: { id: "legacy-stop-1", seq: 74333 },
+    };
+    const legacyStopTurn = extractPointedTurnMessages({
+      pointer,
+      transcriptMessages: [operatorLine, legacyInjectedStop],
+    });
+    expect(
+      legacyStopTurn
+        .filter((m) => m.role === "agent")
+        .flatMap((m) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : []))),
+    ).toEqual(["[Response interrupted: Stopped by command.]"]);
+    expect(summarizeRecentThreadForPrompt(legacyStopTurn)).toEqual(["Operator: we dont support gemini anymore!"]);
+
+    const legacyInjectedMultiSentence: RawTranscriptMessage = {
+      role: "assistant",
+      provider: "player-one",
+      model: "gateway-injected",
+      stopReason: "stop",
+      timestamp: T + 79,
+      content: [{ type: "text", text: "[Response interrupted: Old closer text. Second sentence.]" }],
+      __playerOne: { id: "legacy-closer-1", seq: 74334 },
+    };
+    const legacyCloserTurn = extractPointedTurnMessages({
+      pointer,
+      transcriptMessages: [operatorLine, legacyInjectedMultiSentence],
+    });
+    expect(
+      legacyCloserTurn
+        .filter((m) => m.role === "agent")
+        .flatMap((m) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : []))),
+    ).toEqual(["[Response interrupted]"]);
+    expect(summarizeRecentThreadForPrompt(legacyCloserTurn)).toEqual(["Operator: we dont support gemini anymore!"]);
   });
 });

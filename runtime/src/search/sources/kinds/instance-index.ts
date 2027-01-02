@@ -37,14 +37,14 @@ export const instanceIndexKind: SourceKind = {
         billed: "automatic",
         deadlineMs,
         gated: true,
-        search: (query, limit) =>
+        search: (query, limit, report) =>
           searchFts5(
             query.keywords,
             profile.types,
             limit,
             query.after,
             query.before,
-            { timeoutMs: deadlineMs, admitWithinMs: caller.admitWithinMs },
+            { timeoutMs: deadlineMs, admitWithinMs: caller.admitWithinMs, acceptPartial: true },
             projectScope,
             projectSkillNames,
             // The context skills_load resolves in, so a skill row is one it loads.
@@ -56,6 +56,7 @@ export const instanceIndexKind: SourceKind = {
             query.query,
             // Authorised workspaces when there is no project scope, so private workspaces stay private.
             caller.allowedWorkspaceIds,
+            report?.markPartial,
           ),
       },
     ];

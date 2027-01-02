@@ -33,7 +33,7 @@ import {
   sessionTitle,
   formatAge,
 } from "@/components/session-helpers";
-import { chatPreviewText } from "@/lib/chat-preview-text";
+import { chatPreviewText, stripRuntimeLatenessBannerForPreview } from "@/lib/chat-preview-text";
 import { matchesSessionFilters, type SessionFilterMetadata } from "@/lib/search-session-filters";
 import { groupSearchHits, SEARCH_GROUP_VISIBLE_HITS } from "@/lib/search-hit-groups";
 import { SEARCH_SCOPES, type SearchScope } from "@/lib/search-scopes";
@@ -176,6 +176,11 @@ function withoutProgressNotes(hit: SearchHit, text: string): string {
   return text.includes(PROGRESS_NOTE_MARKER) ? splitProgressNotes(text).text : text;
 }
 
+function withoutLatenessBanner(hit: SearchHit, text: string): string {
+  if (hit.type !== "session_message" || hit.message_role !== "user") return text;
+  return stripRuntimeLatenessBannerForPreview(text);
+}
+
 function hitBody(hit: SearchHit): SearchDisplayText {
   // Don't leak a hidden bootstrap turn's prose as a body snippet.
   const rawUnformatted = hit.body ?? "";
@@ -186,7 +191,7 @@ function hitBody(hit: SearchHit): SearchDisplayText {
   const raw = formattedBody ?? hit.body ?? "";
   const allowMarks = Boolean(formattedBody);
   return {
-    text: formatSearchSnippet(withoutProgressNotes(hit, raw), 240, allowMarks),
+    text: formatSearchSnippet(withoutLatenessBanner(hit, withoutProgressNotes(hit, raw)), 240, allowMarks),
     formatted: allowMarks,
   };
 }
@@ -964,7 +969,11 @@ function ResolvedSearchPage() {
                           const formattedMsgBody = msg._formatted?.body;
                           const rawBody = formattedMsgBody ?? msg.body ?? "";
                           const allowMsgMarks = Boolean(formattedMsgBody);
-                          const msgBody = formatSearchSnippet(withoutProgressNotes(msg, rawBody), 280, allowMsgMarks);
+                          const msgBody = formatSearchSnippet(
+                            withoutLatenessBanner(msg, withoutProgressNotes(msg, rawBody)),
+                            280,
+                            allowMsgMarks,
+                          );
                           const msgTs = msg.entry_ts ?? msg.message_created_at ?? msg.updated_at;
                           const turnNo = displayTurnNo(msg);
                           const canNavigate = hitRoute(msg) !== null;

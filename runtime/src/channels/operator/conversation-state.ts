@@ -26,7 +26,11 @@ import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { INBOX_NO_REPLY_YET_MS, type InboxConversationState } from "./entry-fields.js";
 import type { OperatorRequestSource } from "./registry.js";
-import { operatorRequestCanReply, operatorRequestSameAgentReplyTarget } from "./request-entries.js";
+import {
+  operatorRequestCanReply,
+  operatorRequestSameAgentReplyTarget,
+  settleHeldInboxRepliesForEntry,
+} from "./request-entries.js";
 
 /** Maximum number of open reply turns held in the in-memory observer map (and loaded at boot). */
 export const MAX_TRACKED_OPEN_REPLY_TURNS = 500;
@@ -179,11 +183,12 @@ export function forgetOperatorReplyTurn(requestId: string): void {
   }
 }
 
+type RunProgress = { type: string; chatId: string; runId: string; outcome?: string };
 /**
  * O(1) run-progress hook wired into `createAgentEventHandler.onRunProgress`.
  * Never touches SQLite. Non-tracked sessions return on a single `Map.get` miss.
  */
-export function observeOperatorReplyRunProgress(event: { type: string; chatId: string; runId: string }): void {
+export function observeOperatorReplyRunProgress(event: RunProgress): void {
   const key = normalizeKey(event.chatId);
   if (!key) {
     return;
@@ -199,6 +204,17 @@ export function observeOperatorReplyRunProgress(event: { type: string; chatId: s
     observerState.activeRunsByRunId.set(event.runId, key);
   } else if (event.type === "end" && event.runId) {
     observerState.activeRunsByRunId.delete(event.runId);
+    if (event.outcome === "failed" && [...waiting].some((i) => observerState.runIdByRequestId.get(i) === event.runId)) {
+      try {
+        const sql = "UPDATE operator_requests SET replyRefusedAt=? WHERE replyTurnRunId=? AND agentRepliedAt IS NULL";
+        const res = getOrchestrationDb()
+          .prepare(sql)
+          .run(...sqlParams(new Date().toISOString(), event.runId));
+        if (Number(res.changes) > 0) {
+          emitArcChanged({ what: "session", sessionKey: event.chatId.trim(), reason: "question" });
+        }
+      } catch {}
+    }
   }
 }
 
@@ -218,7 +234,7 @@ function primaryOperatorContactId(): string | null {
  * primary operator's (`resolveAskRecipient` in registry.ts).
  */
 const STAMP_AGENT_REPLY_SQL = `UPDATE operator_requests
-  SET agentRepliedAt = ?,
+  SET agentRepliedAt = ?, replyRefusedAt = NULL,
       noticeUnread = CASE
         WHEN status = 'pending'
           AND heldUntil IS NULL
@@ -307,17 +323,18 @@ export function observeOperatorReplyAssistantOutput(params: {
  * answer) and broadcast `arc.changed` when a reply or answer is held on
  * terminal failure.
  */
-export function noteOperatorInboxRowHeld(params: {
+export async function noteOperatorInboxRowHeld(params: {
   requestId: string;
   sessionKey: string;
   kind: "reply" | "answer";
-}): void {
+}): Promise<void> {
   const requestId = params.requestId.trim();
   const sessionKey = params.sessionKey.trim();
   if (!requestId) {
     return;
   }
   forgetOperatorReplyTurn(requestId);
+  let settleSilentlyHeld = false;
   try {
     const db = getOrchestrationDb();
     const nowIso = new Date().toISOString();
@@ -333,18 +350,30 @@ export function noteOperatorInboxRowHeld(params: {
             AND (recipientContactId IS NULL OR recipientContactId = ?)`,
       ).run(...sqlParams(requestId, operatorContactId));
     } else {
-      db.prepare(
-        `UPDATE operator_requests
-            SET noticeUnread = 1
-          WHERE id = ?
-            AND ((status = 'pending' AND (deadline IS NULL OR deadline > ?)) OR noticeUnread = 1)
-            AND heldUntil IS NULL
-            AND pendingDismissAt IS NULL
-            AND (recipientContactId IS NULL OR recipientContactId = ?)`,
-      ).run(...sqlParams(requestId, nowIso, operatorContactId));
+      const { changes } = db
+        .prepare(
+          `UPDATE operator_requests
+              SET noticeUnread = 1
+            WHERE id = ?
+              AND ((status = 'pending' AND (deadline IS NULL OR deadline > ?)) OR noticeUnread = 1)
+              AND heldUntil IS NULL
+              AND pendingDismissAt IS NULL
+              AND (recipientContactId IS NULL OR recipientContactId = ?)`,
+        )
+        .run(...sqlParams(requestId, nowIso, operatorContactId));
+      if (Number(changes) === 0) {
+        settleSilentlyHeld = !db
+          .prepare(
+            "SELECT 1 FROM operator_requests WHERE id = ? AND (heldUntil IS NOT NULL OR pendingDismissAt IS NOT NULL)",
+          )
+          .get(...sqlParams(requestId));
+      }
     }
   } catch {
     // Best-effort observer: never disrupt queue delivery.
+  }
+  if (settleSilentlyHeld) {
+    await settleHeldInboxRepliesForEntry({ requestId, includeAnswers: false });
   }
   if (sessionKey) {
     emitArcChanged({ what: "session", sessionKey, reason: "question" });
@@ -422,7 +451,7 @@ export function syncOperatorReplyTurnDispatch(params: {
     }
     db.prepare(
       `UPDATE operator_requests
-          SET replyTurnAt = ?, replyTurnRunId = ?, agentRepliedAt = NULL, thread = ?
+          SET replyTurnAt = ?, replyTurnRunId = ?, agentRepliedAt = NULL, replyRefusedAt = NULL, thread = ?
         WHERE id = ? AND (status = 'pending' OR noticeUnread = 1) AND pendingDismissAt IS NULL`,
     ).run(...sqlParams(nowIso, runId, nextThreadJson, requestId));
     noteOperatorReplyTurnStarted({ requestId, sessionKey, runId });
@@ -472,10 +501,12 @@ export function noteOperatorInboxRowSettled(params: {
 export function computeOperatorConversationState(
   request: {
     source: OperatorRequestSource;
+    status?: string;
     replyTo?: string;
     replyTurnAt?: string;
     replyTurnRunId?: string;
     agentRepliedAt?: string;
+    replyRefusedAt?: string;
   },
   nowMs: number = Date.now(),
   opts?: { hasHeldReply?: boolean; hasWaitingReply?: boolean },
@@ -501,6 +532,9 @@ export function computeOperatorConversationState(
     if (Number.isFinite(repliedMs) && repliedMs >= replyTurnMs) {
       return "replied";
     }
+  }
+  if ((!request.status || request.status === "pending") && Date.parse(request.replyRefusedAt ?? "") >= replyTurnMs) {
+    return "refused";
   }
   if (nowMs - replyTurnMs >= INBOX_NO_REPLY_YET_MS) {
     return "no_reply_yet";

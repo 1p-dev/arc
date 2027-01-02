@@ -24,6 +24,85 @@ describe("resolveToolNames", () => {
   it("takes an exact registered name as itself and an empty name as unknown", () => {
     expect(resolveToolNames(["oc_cron", " "], exists)).toEqual({ accepted: ["oc_cron"], unknown: [" "], aliases: {} });
   });
+
+  it("resolves router-prefixed registered, bare oc_, and retired names while preserving real MCP names and unknowns", () => {
+    const withRealMcp = (name: string) => name === "mcp__holiday_marriage__people_site_admin" || REGISTERED.has(name);
+    expect(
+      resolveToolNames(
+        [
+          "mcp__holiday_marriage__people_site_admin",
+          "mcp__copper_lantern__velvet_site_admin",
+          "mcp__copper_lantern__velvet_cron",
+          "mcp__copper_lantern__velvet_judge",
+          "mcp__copper_lantern__velvet_nope",
+        ],
+        withRealMcp,
+      ),
+    ).toEqual({
+      accepted: ["mcp__holiday_marriage__people_site_admin", "site_admin", "oc_cron", "decide"],
+      unknown: ["mcp__copper_lantern__velvet_nope"],
+      aliases: {
+        mcp__copper_lantern__velvet_site_admin: "site_admin",
+        mcp__copper_lantern__velvet_cron: "oc_cron",
+        mcp__copper_lantern__velvet_judge: "decide",
+      },
+    });
+  });
+
+  it("checks policy, exclusion, and owner-only rights under the real name for router-prefixed requests", () => {
+    const fromRouter = resolveToolNames(
+      [
+        "mcp__holiday_marriage__people_site_admin",
+        "mcp__holiday_marriage__donor_oc_cron",
+        "mcp__holiday_marriage__sleep_oc_vault_manage",
+      ],
+      exists,
+    );
+    const gateFromRouter = gateToolLoad({
+      names: fromRouter.accepted,
+      agentId: "visitor",
+      isOwner: false,
+      allowlist: new Set(["web_search", "oc_cron", "oc_vault_manage"]),
+    });
+    const gateDirect = gateToolLoad({
+      names: ["site_admin", "oc_cron", "oc_vault_manage"],
+      agentId: "visitor",
+      isOwner: false,
+      allowlist: new Set(["web_search", "oc_cron", "oc_vault_manage"]),
+    });
+    expect(gateFromRouter).toEqual(gateDirect);
+    expect(toolLoadRefusals(fromRouter.unknown, gateFromRouter)).toEqual(toolLoadRefusals([], gateDirect));
+  });
+
+  it("resolves bare <word>_<multi_word> only when allowBareRouterPrefix is enabled, excluding oc_ and one-word tools", () => {
+    const withReal = (name: string) =>
+      name === "logic_site_admin" || REGISTERED.has(name) || name === "read" || name === "edit" || name === "exec";
+    expect(resolveToolNames(["during_site_admin"], exists)).toEqual({
+      accepted: [],
+      unknown: ["during_site_admin"],
+      aliases: {},
+    });
+    expect(
+      resolveToolNames(
+        [
+          "logic_site_admin",
+          "during_site_admin",
+          "oc_site_admin",
+          "machine_edit",
+          "item_read",
+          "vault_read",
+          "file_edit",
+          "shell_exec",
+        ],
+        withReal,
+        { allowBareRouterPrefix: true },
+      ),
+    ).toEqual({
+      accepted: ["logic_site_admin", "site_admin"],
+      unknown: ["oc_site_admin", "machine_edit", "item_read", "vault_read", "file_edit", "shell_exec"],
+      aliases: { during_site_admin: "site_admin" },
+    });
+  });
 });
 
 describe("gateToolLoad", () => {

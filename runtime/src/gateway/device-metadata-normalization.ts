@@ -1,4 +1,7 @@
 import { sanitizeForPromptLiteral } from "../agents/sanitize-for-prompt.js";
+import type { DeviceSurface } from "../infra/device-sign-in-method.js";
+import { isSidekickBrowserSurfaceNode } from "../infra/sidekick-contract.js";
+import { withoutControlOrInvisibleCharacters } from "../shared/text/control-characters.js";
 
 function normalizeTrimmedMetadata(value?: string | null): string {
   if (typeof value !== "string") {
@@ -102,4 +105,46 @@ export function normalizeDeviceMachineId(value: unknown): string | undefined {
   }
   const normalized = value.trim().toLowerCase();
   return DEVICE_MACHINE_ID_PATTERN.test(normalized) ? normalized : undefined;
+}
+
+/** Maximum visible characters kept for a paired device's last-connected client version. */
+export const DEVICE_CLIENT_VERSION_MAX_CHARS = 64;
+
+/**
+ * Normalize a claimed client version string to a bounded single line, or drop it.
+ *
+ * Strips control, invisible and BiDi characters, collapses whitespace runs to
+ * one space, and caps the result at `DEVICE_CLIENT_VERSION_MAX_CHARS` code points.
+ */
+export function normalizeDeviceClientVersion(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const collapsed = withoutControlOrInvisibleCharacters(value.replace(/[\r\n\t\v\f\u2028\u2029]+/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+  const capped = Array.from(collapsed).slice(0, DEVICE_CLIENT_VERSION_MAX_CHARS).join("").trim();
+  return capped || undefined;
+}
+
+/**
+ * Derive a paired node's surface server-side from its role, device family and
+ * capabilities. Returns undefined for non-node connections so operator sessions
+ * never overwrite a paired node's recorded surface.
+ */
+export function resolveDeviceSurface(params: {
+  role?: string;
+  deviceFamily?: string;
+  caps?: readonly string[];
+}): DeviceSurface | undefined {
+  if (params.role !== "node") {
+    return undefined;
+  }
+  if (
+    normalizeDeviceMetadataForPolicy(params.deviceFamily) === "browser" ||
+    isSidekickBrowserSurfaceNode({ caps: params.caps })
+  ) {
+    return "browser";
+  }
+  return "computer";
 }

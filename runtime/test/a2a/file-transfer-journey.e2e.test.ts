@@ -17,14 +17,16 @@
  *     names in `data` on the SENDING side only.
  *  2. Files with NO words deliver no user turn on the host. The entry says what
  *     is arriving and the arrival is what wakes the agent.
- *  3. A file comes BACK: the hosted agent names it as a `workspace://` link in
- *     the message it SENDS, which is the only thing of its that crosses since a
- *     shared chat became a team chat (operator, 2026-09-21). The crossing text
- *     carries the plain name, the host's own transcript keeps the link, and the
- *     file lands in the importer's DEFAULT agent's inbox, because a person's
- *     chat with an imported agent has no local agent. Nobody is woken there.
- *     And a file the agent names only in PROSE goes nowhere: the prose stays
- *     with its operator, and so does the file.
+ *  3. A file comes BACK only when the hosted agent sends it on its owner's own
+ *     turn: on a peer's turn the words cross as `<name> (not sent)` with no set
+ *     made; when the owner asks in the hosted chat, the hosted agent names it as
+ *     a `workspace://` link in the message it SENDS, which is the only thing of
+ *     its that crosses since a shared chat became a team chat (operator,
+ *     2026-09-21). The crossing text carries the plain name, the host's own
+ *     transcript keeps the link, and the file lands in the importer's DEFAULT
+ *     agent's inbox, because a person's chat with an imported agent has no local
+ *     agent. Nobody is woken there. And a file the agent names only in PROSE
+ *     goes nowhere: the prose stays with its operator, and so does the file.
  *  4. A PUBLIC LINK carries no files either way: an offer on a stranger's
  *     message makes no set and no entry, and a hosted reply naming a
  *     `workspace://` file makes no set and no artifact frame, and reaches the
@@ -94,6 +96,7 @@ import {
   scriptHostReply,
   sessionKeysOf,
   startPairedConversation,
+  unfinishedImporterExchanges,
   type PairedConversation,
 } from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
@@ -380,8 +383,69 @@ describe("files between two paired instances", () => {
   );
 
   it(
-    "brings a file back from the message the hosted agent sends: the plain name crosses, the link stays home, the file lands with the default agent, and a file named only in prose goes nowhere",
+    "keeps a file home when the hosted agent names it on a peer's turn: the words cross as not sent, and no file or set leaves the host",
     async () => {
+      const nonce = randomUUID().slice(0, 8);
+      await personRpc(paired.owner, "workspace.files.upload", {
+        workspaceId: ownerWorkspace.id,
+        path: `out/${nonce}/report.pdf`,
+        contentBase64: Buffer.from(`%PDF-1.4 peer-turn ${nonce}\n`).toString("base64"),
+      });
+      const link = `workspace://${ownerWorkspace.id}/out/${nonce}/report.pdf`;
+      const closing = `host-only-peer-${nonce}`;
+      const knownOnImporter = setTagsIn(await history(paired.requester, paired.directChatKey));
+      const outboundBefore = transferSets(paired.owner).filter((set) => set.direction === "outbound").length;
+      const importerInboundBefore = transferSets(paired.requester).filter((set) => set.direction === "inbound").length;
+      await scriptHostReply(paired, {
+        text: `Here it is ${nonce}: ${link}`,
+        closing: `I have answered. ${closing}`,
+      });
+
+      const ack = await personRpc<{ status?: string }>(paired.requester, "chat.send", {
+        sessionKey: paired.directChatKey,
+        message: `send me the report ${nonce}`,
+        idempotencyKey: `peer-back-${nonce}`,
+      });
+      expect(ack.status).toBe("started");
+
+      const reply = await until({
+        what: "the hosted agent's reply reached the person's chat",
+        deadlineMs: 8 * 60 * 1000,
+        read: async () =>
+          (await history(paired.requester, paired.directChatKey)).find(
+            (row) => row.role === "assistant" && textOf([row]).includes(`Here it is ${nonce}`),
+          ),
+      });
+      expect(textOf([reply])).toBe(`Here it is ${nonce}: report.pdf (not sent)`);
+      expect(JSON.stringify(reply)).not.toContain("workspace://");
+      expect(JSON.stringify(reply)).not.toContain(ownerWorkspace.id);
+
+      await until({
+        what: "the peer turn settled on both sides",
+        deadlineMs: 3 * 60 * 1000,
+        read: async () =>
+          textOf(await history(paired.owner, paired.hostedChatKey)).includes(closing) &&
+          unfinishedImporterExchanges(paired) === 0,
+      });
+
+      expect(transferSets(paired.owner).filter((set) => set.direction === "outbound")).toHaveLength(outboundBefore);
+      expect(transferSets(paired.requester).filter((set) => set.direction === "inbound")).toHaveLength(
+        importerInboundBefore,
+      );
+      expect(freshSetTag(await history(paired.requester, paired.directChatKey), knownOnImporter)).toBeUndefined();
+      expect(JSON.stringify(await history(paired.requester, paired.directChatKey))).not.toContain(closing);
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  it(
+    "brings a file back from the message the hosted agent sends on its owner's turn: the plain name crosses, the link stays home, the file lands with the default agent, and a file named only in prose goes nowhere",
+    async () => {
+      await until({
+        what: "the earlier exchange settled before the owner's turn",
+        deadlineMs: 3 * 60 * 1000,
+        read: () => unfinishedImporterExchanges(paired) === 0,
+      });
       const nonce = randomUUID().slice(0, 8);
       const report = Buffer.from(`%PDF-1.4 journey ${nonce}\n`);
       await personRpc(paired.owner, "workspace.files.upload", {
@@ -403,20 +467,23 @@ describe("files between two paired instances", () => {
       const hostedBefore = await history(paired.owner, paired.hostedChatKey);
       const knownOnHost = setTagsIn(hostedBefore);
       const outboundBefore = transferSets(paired.owner).filter((set) => set.direction === "outbound").length;
-      // THE FILE GOES BACK BECAUSE THE SEND'S TEXT CARRIES THE LINK. The agent
-      // reaches the other side by `teammate(action="send")` to the hosted chat's
-      // own key and by nothing else, so that message is where the link has to be.
+      // THE FILE GOES BACK BECAUSE THE SEND'S TEXT CARRIES THE LINK ON THE
+      // OWNER'S TURN. The agent reaches the other side by `teammate(action="send")`
+      // to the hosted chat's own key and by nothing else, so that message is where
+      // the link has to be.
       await scriptHostReply(paired, {
         text: `Here it is ${nonce}: ${link}`,
         closing: `I have sent the report. ${closing} My own note is ${proseLink}`,
       });
 
-      const ack = await personRpc<{ status?: string }>(paired.requester, "chat.send", {
-        sessionKey: paired.directChatKey,
-        message: `send me the report ${nonce}`,
-        idempotencyKey: `back-${nonce}`,
+      const accepted = await paired.owner.rpc<{ ok?: boolean }>("chat.appendMessage", {
+        sessionKey: paired.hostedChatKey,
+        role: "user",
+        message: `please send them the report ${nonce}`,
+        idempotencyKey: `owner-back-${nonce}`,
+        startTurn: true,
       });
-      expect(ack.status).toBe("started");
+      expect(accepted.ok, JSON.stringify(accepted)).toBe(true);
 
       // THE CROSSING TEXT CARRIES THE PLAIN NAME, and no link that only works on the other machine.
       const reply = await until({

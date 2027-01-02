@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { sliceUtf16Safe } from "../utils.js";
+import { cutBesideValues } from "../vault/exact-scrub.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import type { SandboxBackendExecSpec } from "./sandbox/backend.js";
 import { sanitizeEnvVars, sanitizeSandboxContainerEnv } from "./sandbox/sanitize-env-vars.js";
@@ -227,6 +228,7 @@ export function sliceLogLines(
   text: string,
   offset?: number,
   limit?: number,
+  values: readonly string[] = [],
 ): { slice: string; totalLines: number; totalChars: number } {
   if (!text) {
     return { slice: "", totalLines: 0, totalChars: 0 };
@@ -244,7 +246,12 @@ export function sliceLogLines(
     start = Math.max(totalLines - tailCount, 0);
   }
   const end = typeof limit === "number" && Number.isFinite(limit) ? start + Math.max(0, Math.floor(limit)) : undefined;
-  return { slice: lines.slice(start, end).join("\n"), totalLines, totalChars };
+  // A stored value of several lines that the window would cut is left out of it whole.
+  const whole = lines.join("\n");
+  const before = lines.slice(0, start).join("\n").length + (start > 0 ? 1 : 0);
+  const from = cutBesideValues(whole, before, values, "on");
+  const to = cutBesideValues(whole, before + lines.slice(start, end).join("\n").length, values, "back");
+  return { slice: whole.slice(from, Math.max(from, to)), totalLines, totalChars };
 }
 
 export function deriveSessionName(command: string): string | undefined {

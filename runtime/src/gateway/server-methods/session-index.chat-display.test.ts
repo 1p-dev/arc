@@ -114,4 +114,41 @@ describe("session_index.get and how a chat draws its messages between agents", (
   it("still answers null for a chat the catalogue has never heard of", async () => {
     expect(await getRow("agent:main:aa:no-such-chat")).toBeNull();
   });
+
+  it("carries validated avatarKind and avatarValue for a hidden chat and a chat without messages", async () => {
+    const hiddenChat = "agent:main:aa:hidden-chat";
+    const emptyChat = "agent:main:aa:empty-chat";
+    seed(hiddenChat);
+    seed(emptyChat);
+    const pairVal = JSON.stringify({ text: "HC", color: "teal" });
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET isArchived = 1, avatarKind = 'initials', avatarValue = ? WHERE sessionKey = ?")
+      .run(pairVal, hiddenChat);
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET messageCount = 0, avatarKind = 'icon', avatarValue = ? WHERE sessionKey = ?")
+      .run("lucide:brain", emptyChat);
+
+    expect(await getRow(hiddenChat)).toMatchObject({
+      sessionKey: hiddenChat,
+      isArchived: true,
+      avatarKind: "initials",
+      avatarValue: pairVal,
+    });
+    expect(await getRow(emptyChat)).toMatchObject({
+      sessionKey: emptyChat,
+      messageCount: 0,
+      avatarKind: "icon",
+      avatarValue: "lucide:brain",
+    });
+
+    // A corrupted stored initials value still answers as automatic letters via chatPictureFields.
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET avatarKind = 'initials', avatarValue = ? WHERE sessionKey = ?")
+      .run('{"text":"🚀"}', hiddenChat);
+    expect(await getRow(hiddenChat)).toMatchObject({
+      sessionKey: hiddenChat,
+      avatarKind: "initials",
+      avatarValue: null,
+    });
+  });
 });

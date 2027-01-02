@@ -36,7 +36,7 @@ function billsByItself(store: AuthProfileStore, id: string, off: AccountPool["di
     ({ kind, routable, canBill }) =>
       routable &&
       off?.[kind] !== true &&
-      // A model billed apart from its account waits for a yes of its own.
+      // A model billed apart from its account can wait for a yes of its own.
       (canBill || perUseModels.some((model) => readAccountPlace(store, id, kind, model) !== "not_routable")),
   );
 }

@@ -1,3 +1,4 @@
+import { isOperatorDisableActive, isProviderSwitchedOff } from "../../canon/availability.js";
 import {
   isPlayerOnePlanAccount,
   PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
@@ -7,16 +8,23 @@ import {
 } from "../../canon/player-one-plans.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
+import { readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import {
+  clearRuntimeAuthProfileStoreSnapshots,
   ensureAuthProfileStore,
+  isVirtualAccountCredential,
   listProfilesForProvider,
+  loadAuthProfileStore,
+  loadAuthProfileStoreForRuntime,
   resolveAuthProfileOrder,
   type AuthProfileStore,
 } from "../auth-profiles.js";
+import { accountUsableInArc } from "../auth-profiles/account-use-refusal.js";
 import type { AdapterAccountsSyncResult } from "../auth-profiles/adapter-sync.js";
+import { storedSecretRefOf } from "../auth-profiles/machine-sign-in-credential.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
 import {
@@ -46,8 +54,10 @@ import {
   providerReadsRouterManagement,
 } from "./router-discovery.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
+import { readRouterSyncFailure } from "./router-sync-failure.js";
 import { fixedOriginUrlKey } from "./sign-in-destination.js";
 import { type ProviderRecord, readProviders } from "./store.js";
+import { readOperatorDisabledProviderIds, switchedOffRouterOf } from "./switched-off.js";
 import { clearAdapterSnapshotsForTests, getVirtualAccountAdapter } from "./virtual-account-adapter.js";
 
 /**
@@ -80,6 +90,10 @@ export function pruneDiscoveredRowsToLiveRouters(): void {
 }
 
 const log = createSubsystemLogger("providers-discovery");
+let waitingTrialRouterSink: ((routerId: string) => Promise<unknown> | void) | null = null;
+export function setWaitingTrialRouterSink(next: typeof waitingTrialRouterSink): void {
+  waitingTrialRouterSink = next;
+}
 
 /**
  * Live model discovery for custom-URL providers (model-system v2 step 6).
@@ -168,9 +182,58 @@ interface BackoffEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
+const emptyLists = new Map<string, string>();
 const backoff = new Map<string, BackoffEntry>();
 const lastAdapterSyncAt = new Map<string, number>();
 const ADAPTER_SYNC_FLOOR_MS = 5 * 60_000;
+
+/**
+ * Routers re-read every minute, each until its stamp: every router for ten minutes after a gateway start, and one for
+ * ten minutes after its list changed (it may have restarted). A router that starts without internet serves its built-in
+ * list until it fetches the current one, and nothing tells Arc when it has.
+ */
+const rereadUntil = new Map<string, number>();
+const REREAD_WINDOW_MS = 10 * 60_000;
+
+function hasActiveSignedOutAccount(providerId: string, now: number): boolean {
+  const normalized = providerId.trim().toLowerCase();
+  const prefix = `${normalized}:`;
+  const store = loadAuthProfileStoreForRuntime(undefined, {
+    readOnly: true,
+    allowKeychainPrompt: false,
+    mode: "canonical-no-external-sync",
+  });
+  let disabled: ReadonlySet<string> | undefined;
+  for (const [id, cred] of Object.entries(store.profiles ?? {})) {
+    if (
+      isVirtualAccountCredential(cred) &&
+      cred.display?.status === "sign_in_failed" &&
+      cred.via.connectionProfileId.toLowerCase().startsWith(prefix) &&
+      (getVirtualAccountAdapter(cred.via.adapter)?.managementHold?.(cred.via.connectionProfileId, now)?.until ?? 0) <=
+        now &&
+      accountUsableInArc(store, id) &&
+      !isOperatorDisableActive(store.operatorDisabled?.[id], now) &&
+      switchedOffRouterOf(store, id, (disabled ??= readOperatorDisabledProviderIds())) === undefined &&
+      !isProviderSwitchedOff(cred.provider, disabled, normalizeProviderId)
+    ) {
+      const keyId = readRouterPanelMeta(
+        readProviders().find((row) => row.id.trim().toLowerCase() === normalized)?.meta,
+      )?.managementKeyVaultItemId;
+      return !(keyId && readRouterSyncFailure(providerId, keyId) === "key_refused");
+    }
+  }
+  return false;
+}
+
+export function isRereadingRouter(providerId: string, now: number = Date.now()): boolean {
+  return now < (rereadUntil.get(providerId) ?? 0) || hasActiveSignedOutAccount(providerId, now);
+}
+
+function isWithinAdapterSyncFloor(providerId: string, now: number): boolean {
+  const lastAt = lastAdapterSyncAt.get(providerId.trim().toLowerCase());
+  const floorMs = isRereadingRouter(providerId, now) ? UNCACHED_RETRY_MS : ADAPTER_SYNC_FLOOR_MS;
+  return lastAt !== undefined && now - lastAt < floorMs;
+}
 const passReadOutcomes = new WeakMap<Promise<void>, Map<string, "ok" | "failed">>();
 let refreshInFlight: Promise<void> | null = null;
 let lastRefreshAt = 0;
@@ -192,7 +255,9 @@ function recordDiscoveryFailure(params: {
 }): void {
   const key = params.backoffKey ?? params.providerId;
   const previous = backoff.get(key);
-  const failures = (previous?.failures ?? 0) + 1;
+  // A router being re-read waits only the first step each time. A refused key is never asked faster.
+  const rereading = params.failure.kind !== "auth" && params.now < (rereadUntil.get(params.providerId) ?? 0);
+  const failures = rereading ? 1 : (previous?.failures ?? 0) + 1;
   const waitMs = Math.min(UNCACHED_RETRY_MS * 2 ** (failures - 1), DISCOVERY_BACKOFF_MAX_MS);
   const needsKey = params.failure.kind === "auth" && !params.credentialSent;
   const authRefused = params.failure.kind === "auth";
@@ -274,6 +339,7 @@ export function providerDiscoveryAuthFailure(providerId: string): "refused" | "n
  */
 export function forgetProviderDiscovery(providerId: string): void {
   cache.delete(providerId);
+  emptyLists.delete(providerId);
   void forgetAccountModelLists(providerId);
   clearDiscoveredModelMetadata(providerId);
 }
@@ -281,9 +347,11 @@ export function forgetProviderDiscovery(providerId: string): void {
 export function clearProviderDiscoveryBackoff(providerId?: string): void {
   if (providerId === undefined) {
     backoff.clear();
+    listWaits.clear();
     return;
   }
   backoff.delete(providerId);
+  listWaits.delete(providerId);
   // A per-key router's accounts back off one by one (`accountBackoffKey`); a change to the provider clears them all.
   const accountPrefix = accountBackoffKey(providerId, "");
   for (const key of backoff.keys()) {
@@ -291,6 +359,34 @@ export function clearProviderDiscoveryBackoff(providerId?: string): void {
       backoff.delete(key);
     }
   }
+}
+
+/** Drop frozen auth snapshots and re-read discovery for providers whose on-disk account references `itemId`. */
+export function refreshDiscoveryForVaultItem(itemId: string): void {
+  const id = itemId.trim();
+  if (!id) {
+    return;
+  }
+  const store = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+  const providers = new Set<string>();
+  for (const cred of Object.values(store.profiles)) {
+    const ref = storedSecretRefOf(cred);
+    if (ref?.source === "vault" && ref.provider === "player-one" && ref.id === id) {
+      providers.add(normalizeProviderId(cred.provider));
+    }
+  }
+  if (providers.size === 0) {
+    return;
+  }
+  clearRuntimeAuthProfileStoreSnapshots();
+  const targets = discoverableProviders().filter((rec) => providers.has(normalizeProviderId(rec.id)));
+  if (targets.length === 0) {
+    return;
+  }
+  for (const rec of targets) {
+    clearProviderDiscoveryBackoff(rec.id);
+  }
+  void refreshProviderDiscovery({ providers: targets, preserveManagementViewOnFailure: true }).catch(() => {});
 }
 
 /** Injectable discovery functions (tests supply fakes; the real fetch no-ops
@@ -383,14 +479,26 @@ function discoversWithPlanKey(profileId: string): boolean {
   return planId !== undefined && paidPlanIds().has(planId);
 }
 
+function planCheckMeta(): Record<string, unknown> | undefined {
+  const raw = readProviders().find((r) => r.id === PLAYER_ONE_PLAN_MARKER_PROVIDER_ID)?.meta?.[
+    PLAYER_ONE_PLAN_META_KEY
+  ];
+  return raw && typeof raw === "object" ? (raw as Record<string, unknown>) : undefined;
+}
+
+function isWaitingTrialRouter(providerId: string): boolean {
+  try {
+    const waiting = planCheckMeta()?.waitingRouters;
+    return Array.isArray(waiting) && waiting.includes(normalizeProviderId(providerId));
+  } catch {
+    return false;
+  }
+}
+
 /** The plans the plan check's marker records as paid (`tier: "paid"`), read from its row. */
 function paidPlanIds(): ReadonlySet<string> {
-  const row = readProviders().find((record) => record.id === PLAYER_ONE_PLAN_MARKER_PROVIDER_ID);
-  const marker = row?.meta?.[PLAYER_ONE_PLAN_META_KEY];
-  const plans =
-    marker && typeof marker === "object" && Array.isArray((marker as { plans?: unknown }).plans)
-      ? ((marker as { plans: unknown[] }).plans as Array<{ id?: unknown; tier?: unknown }>)
-      : [];
+  const marker = planCheckMeta();
+  const plans = Array.isArray(marker?.plans) ? (marker.plans as Array<{ id?: unknown; tier?: unknown }>) : [];
   return new Set(
     plans.filter((plan) => plan?.tier === "paid" && typeof plan.id === "string").map((plan) => plan.id as string),
   );
@@ -585,6 +693,7 @@ async function discoverPerKeyRouter(params: {
   // A pass that lands the same union is no catalogue change (main's rule for every discovered list).
   const changed = discoveredListChanged(previous, union.models, union.rawModels);
   cache.set(rec.id, { ...union, fetchedAt: now });
+  noteListThere(rec.id);
   retainDiscoveredModelIds(
     rec.id,
     [...union.models, ...(union.rawModels ?? [])].map((model) => model.id),
@@ -603,6 +712,10 @@ export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[]
  */
 export function hasDiscoveredModelList(providerId: string): boolean {
   return cachedEntry(providerId) !== undefined;
+}
+
+export function hasEmptyDiscoveredModelList(providerId: string, baseUrl: string): boolean {
+  return emptyLists.get(providerId) === baseUrl;
 }
 
 /**
@@ -841,8 +954,7 @@ async function syncViaVirtualAccountAdapter(params: {
       return { status: "failed", accountsChanged: false };
     }
   }
-  const lastAt = lastAdapterSyncAt.get(key);
-  if (!params.force && lastAt !== undefined && params.now - lastAt < ADAPTER_SYNC_FLOOR_MS) {
+  if (!params.force && isWithinAdapterSyncFloor(params.providerId, params.now)) {
     return { status: "cached", accountsChanged: false };
   }
   if (!params.syncAdapter && (process.env.VITEST || process.env.NODE_ENV === "test")) {
@@ -852,7 +964,7 @@ async function syncViaVirtualAccountAdapter(params: {
     const { syncAdapterAccounts } = await import("../auth-profiles/adapter-sync.js");
     const result = params.syncAdapter
       ? await params.syncAdapter(params.providerId)
-      : await syncAdapterAccounts({ provider: params.providerId });
+      : await syncAdapterAccounts({ provider: params.providerId, clearSignedOutHolds: params.force });
     if (!result) {
       return { status: "failed", accountsChanged: false };
     }
@@ -1001,8 +1113,10 @@ export function refreshProviderDiscovery(opts?: {
             ? adapter.filterDiscoveredModels(discovered.rawModels)
             : discovered.rawModels;
         if (models.length > 0) {
+          emptyLists.delete(rec.id);
           const listChanged = discoveredListChanged(cache.get(rec.id), models, rawModels);
           cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), fetchedAt: stamp });
+          noteListThere(rec.id);
           // A model the router stopped listing loses its recorded row now, not at the next registry pass (P1-4).
           retainDiscoveredModelIds(
             rec.id,
@@ -1012,6 +1126,9 @@ export function refreshProviderDiscovery(opts?: {
           changed ||= listChanged;
           if (listChanged) {
             changedBy.push(`provider=${rec.id} reason=list`);
+            if (isAdapterConnection) {
+              rereadUntil.set(rec.id, stamp + REREAD_WINDOW_MS);
+            }
           }
           if (isAdapterConnection) {
             const sync = await syncViaVirtualAccountAdapter({
@@ -1028,6 +1145,15 @@ export function refreshProviderDiscovery(opts?: {
               changedBy.push(`provider=${rec.id} reason=accounts`);
             }
             outcomes.set(rec.id, sync.status === "failed" && preserveManagementView ? "failed" : "ok");
+          }
+          if (isWaitingTrialRouter(rec.id) && waitingTrialRouterSink) {
+            await Promise.resolve(rec.id)
+              .then(waitingTrialRouterSink)
+              .catch((err: unknown) => {
+                log.warn(
+                  `evt=plan_own_account_failed profile=${rec.id} error=${err instanceof Error ? err.message : String(err)}`,
+                );
+              });
           }
         } else if (failure) {
           recordDiscoveryFailure({
@@ -1066,6 +1192,12 @@ export function refreshProviderDiscovery(opts?: {
         } else {
           outcomes.set(rec.id, "failed");
         }
+        const emptyUrl = !failure && models.length === 0 && !cache.has(rec.id) ? rec.baseUrl : undefined;
+        if (emptyUrl && emptyLists.get(rec.id) !== emptyUrl) {
+          emptyLists.set(rec.id, emptyUrl);
+          changed = true;
+          changedBy.push(`provider=${rec.id} reason=empty-list`);
+        }
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
         recordDiscoveryFailure({
@@ -1084,7 +1216,8 @@ export function refreshProviderDiscovery(opts?: {
         }
       }
     }
-    lastRefreshAt = stamp;
+    // The background read of one router is no refresh of the other providers, which keep their own five minutes.
+    lastRefreshAt = opts?.preserveManagementViewOnFailure ? lastRefreshAt : stamp;
     // Invalidate the DISPLAY catalogue when discovery lands a changed list (or changed accounts). The
     // per-run dispatch registry rebuilds every call so it picks the cache up on
     // its own, but loadModelCatalog (models.list / the picker) memoises its
@@ -1152,6 +1285,87 @@ export async function waitForProviderDiscoveryInFlight(timeoutMs: number): Promi
   }
 }
 
+/** The longest a run waits for the first list of its own provider, and how often one provider is waited for. */
+const LIST_WAIT_MS = 8_000;
+const LIST_WAIT_EVERY_MS = 30_000;
+const listWaits = new Map<string, { startedAt: number; ended: boolean; done: Promise<void> }>();
+const listWaiters = new Map<string, Set<() => void>>();
+
+function noteListThere(providerId: string): void {
+  for (const wake of listWaiters.get(providerId) ?? []) {
+    wake();
+  }
+  listWaiters.delete(providerId);
+}
+
+async function readListWithinWait(rec: ProviderRecord, startedAt: number): Promise<void> {
+  let wake = () => {};
+  const there = new Promise<void>((resolve) => {
+    wake = resolve;
+    listWaiters.set(rec.id, (listWaiters.get(rec.id) ?? new Set()).add(resolve));
+  });
+  const read = (async () => {
+    // A pass under way may reach this provider; if it fails here, the read below is this wait's own.
+    await refreshInFlight?.catch(() => {});
+    const held = backoff.get(rec.id);
+    if (held && !held.authRefused) {
+      held.nextAttemptAt = 0;
+    }
+    if (!hasDiscoveredModelList(rec.id)) {
+      await refreshProviderDiscovery({ providers: [rec], preserveManagementViewOnFailure: true, now: Date.now() });
+    }
+  })().catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, LIST_WAIT_MS);
+  });
+  await Promise.race([there, read, limit]);
+  clearTimeout(timer);
+  listWaiters.get(rec.id)?.delete(wake);
+  if (!hasDiscoveredModelList(rec.id)) {
+    log.info(`model list wait over without a list: provider=${rec.id} waitedMs=${Date.now() - startedAt}`);
+    return;
+  }
+  try {
+    // The pass resets the remembered catalogue only at its end; what reads it after this wait needs the list in it.
+    const { resetModelCatalogCache } = await import("../model-catalog.runtime.js");
+    resetModelCatalogCache();
+  } catch {
+    // best-effort: the pass's own reset follows.
+  }
+}
+
+/**
+ * A run waits here, up to LIST_WAIT_MS, for its own provider's first list; without one Arc makes up the row. It ends
+ * when THIS provider's list is cached, not when the whole pass is over. A back-off after a failure other than a
+ * refused key (401/403) is lifted for this one read. One wait per provider per LIST_WAIT_EVERY_MS; a message that
+ * arrives during it shares it. A stop ends the wait for its caller only.
+ */
+export async function waitForProviderList(providerId: string, opts?: { signal?: AbortSignal }): Promise<void> {
+  const wanted = normalizeProviderId(providerId);
+  const rec = discoverableProviders().find((p) => normalizeProviderId(p.id) === wanted);
+  if (!rec || hasDiscoveredModelList(rec.id) || opts?.signal?.aborted) {
+    return;
+  }
+  const now = Date.now();
+  let wait = listWaits.get(rec.id);
+  if (wait?.ended && now - wait.startedAt < LIST_WAIT_EVERY_MS) {
+    return;
+  }
+  if (!wait || wait.ended) {
+    const fresh = { startedAt: now, ended: false, done: Promise.resolve() };
+    fresh.done = readListWithinWait(rec, now).finally(() => {
+      fresh.ended = true;
+    });
+    wait = fresh;
+    listWaits.set(rec.id, wait);
+  }
+  const stopped = new Promise<void>((resolve) =>
+    opts?.signal?.addEventListener("abort", () => resolve(), { once: true }),
+  );
+  await Promise.race([wait.done, stopped]);
+}
+
 /**
  * Fire-and-forget refresh when the cache is stale (called from the per-run
  * registry build). Never blocks the dispatch hot path; errors are swallowed.
@@ -1185,6 +1399,10 @@ export function maybeRefreshProviderDiscovery(now: number = Date.now()): void {
 /** Boot warm-up: kick an initial refresh in the background (no-op when there are
  *  no discoverable providers, e.g. curated-only instances). */
 export function startProviderDiscovery(): void {
+  const until = Date.now() + REREAD_WINDOW_MS;
+  for (const rec of discoverableProviders().filter(isRouterAdapterProvider)) {
+    rereadUntil.set(rec.id, until);
+  }
   void refreshProviderDiscovery().catch(() => {});
 }
 
@@ -1363,8 +1581,7 @@ export async function syncRouterProviderBackground(
     if (opts?.isWithinFloor) {
       return opts.isWithinFloor(id, stamp);
     }
-    const lastAt = lastAdapterSyncAt.get(id.toLowerCase());
-    return lastAt !== undefined && stamp - lastAt < ADAPTER_SYNC_FLOOR_MS;
+    return isWithinAdapterSyncFloor(id, stamp);
   };
   try {
     const allProviders = opts?.providers ?? discoverableProviders();
@@ -1403,8 +1620,12 @@ export async function syncRouterProviderBackground(
 /** Test hook: clear the cache + refresh state. */
 export function resetDiscoveryCacheForTests(): void {
   cache.clear();
+  emptyLists.clear();
   backoff.clear();
   lastAdapterSyncAt.clear();
+  rereadUntil.clear();
+  listWaits.clear();
+  listWaiters.clear();
   refreshInFlight = null;
   lastRefreshAt = 0;
   clearAdapterSnapshotsForTests();

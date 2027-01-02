@@ -38,7 +38,7 @@ import type { ParsedRecord, RecordKind } from "./parse.js";
 import { recordHolds } from "./search.js";
 import type { RecordsSources } from "./sources.js";
 import { TASK_SECTIONS, taskSectionOf, type TaskSection } from "./task-sections.js";
-import { readWorkspace, scrubText } from "./workspace.js";
+import { readWorkspace, runTimedRead, scrubText } from "./workspace.js";
 
 /** Which records repo an item came from, and the name a page shows for it (`arc-repos.ts`). */
 export type RecordSource = { repo: string; name: string };
@@ -222,10 +222,11 @@ function withMap(answer: RecordsAnswer, listed: readonly ArcRecordRepo[] | null,
 }
 
 export async function listRecords(query: RecordsQuery, sources: RecordsSources): Promise<RecordsAnswer> {
-  const { projectId } = query;
-  const workspaces = (await sources.workspacesOf(projectId)).map((workspace) => path.resolve(workspace));
-  const map = await readArcMap(workspaces);
-  return withMap(await listFrom(query, sources, workspaces, map.repos), map.repos, map.serves);
+  return runTimedRead(async () => {
+    const workspaces = (await sources.workspacesOf(query.projectId)).map((workspace) => path.resolve(workspace));
+    const map = await readArcMap(workspaces);
+    return withMap(await listFrom(query, sources, workspaces, map.repos), map.repos, map.serves);
+  });
 }
 
 async function listFrom(

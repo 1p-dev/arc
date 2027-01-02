@@ -90,6 +90,28 @@ describe("chat kickoff navigation", () => {
       onlyWhenEmpty: true,
     });
   });
+
+  it("carries starterId and picture into router state only when provided", () => {
+    const navigate = vi.fn();
+    const sessionKey = "agent:main:aa:44444444-4444-4444-8444-444444444444";
+    navigateToChatKickoff(navigate, "Check my email please", "main", {
+      sessionKey,
+      starterId: "check-email",
+      picture: "lucide:mail",
+    });
+    expect(navigate).toHaveBeenCalledWith(
+      "/chat/agent/main/aa/44444444-4444-4444-8444-444444444444",
+      {
+        state: {
+          kickoff: {
+            text: "Check my email please",
+            starterId: "check-email",
+            picture: "lucide:mail",
+          },
+        },
+      },
+    );
+  });
 });
 
 describe("consuming kickoff router state", () => {

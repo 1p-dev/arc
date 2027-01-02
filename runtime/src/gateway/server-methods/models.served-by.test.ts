@@ -101,7 +101,7 @@ async function getModel(
 }
 
 describe("models.list names the accounts allowing a model that bills covers", () => {
-  it("the one that is on, though the row shows how another account bills, and none for a model that waits for no yes", async () => {
+  it("omits allowAccounts for a switched-on account whose per-use model no longer waits for a separate yes", async () => {
     upsertProvider({ id: "my-router", type: "custom", enabled: true, discovery: false }, "operator");
     const [other, on] = ["my-router:a-other", "my-router:b-on"];
     const key = (displayName: string) =>
@@ -124,8 +124,33 @@ describe("models.list names the accounts allowing a model that bills covers", ()
       { id: "paid", name: "Paid", provider: "my-router" },
       { id: "flat", name: "Flat", provider: "my-router" },
     ]);
+    expect(rows.find((row) => row.id === "paid")).not.toHaveProperty("allowAccounts");
+    expect(rows.find((row) => row.id === "flat")).not.toHaveProperty("allowAccounts");
+  });
+
+  it("names an off account that still waits for its own yes, and none for a model that waits for no yes", async () => {
+    upsertProvider({ id: "my-router", type: "custom", enabled: true, discovery: false }, "operator");
+    const waiting = "my-router:b-off";
+    const key = (displayName: string) =>
+      ({ type: "api_key", provider: "my-router", key: "fixture-router", metadata: { displayName } }) as const; // secret-scan-ok
+    const flat = { default: { mode: "flat_rate", by: "operator", at: AT } } as const;
+    saveAuthProfileStore({
+      version: 1,
+      accountYesSince: Date.now() - HOUR,
+      profiles: { [waiting]: key("Studio router") },
+      order: { "my-router": [waiting] },
+      accountPlace: { [waiting]: "not_routable" },
+      ownerBilling: {
+        [waiting]: { ...flat, models: { paid: { mode: "pay_per_use", by: "operator", at: AT } } },
+      },
+    });
+
+    const rows = await listModels([
+      { id: "paid", name: "Paid", provider: "my-router" },
+      { id: "flat", name: "Flat", provider: "my-router" },
+    ]);
     expect(rows.find((row) => row.id === "paid")?.allowAccounts).toEqual([
-      { id: on, label: "Studio router", setAt: AT },
+      { id: waiting, label: "Studio router", setAt: AT },
     ]);
     expect(rows.find((row) => row.id === "flat")).not.toHaveProperty("allowAccounts");
   });

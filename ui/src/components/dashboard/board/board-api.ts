@@ -13,6 +13,7 @@ export type JournalBoardCard = {
 
 export type JournalBoardResponse = {
   ok: true; open: JournalBoardCard[]; openTotal: number; openTruncated: boolean;
+  nextTotal?: number; checkingTotal?: number;
   doneTodayTotal: number; doneToday: JournalBoardCard[]; sevenDays: JournalBoardDayBar[];
   journalOldestAtMs: number | null; cacheHit: boolean;
 };

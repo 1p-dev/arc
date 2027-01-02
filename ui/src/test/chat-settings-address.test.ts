@@ -147,6 +147,7 @@ describe("the modal's own list", () => {
           ["pinned", "Pinned items", ["items:Pinned", "add:Add"]],
           ["messages", "Messages", ["agents:Between agents"]],
           ["organisation", "Organisation", ["full-map:Full map"]],
+          ["name-and-picture", "Name and picture", ["edit:Name and picture"]],
         ],
       ],
       [
@@ -178,6 +179,15 @@ describe("the modal's own list", () => {
     }
     expect(at("messages")).toBe("messages/agents");
     expect(at("messages/agents")).toBe("messages/agents");
+    expect(at("name-and-picture")).toBe("name-and-picture/edit");
+    expect(at("name-and-picture/edit")).toBe("name-and-picture/edit");
+  });
+
+  it("omits Name and picture when the runtime does not advertise chat letters and colours", () => {
+    const sections = applicableAreas(CHAT_SETTINGS_AREAS, { ...WRITER, chatInitialsSupported: false })
+      .find((area) => area.id === "chat")
+      ?.sections.map((section) => section.id);
+    expect(sections).not.toContain("name-and-picture");
   });
 
   it("keeps section ids unique across the areas, and page ids unique in their section", () => {

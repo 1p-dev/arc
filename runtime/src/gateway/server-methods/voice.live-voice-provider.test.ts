@@ -36,7 +36,7 @@ const {
   // The voice subsystem's info lines, with their fields.
   voiceLines: [] as Array<{ message: string; meta?: Record<string, unknown> }>,
   // The call a reconnect finds in the registry, when a case is a reconnect.
-  calls: { existing: undefined as undefined | { ttsProvider: string; sttProvider: string } },
+  calls: { existing: undefined as undefined | { transport: string; ttsProvider: string; sttProvider: string } },
   // The capabilities the connected voice-bot announced.
   tunnelCapabilities: new Set<string>(),
 }));
@@ -158,7 +158,7 @@ describe("the project a call's chat is filed in (Frank, 2026-11-16)", () => {
   it("leaves a call with no project, and a reconnect, where they are", async () => {
     expect((await start()).ok).toBe(true);
     expect(assignInitialSessionProject).not.toHaveBeenCalled();
-    calls.existing = { ttsProvider: "elevenlabs", sttProvider: "elevenlabs" };
+    calls.existing = { transport: "pipecat", ttsProvider: "elevenlabs", sttProvider: "elevenlabs" };
     expect((await start({ projectId: "generation-one" })).ok).toBe(true);
     expect(assignInitialSessionProject).not.toHaveBeenCalled();
   });
@@ -216,12 +216,17 @@ describe("a call for an agent with no voice of its own", () => {
   it("fails the start with the first provider's own reason when none can serve, and registers no call", async () => {
     await placeKindRows(callRows(["elevenlabs", "openai"]));
     connectedVoiceProviders.mockReturnValue([]);
+    const { VoiceConnectionError } = await import("../../voice/connection.js");
     resolveVoiceCallConnections.mockRejectedValue(
-      new Error("ElevenLabs is not connected. Connect it on the Accounts page."),
+      new VoiceConnectionError(
+        "elevenlabs",
+        "not-connected",
+        "ElevenLabs is not connected. Connect it on the Accounts page.",
+      ),
     );
     const outcome = await start();
     expect(outcome.ok).toBe(false);
-    expect(outcome.error?.code).toBe("voice_session_start_error");
+    expect(outcome.error?.code).toBe("voice_session_start_refused");
     expect(outcome.error?.message).toContain("ElevenLabs is not connected");
     expect(resolveVoiceCallConnections).toHaveBeenCalledWith(expect.objectContaining({ ttsProvider: "elevenlabs" }));
     expect(startVoiceSession).not.toHaveBeenCalled();
@@ -346,7 +351,7 @@ describe("the account a call runs on", () => {
     );
 
     getAgentVoiceConfig.mockReturnValue(undefined);
-    calls.existing = { ttsProvider: "openai", sttProvider: "openai" };
+    calls.existing = { transport: "pipecat", ttsProvider: "openai", sttProvider: "openai" };
     expect((await start()).ok).toBe(true);
     expect(resolveVoiceCallConnections).toHaveBeenLastCalledWith(
       expect.objectContaining({ sttUse: onPurpose, ttsUse: onPurpose }),
@@ -366,7 +371,7 @@ describe("the account a call runs on", () => {
 
 describe("no failover during a call", () => {
   it("keeps a reconnect on the providers its call started on, whatever the list says now", async () => {
-    calls.existing = { ttsProvider: "openai", sttProvider: "openai" };
+    calls.existing = { transport: "pipecat", ttsProvider: "openai", sttProvider: "openai" };
     await placeKindRows(callRows(["elevenlabs", "openai"]));
     expect((await start()).ok).toBe(true);
     expect(startedOn()).toMatchObject({ ttsProvider: "openai", sttProvider: "openai" });

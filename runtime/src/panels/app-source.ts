@@ -19,7 +19,11 @@ import type { PanelAppSource } from "./types.js";
 /** Its place in the manifest: an app is opened in a tab only when it says it is made for one. */
 export const APP_PANEL_PLACE = "panel";
 
-export type AppTabDeps = { getApp?: (ref: AppRef) => Promise<AppEntry | null> };
+export type AppTabDeps = {
+  getApp?: (ref: AppRef) => Promise<AppEntry | null>;
+  /** The chat's own project id, for resolving an app by name alone when no projectId is given. */
+  chatProjectId?: string | null;
+};
 
 function refuse(code: string, message: string): PanelRefusal {
   return { ok: false, code, message };
@@ -69,12 +73,35 @@ export async function resolveAppTabSource(
   source: PanelAppSource,
   deps: AppTabDeps = {},
 ): Promise<{ ok: true; source: PanelAppSource } | PanelRefusal> {
-  const ref: AppRef = source.projectId
-    ? { source: "project", projectId: source.projectId, name: source.appName }
-    : { source: "arc", name: source.appName };
-  const entry = await (deps.getApp ?? getApp)(ref);
+  const readApp = deps.getApp ?? getApp;
+  const chatProjectId = deps.chatProjectId ? readProjectId(deps.chatProjectId) : null;
+  let projectId = source.projectId;
+  let entry: AppEntry | null;
+  if (projectId) {
+    entry = await readApp({ source: "project", projectId, name: source.appName });
+  } else {
+    const projectEntry = chatProjectId
+      ? await readApp({ source: "project", projectId: chatProjectId, name: source.appName })
+      : null;
+    const arcEntry = await readApp({ source: "arc", name: source.appName });
+    if (projectEntry && arcEntry && chatProjectId) {
+      return refuse(
+        "ambiguous_app",
+        `Both this project (${chatProjectId}) and Arc have an app named ${source.appName}. Ask which one to open: pass projectId "${chatProjectId}" for this project's app, or open kind "url" with "/apps/arc/${source.appName}" for Arc's.`,
+      );
+    }
+    if (projectEntry && chatProjectId) {
+      projectId = chatProjectId;
+      entry = projectEntry;
+    } else {
+      entry = arcEntry;
+    }
+  }
   if (!entry) {
-    return refuse("app_not_found", `There is no app ${source.appName}.`);
+    return refuse(
+      "app_not_found",
+      `There is no app ${source.appName}. Use apps list to see this project's apps and Arc's own.`,
+    );
   }
   if (!entry.ok) {
     return refuse("invalid_app", `The app ${source.appName} does not read.`);
@@ -86,7 +113,7 @@ export async function resolveAppTabSource(
     ok: true,
     source: {
       appName: source.appName,
-      ...(source.projectId ? { projectId: source.projectId } : {}),
+      ...(projectId ? { projectId } : {}),
       ...(source.query ? { query: source.query } : {}),
     },
   };

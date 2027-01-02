@@ -19,6 +19,7 @@
  */
 
 import { formatErrorMessage } from "../../infra/errors.js";
+import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { writeSessionCoreTeam } from "../../sessions/session-core-team.js";
@@ -36,7 +37,7 @@ import {
 import { listTeams } from "../../teams/read.js";
 import type { Team } from "../../teams/types.js";
 import { jsonResult } from "../tools/common.js";
-import { redactTeamChatMessage, type TeamChatRuntimeDeps } from "./runtime-thread.js";
+import { senderRedactionFields, type TeamChatRuntimeDeps } from "./runtime-thread.js";
 import type { AgentChatRuntimeOptions, AgentChatToolContext } from "./target.js";
 
 const log = createSubsystemLogger("agents/team-chat");
@@ -274,10 +275,12 @@ export async function resolveStartTeam(params: {
     return { ok: true, value: startInTeam(named, namedTeam ?? starterTeam) };
   }
   const caller = normalizeAgentId(context.requesterAgentId);
+  const brief = typeof args.message === "string" ? args.message : "";
+  const placementBrief = redactSensitiveText(brief);
   const answer = await deps.teams.place({
     brief: {
-      // Masked as the recipient's copy is: the placement model is somewhere else this message is read.
-      message: redactTeamChatMessage(typeof args.message === "string" ? args.message : "").text,
+      // The recipient gets the brief as written. The placement model only picks who, so a key in it stays hidden there.
+      message: placementBrief,
       ...(typeof args.title === "string" ? { title: args.title } : {}),
       ...(typeof args.description === "string" ? { description: args.description } : {}),
     },
@@ -303,7 +306,10 @@ export async function resolveStartTeam(params: {
   const placement = placementView(answer.outcome, caller, shape.team !== undefined);
   const chosen = answer.outcome.chosen;
   if (!chosen) {
-    return { ok: false, result: jsonResult({ status: "not_placed", placement }) };
+    return {
+      ok: false,
+      result: jsonResult({ status: "not_placed", placement, ...senderRedactionFields(placementBrief !== brief) }),
+    };
   }
   const placedTeam = chosen.team ? teams.find((team) => team.id === chosen.team?.id) : undefined;
   return { ok: true, value: { ...startInTeam(chosen.agentId, placedTeam ?? namedTeam ?? starterTeam), placement } };

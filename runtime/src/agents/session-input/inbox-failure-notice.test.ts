@@ -721,4 +721,95 @@ describe("Inbox reply and answer failure notices in session-input", () => {
       store.deliveryStatus({ sessionKey: "agent:main:work", idempotencyKey: "inbox-rollback-safe-1" }),
     ).toMatchObject({ status: "dropped" });
   });
+
+  it("formats uncertain reply and answer notices when transcript read-back cannot confirm delivery", async () => {
+    const { inboxFailureNoticeOf } = await import("./inbox-failure-notice.js");
+    const base = {
+      deliveryId: "del-uncertain-1",
+      sessionKey: "agent:main:work",
+      idempotencyKey: "idem-uncertain-1",
+      inputKind: "system" as const,
+      attempts: 10_000,
+      availableAt: 0,
+      createdAt: 0,
+      updatedAt: 0,
+    };
+
+    const replyNotice = inboxFailureNoticeOf(
+      {
+        ...base,
+        payload: {
+          version: 1,
+          input: {
+            kind: "system",
+            type: "operator-request",
+            text: "reply",
+            data: {
+              source: "operator-request",
+              event: "reply",
+              requestId: "req-1",
+              replyText: "Ship after QA signs off.",
+              attachments: [{ fileName: "checklist.md" }],
+            },
+          },
+        },
+      },
+      { uncertain: true },
+    );
+    expect(replyNotice).toEqual({
+      kind: "reply",
+      text: "Arc couldn't check whether your reply from the Inbox reached this chat, so it wasn't sent again. If it isn't above, send it here.\n\nShip after QA signs off.\n\nAttached: checklist.md",
+    });
+
+    const answerWithQuestion = inboxFailureNoticeOf(
+      {
+        ...base,
+        payload: {
+          version: 1,
+          input: {
+            kind: "system",
+            type: "operator-request",
+            text: "answer",
+            data: {
+              source: "operator-request",
+              event: "answered",
+              requestId: "req-2",
+              questionText: "Approve release?",
+              answerText: "Approve",
+            },
+          },
+        },
+      },
+      { uncertain: true },
+    );
+    expect(answerWithQuestion).toEqual({
+      kind: "answer",
+      text: "Arc couldn't check whether your answer to \"Approve release?\" reached the agent, so it wasn't sent again. If the agent didn't get it, send it here.\n\nAnswer: Approve",
+    });
+
+    const answerWithoutQuestion = inboxFailureNoticeOf(
+      {
+        ...base,
+        payload: {
+          version: 1,
+          input: {
+            kind: "system",
+            type: "operator-request",
+            text: "answer",
+            data: {
+              source: "operator-request",
+              event: "answered",
+              requestId: "req-3",
+              answerText: "Approve",
+            },
+          },
+        },
+      },
+      { uncertain: true },
+    );
+    expect(answerWithoutQuestion).toEqual({
+      kind: "answer",
+      text: "Arc couldn't check whether your answer from the Inbox reached the agent, so it wasn't sent again. If the agent didn't get it, send it here.\n\nAnswer: Approve",
+    });
+  });
 });

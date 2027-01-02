@@ -187,11 +187,11 @@ export function createDictationBuffer(
  * Reconcile any user typing, deletion, or paste that occurred since `lastWrittenText`.
  * Never alters `currentText`; only adjusts `anchorStart` / `interimLength`.
  */
-function reconcileUserEdit(
+export function reconcileUserEdit(
   state: DictationBufferState,
   currentText: string,
   selection: TextSelection,
-): { state: DictationBufferState; detectedUserEdit: boolean } {
+): { state: DictationBufferState; detectedUserEdit: boolean; detachedInterim?: boolean } {
   if (currentText === state.lastWrittenText) {
     return { state, detectedUserEdit: false };
   }
@@ -236,6 +236,7 @@ function reconcileUserEdit(
   );
   return {
     detectedUserEdit: true,
+    detachedInterim: state.interimLength > 0,
     state: {
       ...state,
       anchorStart: nextAnchor,

@@ -87,6 +87,28 @@ export function requestUsesSnapshotRefs(request: { method: string; path: string;
 }
 
 /**
+ * Whether a request should stay on a chat's live CDP relay for the same tab
+ * while that relay holds its snapshot refs (ref-bearing calls plus ref-free
+ * page-attaching calls other than fresh snapshots, navigations, and tab close).
+ */
+export function shouldReuseLiveRelayForRequest(request: { method: string; path: string; body?: unknown }): boolean {
+  if (requestUsesSnapshotRefs(request)) {
+    return true;
+  }
+  if (request.method.toUpperCase() !== "POST") {
+    return false;
+  }
+  if (request.path === "/screenshot" || request.path === "/quiet" || request.path === "/cover") {
+    return true;
+  }
+  if (request.path === "/act") {
+    const body = asRecord(request.body);
+    return body?.kind !== "close";
+  }
+  return false;
+}
+
+/**
  * Whether a `browser.proxy` route attaches Sidekick's extension Playwright to
  * the tab (taking the debugger back from any live CDP relay). Status and tab
  * management routes (`GET /`, `GET /tabs`, `/tabs/*`) do not attach.
@@ -140,6 +162,7 @@ export function clearRelaySnapshotRefs(nodeId: string): void {
 export function hasLiveRelaySnapshotRefs(params: {
   nodeId: string;
   tabId?: number;
+  requireTabId?: boolean;
   sessionKey?: string;
   getLiveEndpoint?: (nodeId: string) => CdpRelayEndpoint | undefined;
 }): boolean {
@@ -155,6 +178,9 @@ export function hasLiveRelaySnapshotRefs(params: {
   }
   if (entry.sessionKey !== (params.sessionKey?.trim() ?? "")) {
     return false;
+  }
+  if (params.requireTabId) {
+    return params.tabId !== undefined && entry.tabId !== undefined && params.tabId === entry.tabId;
   }
   if (params.tabId !== undefined && entry.tabId !== undefined && params.tabId !== entry.tabId) {
     return false;

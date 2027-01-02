@@ -218,58 +218,67 @@ export async function readHarnessSessionStart(params: {
             })()
           : undefined;
     const placeKind = ordinarySidekick ? "sidekick" : "gateway";
-    if (
-      agentId &&
-      ordinaryHarness &&
-      isOrdinaryAgentAuthorizedForHarnessTarget({
-        agentId,
-        harness: ordinaryHarness,
-        placeKind,
-        ...(ordinarySidekick ? { nodeId: ordinarySidekick.nodeId } : {}),
-        cfg: params.cfg,
-      })
-    ) {
-      const home = resolveAgentWorkspaceDir(params.cfg, agentId);
-      const handOver = await buildHarnessHandOver({
-        agentId,
-        sessionKey: params.sessionKey,
-        harness: ordinaryHarness,
-        cfg: params.cfg,
-        ...(ordinarySidekick ? { machine: ordinarySidekick } : {}),
-      });
-      const deliveredHandOver = {
-        text: handOver.systemPrompt,
-        hash: handOverHash(handOver.systemPrompt),
-        inArc: handOver.inArc,
-        arcSkill: handOver.arcSkill,
-      };
-      if (ordinarySidekick) {
-        const effectiveSignInHome = boundTarget?.signIn?.home ?? params.signInHome;
-        const reach = resolveOrdinaryHarnessComputerReach({
+    if (agentId && ordinaryHarness) {
+      if (
+        isOrdinaryAgentAuthorizedForHarnessTarget({
           agentId,
-          nodeId: ordinarySidekick.nodeId,
           harness: ordinaryHarness,
+          placeKind,
+          ...(ordinarySidekick ? { nodeId: ordinarySidekick.nodeId } : {}),
+          cfg: params.cfg,
+        })
+      ) {
+        const home = resolveAgentWorkspaceDir(params.cfg, agentId);
+        const handOver = await buildHarnessHandOver({
+          agentId,
+          sessionKey: params.sessionKey,
+          harness: ordinaryHarness,
+          cfg: params.cfg,
+          ...(ordinarySidekick ? { machine: ordinarySidekick } : {}),
         });
-        return {
-          additionalDirectories: [],
-          readOnly: false,
-          computer: {
-            name: ordinarySidekick.name,
+        const deliveredHandOver = {
+          text: handOver.systemPrompt,
+          hash: handOverHash(handOver.systemPrompt),
+          inArc: handOver.inArc,
+          arcSkill: handOver.arcSkill,
+        };
+        if (ordinarySidekick) {
+          const effectiveSignInHome = boundTarget?.signIn?.home ?? params.signInHome;
+          const reach = resolveOrdinaryHarnessComputerReach({
+            agentId,
             nodeId: ordinarySidekick.nodeId,
-            reach,
-            ordinaryAgent: true,
-            ...(isMachineSignedInHarness(ordinaryHarness) && effectiveSignInHome ? { home: effectiveSignInHome } : {}),
-          },
+            harness: ordinaryHarness,
+          });
+          return {
+            additionalDirectories: [],
+            readOnly: false,
+            computer: {
+              name: ordinarySidekick.name,
+              nodeId: ordinarySidekick.nodeId,
+              reach,
+              ordinaryAgent: true,
+              ...(isMachineSignedInHarness(ordinaryHarness) && effectiveSignInHome
+                ? { home: effectiveSignInHome }
+                : {}),
+            },
+            handOver: deliveredHandOver,
+          };
+        }
+        const cwd = params.cwd ?? handOver.cwd;
+        return {
+          ...(params.cwd ? {} : { cwd: handOver.cwd }),
+          additionalDirectories: cwd === home ? [] : [home],
+          readOnly: false,
           handOver: deliveredHandOver,
         };
       }
-      const cwd = params.cwd ?? handOver.cwd;
-      return {
-        ...(params.cwd ? {} : { cwd: handOver.cwd }),
-        additionalDirectories: cwd === home ? [] : [home],
-        readOnly: false,
-        handOver: deliveredHandOver,
-      };
+      const seededSelf = placeKind === "gateway" && normalizeAgentId(agentId) === ordinaryHarness;
+      if (!seededSelf) {
+        throw new AcpRuntimeError(
+          "ACP_SESSION_INIT_FAILED",
+          `Agent "${agentId}" is not authorized to start a session on harness "${ordinaryHarness}".`,
+        );
+      }
     }
     return { additionalDirectories: [], readOnly: false };
   }

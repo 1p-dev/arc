@@ -18,10 +18,11 @@ import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
 import { useInboxApi } from "@/gateway/inboxApi";
 import { explainRequest } from "@/lib/operator-explain";
-import { isInfoEntry, normalizePriority, normalizeUrgency, senderOf, type InboxRequest } from "@/lib/inbox/inbox-model";
+import { isFromArc, isInfoEntry, NON_WITHDRAWAL_CANCEL_REASONS, normalizePriority, normalizeUrgency, senderOf, waitingDeadlineMs, type InboxRequest } from "@/lib/inbox/inbox-model";
 import { answeredRunIds, closedEntryNotice, entryCardOf, entryOfferOf, entryRowOf, entryThreadRows, entryTimeLabel, isEntrySettled } from "@/lib/inbox/inbox-entry-thread";
 import { useAgentList } from "@/monitors/hooks";
 import { useInboxEntry } from "@/lib/inbox/useInboxEntry";
+import { closeInbox } from "@/lib/inbox/inbox-open";
 import { runnableAction, useOperatorActionRunner } from "@/hooks/useOperatorActionRunner";
 import type { OperatorRequest, OperatorRequestAction } from "@/gateway/jobsApi";
 import { InboxEntryCard, InboxEntryLeading } from "./InboxEntryCard";
@@ -97,17 +98,6 @@ function isRowAheadOfThread(rowReq: InboxRequest | null, threadReq: InboxRequest
   return false;
 }
 
-function isFromArc(req: InboxRequest | null): boolean {
-  const src = req?.source;
-  if (!src) return false;
-  if (src.kind === "system") return true;
-  if (src.kind === "agent" && !src.sessionKey?.trim()) {
-    const id = src.agentId?.trim();
-    return id === "system" || id === "ui";
-  }
-  return false;
-}
-
 export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, onChanged, onTitle, onSettled }: InboxEntryViewProps) {
   const gateway = useGateway();
   const api = useInboxApi();
@@ -129,17 +119,30 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   // Closed elsewhere while he has words in the composer: stay, so nothing he typed vanishes with a move he didn't make
   // (Frank, 17 Dec 2026, on text disappearing); he moves on himself. His own presses always move on.
   const serverSettled = thread ? isEntrySettled(thread.request as InboxRequest | null) : null;
+  const [openedWaiting, setOpenedWaiting] = useState(() => Boolean(rowRequest && !isEntrySettled(rowRequest)));
+  if (serverSettled === false && !openedWaiting) setOpenedWaiting(true);
+  const readNotice =
+    request?.status === "cancelled" &&
+    typeof request.cancelReason === "string" &&
+    request.cancelReason !== "action_opened" &&
+    NON_WITHDRAWAL_CANCEL_REASONS.includes(request.cancelReason) &&
+    !(Array.isArray(thread?.heldReplies) && thread.heldReplies.length > 0);
+  // A show-once notice settled on read while open here keeps its open card until he moves on (no jump, no auto-close).
+  const readHere = openedWaiting && request?.status === "cancelled" && request?.cancelReason === "notice_read";
+  const effectiveSettled = offer.settled && !readHere;
   const sawWaiting = useRef(false);
   const settledFired = useRef(false);
   const ownPress = useRef(false);
+  const settleHolds = useRef(0);
   const [unsent, setUnsent] = useState("");
   const draft = useRef("");
   const settledRef = useRef(onSettled);
   settledRef.current = onSettled;
   useEffect(() => {
     if (serverSettled === false) sawWaiting.current = true;
-    if (serverSettled === true && sawWaiting.current && !settledFired.current) {
+    if (serverSettled === true && !readHere && sawWaiting.current && !settledFired.current) {
       settledFired.current = true;
+      if (settleHolds.current > 0) return;
       if (!ownPress.current && draft.current.trim()) {
         // The composer gives way to the read-only notice: his words stay on screen under it, to copy.
         setUnsent(draft.current);
@@ -147,7 +150,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
       }
       settledRef.current?.();
     }
-  }, [serverSettled]);
+  }, [readHere, serverSettled]);
 
   // The title is drawn once, in the card; the top bar says where you are.
   useEffect(() => {
@@ -271,18 +274,27 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
 
   const dismiss = useCallback(async () => {
     if (busy) return;
+    const moveOn = () => {
+      onChanged();
+      settledFired.current = true;
+      if (onSettled) onSettled();
+      else onBack();
+    };
+    if (readNotice) {
+      keepUnread(false);
+      if (request?.unread) await api.markRead(entryId);
+      moveOn();
+      return;
+    }
     setBusy(true);
     const res = await api.dismiss(entryId);
     setBusy(false);
     if (!res.ok) {
-      toast.error(res.message || "Could not dismiss this entry.");
+      if (res.error === "already_cancelled" && offer.isInfo) moveOn();
+      else toast.error(res.message || "Could not dismiss this entry.");
       return;
     }
-    onChanged();
-    // Dismissed is settled: on to the next entry, as a press of a choice does (Undo stays in the toast).
-    settledFired.current = true;
-    if (onSettled) onSettled();
-    else onBack();
+    moveOn();
     toast(replyAgentId ? `Dismissed · ${replyAgentName} will be told in 10s` : "Dismissed", {
       action: {
         label: "Undo",
@@ -294,7 +306,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
         },
       },
     });
-  }, [api, busy, entryId, onBack, onChanged, onSettled, replyAgentId, replyAgentName]);
+  }, [api, busy, entryId, keepUnread, offer.isInfo, onBack, onChanged, onSettled, readNotice, replyAgentId, replyAgentName, request?.unread]);
 
   const markUnread = useCallback(async () => {
     // Before the server is asked, so a reply that lands meanwhile does not read it again.
@@ -323,9 +335,15 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
     [entryId, gateway, offer.canExplain, refresh, request?.explainRequestedAt],
   );
 
-  // An action prompt (12A) runs from here through the bell's lease, as from the list: one window wins it.
-  const actions = useOperatorActionRunner({ onOpened: onBack });
-  const action = !offer.settled && from !== "others" ? runnableAction(request as Pick<OperatorRequest, "action"> | null) : null;
+  const onActionOpened = useCallback(() => {
+    // Never pop history (`onBack` races with navigation and closes Help's mobile drawer); stay put when Help settles this entry.
+    settledFired.current = true;
+    if (form !== "page") closeInbox();
+  }, [form]);
+  // An action prompt (12A) runs from here through the bell's lease, including an unused button on a read notice in History.
+  const actions = useOperatorActionRunner({ onOpened: onActionOpened });
+  const canRunAction = (!effectiveSettled || (request?.status === "cancelled" && request?.cancelReason === "notice_read")) && from !== "others";
+  const action = canRunAction ? runnableAction(request as Pick<OperatorRequest, "action"> | null) : null;
   const single = action
     ? {
         label: actionLabel(action),
@@ -333,7 +351,13 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
           keepUnread(false);
           if (sources) void sources.markEntryRead(request as OperatorRequest);
           else void api.markRead(entryId).then((res) => { if (res.ok) onChanged(); });
-          void actions.runAction(request as OperatorRequest).then(onChanged);
+          const holdsSettle = action.kind !== "restore_settings";
+          if (holdsSettle) settleHolds.current += 1;
+          void actions.runAction(request as OperatorRequest).then(() => {
+            if (holdsSettle && !settledFired.current) settleHolds.current = Math.max(0, settleHolds.current - 1);
+            onChanged();
+            if (action.kind === "restore_settings") void refresh();
+          });
         },
       }
     : null;
@@ -347,27 +371,35 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const now = Date.now();
   const urgency = request ? normalizeUrgency(request.urgency) : waiting?.urgency;
   const isInfo = request ? isInfoEntry(request) : waiting?.isInfo;
-  const isArcNotice = Boolean(isInfo) && isFromArc(request);
+  const hasChoicesOrAction =
+    offer.options.length > 0 || Boolean(runnableAction(request as Pick<OperatorRequest, "action"> | null));
+  const isArcNotice =
+    Boolean(isInfo) && isFromArc(request) && !hasChoicesOrAction && !replyAgentId && !thread?.replyTarget;
   const priority = request ? normalizePriority(request, urgency ?? "normal", Boolean(isInfo)) : waiting?.priority;
+  const dueMs = waitingDeadlineMs(waiting, now);
   const cardNode = (
     <InboxEntryCard
       card={card}
       who={{ name: senderName, avatar: senderAvatar, project: (waiting ?? history)?.project ?? "" }}
       marks={{
-        due: waiting?.deadlineMs ? `Due ${entryTimeLabel(waiting.deadlineMs, now)}` : undefined,
+        due: dueMs !== null ? `${dueMs <= now ? "Was due" : "Due"} ${entryTimeLabel(dueMs, now)}` : undefined,
         urgency,
         priority,
         isInfo,
         tags: (waiting ?? history)?.freeTags ?? [],
-        urgentReason: waiting?.urgentReason,
+        urgentReason:
+          waiting?.urgentReason ??
+          (!effectiveSettled && urgency === "urgent" && typeof request?.reason === "string"
+            ? request.reason.trim()
+            : undefined),
       }}
       times={{
         asked: card.askedMs !== null ? `${isArcNotice ? "Sent" : "Asked"} ${entryTimeLabel(card.askedMs, now)}` : "",
         updated: card.updated?.ms ? `Updated ${entryTimeLabel(card.updated.ms, now)}` : undefined,
       }}
-      outcome={history ? { kind: history.outcomeKind, label: history.outcomeLabel, summary: history.outcomeSummary } : null}
+      outcome={effectiveSettled && history ? { kind: history.outcomeKind, label: history.outcomeLabel, summary: history.outcomeSummary } : null}
       decide={
-        decides && !offer.settled
+        (decides && !effectiveSettled) || Boolean(single)
           ? {
               onAnswer: (choice) => void answer(choice),
               explain,
@@ -377,8 +409,8 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
             }
           : null
       }
-      canDismiss={!offer.settled}
-      canMarkUnread={!offer.settled && from !== "others"}
+      canDismiss={!effectiveSettled || (from === "waiting" && readNotice)}
+      canMarkUnread={!effectiveSettled && from !== "others"}
       onDismiss={() => void dismiss()}
       onMarkUnread={() => void markUnread()}
       compact={compact}
@@ -434,15 +466,15 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
               compact={compact}
               agentName={replyAgentId}
               placeholder={`Ask ${replyAgentName} about this...`}
-              // An entry is not a chat session: none of the chat's empty texts ever shows in it, and it always starts
-              // at the top rather than floating vertically centred.
+              // An entry is not a chat session: none of the chat's empty texts ever shows in it, and it is not
+              // vertically centred.
               emptyNotice={beforeReply}
               leading={withReplies}
               readOnly={readOnly}
               readOnlyNotice={
-                offer.settled && unsent.trim() ? (
+                effectiveSettled && unsent.trim() ? (
                   <UnsentWords notice="This entry was closed while you were writing." words={unsent} />
-                ) : offer.settled ? (
+                ) : effectiveSettled ? (
                   // An information entry already says "Information · Nothing to answer" in its outcome row: no extra footer line.
                   offer.isInfo ? null : closedEntryNotice(history?.outcomeKind)
                 ) : from === "others" ? (
@@ -459,8 +491,6 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
               hideVoiceCall
               hideSpeakBack
               hideQuickActions
-              // The entry is what is read first: an entry with replies opens on it, not scrolled down to its last reply.
-              openAtTop
               entrySheet
               entryAlign={entryAlign}
             />

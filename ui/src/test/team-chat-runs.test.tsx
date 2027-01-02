@@ -92,6 +92,11 @@ vi.mock("@/components/chat/hosted-chat-context", () => ({ useHostedChat: () => n
 vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: () => {} }));
 
 import { OperatorIdentityProvider, useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
+import { useContext } from "react";
+import { LatestTodoCallsContext } from "@/components/assistant-ui/thread/contexts";
+import { ChatItemsProvider } from "@/components/chat-items/ChatItemsProvider";
+import { todoCallRenderKey } from "@/components/chat/todo-visibility";
+import type { PanelsApi } from "@/components/panels/usePanels";
 import { TeamChatChip } from "@/components/chat/TeamChatChip";
 import { TeamChatFold, TeamChatRunsProvider, useThreadRowView } from "@/components/chat/TeamChatRuns";
 import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
@@ -899,5 +904,41 @@ describe("an opened run folding shut", () => {
     expect(inThread(layer)).toBe(3);
     expect(layer.children).toHaveLength(0);
     off();
+  });
+});
+
+describe("a to-do list shown outside the chat", () => {
+  const todo = (id: string) => ({ type: "tool-call", toolName: "todo", toolCallId: id, args: { action: "edit" }, result: { status: "ok", revision: 1, items: [] } });
+  const latest = new Set([todoCallRenderKey("m2", "c2", 0)]);
+
+  /** The calls the replies are told to draw. */
+  function Drawn() {
+    return <output>{[...(useContext(LatestTodoCallsContext) ?? [])].join(" ")}</output>;
+  }
+  const chatWith = (tabs: unknown[]) => (
+    <OperatorIdentityProvider>
+      <ChatItemsProvider
+        sessionKey="agent:main:main"
+        panels={{ state: { tabs, activeTabId: null, rev: 1 }, loaded: true } as unknown as PanelsApi}
+        showsTabs
+        readOnly={false}
+      >
+        <LatestTodoCallsContext.Provider value={latest}>
+          <TeamChatRunsProvider sessionKey="agent:main:main" agentId="main">
+            <Drawn />
+          </TeamChatRunsProvider>
+        </LatestTodoCallsContext.Provider>
+      </ChatItemsProvider>
+    </OperatorIdentityProvider>
+  );
+
+  it("is drawn in the thread at the call it was moved from alone, and at its newest again once it is back", () => {
+    h.messages = [{ id: "m1", role: "assistant", content: [todo("c1")] }, { id: "m2", role: "assistant", content: [todo("c2")] }];
+    const { rerender } = render(chatWith([{ id: "t1", kind: "todo", title: "To-do", source: { from: "c1" }, openedBy: "operator", openedAt: 1 }]));
+    expect(screen.getByRole("status")).toHaveTextContent(todoCallRenderKey("m1", "c1", 0));
+    expect(screen.getByRole("status")).not.toHaveTextContent("c2");
+    rerender(chatWith([]));
+    expect(screen.getByRole("status")).toHaveTextContent(todoCallRenderKey("m2", "c2", 0));
+    expect(screen.getByRole("status")).not.toHaveTextContent("c1");
   });
 });

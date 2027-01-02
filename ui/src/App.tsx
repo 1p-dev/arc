@@ -78,6 +78,7 @@ const Trash = lazyWithRetry(() => import("./pages/Trash"));
 const AppPage = lazyWithRetry(() => import("./pages/AppPage"));
 const AppWindowPage = lazyWithRetry(() => import("./pages/AppWindowPage"));
 const PageWindowPage = lazyWithRetry(() => import("./pages/PageWindowPage"));
+const ItemWindowPage = lazyWithRetry(() => import("./pages/ItemWindowPage"));
 const Apps = lazyWithRetry(() => import("./pages/Apps"));
 const CustomPage = lazyWithRetry(() => import("./pages/CustomPage"));
 const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
@@ -389,6 +390,9 @@ export const appRoutes = (
     {/* A configurable page in a window of its own: outside <Layout>, no sidebar, following this device's theme. */}
     <Route path="/pages/window/:pageId" element={<PageWindowPage />} />
     <Route path="/pages/window/:pageId/:itemId" element={<PageWindowPage />} />
+    {/* A card or a to-do list of a chat in a window of its own (lib/item-window-routes.ts): outside <Layout>, the item alone. */}
+    <Route path="/items/window/card/:uiId" element={<ItemWindowPage />} />
+    <Route path="/items/window/todo" element={<ItemWindowPage />} />
     <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
     <Route path="*" element={<NotFound />} />
   </Routes>

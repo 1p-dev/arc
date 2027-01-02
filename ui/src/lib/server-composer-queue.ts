@@ -16,6 +16,8 @@ export const LEGACY_CHAT_QUEUE_STORAGE_PREFIX = "player-one:chat-queue:";
 
 export type QueuePauseReason = "user" | "error";
 
+export type ComposerQueueWaitReason = "other_chat" | "after_reply";
+
 export type ServerComposerQueueItemState =
   | "queued"
   | "preprocessing"
@@ -54,6 +56,8 @@ export interface ServerComposerQueueItem {
   ownTurn?: true;
   /** Beside `ownTurn`: this message's own reply has started, so the running reply is its own. */
   ownTurnStarted?: true;
+  /** Why this message waits on a command-line backend (`other_chat` or `after_reply`). */
+  waitReason?: ComposerQueueWaitReason;
   deliveryIssue?: string;
   /** The runtime's mark that `deliveryIssue` lies in the attached file. */
   attachmentAtFault?: true;
@@ -69,6 +73,8 @@ export interface QueueSnapshot {
   paused: boolean;
   pauseReason: QueuePauseReason | null;
   revision: number;
+  /** Present when this chat is waiting on a command-line backend (`other_chat` or `after_reply`). */
+  cliWaitReason?: ComposerQueueWaitReason;
   items: ServerComposerQueueItem[];
 }
 
@@ -180,6 +186,9 @@ function normalizeServerQueueItem(raw: unknown): ServerComposerQueueItem | null 
       : {}),
     ...(rec.ownTurn === true ? { ownTurn: true as const } : {}),
     ...(rec.ownTurn === true && rec.ownTurnStarted === true ? { ownTurnStarted: true as const } : {}),
+    ...(rec.waitReason === "other_chat" || rec.waitReason === "after_reply"
+      ? { waitReason: rec.waitReason }
+      : {}),
     ...(typeof rec.deliveryIssue === "string" && rec.deliveryIssue
       ? { deliveryIssue: rec.deliveryIssue }
       : {}),
@@ -217,11 +226,16 @@ export function normalizeQueueSnapshot(
     const normalized = normalizeServerQueueItem(entry);
     if (normalized) items.push(normalized);
   }
+  const cliWaitReason: ComposerQueueWaitReason | undefined =
+    rec.cliWaitReason === "other_chat" || rec.cliWaitReason === "after_reply"
+      ? rec.cliWaitReason
+      : undefined;
   return {
     sessionKey,
     paused,
     pauseReason,
     revision,
+    ...(cliWaitReason ? { cliWaitReason } : {}),
     items,
   };
 }

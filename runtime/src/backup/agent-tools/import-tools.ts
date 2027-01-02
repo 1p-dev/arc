@@ -144,8 +144,7 @@ export function remedyFor(cause: unknown): string {
         return "The restore finished with items needing attention and still holds automations off: inspect its error and checklist with backup_status and report them to the operator.";
       }
       if (status === "failed") {
-        // These words change back when a new Arc takes a full backup again.
-        return "The import is failed, not previewed, so it cannot be planned: read it with backup_status first. If stoppedRestoreLeft is set, this Arc refuses the whole backup, and a new Arc may refuse it too in this version. If the old Arc still exists, tell the user to stop this one and go on with the old one, without deleting this one. If only the backup file is left, tell them to keep the file and its passphrase outside this Arc, not to delete this Arc, and to contact support. If stoppedRestoreLeft is not set, stage the backup again with import_archive if it is still wanted.";
+        return "The import is failed, not previewed, so it cannot be planned: read it with backup_status first. If stoppedRestoreLeft is set, this Arc refuses the whole backup, so tell the user it needs a new, empty Arc. If not, stage the backup again with import_archive if it is still wanted.";
       }
       return status && status !== "staged" && status !== "uploading" && status !== "previewing"
         ? `The import is ${status}, not previewed, so it cannot be planned: stage the backup again with import_archive if it is still wanted.`

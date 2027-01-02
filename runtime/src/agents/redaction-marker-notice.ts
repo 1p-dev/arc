@@ -11,6 +11,11 @@ import type { AnyAgentTool } from "./pi-tools.types.js";
 /** A mask as the redactor writes it, with a name in it. `[REDACTED:...]` in prose is not one. */
 const MARKER_RE = /\[REDACTED:[A-Za-z_][A-Za-z0-9_.-]{0,127}\]/gu;
 const MAX_NAMED = 3;
+const SHELL_REDIRECT_RE = /(?<![<&>])(?:\d+|&)?>>?\|?(?![&>|])(?![ \t]*\/dev\/null(?:\s|$|[;&|)]))/;
+const SHELL_WRITE_CMD_RE =
+  /(?:^|[;&|(\n])[ \t]*(?:sudo[ \t]+)?(?:(?:tee|sponge|set-content|add-content|out-file)\b|sed\b[^;&|\n]*\s-(?:[A-Za-z]*i|--in-place)\b|perl\b[^;&|\n]*\s-[A-Za-z]*i|awk\b[^;&|\n]*\s-i\s+inplace\b|dd\b[^;&|\n]*\bof=)/im;
+const SCRIPT_WRITE_RE =
+  /\b(?:writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|write_text|write_bytes|writelines|File\.write|os\.WriteFile)\s*\(|\bopen\s*\([^)\n]*['"](?:[wax]|r\+|w\+|a\+)[bt]?['"]/;
 
 function countMarkers(texts: readonly string[]): Map<string, number> {
   const counts = new Map<string, number>();
@@ -35,6 +40,47 @@ export function redactionMarkerWarning(markers: readonly string[]): string {
     `Warning: the text you wrote brings in ${named}, which wasn't there before. That is a mask from command output, ` +
     "not the real text. The file was saved with it. Unless you meant to write the marker itself, look up the real " +
     "text in the source and correct the file."
+  );
+}
+
+/** Blank out quoted strings and heredoc bodies so redirection/write checks read shell syntax only. */
+function unquotedShellSyntax(command: string): string {
+  const noQuotes = command.replace(
+    /((?<!<)<<(?!<)-?[ \t]*\\?)['"]?([A-Za-z_][A-Za-z0-9_-]*)['"]?|'[^']*'|"([^"\\]|\\.)*"/g,
+    (_m, op: string | undefined, delim: string | undefined) => (op && delim ? `${op}${delim}` : " "),
+  );
+  const kept: string[] = [];
+  const heredocs: string[] = [];
+  for (const line of noQuotes.split("\n")) {
+    if (heredocs.length > 0) {
+      if (line.replace(/\r$/, "").replace(/^\t+/, "") === heredocs[0]) {
+        heredocs.shift();
+      }
+      continue;
+    }
+    kept.push(line);
+    for (const [, delim] of line.matchAll(/(?<!<)<<(?!<)-?[ \t]*\\?([A-Za-z_][A-Za-z0-9_-]*)/g)) {
+      heredocs.push(delim);
+    }
+  }
+  return kept.join("\n");
+}
+
+/** One-line warning when an `exec` command writes a redaction marker somewhere (not a search or read). */
+export function execRedactionMarkerNotice(command: string): string | undefined {
+  const markers = addedRedactionMarkers([], [command]);
+  if (markers.length === 0) {
+    return undefined;
+  }
+  const shell = unquotedShellSyntax(command);
+  if (!SHELL_REDIRECT_RE.test(shell) && !SHELL_WRITE_CMD_RE.test(shell) && !SCRIPT_WRITE_RE.test(command)) {
+    return undefined;
+  }
+  const more = markers.length - MAX_NAMED;
+  const named = `${markers.slice(0, MAX_NAMED).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  return (
+    `Warning: this command includes ${named}, which is a placeholder for masked output, not the real text. ` +
+    "Unless you meant to write the marker itself, look up the real text in the source and correct what was written."
   );
 }
 

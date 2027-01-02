@@ -6,6 +6,7 @@ import { saveAuthProfileStore } from "./auth-profiles.js";
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import {
+  accountKindOfProfile,
   accountKindServed,
   accountKindServingKind,
   billingPhraseOfAccount,
@@ -372,6 +373,22 @@ describe("the account kind a use bills as", () => {
 
       expect(accountKindServingKind("anthropic", "chat", "claude-x")).toBe("api");
       expect(billingPhraseServingKind("anthropic", "chat", "claude-x")).toBe("pay_per_use");
+    });
+  });
+});
+
+describe("a key that a vendor and its coding plan share", () => {
+  it.each(["volcengine", "volcengine-plan"])("bills by the provider asked about, stored under %s", async (storedAs) => {
+    await withStateDirEnv("model-billing-shared-key-", async () => {
+      const id = `${storedAs}:default`;
+      saveAuthProfileStore({
+        version: 1,
+        profiles: { [id]: { type: "api_key", provider: storedAs, key: "fixture-key" } }, // secret-scan-ok: inert fixture
+      });
+      expect(accountKindOfProfile("volcengine", id)).toBe("api");
+      expect(billingPhraseOfAccount("volcengine", id)).toBe("pay_per_use");
+      expect(accountKindOfProfile("volcengine-plan", id)).toBe("subscription");
+      expect(billingPhraseOfAccount("volcengine-plan", id)).toBe("in_your_plan");
     });
   });
 });

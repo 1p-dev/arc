@@ -274,7 +274,8 @@ export function canonicalizeSpawnedByForAgent(
   });
 }
 
-function buildGatewaySessionStoreScanTargets(params: {
+/** Every key a chat's row is looked up under. */
+export function buildGatewaySessionStoreScanTargets(params: {
   cfg: PlayerOneConfig;
   key: string;
   canonicalKey: string;

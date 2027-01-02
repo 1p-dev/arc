@@ -19,7 +19,7 @@ import { parseWorkerRuntimeNotice } from "@/components/chat/WorkerRuntimeNoticeC
 import { parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
 import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
 import { cardAnswerEntry } from "@/components/ui-cards/chat/uiResponseEntry";
-import { parseInternalTaskCompletionMarker } from "@/lib/internal-task-completion";
+import { parseInternalTaskCompletionRow } from "@/lib/internal-task-completion";
 import { isA2AAnnounceStepText } from "./a2a-control";
 import { extractMessageText, getUserContentParts } from "./message-helpers";
 import { isSystemOriginatedMessage } from "./smart-text";
@@ -62,7 +62,7 @@ export function drawsOperatorBubble(row: UserRow): boolean {
     parseInboundFlowMessageMarker,
     parseJobNeedsInputMarker,
     parseWebPageReplyMarker,
-    parseInternalTaskCompletionMarker,
+    (words: string) => parseInternalTaskCompletionRow(words, custom),
     isA2AAnnounceStepText,
   ].some((test) => Boolean(test(text)));
   if (marker) return false;

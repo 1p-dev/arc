@@ -3,6 +3,8 @@ import { serializeConversation } from "@earendil-works/pi-coding-agent/core/comp
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SCHEDULED_TASK_POST_FIELD } from "../sessions/scheduled-task-post.js";
+import { REMOTE_LIVE_VOICE_FIELD } from "../voice/remote-live-voice.js";
 import {
   PLAYER_ONE_COMPACTION_CHECKPOINT_TARGET_CHARS,
   parseProvisionalCompactionEntryMarkers,
@@ -756,5 +758,54 @@ describe("the session the compactor call is made for", () => {
     expect(seenSystemPrompt).toContain(`Use approximately ${seenAllowance!.toLocaleString("en-US")} tokens`);
     expect(seenSystemPrompt).not.toContain("Use approximately 10,000 tokens");
     expect(seenSystemPrompt).not.toContain("Use approximately 20,000 tokens");
+  });
+
+  it("projects scheduled-task posts and remote live-voice rows as fenced user-role context, never [Assistant]", async () => {
+    let seenUserMessage = "";
+    const run = vi.fn<typeof productionRunPlayerOneCompactorCall>(async ({ request }) => {
+      seenUserMessage = request.userMessage;
+      return carrierResult(summaryForEnvelope(request.userMessage));
+    });
+    const scheduledPost = {
+      role: "assistant",
+      content: [{ type: "text", text: "External feed digest." }],
+      timestamp: Date.parse("2026-08-02T10:01:00Z"),
+      idempotencyKey: "cron:job-42:chat:1700000000000",
+      [SCHEDULED_TASK_POST_FIELD]: {
+        jobId: "job-42",
+        jobName: "Morning briefing",
+        runAtMs: 1_700_000_000_000,
+        status: "ok",
+      },
+    } as unknown as AgentMessage;
+    const voiceModelRow = {
+      role: "assistant",
+      content: [{ type: "text", text: "Sure, I booked the call." }],
+      timestamp: Date.parse("2026-08-02T10:02:00Z"),
+      [REMOTE_LIVE_VOICE_FIELD]: {
+        speaker: "voice-model",
+        provider: "openai",
+        model: "gpt-realtime",
+        spokenAt: "10:02",
+      },
+    } as unknown as AgentMessage;
+
+    __testing.setRunPlayerOneCompactorCallForTest(run);
+    try {
+      await summarizeInStagesV2(baseParams([markedUser("entry-u-0", 0, "ask"), scheduledPost, voiceModelRow]));
+    } finally {
+      __testing.setRunPlayerOneCompactorCallForTest();
+    }
+
+    expect(seenUserMessage).not.toContain("[Assistant]: External feed digest.");
+    expect(seenUserMessage).not.toContain("[Assistant]: Sure, I booked the call.");
+    expect(seenUserMessage).toContain('[User]: [Scheduled task output · "Morning briefing" (job job-42) · ok');
+    expect(seenUserMessage).toContain('<<<EXTERNAL_UNTRUSTED_CONTENT id="');
+    expect(seenUserMessage).toContain("External feed digest.");
+    expect(seenUserMessage).toContain('<<<END_EXTERNAL_UNTRUSTED_CONTENT id="');
+    expect(seenUserMessage).toContain("[User]: [Remote live voice · the OpenAI voice model, not you · 10:02]");
+    expect(seenUserMessage).toContain("Sure, I booked the call.");
+    expect(scheduledPost.role).toBe("assistant");
+    expect(voiceModelRow.role).toBe("assistant");
   });
 });

@@ -50,6 +50,8 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   skipPreContentRetry?: boolean;
   /** Another account or model can take the turn if this account reaches its limit (`canLeaveLimitedAccount`). */
   canLeaveLimitedAccount?: boolean;
+  /** Called as a request is handed to the provider's transport. */
+  onProviderRequest?: () => void;
   provider: string;
   modelId: string;
   model: Model<Api>;

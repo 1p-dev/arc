@@ -197,6 +197,8 @@ export interface ToolVisibilityInputs {
    * the owner-only strip they rely on happens at dispatch as it always has.
    */
   senderIsOwner?: boolean;
+  /** Keep owner-only names in `deferred` (never `sessionLoaded`) on inside non-owner turns in an owner's own chat. */
+  declareOwnerOnlyDeferred?: boolean;
   /**
    * The owner-only names, when the caller would rather pass them than have
    * this module read the name authority. `owner-only.ts` is that authority and
@@ -292,7 +294,10 @@ export function resolveToolVisibilityFromInputs(inputs: ToolVisibilityInputs): R
   // name and de-duplicated, so registry INSERTION order cannot reach the wire:
   // the kernel's order is a per-role contract, the universe's is the alphabet,
   // and neither may depend on which plugin registered first.
-  const deferredNames = deferredUniverse ? deferredUniverseNames(inputs, isAllowed, forceLoadedNames) : [];
+  const isOwnerOnly = inputs.ownerOnlyToolNames
+    ? (name: string) => inputs.ownerOnlyToolNames!.includes(name)
+    : isOwnerOnlyToolName;
+  const deferredNames = deferredUniverse ? deferredUniverseNames(inputs, isAllowed, forceLoadedNames, isOwnerOnly) : [];
   const deferred = deferredNames.map(lookup);
 
   // The session's loads, as this turn's rendering can honour them. On the
@@ -303,7 +308,13 @@ export function resolveToolVisibilityFromInputs(inputs: ToolVisibilityInputs): R
   // Sorted and de-duplicated either way, because nothing downstream may depend
   // on the order a session happened to load in.
   const deferredSet = new Set(deferredNames);
-  const sessionLoaded = Array.from(new Set(deferredUniverse ? loaded.filter((name) => deferredSet.has(name)) : loaded))
+  const sessionLoaded = Array.from(
+    new Set(
+      deferredUniverse
+        ? loaded.filter((name) => deferredSet.has(name) && (inputs.senderIsOwner === true || !isOwnerOnly(name)))
+        : loaded,
+    ),
+  )
     .toSorted()
     .map(lookup);
 
@@ -322,11 +333,10 @@ function deferredUniverseNames(
   inputs: ToolVisibilityInputs,
   isAllowed: (name: string) => boolean,
   kernel: ReadonlySet<string>,
+  ownerOnly: (name: string) => boolean,
 ): string[] {
-  const ownerOnly = inputs.ownerOnlyToolNames
-    ? (name: string) => inputs.ownerOnlyToolNames!.includes(name)
-    : isOwnerOnlyToolName;
-  const withheld = (name: string) => inputs.senderIsOwner !== true && ownerOnly(name);
+  const withheld = (name: string) =>
+    inputs.senderIsOwner !== true && inputs.declareOwnerOnlyDeferred !== true && ownerOnly(name);
   const names = new Set<string>();
   for (const tool of inputs.registryTools) {
     if (!kernel.has(tool.name) && isAllowed(tool.name) && !withheld(tool.name)) {

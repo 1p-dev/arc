@@ -859,6 +859,7 @@ export default {
           read: () => store,
           update: update as never,
           markCooldown: vi.fn(async () => {}) as never,
+          clearCooldown: vi.fn(async () => {}) as never,
         },
       );
       expect(written).toBeUndefined();
@@ -929,7 +930,12 @@ export default {
       expect(
         await recordMachineSignIn(
           { provider: customId, nodeId: "node-1", now: 1000, change: { kind: "turn-ok" } },
-          { read: () => store, update: update as never, markCooldown: vi.fn(async () => {}) as never },
+          {
+            read: () => store,
+            update: update as never,
+            markCooldown: vi.fn(async () => {}) as never,
+            clearCooldown: vi.fn(async () => {}) as never,
+          },
         ),
       ).toBeUndefined();
       expect(update).not.toHaveBeenCalled();

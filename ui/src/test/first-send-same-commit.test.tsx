@@ -101,7 +101,7 @@ const gateway = vi.hoisted(() => ({
   },
   on: () => () => {},
 }));
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway, useFeatures: () => null }));
 const settings = vi.hoisted(() => ({ ready: true, wait: null as Promise<boolean> | null }));
 vi.mock("@/contexts/ChatModelContext", async () =>
   (await import("@/test/helpers/chat-model-context")).chatModelContextMock({

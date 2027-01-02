@@ -8,7 +8,7 @@
  */
 
 import { withTimeout } from "../../infra/timeout.js";
-import { describeStrandFailure } from "../context-search-shared.js";
+import { describeStrandFailure, isSearchIndexerTimeoutError } from "../context-search-shared.js";
 import type { FanOutBucket, PlannedSource, SearchSource, SourceHit, SourceQuery, TimedOutSource } from "./types.js";
 
 export type SourceRun = {
@@ -20,7 +20,7 @@ export type SourceRun = {
   strandReturnedRows: Set<string>;
   /** Sources whose search failed or refused, once per angle, in fan-out order. */
   rejectedLabels: string[];
-  /** Sources that timed out or were shed for capacity without answering in any angle. */
+  /** Sources that timed out, were shed for capacity, or returned partial pass-1 hits. */
   timedOutSources: TimedOutSource[];
   /** First failure reason per source id for strands that never answered. */
   failedReasons: Map<string, string>;
@@ -42,14 +42,29 @@ export async function runPlannedSources(planned: readonly PlannedSource[], angle
   // Each angle keeps its own results, so both framings get a fair chance to
   // surface; the answers merge them afterwards.
   const buckets: FanOutBucket[] = angles.map(({ query, keywords }) => ({ query, keywords, results: [], errors: [] }));
-  const searches: Array<{ angle: number; source: SearchSource; promise: Promise<SourceHit[]> }> = [];
+  const searches: Array<{
+    angle: number;
+    source: SearchSource;
+    promise: Promise<SourceHit[]>;
+    isPartial: () => boolean;
+  }> = [];
   angles.forEach((angle, index) => {
     if (!angle.query && !angle.keywords) {
       return;
     }
     for (const { source, limit } of planned) {
       if (angleServes(source, angle)) {
-        searches.push({ angle: index, source, promise: source.search(angle, limit) });
+        let partial = false;
+        searches.push({
+          angle: index,
+          source,
+          isPartial: () => partial,
+          promise: source.search(angle, limit, {
+            markPartial: () => {
+              partial = true;
+            },
+          }),
+        });
       }
     }
   });
@@ -75,12 +90,26 @@ export async function runPlannedSources(planned: readonly PlannedSource[], angle
     backpressureSkips: 0,
   };
   const timedOutBySourceId = new Map<string, TimedOutSource>();
+  const recordStatus = (source: SearchSource, reason: TimedOutSource["reason"]) => {
+    const existing = timedOutBySourceId.get(source.ref);
+    if (!existing || (existing.reason === "partial" && reason !== "partial")) {
+      timedOutBySourceId.set(source.ref, {
+        sourceId: source.ref,
+        shownAs: source.shownAs ?? source.ref,
+        reason,
+        deadlineMs: source.deadlineMs,
+      });
+    }
+  };
   settled.forEach((outcome, index) => {
-    const { angle, source } = searches[index];
+    const { angle, source, isPartial } = searches[index];
     if (outcome.status === "fulfilled") {
       run.strandRan.add(source.ref);
       if (outcome.value.length > 0) {
         run.strandReturnedRows.add(source.ref);
+      }
+      if (isPartial()) {
+        recordStatus(source, "partial");
       }
       buckets[angle].results.push(...outcome.value.map((hit) => ({ ...hit, bucket: source.bucket })));
       return;
@@ -89,23 +118,9 @@ export async function runPlannedSources(planned: readonly PlannedSource[], angle
     const errorName = (outcome.reason as { name?: unknown } | null | undefined)?.name;
     if (errorName === "GateSkippedError") {
       run.backpressureSkips++;
-      if (!timedOutBySourceId.has(source.ref)) {
-        timedOutBySourceId.set(source.ref, {
-          sourceId: source.ref,
-          shownAs: source.shownAs ?? source.ref,
-          reason: "backpressure",
-          deadlineMs: source.deadlineMs,
-        });
-      }
-    } else if (errorName === "TimeoutError" || errorName === "GateTimeoutError") {
-      if (!timedOutBySourceId.has(source.ref)) {
-        timedOutBySourceId.set(source.ref, {
-          sourceId: source.ref,
-          shownAs: source.shownAs ?? source.ref,
-          reason: "timeout",
-          deadlineMs: source.deadlineMs,
-        });
-      }
+      recordStatus(source, "backpressure");
+    } else if (isSearchIndexerTimeoutError(outcome.reason)) {
+      recordStatus(source, "timeout");
     }
     const described = describeStrandFailure(source.shownAs ?? source.ref, outcome.reason, source.deadlineMs);
     if (!run.failedReasons.has(source.ref)) {
@@ -115,9 +130,9 @@ export async function runPlannedSources(planned: readonly PlannedSource[], angle
     buckets[angle].errors.push(described);
   });
   for (const [sourceId, entry] of timedOutBySourceId) {
-    if (!run.strandRan.has(sourceId)) {
-      run.timedOutSources.push(entry);
-    }
+    run.timedOutSources.push(
+      entry.reason !== "partial" && run.strandRan.has(sourceId) ? { ...entry, partialAngle: true } : entry,
+    );
   }
   return run;
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
-import type { WebSocket, WebSocketServer } from "ws";
+import { WebSocket, type WebSocketServer } from "ws";
 import { resolveCanvasHostUrl } from "../../infra/canvas-host-url.js";
 import { markDevicePairingDisconnected } from "../../infra/device-pairing.js";
 import { retirePlatformDeviceToken } from "../../infra/platform-device-binding.js";
@@ -242,6 +242,12 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       }
     };
 
+    // A client-initiated close transitions `socket.readyState` to `CLOSING` as soon
+    // as the server reads the WebSocket close frame, before TCP teardown fires the
+    // server socket's `close` event and sets `closed = true`.
+    const isSocketClosed = () =>
+      closed || socket.readyState === WebSocket.CLOSING || socket.readyState === WebSocket.CLOSED;
+
     socket.once("error", (err) => {
       logWsControl.warn(`error conn=${connId} remote=${remoteAddr ?? "?"}: ${formatError(err)}`);
       close();
@@ -401,13 +407,13 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       buildRequestContext,
       send,
       close,
-      isClosed: () => closed,
+      isClosed: isSocketClosed,
       hasLivePresenceKey: (key) => [...clients].some((other) => other.presenceKey === key),
       clearHandshakeTimer: () => clearTimeout(handshakeTimer),
       getClient: () => client,
       setClient: (next) => {
-        if (closed) {
-          return;
+        if (isSocketClosed() || client !== null) {
+          return false;
         }
         client = next;
         clients.add(next);
@@ -416,6 +422,7 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
           wsStats.client = truncateUtf16Safe(next.connect.client?.id ?? "unknown", 64);
           next.wsStats = wsStats;
         }
+        return true;
       },
       setHandshakeState: (next) => {
         handshakeState = next;

@@ -42,7 +42,14 @@ import { VaultStore } from "../vault/store.js";
 import type { VaultAuthorizationContext } from "../vault/types.js";
 import { saveUserPromptVaultCredential, userPromptVaultSourceId } from "../vault/user-prompt-vault.js";
 import { playerOneCatalogueSchema } from "./catalogue-schema.js";
-import { acceptUiResponseAtDoor, installUiCards, type UiCardsRuntime, uiCardsHandlers } from "./index.js";
+import { parseUiResponseMarkers } from "./compose.js";
+import {
+  acceptUiResponseAtDoor,
+  installUiCards,
+  recordInboxCardResponse,
+  type UiCardsRuntime,
+  uiCardsHandlers,
+} from "./index.js";
 import { recipeShowArgs } from "./recipes/recipes.test-helpers.js";
 import { chatRefusingSecrets } from "./secret-chats.js";
 import type { CardRecord } from "./types.js";
@@ -163,6 +170,7 @@ async function showStripeCard(
     agentId?: string;
     sessionKey?: string;
     secrets?: string[];
+    requiredSecrets?: string[];
     variant?: "shortText" | "longText";
   } = {},
 ) {
@@ -177,6 +185,7 @@ async function showStripeCard(
           default: true,
         });
   const secrets = options.secrets ?? ["stripe_key"]; // secret-scan-ok: field ids
+  const requiredSet = new Set(options.requiredSecrets ?? []);
   const uiShow = runtime.tools.uiShow({
     sessionKey: options.sessionKey ?? SESSION,
     agentId: options.agentId ?? "main",
@@ -188,6 +197,7 @@ async function showStripeCard(
       id: `secret-${index}`,
       component: "VaultField",
       label,
+      ...(requiredSet.has(id) ? { required: true } : {}),
       disablePasswordManager: true,
       ...(options.variant ? { variant: options.variant } : {}),
       ...(index === 0 && persist ? { persist: { ...persist, title: persist.title ?? label } } : {}),
@@ -917,5 +927,171 @@ describe("the door", () => {
     });
     expect(refused).toMatchObject({ ok: false, reason: "vault_capture", details: { vault: "ticket_invalid" } });
     expect(runtime.store.get(uiId)?.state).toBe("open");
+  });
+
+  it("refuses a submit without a required VaultField, discards partial staged secrets, and accepts once the required secret is provided", async () => {
+    const { uiId } = await showStripeCard({
+      secrets: ["stripe_key", "webhook_secret"],
+      requiredSecrets: ["webhook_secret"],
+    });
+
+    // Empty submit with no vault tickets at all does not count as an answer
+    const emptyRefused = await press(uiId, { "answers/account": "acct_1" });
+    expect(emptyRefused).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { uiId, path: "/values/__vault/webhook_secret" },
+    });
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+    expect(await storedStripeItem()).toBeUndefined();
+
+    // Staging only the optional secret and omitting the required secret is refused and discards staged material
+    const optionalGrant = await ticketFor(uiId, "stripe_key");
+    tickets.stage(optionalGrant.ticket, Buffer.from(SECRET), { persist: true });
+    const partialRefused = await press(uiId, {
+      "answers/account": "acct_1",
+      "__vault/stripe_key": optionalGrant.ticketId,
+    });
+    expect(partialRefused).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { uiId, path: "/values/__vault/webhook_secret" },
+    });
+    expect(JSON.stringify(partialRefused)).not.toContain(SECRET);
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+    expect(tickets.size.staged).toBe(0);
+    expect(await storedStripeItem()).toBeUndefined();
+
+    // Staging the required secret and submitting succeeds without exposing the secret value
+    const requiredGrant = await ticketFor(uiId, "webhook_secret");
+    tickets.stage(requiredGrant.ticket, Buffer.from(OTHER_SECRET), { persist: false });
+    const accepted = await press(uiId, {
+      "answers/account": "acct_1",
+      "__vault/webhook_secret": requiredGrant.ticketId,
+    });
+    expect(accepted.ok, JSON.stringify(accepted)).toBe(true);
+    if (accepted.ok) {
+      expect(accepted.message).not.toContain(OTHER_SECRET);
+      expect(accepted.message).toContain("__vault/webhook_secret");
+    }
+  });
+
+  it("never lets recordInboxCardResponse mark a FormFlow, VaultField, checklist, or optional-input card answered with empty values", async () => {
+    const { uiId } = await showStripeCard({ requiredSecrets: ["stripe_key"] });
+    expect(recordInboxCardResponse({ uiId, action: "submit", requestId: "op_test_secret_form" })).toBe(false);
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+
+    const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+
+    // Multi-select ChoiceCards + Button (checklist recipe shape) must not be marked answered with empty values
+    const checklist = JSON.parse(
+      (
+        await uiShow.execute("call-checklist", {
+          title: "Site move",
+          finalActions: ["submit"],
+          data: {
+            steps: [
+              { value: "1", title: "Read the old site" },
+              { value: "2", title: "Copy photos" },
+            ],
+            done: [],
+          },
+          components: [
+            { id: "root", component: "Column", children: ["steps", "submit"] },
+            {
+              id: "steps",
+              component: "ChoiceCards",
+              options: { path: "/steps" },
+              value: { path: "/done" },
+              variant: "multipleSelection",
+            },
+            { id: "submit", component: "Button", label: "Done", action: { event: { name: "submit" } } },
+          ],
+        })
+      ).content[0]?.text ?? "{}",
+    ) as { uiId: string };
+    expect(recordInboxCardResponse({ uiId: checklist.uiId, action: "submit", requestId: "op_test_checklist" })).toBe(
+      false,
+    );
+    expect(runtime.store.get(checklist.uiId)?.state).toBe("open");
+
+    // Optional TextField + Button (yes-or-no with editable preview) must not be marked answered with empty values
+    const optionalInput = JSON.parse(
+      (
+        await uiShow.execute("call-opt-input", {
+          title: "Send newsletter?",
+          finalActions: ["confirm", "cancel"],
+          data: { message: "Draft" },
+          components: [
+            { id: "root", component: "Column", children: ["msg", "actions"] },
+            { id: "msg", component: "TextField", label: "Preview", value: { path: "/message" } },
+            { id: "actions", component: "Row", children: ["cancel", "confirm"] },
+            { id: "cancel", component: "Button", label: "Not yet", action: { event: { name: "cancel" } } },
+            { id: "confirm", component: "Button", label: "Send", action: { event: { name: "confirm" } } },
+          ],
+        })
+      ).content[0]?.text ?? "{}",
+    ) as { uiId: string };
+    expect(
+      recordInboxCardResponse({ uiId: optionalInput.uiId, action: "confirm", requestId: "op_test_opt_input" }),
+    ).toBe(false);
+    expect(runtime.store.get(optionalInput.uiId)?.state).toBe("open");
+
+    // Plain button-only choice cards still transition cleanly through recordInboxCardResponse
+    const shown = JSON.parse(
+      (
+        await uiShow.execute("call-plain", {
+          title: "Approve deploy?",
+          finalActions: ["approve"],
+          components: [
+            { id: "root", component: "Column", children: ["ok"] },
+            { id: "ok", component: "Button", label: "Approve", action: { event: { name: "approve" } } },
+          ],
+        })
+      ).content[0]?.text ?? "{}",
+    ) as { uiId: string };
+    expect(recordInboxCardResponse({ uiId: shown.uiId, action: "approve", requestId: "op_test_plain_choice" })).toBe(
+      true,
+    );
+    expect(runtime.store.get(shown.uiId)?.state).toBe("answered");
+  });
+
+  it("shapes choice values to their seeded form when a FormFlow also promotes a vault field", async () => {
+    const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+    const shown = JSON.parse(
+      (
+        await uiShow.execute("call-choice-vault", {
+          title: "Deploy site",
+          finalActions: ["submit"],
+          data: { style: [] },
+          components: [
+            { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["style", "secret"] },
+            {
+              id: "style",
+              component: "ChoiceCards",
+              variant: "mutuallyExclusive",
+              value: { path: "/style" },
+              options: [
+                { value: "minimal", title: "Minimal" },
+                { value: "editorial", title: "Editorial" },
+              ],
+            },
+            { id: "secret", component: "VaultField", label: "Deploy token", value: { path: "/__vault/deploy_token" } },
+          ],
+        })
+      ).content[0]?.text ?? "{}",
+    ) as { uiId: string; error?: string };
+    expect(shown.error).toBeUndefined();
+    const grant = await ticketFor(shown.uiId, "deploy_token");
+    expect(tickets.stage(grant.ticket, Buffer.from(SECRET, "utf8"), { persist: false })).toMatchObject({ ok: true });
+    const result = await press(shown.uiId, { style: "editorial", "__vault/deploy_token": grant.ticketId });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    const marker = parseUiResponseMarkers(result.marker)[0]?.body;
+    expect(marker?.values.style).toEqual(["editorial"]);
+    expect(marker?.values["__vault/deploy_token"]).toMatchObject({ source: "vault", provider: "player-one" });
+    expect(result.message).not.toContain(SECRET);
   });
 });

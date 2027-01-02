@@ -11,7 +11,7 @@ import { recheckAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
 import { upsertAuthProfileWithLock } from "../auth-profiles/profiles.js";
 import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { type AccountPool, writeAccountPool, writeAgentPool } from "../routing/pools-store.js";
+import { type AccountPool, writeAccountPool } from "../routing/pools-store.js";
 import { flushRouterCaches } from "../routing/router.js";
 import { closeRoutingStore, setRoutingDbPathForTests, writeHarnessPoolValue } from "../routing/store.js";
 import {
@@ -217,7 +217,7 @@ describe("how a refusal names the model and picks the account it describes", () 
     ["anthropic:key", "anthropic/claude-opus-5-6", "Claude Opus 5.6"],
   ])("calls the model by its name for a person, and by its ref for an agent (%s)", (account, entry, name) => {
     writeTeam([account]);
-    const store = storeWith({ operatorDisabled: { [PLAN]: { setAt: 1 } } });
+    const store = storeWith({ operatorDisabled: { [account]: { setAt: 1 } } });
     const start = (model: string) => `No usable account in account pool "Team" can serve ${model} on Claude Code. `;
     const named = claudeRow(entry, store, { nameModels: true })?.reason;
     const plain = claudeRow(entry, store)?.reason;
@@ -256,17 +256,12 @@ describe("a pool that has to change", () => {
     expect(claudeRow(GPT, storeWith())?.eligible).toBe(true);
   });
 
-  it("holds only a key that bills for the harness's own models, and is not told to switch Chat on", () => {
+  it("holds only a key that bills for the harness's own models: it starts on it, or is told to switch Chat on", () => {
     writeTeam(["anthropic:key"]);
-    const place = { ...ALL_ON, "anthropic:key": "not_routable" as const };
-    for (const accountPlace of [ALL_ON, place]) {
-      const reason = claudeRow("anthropic/claude-opus-5-6", storeWith({ accountPlace }))?.reason;
-      expect(reason).toContain(
-        "Claude Code runs Claude models only on a sign-in or a plan, never on a key that bills.",
-      );
-      expect(reason).toContain("Add a sign-in to the pool");
-      expect(reason).not.toContain("Chat on");
-    }
+    const model = "anthropic/claude-opus-5-6";
+    expect(claudeRow(model, storeWith())?.eligible).toBe(true);
+    const off = storeWith({ accountPlace: { ...ALL_ON, "anthropic:key": "not_routable" } });
+    expect(claudeRow(model, off)?.reason).toContain("can bill and is not on for chat. To use it, switch Chat on");
   });
 
   it("does not hold the account named with the model, whose id is left out", () => {
@@ -294,23 +289,22 @@ describe("no account pool set", () => {
   });
 
   it.each([
-    ["its agent's own list, with Chat on", "claude", "routable"],
-    ["its agent's own list, with Chat off", "claude", "not_routable"],
-    ["OpenCode's own list", "opencode", "not_routable"],
-  ] as const)("asks for a pool, not for Chat, when a key has no yes in %s", async (_where, own, place) => {
-    const model = "anthropic/claude-opus-5-6";
-    await setAgentHarness({ ...defaultAgentHarnessRow("own-list", own), reach: "computer" });
-    writeHarnessPoolValue(own, { accounts: [{ profileId: "anthropic:key" }] });
-    const asked = { agentId: "own-list", poolId: undefined };
-    const store = storeWith({ accountPlace: { ...ALL_ON, "anthropic:key": place } });
-    const row = rowOf("opencode", model, store, asked);
-    expect(row).toMatchObject({ eligible: false, code: "pool_no_usable_account" });
-    expect(row?.reason).toContain("choose one that has such an account in the agent's settings (Account pool).");
-    expect(row?.reason).not.toMatch(/Chat on|on for chat/u);
-    writeTeam(["anthropic:key"]);
-    writeAgentPool("own-list", "team");
-    expect(rowOf("opencode", model, storeWith(), asked)?.eligible).toBe(true);
-  });
+    ["its agent's own list", "claude"],
+    ["OpenCode's own list", "opencode"],
+  ] as const)(
+    "starts on a key of %s while Chat is on for it, and asks for Chat while it is off",
+    async (_where, own) => {
+      const model = "anthropic/claude-opus-5-6";
+      await setAgentHarness({ ...defaultAgentHarnessRow("own-list", own), reach: "computer" });
+      writeHarnessPoolValue(own, { accounts: [{ profileId: "anthropic:key" }] });
+      const asked = { agentId: "own-list", poolId: undefined };
+      const off = storeWith({ accountPlace: { ...ALL_ON, "anthropic:key": "not_routable" } });
+      const row = rowOf("opencode", model, off, asked);
+      expect(row).toMatchObject({ eligible: false, code: "pool_no_usable_account" });
+      expect(row?.reason).toContain("switch Chat on for it in its Used for panel");
+      expect(rowOf("opencode", model, storeWith(), asked)?.eligible).toBe(true);
+    },
+  );
 });
 
 describe("a key whose last step of adding is open", () => {

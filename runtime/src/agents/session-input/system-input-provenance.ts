@@ -10,7 +10,7 @@ import type { SessionInput } from "./types.js";
  * Nothing for any other input: a system entry with no stamp continues its session's last turn.
  */
 export function systemInputProvenance(input: SessionInput): { inputProvenance?: InputProvenance } {
-  if (input.kind !== "system" || (!input.origin && !input.scheduledJobs?.length)) {
+  if (input.kind !== "system" || (!input.origin && !input.scheduledJobs?.length && !input.ownerAuthorityWithheld)) {
     return {};
   }
   return {
@@ -22,6 +22,7 @@ export function systemInputProvenance(input: SessionInput): { inputProvenance?: 
         passedOn: true,
         scheduledJobs: input.scheduledJobs,
         scheduledJobMakers: input.scheduledJobMakers,
+        ...(input.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
       }),
     },
   };

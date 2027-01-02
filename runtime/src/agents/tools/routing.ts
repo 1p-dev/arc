@@ -1050,7 +1050,7 @@ export function createRoutingTool(registrationCtx?: {
         placement: {
           type: ["string", "null"],
           description:
-            "create_pool / update_pool / set_pool_placement: per-pool account placement strategy ('spread', 'fill', or 'reserve'), or 'inherit'/null to follow the install-wide setting.",
+            "create_pool / update_pool / set_pool_placement: per-pool account placement strategy ('spread', 'fill', 'reserve', or 'soonest-refill' — Soonest refill first, set per pool: new work goes to the account whose weekly or monthly window refills soonest, skipping accounts at or near their 5-hour limit.), or 'inherit'/null to follow the install-wide setting.",
         },
         harnessSignInRefs: {
           type: ["array", "null"],

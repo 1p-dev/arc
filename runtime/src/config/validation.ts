@@ -169,6 +169,16 @@ function validateGatewayTailscaleBind(config: PlayerOneConfig): ConfigValidation
   ];
 }
 
+const SOONEST_REFILL_INSTALL_REFUSAL = "Soonest refill first is set on a pool.";
+
+function isSoonestRefillInstallStrategy(raw: unknown): boolean {
+  if (!isRecord(raw) || !isRecord(raw.auth) || !isRecord(raw.auth.placement)) {
+    return false;
+  }
+  const strategy = raw.auth.placement.strategy;
+  return typeof strategy === "string" && strategy.trim().toLowerCase() === "soonest-refill";
+}
+
 /**
  * Validates config without applying runtime defaults.
  * Use this when you need the raw validated config (e.g., for writing back to file).
@@ -195,9 +205,15 @@ export function validateConfigObjectRaw(
   }
   const validated = PlayerOneSchema.safeParse(checked);
   if (!validated.success) {
+    const soonestRefillOnInstall = isSoonestRefillInstallStrategy(checked);
     return {
       ok: false,
-      issues: validated.error.issues.map((issue) => mapZodIssueToConfigIssue(issue)),
+      issues: validated.error.issues.map((issue) => {
+        const mapped = mapZodIssueToConfigIssue(issue);
+        return soonestRefillOnInstall && mapped.path === "auth.placement.strategy"
+          ? { path: mapped.path, message: SOONEST_REFILL_INSTALL_REFUSAL }
+          : mapped;
+      }),
     };
   }
   const duplicates = findDuplicateAgentDirs(validated.data as PlayerOneConfig);

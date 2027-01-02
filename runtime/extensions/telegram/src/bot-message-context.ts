@@ -199,6 +199,12 @@ export const buildTelegramMessageContext = async ({
     const ensured = await ensureConfiguredBindingRouteReady({
       cfg: freshCfg,
       bindingResolution: configuredBinding,
+      inboundSender: {
+        channel: "telegram",
+        accountId: account.accountId,
+        senderId,
+        isGroup,
+      },
     });
     if (ensured.ok) {
       logVerbose(

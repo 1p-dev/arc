@@ -9,6 +9,14 @@ import {
 } from "../../chat-catalog/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { POST_RESTART_RUNNING_GRACE_MS } from "../../sessions/session-subtree.js";
+import {
+  __testing as cliRunsTesting,
+  markCliRunStarted,
+  registerPendingCliRun,
+  unregisterCliRun,
+} from "../cli-active-runs.js";
+import { __testing as runsTesting, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import { createSessionsListTool } from "./sessions-list-tool.js";
 import { __testing as resolutionTesting } from "./sessions-resolution.js";
 
@@ -45,6 +53,11 @@ vi.mock("../../sessions/session-lineage-stamp.js", async (importOriginal) => ({
       ? { reportsTo: entry.reportsTo, spawnedBy: entry.spawnedBy, parentSessionKey: entry.parentSessionKey }
       : undefined;
   },
+}));
+
+vi.mock("../../gateway/session-utils.lookup.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../gateway/session-utils.lookup.js")>()),
+  loadSessionEntry: (key: string) => ({ entry: entries.get(key) }),
 }));
 
 // Test 2's shape: a management chat with two divisions, each with workers,
@@ -91,12 +104,25 @@ function seedSession(key: string, lead: string | null, extra: Partial<SessionEnt
   } as SessionEntry);
 }
 
+function activeHandle() {
+  return {
+    queueMessage: async () => {},
+    steerCustom: (message: unknown) => message as object,
+    steerMessage: (message: unknown) => message as object,
+    isStreaming: () => true,
+    isCompacting: () => false,
+    abort: () => {},
+  };
+}
+
 function seedInstance(): void {
   const manager = (arcTeam: string, status: SessionEntry["status"]) => ({ role: "manager", arcTeam, status });
   const worker = (arcTeam: string, status: SessionEntry["status"]) => ({ role: "worker", arcTeam, status });
   seedSession(MGMT, null, { label: "mgmt", role: "manager", arcTeamsLed: ["div-example"] });
   seedSession(DIV_A, MGMT, { label: "div-a", ...manager("div-a", "running") });
   seedSession(A_W1, DIV_A, { label: "a-w1", ...worker("div-a", "running") });
+  setActiveEmbeddedRun(`sid-${DIV_A}`, activeHandle(), DIV_A, "main");
+  setActiveEmbeddedRun(`sid-${A_W1}`, activeHandle(), A_W1, "main");
   seedSession(A_W2, DIV_A, { label: "a-w2", ...worker("div-a", "done") });
   seedSession(A_W1_HELPER, A_W1, { label: "a-w1-helper", status: "done" });
   seedSession(DIV_B, MGMT, { label: "div-b", ...manager("div-b", "done") });
@@ -198,12 +224,17 @@ function listRequest(gateway: ReturnType<typeof fakeGateway>): ListParams | unde
 
 beforeEach(() => {
   entries.clear();
+  runsTesting.resetActiveEmbeddedRuns();
+  cliRunsTesting.reset();
   directory = mkdtempSync(join(tmpdir(), "player-one-sessions-list-scope-"));
   setChatCatalogDbPathForTests(join(directory, "1p.db"));
   seedInstance();
 });
 
 afterEach(() => {
+  vi.useRealTimers();
+  runsTesting.resetActiveEmbeddedRuns();
+  cliRunsTesting.reset();
   closeChatCatalogDbForTests();
   setChatCatalogDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
@@ -254,6 +285,18 @@ describe("sessions_list lists the caller's own tree by default", () => {
     expect(tree.length * 10).toBeLessThan(instance.length);
   });
 
+  it("says the running count covers only what one read reached when the tree is larger", async () => {
+    for (let index = 0; index < 500; index += 1) {
+      const key = `agent:main:subagent:more-${String(index).padStart(3, "0")}`;
+      seedSession(key, DIV_B, { status: "done" });
+      seedCatalogue(key, DIV_B, MGMT, 2);
+    }
+    const out = text(await listFor(MGMT).tool.execute("big", {}));
+    expect(out).toMatch(/^Your tree is larger than one read\. Of its nearest 500 sessions, \d+ running; /);
+    expect(out).toContain("sessions further down are not counted, and some may be running.");
+    expect(out).not.toContain("sessions below you,");
+  });
+
   it("a session the catalogue files below the caller but the stored links place elsewhere is not listed", async () => {
     // A stale catalogue row: it says B_W1 hangs under DIV_A, its own row says DIV_B.
     getChatCatalogDb().prepare(`UPDATE session_index SET leadKey = ? WHERE sessionKey = ?`).run(DIV_A, B_W1);
@@ -284,6 +327,122 @@ describe("sessions_list lists the caller's own tree by default", () => {
     expect(details.scope).toBe("tree");
     expect(details.sessions.map((row) => row.key)).toEqual([B_W1]);
     expect(details.sessions[0]?.totalTokens).toBe(48_211);
+  });
+
+  it("believes stored running right after start in all three views, then drops it after ten minutes", async () => {
+    runsTesting.resetActiveEmbeddedRuns();
+
+    // Immediately after process start (within the 10-minute post-restart grace window):
+    const graceTree = await listFor(MGMT).tool.execute("grace-tree", {});
+    expect((graceTree.details as CompactDetails).tree).toEqual({ sessions: 6, running: 2, truncated: false });
+    expect((graceTree.details as CompactDetails).sessions.find((row) => row.key === A_W1)?.state).toBe("running");
+    const graceInstance = await listFor(MGMT).tool.execute("grace-instance", { scope: "instance" });
+    expect((graceInstance.details as CompactDetails).sessions.find((row) => row.key === A_W1)?.state).toBe("running");
+    const graceFull = await listFor(MGMT).tool.execute("grace-full", { scope: "instance", full: true });
+    expect(
+      (graceFull.details as { sessions: Array<{ key: string; status?: string }> }).sessions.find(
+        (row) => row.key === A_W1,
+      )?.status,
+    ).toBe("running");
+
+    // After the 10-minute grace window expires:
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + POST_RESTART_RUNNING_GRACE_MS);
+    const afterTree = await listFor(MGMT).tool.execute("after-tree", {});
+    expect((afterTree.details as CompactDetails).tree).toEqual({ sessions: 6, running: 0, truncated: false });
+    expect((afterTree.details as CompactDetails).sessions.find((row) => row.key === A_W1)?.state).toBe("idle");
+    const afterInstance = await listFor(MGMT).tool.execute("after-instance", { scope: "instance" });
+    expect((afterInstance.details as CompactDetails).sessions.find((row) => row.key === A_W1)?.state).toBe("idle");
+    const afterFull = await listFor(MGMT).tool.execute("after-full", { scope: "instance", full: true });
+    expect(
+      (afterFull.details as { sessions: Array<{ key: string; status?: string }> }).sessions.find(
+        (row) => row.key === A_W1,
+      )?.status,
+    ).toBe("idle");
+  });
+
+  it("does not list a session with stale persisted running status as running after turn end or restart", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + POST_RESTART_RUNNING_GRACE_MS);
+    // Simulate a gateway restart clearing all live embedded runs while rows still hold status: "running".
+    runsTesting.resetActiveEmbeddedRuns();
+    const treeResult = await listFor(MGMT).tool.execute("stale-tree", {});
+    expect((treeResult.details as CompactDetails).tree).toEqual({ sessions: 6, running: 0, truncated: false });
+    expect((treeResult.details as CompactDetails).sessions.find((row) => row.key === DIV_A)?.state).toBe("idle");
+    expect((treeResult.details as CompactDetails).sessions.find((row) => row.key === A_W1)?.state).toBe("idle");
+
+    const instanceResult = await listFor(MGMT).tool.execute("stale-instance", { scope: "instance" });
+    expect((instanceResult.details as CompactDetails).sessions.find((row) => row.key === A_W1)?.state).toBe("idle");
+
+    const fullResult = await listFor(MGMT).tool.execute("stale-full", { scope: "instance", full: true });
+    const fullSessions = (fullResult.details as { sessions: Array<{ key: string; status?: string }> }).sessions;
+    expect(fullSessions.find((row) => row.key === A_W1)?.status).toBe("idle");
+
+    // Coding-harness rows keep their stored running status unchanged in both compact and full listings.
+    const acpKey = "agent:coder:acp:4b0e5f";
+    const acpDashboardKey = "agent:main:dashboard:groceries";
+    entries.set(acpKey, {
+      ...entries.get(acpKey)!,
+      status: "running",
+      acp: { agent: "codex", mode: "persistent", state: "running" },
+    } as unknown as SessionEntry);
+    entries.set(acpDashboardKey, {
+      ...entries.get(acpDashboardKey)!,
+      status: "running",
+      acp: { agent: "codex", mode: "persistent", state: "running" },
+    } as unknown as SessionEntry);
+    const acpCompact = await listFor(MGMT).tool.execute("acp-compact", { scope: "instance" });
+    expect((acpCompact.details as CompactDetails).sessions.find((row) => row.key === acpKey)?.state).toBe("running");
+    expect((acpCompact.details as CompactDetails).sessions.find((row) => row.key === acpDashboardKey)?.state).toBe(
+      "running",
+    );
+    const acpFull = await listFor(MGMT).tool.execute("acp-full", { scope: "instance", full: true });
+    const acpFullSessions = (acpFull.details as { sessions: Array<{ key: string; status?: string }> }).sessions;
+    expect(acpFullSessions.find((row) => row.key === acpKey)?.status).toBe("running");
+    expect(acpFullSessions.find((row) => row.key === acpDashboardKey)?.status).toBe("running");
+  });
+
+  it("lists an ordinary session with a registered command-line run as running until unregistered", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + POST_RESTART_RUNNING_GRACE_MS);
+    runsTesting.resetActiveEmbeddedRuns();
+    registerPendingCliRun({
+      runId: "cli-run-1",
+      sessionKey: A_W1,
+      provider: "claude-cli",
+      backendId: "claude-cli",
+      queueKey: "claude-cli:default",
+      started: false,
+      supportsResume: true,
+      stopForOperator: () => true,
+    });
+    markCliRunStarted("cli-run-1");
+
+    const treeRunning = await listFor(MGMT).tool.execute("cli-tree-on", {});
+    expect((treeRunning.details as CompactDetails).tree).toEqual({ sessions: 6, running: 1, truncated: false });
+    expect((treeRunning.details as CompactDetails).sessions.find((row) => row.key === A_W1)?.state).toBe("running");
+    const compactRunning = await listFor(MGMT).tool.execute("cli-compact-on", { scope: "instance" });
+    expect((compactRunning.details as CompactDetails).sessions.find((row) => row.key === A_W1)?.state).toBe("running");
+    const fullRunning = await listFor(MGMT).tool.execute("cli-full-on", { scope: "instance", full: true });
+    expect(
+      (fullRunning.details as { sessions: Array<{ key: string; status?: string }> }).sessions.find(
+        (row) => row.key === A_W1,
+      )?.status,
+    ).toBe("running");
+
+    unregisterCliRun("cli-run-1");
+
+    const treeIdle = await listFor(MGMT).tool.execute("cli-tree-off", {});
+    expect((treeIdle.details as CompactDetails).tree).toEqual({ sessions: 6, running: 0, truncated: false });
+    expect((treeIdle.details as CompactDetails).sessions.find((row) => row.key === A_W1)?.state).toBe("idle");
+    const compactIdle = await listFor(MGMT).tool.execute("cli-compact-off", { scope: "instance" });
+    expect((compactIdle.details as CompactDetails).sessions.find((row) => row.key === A_W1)?.state).toBe("idle");
+    const fullIdle = await listFor(MGMT).tool.execute("cli-full-off", { scope: "instance", full: true });
+    expect(
+      (fullIdle.details as { sessions: Array<{ key: string; status?: string }> }).sessions.find(
+        (row) => row.key === A_W1,
+      )?.status,
+    ).toBe("idle");
   });
 });
 

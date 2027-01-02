@@ -210,6 +210,20 @@ describe("after_tool_call: the per-session failure ledger", () => {
     expect(getRecentFailures(SESSION)).toEqual([]);
   });
 
+  it("does NOT record a completed exit-0 exec whose output contains shell error words", async () => {
+    const { afterToolCall } = install();
+    await afterToolCall(
+      {
+        toolName: "exec",
+        isError: false,
+        result: [{ type: "text", text: "log line: permission denied" }],
+        details: { status: "completed", exitCode: 0 },
+      },
+      { sessionKey: SESSION },
+    );
+    expect(getRecentFailures(SESSION)).toEqual([]);
+  });
+
   it("clears the ledger on a direct skill save", async () => {
     const { afterToolCall } = install();
     await afterToolCall(

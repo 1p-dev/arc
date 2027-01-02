@@ -11,12 +11,21 @@ const memory = vi.hoisted(() => ({ files: undefined as unknown as MemoryFiles })
 vi.mock("../../../infra/json-files.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../infra/json-files.js")>();
   const helpers = await import("./platform-sign-in-writes.test-helpers.js");
-  memory.files = helpers.createMemoryFiles();
+  memory.files ??= helpers.createMemoryFiles();
   return {
     ...actual,
     readJsonFile: async (filePath: string) => await helpers.readMemoryJson(memory.files, filePath),
     writeJsonAtomic: async (filePath: string, value: unknown) =>
       await helpers.writeMemoryJson(memory.files, filePath, value),
+  };
+});
+vi.mock("../../../infra/pairing-files.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../infra/pairing-files.js")>();
+  const helpers = await import("./platform-sign-in-writes.test-helpers.js");
+  memory.files ??= helpers.createMemoryFiles();
+  return {
+    ...actual,
+    readJsonFileStrict: async (filePath: string) => await helpers.readMemoryJson(memory.files, filePath),
   };
 });
 

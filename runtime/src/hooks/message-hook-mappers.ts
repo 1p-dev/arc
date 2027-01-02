@@ -202,6 +202,9 @@ function deriveConversationId(canonical: CanonicalInboundMessageHookContext): st
   if (canonical.channelId === "email") {
     return stripChannelPrefix(canonical.conversationId ?? canonical.from, "email");
   }
+  if (canonical.channelId === "whatsapp" || canonical.channelId === "tlon" || canonical.channelId === "nostr") {
+    return stripChannelPrefix(canonical.conversationId ?? canonical.originatingTo ?? canonical.to, canonical.channelId);
+  }
   if (canonical.channelId === "discord") {
     const rawTarget = canonical.to ?? canonical.originatingTo ?? canonical.conversationId;
     const rawSender = canonical.from;

@@ -10,7 +10,7 @@ import { chatPreviewText } from "@/lib/chat-preview-text";
 import { describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
 import { formatInboxHeldPreview } from "@/lib/queue-delivery-issue";
-import type { HistoryRow, WaitingRow } from "@/lib/inbox/inbox-model";
+import { waitingDeadlineMs, type HistoryRow, type WaitingRow } from "@/lib/inbox/inbox-model";
 import { vaultRequestIdOf, vaultRowTitle, type VaultRequestKind, type VaultRequestRef } from "@/lib/inbox/vault-request";
 import type { InboxAvatar, InboxItem, InboxStateMark } from "./InboxParts";
 
@@ -106,6 +106,7 @@ export function entryNeedsYou(row: WaitingRow, vaultState?: VaultEntryState): bo
   if (row.state === "not_delivered") return true;
   const status = row.raw && typeof row.raw.status === "string" ? row.raw.status : "pending";
   if (status !== "pending") return false;
+  if (row.state === "refused") return true;
   if (vaultRequestIdOf(row.raw) !== null) return vaultState !== "expired" && vaultState !== "settled";
   return !row.isInfo;
 }
@@ -139,6 +140,7 @@ export const ASK_STATE: Readonly<Record<Exclude<WaitingRow["state"], "info">, { 
   answering: { word: "You replied · working", mark: "working" },
   no_reply: { word: "You replied · no reply yet" },
   not_delivered: { word: "Reply not sent", mark: "held" },
+  refused: { word: "Couldn't answer", mark: "held" },
   replied: { word: "New reply", mark: "new" },
   updated: { word: "Updated", mark: "updated" },
 });
@@ -198,6 +200,7 @@ export function itemFromEntry(
       ? { word: "Expired" }
       : { word: updateWord(row.raw) };
   const avatar = avatarOf?.(row.agent.agentId);
+  const deadlineMs = waitingDeadlineMs(row, now);
   return {
     id: `entry:${row.id}`,
     kind: vault ? "vault" : "question",
@@ -207,7 +210,9 @@ export function itemFromEntry(
     ...(avatar ? { avatar } : {}),
     project: row.project,
     ...(row.tag ? { tag: row.tag } : {}),
-    ...(row.deadlineMs !== null ? { due: `Due ${whenLabel(row.deadlineMs, now)}` } : {}),
+    ...(deadlineMs !== null
+      ? { due: `${deadlineMs <= now ? "Was due" : "Due"} ${whenLabel(deadlineMs, now)}` }
+      : {}),
     title: vault ? vaultRowTitle(row.subject) : row.subject,
     preview: vault
       ? needs
@@ -218,6 +223,7 @@ export function itemFromEntry(
       : row.tagline,
     ago: minutesAgo(atMs, now),
     unread,
+    dismissible: !needs && !vault && entryAction(row.raw)?.kind !== "restore_settings",
     source: { type: "entry", row, ...(vaultState ? { vaultState } : {}) },
     atMs,
   };

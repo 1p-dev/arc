@@ -121,7 +121,7 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   harness_agent_update:
     "Changes a harness agent's settings: account, what it may change (nothing, its folder, anything), models and MCP servers. Anything on a paired computer waits for the operator's card; ending read-only and a server with a secret are the operator's.",
   chat_picture:
-    "Sets the picture a chat wears in the operator's chat list, the current chat or another you can see: an icon, an image from a workspace file, or the letters of its title.",
+    "Sets the picture a chat wears in the operator's chat list, the current chat or another you can see: an icon, an image from a workspace file, or letters and colors.",
   harness_computer_consent:
     "Owner only: lists or withdraws an ordinary agent's unsandboxed paired-computer harness consent (by agent, paired computer, or both) and closes any running unsandboxed sessions there. Never grants access.",
   avatar_browse:

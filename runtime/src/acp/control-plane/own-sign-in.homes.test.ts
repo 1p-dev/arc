@@ -24,15 +24,16 @@ import {
   resetMachineQuotaCacheForTests,
   setCachedMachineQuotaEntry,
 } from "../../gateway/harness-pool/machine-quota-store.js";
+import { bindSignInIdentityRecheck } from "../../gateway/harness-pool/sign-in-identity-recheck.js";
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import type { AcpRuntime } from "../runtime/types.js";
-import { type HarnessEndpointDeps, routeHarnessSession } from "./harness-endpoint.js";
+import { checkOwnSignInAccount, type HarnessEndpointDeps, routeHarnessSession } from "./harness-endpoint.js";
 import { readOwnSignInAccountFacts } from "./harness-endpoint.runtime.js";
 import { holdHarnessTurnOrigin, resetHarnessTurnOriginsForTests } from "./harness-turn-origin.js";
-import { IDENTITY_CHANGED_FOR_OTHERS, ownSignInAccountRefusal } from "./own-sign-in-account.js";
+import { IDENTITY_CHANGED_FOR_OTHERS, type OwnSignInChat, ownSignInAccountRefusal } from "./own-sign-in-account.js";
 import { checkOwnSignInRestart } from "./own-sign-in-restart.js";
 
 vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
@@ -582,6 +583,158 @@ describe("the sign-in's identity at a start and a resume", () => {
     );
     clearRuntimeAuthProfileStoreSnapshots();
     await expect(resume({ startedAs: EXPECTED })).rejects.toThrow(/turned off on Accounts & Pools/u);
+  });
+});
+
+describe("a chat under way whose sign-in was made again on the computer", () => {
+  const OLD = "one@example.test"; // pii-ok
+  const NEW = "two@example.test"; // pii-ok
+  const BEFORE = { startedAt: NOW - 60_000 };
+  const NO_ANSWER = /couldn't check which account is signed in there now/u;
+  const NO_RECORD = /the chat has no record of the one it ran on/u;
+  const seen = (email: string) => ({ ...signedIn(), email, metadata: { identityAnchored: "1", seenEmail: email } });
+  let onComputer: string | undefined;
+  let unbind = () => {};
+  /** The status read on the computer, recording what it saw through the real writer. */
+  const read = vi.fn(async () => {
+    if (!onComputer) {
+      return "unreachable" as const;
+    }
+    await record({ kind: "probed", email: onComputer }, NOW + 1);
+    return "checked" as const;
+  });
+  async function record(change: Parameters<typeof recordMachineSignIn>[0]["change"], now = NOW) {
+    await recordMachineSignIn({ provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, now, change });
+    clearRuntimeAuthProfileStoreSnapshots();
+  }
+  /** The check before its process starts again, with the real facts and the real refusal. */
+  const goOn = (chat: OwnSignInChat, more: { startedAs?: string; signInChanged?: true } = {}) =>
+    checkOwnSignInAccount({
+      cfg: {} as PlayerOneConfig,
+      sessionKey: SESSION,
+      agent: "antigravity",
+      machine: MACHINE,
+      nodeId: NODE,
+      chat,
+      ...more,
+      deps: { ownSignInAccount: readOwnSignInAccountFacts, turnIsOperator: () => true, now: () => NOW },
+    });
+
+  beforeEach(() => {
+    read.mockClear();
+    onComputer = undefined;
+    unbind = bindSignInIdentityRecheck(read);
+  });
+  afterEach(() => unbind());
+
+  describe.each([
+    ["from Arc", { kind: "signed-in-again" }],
+    ["as setup was told", { kind: "told", status: "signed-in" }],
+  ] as const)("%s", (_how, change) => {
+    it("goes on when the computer shows the same account, read once", async () => {
+      writeStore({ profiles: { [DEFAULT_ID]: seen(OLD) } });
+      await record(change);
+      onComputer = OLD;
+      await expect(goOn(BEFORE, { startedAs: OLD })).resolves.toBeUndefined();
+      await expect(goOn(BEFORE)).resolves.toBeUndefined();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it("is refused when the computer shows another account", async () => {
+      writeStore({ profiles: { [DEFAULT_ID]: seen(OLD) } });
+      await record(change);
+      onComputer = NEW;
+      await expect(goOn(BEFORE, { startedAs: OLD })).rejects.toThrow(
+        new RegExp(`expected to be ${OLD}, but ${NEW} is signed in there now`, "u"),
+      );
+    });
+
+    it("is refused, to be tried again, while the computer gives no answer", async () => {
+      writeStore({ profiles: { [DEFAULT_ID]: seen(OLD) } });
+      await record(change);
+      await expect(goOn(BEFORE, { startedAs: OLD })).rejects.toThrow(NO_ANSWER);
+      onComputer = OLD;
+      await expect(goOn(BEFORE, { startedAs: OLD })).resolves.toBeUndefined();
+    });
+
+    it("is refused with no record of its account when none had been seen there, and a later chat is not", async () => {
+      writeStore({ profiles: { [DEFAULT_ID]: signedIn() } });
+      await record(change);
+      onComputer = NEW;
+      await expect(goOn(BEFORE)).rejects.toThrow(NO_RECORD);
+      await expect(goOn({})).rejects.toThrow(NO_RECORD);
+      await expect(goOn({ startedAt: NOW + 5 })).resolves.toBeUndefined();
+    });
+  });
+
+  describe("a new chat after that", () => {
+    it("reads who it is first: it starts on the same account, and not on another or with no answer", async () => {
+      writeStore({ profiles: { [DEFAULT_ID]: seen(OLD) } });
+      await record({ kind: "signed-in-again" });
+      await expect(start()).rejects.toThrow(/couldn't check this account's sign-in.*Try again/u);
+      onComputer = NEW;
+      await expect(start()).rejects.toThrow(new RegExp(`expected to be ${OLD}, but ${NEW} is signed in there`, "u"));
+
+      writeStore({ profiles: { [DEFAULT_ID]: seen(OLD) } });
+      await record({ kind: "signed-in-again" });
+      onComputer = OLD;
+      read.mockClear();
+      expect(await start()).toBe(false);
+      expect(await start()).toBe(false);
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it("starts unread where no status read has seen an account before", async () => {
+      writeStore({ profiles: { [DEFAULT_ID]: signedIn() } });
+      await record({ kind: "signed-in-again" });
+      expect(await start()).toBe(false);
+      expect(read).not.toHaveBeenCalled();
+    });
+  });
+
+  it("is refused with no record of its account once the operator confirmed another one", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: seen(OLD) } });
+    await record({ kind: "probed", email: NEW });
+    await record({ kind: "confirmed" });
+    await expect(goOn(BEFORE)).rejects.toThrow(NO_RECORD);
+    await expect(goOn(BEFORE, { startedAs: OLD })).rejects.toThrow(/start a new session/u);
+    await expect(goOn({ startedAt: NOW + 5 }, { startedAs: NEW })).resolves.toBeUndefined();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("reads who is signed in whatever is stored when the change came while its process ran", async () => {
+    writeStore({ profiles: { [DEFAULT_ID]: seen(OLD) } });
+    await expect(goOn(BEFORE, { startedAs: OLD, signInChanged: true })).rejects.toThrow(NO_ANSWER);
+    onComputer = NEW;
+    // The check the runtime itself makes before it starts a process: no operator's turn, so no address is named.
+    await expect(
+      checkOwnSignInRestart({
+        sessionKey: SESSION,
+        harness: "antigravity",
+        computer: { name: MACHINE, nodeId: NODE, reach: "computer" },
+        prompted: false,
+        signInChanged: true,
+      }),
+    ).rejects.toThrow(IDENTITY_CHANGED_FOR_OTHERS);
+  });
+
+  it("marks the refusal as known when the sign-in changed and its account facts can't be read", async () => {
+    await expect(
+      checkOwnSignInAccount({
+        cfg: {} as PlayerOneConfig,
+        sessionKey: SESSION,
+        agent: "antigravity",
+        machine: MACHINE,
+        nodeId: NODE,
+        chat: BEFORE,
+        signInChanged: true,
+        deps: { ownSignInAccount: async () => undefined, turnIsOperator: () => true, now: () => NOW },
+      }),
+    ).rejects.toMatchObject({
+      code: "ACP_SESSION_INIT_FAILED",
+      knownRefusal: true,
+      message: expect.stringMatching(/its sign-in changed there, and Arc couldn't read the account/u),
+    });
   });
 });
 

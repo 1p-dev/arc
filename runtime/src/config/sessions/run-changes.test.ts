@@ -39,6 +39,20 @@ describe("applyRunChanges", () => {
     expect(next).not.toHaveProperty("contextTokens");
   });
 
+  it("doesn't tell of a move the run made when somebody picked a model meanwhile", () => {
+    const base = row({ providerOverride: "openai", modelOverride: "first", modelInitiatedBy: "auto" });
+    const repinNotice = { oldModel: "openai/first", newModel: "openai/second", reason: "off", at: 5 };
+    const run = { ...base, modelOverride: "second@openai:a", modelAccountByArc: true as const, repinNotice };
+    const live = row({ providerOverride: "anthropic", modelOverride: "picked" });
+    const next = applyRunChanges({ base, run, live });
+    expect(next).toMatchObject({ providerOverride: "anthropic", modelOverride: "picked" });
+    expect(next).not.toHaveProperty("repinNotice");
+    expect(next).not.toHaveProperty("modelAccountByArc");
+    const { modelOverride, modelAccountByArc } = run;
+    const moved = { modelOverride, modelAccountByArc, repinNotice };
+    expect(applyRunChanges({ base, run, live: { ...base } })).toMatchObject(moved);
+  });
+
   it("keeps an account picked meanwhile with everything recorded beside it", () => {
     const base = row({ authProfileOverride: "openai:a", authProfileOverrideSource: "auto" });
     const next = applyRunChanges({

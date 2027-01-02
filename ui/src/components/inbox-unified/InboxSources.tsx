@@ -19,9 +19,10 @@ import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
 import { isUrgentNotificationLevel } from "@/lib/notification-level";
 import { useProjectAwareNavigate } from "@/hooks/useProjectAwareNavigate";
 import { useProject } from "@/contexts/ProjectContext";
+import { usePickerProjectScope } from "@/hooks/usePickerProjectScope";
 import { useOperatorActionRunner } from "@/hooks/useOperatorActionRunner";
 import { useRefreshShares, useShareJoinRequests } from "@/components/sharing/useChatShares";
-import { useInboxApi, type InboxScope } from "@/gateway/inboxApi";
+import { useInboxApi } from "@/gateway/inboxApi";
 import { useInboxList, type InboxListState } from "@/lib/inbox/useInboxList";
 import { closeInbox, useInboxPanelState } from "@/lib/inbox/inbox-open";
 import { inboxBadgeOf } from "./inbox-badge";
@@ -72,6 +73,8 @@ const WEB_UI_ALERT_EVENT = "notification.web.alert";
 const HELD_QUEUE_CHANGED_EVENT = "chat.queue.held.changed";
 const MAX_REPLY_ALERTS = 20;
 const SESSION_KEY_REGEX = /\bagent:[^\s)\],;]+/;
+/** Ends `flash` once the 3 × 1.1 s ring finishes so a later-mounted icon never replays an old arrival. */
+const INBOX_FLASH_MS = 3500;
 
 function parseHeldQueueAlerts(raw: unknown): HeldQueueAlert[] {
   if (!raw || typeof raw !== "object") return [];
@@ -168,17 +171,11 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const navigateInProject = useProjectAwareNavigate();
-  const { enabled: projectsEnabled, ready: projectScopeReady, allProjects, scopeProjectId, lastProjectId, projects } = useProject();
+  const { projects } = useProject();
+  const { ready: projectScopeReady, scope } = usePickerProjectScope();
   const panel = useInboxPanelState();
   const onInboxPage = location.pathname === "/inbox" || location.pathname.startsWith("/inbox/");
   const looking = panel.open || onInboxPage;
-
-  // One project or all, as the sidebar's picker says; with projects off, the last project.
-  const scope = useMemo<InboxScope>(() => {
-    if (!projectScopeReady) return { allProjects: false, projectId: null };
-    if (projectsEnabled && allProjects) return { allProjects: true, projectId: null };
-    return { allProjects: false, projectId: (projectsEnabled ? scopeProjectId : lastProjectId) ?? null };
-  }, [allProjects, lastProjectId, projectScopeReady, projectsEnabled, scopeProjectId]);
 
   const list = useInboxList({ scope });
   const refreshList = list.refresh;
@@ -266,6 +263,11 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (looking) setFlash(false);
   }, [looking]);
+  useEffect(() => {
+    if (!flash || flashKey === 0) return;
+    const timer = window.setTimeout(() => setFlash(false), INBOX_FLASH_MS);
+    return () => window.clearTimeout(timer);
+  }, [flash, flashKey]);
   const ring = useCallback((tone: AlertTone) => {
     if (soundRef.current) void playAlertSound(tone);
   }, []);
@@ -442,12 +444,14 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
     [activeMode, modes],
   );
   const switchMode = useCallback(
-    async (modeId: string) => {
+    async (modeId: string): Promise<boolean> => {
       try {
         await switchContactMode(gateway, { modeId });
         await refreshModes();
+        return true;
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Couldn't switch mode.");
+        return false;
       }
     },
     [gateway, refreshModes],

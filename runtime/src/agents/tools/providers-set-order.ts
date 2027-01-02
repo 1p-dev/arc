@@ -24,7 +24,7 @@ export type PoolOrder = {
 const POOLS_PAGE = "Admin → Accounts & Pools";
 
 export const POOL_ORDER_NOTE =
-  "A pool fails over through its accounts in its own `order`, first to last, passing over one that is off, cooling or used only when picked. The account a new chat starts on follows the placement setting (`routing` action=pools shows a pool's own `placement`): `spread`, the default, takes the one with the most room and uses the order only between equals; `fill` takes the first in the order that isn't at its limit.";
+  "A pool fails over through its accounts in its own `order`, first to last, passing over one that is off, cooling or used only when picked. The account a new chat starts on follows the placement setting (`routing` action=pools shows a pool's own `placement`): `spread`, the default, takes the one with the most room and uses the order only between equals; `fill` takes the first in the order that isn't at its limit; `soonest-refill` (Soonest refill first, set per pool): new work goes to the account whose weekly or monthly window refills soonest, skipping accounts at or near their 5-hour limit.";
 
 function requirePoolsStore(): void {
   if (!isRoutingStoreAvailable()) {

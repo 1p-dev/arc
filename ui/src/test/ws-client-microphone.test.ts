@@ -111,6 +111,25 @@ describe("WebSocketVoiceClient microphone selection", () => {
     }
   });
 
+  it.each([
+    ["NotAllowedError", "Arc can't use your microphone. Allow it for this page in your browser, then try again."],
+    ["NotFoundError", "Arc can't find a microphone. Connect one, then try again."],
+    ["NotReadableError", "Arc couldn't open your microphone. Another program may be using it. Close that program, then try again."],
+    ["AbortError", "Microphone access failed"],
+  ])("says what to do when the browser gives no microphone (%s)", async (name, message) => {
+    const harness = installAudioHarness();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      harness.getUserMedia.mockRejectedValue(new DOMException("Permission denied", name));
+      const onError = vi.fn();
+      await (new WebSocketVoiceClient({ onError }) as unknown as PrivateClient).startMic();
+      expect(onError.mock.calls).toEqual([[message]]);
+    } finally {
+      logged.mockRestore();
+      harness.restore();
+    }
+  });
+
   it("follows the OS default when nothing is chosen", async () => {
     const harness = installAudioHarness();
     try {

@@ -6,7 +6,8 @@
  * profile and workspace checks).
  */
 
-import { lstat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { lstat, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
@@ -16,6 +17,7 @@ import { APP_PAGE_SCOPE_SITE_EVT, APP_REMOVE_REFUSED_EVT, APP_REMOVED_EVT, appsL
 import { emitAppsChanged } from "./events.js";
 import {
   DEFAULT_APP_ROOTS,
+  resolveAppDir,
   resolveAppDirFromRoot,
   resolveAppsRoot,
   type AppRoots,
@@ -123,7 +125,7 @@ export type PagesMutationResult = { ok: true; pages: AppPage[] } | AppsRefusal;
 /** Function-typed members, not methods: a caller or a test holds one apart from the object (`unbound-method`). */
 export type AppsService = {
   list: (params: { projectIds?: readonly string[] }) => Promise<AppEntry[]>;
-  get: (ref: AppRef) => Promise<AppEntry | null>;
+  get: (ref: AppRef, opts?: { revision?: boolean }) => Promise<AppEntry | null>;
   add: (params: {
     projectId: string;
     name: unknown;
@@ -157,6 +159,33 @@ export type AppsService = {
   deletePage: (params: DeletePageParams) => Promise<PagesMutationResult>;
   resetPage: (params?: ResetPageParams) => Promise<PagesMutationResult>;
 };
+
+async function appFolderRevision(dir: string, limit = 200): Promise<string | undefined> {
+  const files: string[] = [];
+  const stack = [""];
+  let seen = 0;
+  while (stack.length > 0) {
+    const prefix = stack.pop()!;
+    for (const entry of await readdir(prefix ? path.join(dir, prefix) : dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || entry.isSymbolicLink()) {
+        continue;
+      }
+      if (++seen > limit) {
+        return undefined;
+      }
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      (entry.isDirectory() ? stack : entry.isFile() ? files : null)?.push(rel);
+    }
+  }
+  const hash = createHash("sha256");
+  for (const rel of files.toSorted()) {
+    const stat = await lstat(path.join(dir, rel));
+    if (stat.isFile()) {
+      hash.update(`${rel}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\0${stat.ino}\n`);
+    }
+  }
+  return hash.digest("hex").slice(0, 16);
+}
 
 export function createAppsService(
   deps: { roots?: AppRoots; db?: () => DatabaseSync; log?: AppsLog; sessions?: () => AppCredentialStore } = {},
@@ -441,7 +470,15 @@ export function createAppsService(
 
   const service: AppsService = {
     list: (params) => listApps(params, roots),
-    get: (ref) => getApp(ref, roots),
+    async get(ref, opts) {
+      const entry = await getApp(ref, roots);
+      if (!opts?.revision || !entry?.ok || ref.source !== "project") {
+        return entry;
+      }
+      const resolved = await resolveAppDir(ref, roots);
+      const revision = resolved.ok ? await appFolderRevision(resolved.dir).catch(() => undefined) : undefined;
+      return revision ? { ...entry, revision } : entry;
+    },
     async add(params) {
       const result = await addApp(params, roots);
       if (result.ok) {

@@ -38,9 +38,9 @@ const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
       "I can explain the live conversations and help you open the right chat. Stopping an arbitrary run is an operator action on the page.",
   },
   summary:
-    "A live view of agents currently replying or working. It starts with the project selected in the header; All projects groups the wider live list by owning project, and the project selector opens one exact project. Each card opens the chat and can stop its active run without deleting the conversation.",
+    "A live view of agents currently replying or working. It follows the selected project; All projects groups the wider live list by owning project. Each card opens the chat and can stop its active run without deleting the conversation.",
   context:
-    "Scope follows the project chosen in the global header, widened by All projects; the agent and sort selectors beside the queue panel narrow it further, all URL-backed. The centre of each card shows the latest durable message and changes to the live assistant reply while it streams. The queue panel, on the same row as those selectors, shows the turn concurrency budget, runs queued for a slot with their positions, why background work is paused (operator pause, critical disk), and a Pause/Resume control for background work — chat turns always keep running.",
+    "Scope follows the selected project, widened by All projects; the agent and sort selectors beside the queue panel narrow it further, all URL-backed. The centre of each card shows the latest durable message and changes to the live assistant reply while it streams. The queue panel, on the same row as those selectors, shows the turn concurrency budget, runs queued for a slot with their positions, why background work is paused (operator pause, critical disk), and a Pause/Resume control for background work — chat turns always keep running.",
   skills: ["ui-active-agents"],
   panel: {
     title: "Active Agents",

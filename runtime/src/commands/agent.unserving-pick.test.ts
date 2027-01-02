@@ -68,7 +68,7 @@ const runtime: RuntimeEnv = {
 
 const SESSION_KEY = "agent:main:aa:unserving-pick";
 const MODEL = "claude-opus-5-6";
-const FALLBACK = "claude-sonnet-5-5";
+const FALLBACK = "claude-sonnet-5-6";
 const PICKED = "anthropic:via:cliproxy:a1";
 const RESERVED = "anthropic:via:cliproxy:a2";
 const OTHER = "anthropic:via:cliproxy:a3";

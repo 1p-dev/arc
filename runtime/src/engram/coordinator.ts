@@ -79,6 +79,7 @@ import {
   enqueueEngram,
   extendEngramHealthCheckDeadline,
   finishEngramRun,
+  formatEngramMemorySpaceCooldownMessage,
   getActiveEngramBySession,
   getEngramCoordinatorSettings,
   getEngramMemorySettings,
@@ -415,6 +416,8 @@ export class EngramCoordinator {
   private readonly runWatchers = new Map<string, Promise<void>>();
   /** Active runs whose admitted pending set was bounded to a batch; used to re-queue any tail after settlement. */
   private readonly batchTruncatedRuns = new Set<string>();
+  /** Active runs that already got one extra chance after reporting completion with zero inbox progress. */
+  private readonly zeroProgressRetriedRuns = new Set<string>();
   // Deliberately process-local. A restart before command settlement leaves the
   // durable run active, so normal lease recovery faults it instead of trusting
   // a completion whose tool result may never have reached the transcript.
@@ -2029,6 +2032,7 @@ export class EngramCoordinator {
         }
       })().finally(() => {
         this.batchTruncatedRuns.delete(queueId);
+        this.zeroProgressRetriedRuns.delete(queueId);
         this.runWatchers.delete(queueId);
       }),
     );
@@ -3062,7 +3066,7 @@ export class EngramCoordinator {
     return { id, target };
   }
 
-  async assertOperationActive(leaseId: string): Promise<void> {
+  async assertOperationActive(leaseId: string, options?: { verifyBinding?: boolean }): Promise<void> {
     const id = leaseId.trim();
     const lease = this.operationLeases.get(id);
     const queueId = lease?.queueId;
@@ -3082,6 +3086,9 @@ export class EngramCoordinator {
         this.clearRunGuards(queueId);
       }
       throw new Error("engram_operation_lease_revoked");
+    }
+    if (options?.verifyBinding === false) {
+      return;
     }
 
     let currentBinding: EngramTargetBinding;
@@ -3251,6 +3258,7 @@ export class EngramCoordinator {
 
   private clearRunGuards(queueId: string): void {
     this.batchTruncatedRuns.delete(queueId);
+    this.zeroProgressRetriedRuns.delete(queueId);
     this.completionIntents.delete(queueId);
     const gate = this.operationGates.get(queueId);
     if (!gate) {
@@ -3514,6 +3522,54 @@ export class EngramCoordinator {
       key === MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY || key === ENGRAM_PERIODIC_CLEANUP_PENDING_KEY;
     const admittedOrdinaryKeys = active.pendingSnapshot.filter((key) => !isCleanupKey(key));
     const pendingOrdinaryKeys = pending.pendingKeys.filter((key) => !isCleanupKey(key));
+    if (
+      admittedOrdinaryKeys.length > 0 &&
+      !verifiedEngramProgress(admittedOrdinaryKeys, pendingOrdinaryKeys) &&
+      !this.zeroProgressRetriedRuns.has(active.id)
+    ) {
+      const pendingSet = new Set(pending.pendingKeys);
+      const inboxPrefix =
+        target.targetBinding.indexedRoot === "." ? "inbox/" : `${target.targetBinding.indexedRoot}/inbox/`;
+      const remainingInboxPaths = admittedOrdinaryKeys
+        .filter((key) => key.startsWith("inbox:") && pendingSet.has(key))
+        .map((key) => `${inboxPrefix}${key.slice("inbox:".length)}`);
+      if (remainingInboxPaths.length > 0) {
+        const current = getActiveEngramBySession(target.sessionKey, this.db);
+        const gate = this.operationGates.get(active.id);
+        if (
+          this.completionIntents.get(active.id) !== intent ||
+          gate?.phase !== "completing" ||
+          current?.id !== active.id ||
+          !this.isLiveOwnedRun(current) ||
+          current.agentRunId !== intent.agentRunId
+        ) {
+          if (this.completionIntents.get(active.id) === intent) {
+            this.clearRunGuards(active.id);
+          }
+          return {
+            slug: active.slug,
+            status: "rejected",
+            pendingBefore,
+            pendingAfter: null,
+            message: "This Engram run stopped before completion could be accepted.",
+          };
+        }
+        this.zeroProgressRetriedRuns.add(active.id);
+        this.completionIntents.delete(active.id);
+        gate.phase = "open";
+        return {
+          slug: active.slug,
+          status: "retry",
+          pendingBefore,
+          pendingAfter,
+          remainingInboxPaths,
+          message:
+            `None of the admitted inbox notes have been removed yet, so this run is still open. ` +
+            `Still in the inbox: ${remainingInboxPaths.join(", ")}. ` +
+            `Delete the ones you already filed (or move them out of the inbox), then call memory_system_sleep_complete again.`,
+        };
+      }
+    }
     if (cleanupRequired) {
       if (periodicCleanupRequired && admittedOrdinaryKeys.length === 0) {
         const reason = "Engram periodic cleanup was admitted without ordinary pending work.";
@@ -3639,20 +3695,20 @@ export class EngramCoordinator {
       memory = getEngramMemorySettings(normalized, this.db)!;
     }
     let reenabled = false;
+    if (!memory.sleepEnabled && !memory.sleepDisabledByFault) {
+      throw new Error("engram_memory_space_sleep_disabled");
+    }
+    if (memory.cooldownUntil !== null && memory.cooldownUntil > this.now()) {
+      throw new Error(formatEngramMemorySpaceCooldownMessage(memory));
+    }
     if (!memory.sleepEnabled) {
       // A permanent fault switched sleep off automatically; once the cause is
       // fixed, a manual trigger turns sleep back on and queues the run in one
-      // step instead of refusing with engram_memory_space_sleep_disabled (T-1213).
+      // step instead of refusing with engram_memory_space_sleep_disabled.
       // Any operator sleep toggle clears sleepDisabledByFault so an explicit
       // operator disable is never overridden by stale fault history.
-      if (!memory.sleepDisabledByFault) {
-        throw new Error("engram_memory_space_sleep_disabled");
-      }
       memory = updateEngramMemorySettings(normalized, { sleepEnabled: true }, this.db);
       reenabled = true;
-    }
-    if (memory.cooldownUntil !== null && memory.cooldownUntil > this.now()) {
-      throw new Error("engram_memory_space_cooldown");
     }
     const baseline = await this.maintainMemoryBaseline({
       memory,
@@ -3832,9 +3888,10 @@ export class EngramCoordinator {
   /**
    * Delete a Memory Space from the coordinator, settling anything in flight.
    *
-   * The session is aborted BEFORE the row that tracks it. A cancelled queue row
-   * with a live sleep agent still behind it is precisely the orphan this exists
-   * to prevent, and the queue row is the only handle on that session.
+   * Capture active session keys first, revoke run guards and remove the rows
+   * before aborting in `finally`. That keeps the handle on live sessions even
+   * if the store delete fails, stops `watchRun` from treating the expected
+   * abort as a global fault, and revokes open mutation leases immediately.
    */
   async deleteMemory(slug: string): Promise<EngramMemoryDeletion> {
     const normalized = slug.trim();
@@ -3842,17 +3899,26 @@ export class EngramCoordinator {
       throw new Error("slug_required");
     }
     const reason = "The Memory Space was deleted.";
+    const activeItems = this.activeQueueItems().filter((item) => item.slug === normalized);
     const sessionKeys = new Set(
-      this.activeQueueItems()
-        .filter((item) => item.slug === normalized)
-        .map((item) => item.sessionKey)
-        .filter((key): key is string => Boolean(key)),
+      activeItems.map((item) => item.sessionKey).filter((key): key is string => Boolean(key)),
     );
-    if (sessionKeys.size > 0) {
-      await this.abortSessionsBounded(reason, sessionKeys, "Engram delete session abort");
+    let result: EngramMemoryDeletion;
+    try {
+      for (const item of activeItems) {
+        this.clearRunGuards(item.id);
+      }
+      result = deleteEngramMemory(normalized, reason, this.now(), this.db);
+      this.emitUpdate();
+    } finally {
+      if (sessionKeys.size > 0) {
+        try {
+          await this.abortSessionsBounded(reason, sessionKeys, "Engram delete session abort");
+        } catch (error) {
+          log.warn(`failed to abort deleted Memory Space sessions for ${normalized}: ${asError(error)}`);
+        }
+      }
     }
-    const result = deleteEngramMemory(normalized, reason, Date.now(), this.db);
-    this.emitUpdate();
     return result;
   }
 

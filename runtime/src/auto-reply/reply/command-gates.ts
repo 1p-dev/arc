@@ -6,6 +6,7 @@ import { isCommandFlagEnabled } from "../../config/commands.js";
 import { logVerbose } from "../../globals.js";
 import { redactIdentifier } from "../../logging/redact-identifier.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
+import { ownerSetupSteps } from "../owner-setup-steps.js";
 import type { ReplyPayload } from "../types.js";
 import type { CommandContext, CommandHandlerResult, HandleCommandsParams } from "./commands-types.js";
 import { messageOriginFacts } from "./inbound-turn-use.js";
@@ -65,16 +66,8 @@ export function buildChannelOwnerRefusalText(commandLabel: string, channel?: str
   if (normalizedChannel === "email" || normalizedChannel === "irc" || normalizedChannel === "internet-relay-chat") {
     return `Only the owner can run ${commandLabel} here. Open the web app to run it.`;
   }
-  const channelExample = normalizedChannel ? `${normalizedChannel}:<your id>` : "<channel>:<your id>";
   const normalizedCommand = commandLabel.trim().toLowerCase();
-  const whoamiStep =
-    normalizedChannel === "slack"
-      ? "mention this bot with /whoami in Slack (like @Arc /whoami), and send /whoami in any other chat app you use with Arc"
-      : "send /whoami in every chat app you use with Arc";
-  const setupGuidance =
-    `first ${whoamiStep}, then ask your main agent in the web app ` +
-    `to add each one, like "${channelExample}", to commands.ownerAllowFrom. ` +
-    `From then on, owner commands in chat apps work only for the people on that list.`;
+  const setupGuidance = ownerSetupSteps(normalizedChannel);
   if (normalizedCommand === "/focus" || normalizedCommand === "/unfocus") {
     return `Only the owner can run ${commandLabel} here. If that's you, ${setupGuidance}`;
   }

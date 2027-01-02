@@ -658,6 +658,12 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
         const ensured = await ensureConfiguredAcpBindingReady({
           cfg,
           configuredBinding: _configuredBinding,
+          inboundSender: {
+            channel: "matrix",
+            accountId,
+            senderId,
+            isGroup: !isDirectMessage,
+          },
         });
         if (!ensured.ok) {
           logInboundDrop({

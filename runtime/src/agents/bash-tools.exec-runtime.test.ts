@@ -183,6 +183,47 @@ describe("registerExecCompletionCallback", () => {
     expect(call.input.text).toContain(EXEC_COMPLETION_OWN_WORK_NOTE);
   });
 
+  it("keeps the full session name in completed and deferred summary notices so process accepts it", async () => {
+    const done = {
+      status: "completed" as const,
+      exitCode: 0,
+      exitSignal: null,
+      durationMs: 25,
+      aggregated: "ok",
+      timedOut: false as const,
+    };
+    registerExecCompletionCallback({
+      session: createBackgroundSession({ id: "mild-ridge" }),
+      completion: Promise.resolve(done),
+      deliver: deliverSystemSessionInputMock,
+    });
+    await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledOnce());
+    const [firstCall] = deliverSystemSessionInputMock.mock.calls[0] as [{ input: { text: string } }];
+    expect(firstCall.input.text).toContain("Exec completed (mild-ridge, code 0) :: ok");
+    expect(firstCall.input.text).not.toContain("mild-rid,");
+    expect(getDurableWake("exec-completion:mild-ridge")).toBeUndefined();
+
+    // Fill the hourly wake budget (6 wakes), then verify a deferred 7th completion's summary line keeps its full id.
+    for (let i = 0; i < 5; i += 1) {
+      registerExecCompletionCallback({
+        session: createBackgroundSession({ id: `budget-fill-${i}` }),
+        completion: Promise.resolve(done),
+        deliver: deliverSystemSessionInputMock,
+      });
+    }
+    await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledTimes(6));
+    registerExecCompletionCallback({
+      session: createBackgroundSession({ id: "sharp-valley" }),
+      completion: Promise.resolve(done),
+      deliver: deliverSystemSessionInputMock,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushExecWakeSummaryForTests("agent:ops:main", deliverSystemSessionInputMock);
+    const summaryCall = deliverSystemSessionInputMock.mock.calls.at(-1)?.[0] as { input: { text: string } };
+    expect(summaryCall.input.text).toContain("- Exec completed (sharp-valley, code 0)");
+    expect(summaryCall.input.text).not.toContain("sharp-va,");
+  });
+
   it('says a timed-out run timed out, with the host\'s reason, never "code 0"', async () => {
     const session = createBackgroundSession({ id: "young-meadow" });
     const completion = Promise.resolve({
@@ -207,7 +248,7 @@ describe("registerExecCompletionCallback", () => {
     ];
     const input = firstCall[0].input;
     expect(input.text).toBe(
-      `Exec failed (young-me, timed out after 121s: the command did not finish in time; the shell session was killed, so the next command starts a fresh one.)\n${EXEC_COMPLETION_OWN_WORK_NOTE}`,
+      `Exec failed (young-meadow, timed out after 121s: the command did not finish in time; the shell session was killed, so the next command starts a fresh one.)\n${EXEC_COMPLETION_OWN_WORK_NOTE}`,
     );
     expect(input.text).not.toContain("code 0");
     expect(input.data).toMatchObject({ event: "failed", exitCode: null, timedOut: true });

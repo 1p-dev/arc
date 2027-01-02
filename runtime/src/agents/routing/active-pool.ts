@@ -408,7 +408,9 @@ export function childStartBlockedByUnconfirmedPool(
   projectId: string | undefined,
   deps?: Pick<ActivePoolResolutionDeps, "readProjectPoolPolicyStrict" | "readAgentPoolStrict" | "isPoolFenceSeen">,
 ): boolean {
-  if (!parentRow?.poolId?.trim() || !rowPoolChainUnreadable(parentRow)) {
+  // A pool that doesn't cover children isn't the child's to take, so its pool
+  // is no guess either.
+  if (!parentRow?.poolId?.trim() || parentRow.poolCoversChildren === false || !rowPoolChainUnreadable(parentRow)) {
     return false;
   }
   let setAside = false;

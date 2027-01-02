@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { __testing as turnChainTesting, recordTeamChatPairSend } from "../../sessions/team-chat-turn-chain.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { __testing as resolutionTesting } from "../tools/sessions-resolution.js";
@@ -39,6 +40,7 @@ afterEach(() => {
   setTeamChatDbPathForTests(null);
   __testing.setAgentProjectScopeResolver();
   resolutionTesting.setDepsForTest();
+  turnChainTesting.reset();
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
@@ -293,12 +295,19 @@ describe("what still refuses a send, because it guards something else", () => {
   });
 
   it("the loop limit holds between any two sessions", async () => {
+    for (let i = 0; i < TEAM_CHAT_MAX_CAUSAL_HOPS; i++) {
+      recordTeamChatPairSend(W_A1, W_B1);
+    }
     const { run, deliver } = sendFrom(W_A1, { chainHop: TEAM_CHAT_MAX_CAUSAL_HOPS });
 
     const result = await run({ action: "send", sessionKey: W_B1, message: "ping" });
 
     expect(result.details).toMatchObject({ status: "error", code: "team_chat_causal_hop_limit", hopsRemaining: 0 });
     expect(deliver).not.toHaveBeenCalled();
+
+    // Another pair goes on immediately while W_A1 <-> W_B1 is paused.
+    const other = await run({ action: "send", sessionKey: W_A2, message: "still working" });
+    expect(other.details).toMatchObject({ status: "accepted", hopsRemaining: TEAM_CHAT_MAX_CAUSAL_HOPS - 1 });
   });
 
   it("a session cannot message itself", async () => {

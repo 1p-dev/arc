@@ -63,7 +63,7 @@ import {
   providerDefs,
   type ProviderDef,
 } from "@/components/setup/provider-defs";
-import { providerDisplayName } from "@/lib/provider-display";
+import { dataTermsCompany, providerDisplayName } from "@/lib/provider-display";
 import { cn } from "@/lib/utils";
 
 /** Under the plan switch on a reconnect whose saved answer can't be read, until the person moves the switch. */
@@ -1100,10 +1100,13 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     />
   ) : null;
 
+  const selectedId = selected ? catalogueIdOf(selected) : null;
+  const termsId = selectedId && !selectedId.startsWith("player-one-") ? selectedId : null;
+  const rowName = previewRow?.uiMeta?.displayName ?? (previewRow?.label !== previewRow?.id ? previewRow?.label : "");
   const dataTerms = (providerName: string, judgement?: boolean) =>
     needsThirdPartyDataTerms && dataTermsKind ? (
       <ProviderDataTermsConsent
-        providerName={providerName}
+        providerName={termsId ? dataTermsCompany(termsId, rowName || providerName) : providerName}
         judgement={judgement}
         kind={dataTermsKind}
         checked={dataTermsConfirmed}

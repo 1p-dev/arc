@@ -6,12 +6,37 @@ import {
 } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { CliBackendConfig } from "../config/types.js";
+import { claudeCliWrittenSessionProof } from "./cli-backends/claude-written-session.js";
+import { codexCliWrittenSessionProof } from "./cli-backends/codex-written-session.js";
 import { CLI_FRESH_WATCHDOG_DEFAULTS, CLI_RESUME_WATCHDOG_DEFAULTS } from "./cli-watchdog-defaults.js";
 import { normalizeProviderId } from "./model-selection.js";
+
+export type CliWrittenSessionWatcher = {
+  /** Feed a raw stdout chunk from the running subprocess (when the backend inspects stdout). */
+  onStdoutChunk?: (chunk: string) => void;
+  /** Stop any timers or listeners once the attempt finishes. */
+  stop: () => void;
+};
+
+export type CliWrittenSessionProof = {
+  /**
+   * Watch a fresh (non-resumed) CLI attempt for proof that the program has written
+   * its session on disk so a subsequent resume will succeed. Calls `onWritten(sessionId)`
+   * at most once when proof is observed.
+   */
+  watch: (params: {
+    backend: CliBackendConfig;
+    sessionId?: string;
+    workspaceDir: string;
+    env: Record<string, string>;
+    onWritten: (sessionId: string) => void;
+  }) => CliWrittenSessionWatcher | null;
+};
 
 export type ResolvedCliBackend = {
   id: string;
   config: CliBackendConfig;
+  writtenSessionProof?: CliWrittenSessionProof;
 };
 
 const CLAUDE_LEGACY_SKIP_PERMISSIONS_ARG = "--dangerously-skip-permissions";
@@ -46,12 +71,12 @@ const DEFAULT_CODEX_BACKEND: CliBackendConfig = {
   args: ["exec", "--json", "--color", "never", "--sandbox", "workspace-write", "--skip-git-repo-check"],
   resumeArgs: [
     "exec",
-    "resume",
-    "{sessionId}",
     "--color",
     "never",
     "--sandbox",
     "workspace-write",
+    "resume",
+    "{sessionId}",
     "--skip-git-repo-check",
   ],
   output: "jsonl",
@@ -218,7 +243,11 @@ export function resolveCliBackendConfig(provider: string, cfg?: PlayerOneConfig)
     if (!command) {
       return null;
     }
-    return { id: normalized, config: { ...config, command } };
+    return {
+      id: normalized,
+      config: { ...config, command },
+      writtenSessionProof: claudeCliWrittenSessionProof,
+    };
   }
   if (normalized === "codex-cli") {
     const merged = mergeBackendConfig(DEFAULT_CODEX_BACKEND, override);
@@ -226,7 +255,11 @@ export function resolveCliBackendConfig(provider: string, cfg?: PlayerOneConfig)
     if (!command) {
       return null;
     }
-    return { id: normalized, config: { ...merged, command } };
+    return {
+      id: normalized,
+      config: { ...merged, command },
+      writtenSessionProof: codexCliWrittenSessionProof,
+    };
   }
 
   if (!override) {

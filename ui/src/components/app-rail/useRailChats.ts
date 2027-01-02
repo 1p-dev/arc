@@ -48,6 +48,11 @@ async function readChat(gateway: GatewayClient, key: string): Promise<void> {
   if (again) void readChat(gateway, key);
 }
 
+/** Re-read one chat into the shared rail cache. */
+export function refreshRailChat(gateway: GatewayClient, key: string): Promise<void> {
+  return readChat(gateway, key);
+}
+
 const tabIsShown = () => document.visibilityState !== "hidden";
 function onTabShownOrHidden(changed: () => void): () => void {
   document.addEventListener("visibilitychange", changed);
@@ -58,7 +63,7 @@ function onTabShownOrHidden(changed: () => void): () => void {
  * The chats the saved order names, each read alone, and again as soon as something about it changes. One that is not
  * loaded yet, or is gone or in the Trash, is left out. Whether one waits for the person is the chat list's own value.
  */
-export function useRailChats(sessionKeys: readonly string[]): (RailChat & Pick<RailChatRow, "agentId">)[] {
+export function useRailChats(sessionKeys: readonly string[]): (RailChat & Pick<RailChatRow, "agentId" | "avatarKind" | "avatarValue">)[] {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
   // The keys as one text, so that the same keys in a new list read nothing again.

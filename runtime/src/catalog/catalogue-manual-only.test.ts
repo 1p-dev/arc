@@ -299,6 +299,21 @@ describe("manualOnly rows: manual selection and unchanged automatic routing", ()
     expect(curatedSuccessor("github-copilot", "claude-opus-4.6")).toBe(
       familyRow("github-copilot", "claude-opus-5.5").id,
     );
+    // Older Sonnet ids move directly to Sonnet 5.6 on Anthropic; other providers keep their Sonnet 5.5 rows.
+    const sonnet56 = familyRow("anthropic", "claude-sonnet-5.6");
+    expect(isCuratedModel("anthropic", "claude-sonnet-5-5")).toBe(false);
+    for (const oldId of [
+      "claude-sonnet-4",
+      "claude-sonnet-4-5",
+      "claude-sonnet-4-6",
+      "claude-sonnet-5",
+      "claude-sonnet-5-5",
+      "sonnet-4.5",
+    ]) {
+      expect(curatedSuccessor("anthropic", oldId), oldId).toBe(sonnet56.id);
+    }
+    expect(isCuratedModel("anthropic-vertex", "claude-sonnet-5-5")).toBe(true);
+    expect(isCuratedModel("player-one-provider", "claude-sonnet-5-5")).toBe(true);
   });
 
   it("returns null from recommendedModelForProvider when a provider has only manualOnly rows", () => {

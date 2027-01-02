@@ -18,7 +18,8 @@
 // the door the callers use, never through a spy on the registration call.
 import fsSync from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Fires immediately after a write baseline is read, which is how the lost-write
@@ -89,6 +90,21 @@ function rowsFor(agentId: string, localPath: string): unknown[] {
     .all(agentId, localPath);
 }
 
+// Stage the generated BOOTSTRAP.md template so agents.create exercises the real
+// bootstrap seeding path (without the repair, this test would fail because
+// ensureAgentWorkspace would seed BOOTSTRAP.md for the created agent).
+beforeAll(() => {
+  const runtimePackageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+  const src = path.join(runtimePackageRoot, "..", "deploy", "templates", "BOOTSTRAP.md");
+  const dest = path.join(runtimePackageRoot, "src", "agents", "bootstrap-templates", "BOOTSTRAP.md");
+  try {
+    fsSync.mkdirSync(path.dirname(dest), { recursive: true });
+    fsSync.copyFileSync(src, dest);
+  } catch {
+    // Canonical source not reachable in this context.
+  }
+});
+
 // Wrapped rather than replaced: the config I/O is the real one against a real
 // file, and the wrapper only gives the lost-write case its moment.
 beforeEach(() => {
@@ -121,6 +137,13 @@ describe("agents.create registers the agent's workspace", () => {
       expect(respondRefusals(respond)).toEqual([]);
       expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, agentId: "work" }), undefined);
       expect(fsSync.existsSync(workspace)).toBe(true);
+      expect(fsSync.existsSync(path.join(workspace, "AGENTS.md"))).toBe(true);
+      expect(fsSync.existsSync(path.join(workspace, "BOOTSTRAP.md"))).toBe(false);
+      const workspaceState = JSON.parse(
+        fsSync.readFileSync(path.join(workspace, ".1p", "workspace-state.json"), "utf-8"),
+      ) as { setupCompletedAt?: string; bootstrapSeededAt?: string };
+      expect(workspaceState.setupCompletedAt).toMatch(/\d{4}-\d{2}-\d{2}T/);
+      expect(workspaceState.bootstrapSeededAt).toBeUndefined();
 
       const workspaceId = getAgentWorkspaceIdSync("work");
       expect(workspaceId).not.toBeNull();

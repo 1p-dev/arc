@@ -24,6 +24,7 @@ import type { Refusal } from "./harness-pool/limit-signal.js";
 import { logHarnessModelMapped } from "./harness-pool/model-id.js";
 import { poolStopError, refusalForReader, stopForReader, withReadersRefusal } from "./harness-pool/no-account-why.js";
 import { noneServesAnswer, noneTriedStop } from "./harness-pool/none-serves.js";
+import { KEPT_FOR_PICK_API_KEY } from "./harness-pool/only-when-picked-text.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
 import {
   outsideProfileRefusal,
@@ -276,6 +277,16 @@ export async function resolveStrictAnthropicModel(params: {
     ...(params.poolId ? { poolId: params.poolId } : {}),
   };
 
+  // A harness session's own stops say what to do in its chat, so only a plain key is told here.
+  const keptForPick = { model: false, any: false };
+  const noteKeptForPick = (what: keyof typeof keptForPick) =>
+    params.harness
+      ? {}
+      : {
+          onKeptForPick: () => {
+            keptForPick[what] = true;
+          },
+        };
   const models =
     qualified && providerNeedsDispatchSeam(qualified.provider)
       ? []
@@ -285,10 +296,14 @@ export async function resolveStrictAnthropicModel(params: {
             ...(qualified ? { provider: qualified.provider } : {}),
             modelIds: wantedIds,
             excludeProvider: providerNeedsDispatchSeam,
+            ...noteKeptForPick("model"),
           })
         ).filter(isForwardableAnthropicWire);
 
   if (models.length === 0) {
+    if (keptForPick.model) {
+      throw new ProtocolRequestError(403, KEPT_FOR_PICK_API_KEY);
+    }
     // Error path only: distinguish "no connected Anthropic account at all" from
     // "this specific model is unavailable" by probing until the first connected
     // Anthropic-wire provider responds.
@@ -297,9 +312,11 @@ export async function resolveStrictAnthropicModel(params: {
         api: "anthropic-messages",
         excludeProvider: providerNeedsDispatchSeam,
         stopAtFirst: true,
+        ...noteKeptForPick("any"),
       })
     ).filter(isForwardableAnthropicWire);
-    if (anyAnthropic.length === 0) {
+    // An account used only when picked is connected too: then it is the model that is unavailable.
+    if (anyAnthropic.length === 0 && !keptForPick.any) {
       throw new ProtocolRequestError(
         404,
         "This instance has no connected Anthropic account, so it serves no models on this endpoint. Any kind of Anthropic account serves it: a Claude subscription or an Anthropic API key.",

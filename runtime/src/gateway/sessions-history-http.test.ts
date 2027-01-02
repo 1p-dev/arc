@@ -1,9 +1,10 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { SessionStore } from "../config/sessions.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import { markPublicChat, resetPublicChatMarksForTests } from "../sessions/public-chat-marks.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
@@ -1155,6 +1156,71 @@ describe("session history HTTP endpoints", () => {
       expect(raw).toContain("https://arc.example.com/webhooks/***");
       expect(raw).toContain(telephonyUrl);
     } finally {
+      await harness.close();
+    }
+  });
+
+  test("logs a warning when an SSE history refresh fails while the client is still connected", async () => {
+    const { sessionFile } = await seedSession({ text: "initial sse row" });
+    expect(sessionFile).toBeTruthy();
+    if (!sessionFile) {
+      throw new Error("seeded session did not resolve a transcript");
+    }
+
+    const warnLines: string[] = [];
+    const logDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-sse-refresh-warn-"));
+    cleanupDirs.push(logDir);
+    setLoggerOverride({ level: "warn", file: path.join(logDir, "gateway.log") });
+    const removeTransport = registerLogTransport((record) => {
+      const meta = record._meta as { logLevelName?: string } | undefined;
+      if (meta?.logLevelName === "WARN") {
+        warnLines.push(
+          Object.entries(record)
+            .filter(([k]) => /^\d+$/.test(k))
+            .map(([, v]) => String(v))
+            .join(" "),
+        );
+      }
+    });
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history`,
+        {
+          headers: {
+            ...AUTH_HEADER,
+            Accept: "text/event-stream",
+          },
+        },
+      );
+      const reader = res.body?.getReader();
+      expect(reader).toBeTruthy();
+      const streamState = { buffer: "" };
+      const initial = await readSseEvent(reader!, streamState);
+      expect(initial.event).toBe("history");
+
+      // Replace the transcript file with a directory so readCurrentHistory() fails with EISDIR
+      // while the SSE connection remains open.
+      await fs.rm(sessionFile);
+      await fs.mkdir(sessionFile);
+      emitSessionTranscriptUpdate({
+        sessionFile,
+        sessionKey: "agent:main:main",
+      });
+
+      await vi.waitFor(() => {
+        expect(
+          warnLines.some(
+            (line) => line.includes("evt=sessions_history_sse_refresh_failed") && line.includes("agent:main:main"),
+          ),
+        ).toBe(true);
+      });
+
+      await reader?.cancel();
+    } finally {
+      removeTransport();
+      resetLogger();
       await harness.close();
     }
   });

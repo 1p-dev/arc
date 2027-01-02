@@ -198,6 +198,7 @@ import {
 import type { PlayerOnePluginToolContext } from "../../plugins/types.js";
 import { createContextSearchTool } from "../../search/context-search.js";
 import { uiCardsTools } from "../../ui-cards/index.js";
+import { createUpdatesStatusTool } from "../../updates/status-tool.js";
 import { createAudioSayTool } from "../../voice/audio-say-tool.js";
 import { createVoiceSetupTool } from "../../voice/setup-tool.js";
 import { createVoiceTool } from "../../voice/tool/voice-tool.js";
@@ -421,7 +422,7 @@ export function installCoreAgentTools(): void {
       ctx.agentId,
       ctx.sessionKey,
       ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth,
-      resolveJobCreatedBySession(ctx.sessionKey, ctx.teamChat?.record),
+      () => resolveJobCreatedBySession(ctx.sessionKey, ctx.teamChat?.record, ctx.runId),
       (params) => api.runtime.subagent.spawn(params as never),
       ctx.workspaceDir,
       workspaceCallerContext(ctx),
@@ -940,7 +941,12 @@ export function installCoreAgentTools(): void {
   // (chunk 07 stage two) and the plugin registers it, so what the agent sees
   // is unchanged; the old runtime delivery argument went with the auto-bump
   // continuation live-attach replaced.
-  api.registerTool((ctx: any) => createToolsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) =>
+    createToolsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey, {
+      senderIsOwner: ctx.senderIsOwner,
+      runId: ctx.runId,
+    }),
+  );
   api.registerTool((ctx: any) => {
     // ctx.senderIsOwner: Player One passes the run's owner flag into the plugin
     // tool context (player-one-tools.ts). tools_load uses it to refuse owner-only
@@ -958,6 +964,7 @@ export function installCoreAgentTools(): void {
         threadId: ctx.messageThreadId,
         teamChat: ctx.teamChat,
         config: ctx.config,
+        runId: ctx.runId,
       },
       {
         // A tool's guide skill arrives with it (agents/skills/pairings/).
@@ -981,6 +988,7 @@ export function installCoreAgentTools(): void {
   api.registerTool(() => createMemorySystemSettingsGetTool());
   api.registerTool(() => createMemorySystemSettingsSetTool());
   api.registerTool((ctx) => withFailureTextForChat(createEngramStatusTool(), ctx));
+  api.registerTool((ctx) => withFailureTextForChat(createUpdatesStatusTool(), ctx));
   // Read-only backup, restore and move status with deep links (private-repo/1p/plans/backup-restore/,
   // decision 9; D-1208-backup-status-for-every-importing-agent). Owner-only, any active agent
   // (TOOLS_IMPORT_EXPORT); nothing that moves data or secrets.

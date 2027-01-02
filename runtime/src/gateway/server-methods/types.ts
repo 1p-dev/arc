@@ -46,6 +46,7 @@ export type GatewayClient = {
      * owner authority: the turn's owner tools are decided as for any queued row.
      */
     operatorQueuedMessage?: true;
+    primaryOperatorQueued?: true;
     /**
      * In-process only. Re-verified workspace files carried by one queued turn
      * (e.g. an operator Inbox reply) that `read` / `workspace_read_file` may open
@@ -193,7 +194,11 @@ export type GatewayRequestContext = {
   ) => { sessionKey: string; clientRunId: string } | undefined;
   subscribeSessionEvents: (connId: string) => void;
   unsubscribeSessionEvents: (connId: string) => void;
-  subscribeSessionMessageEvents: (connId: string, sessionKey: string) => boolean;
+  subscribeSessionMessageEvents: (
+    connId: string,
+    sessionKey: string,
+    options?: import("../server-chat.js").SessionMessageSubscribeOptions,
+  ) => boolean;
   unsubscribeSessionMessageEvents: (connId: string, sessionKey: string) => void;
   unsubscribeAllSessionEvents: (connId: string) => void;
   getSessionEventSubscriberConnIds: () => ReadonlySet<string>;

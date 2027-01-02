@@ -35,12 +35,12 @@ const { coreGatewayHandlers } = await import("../server-methods.js");
 
 type Responded = { ok: boolean; payload?: unknown; error?: unknown };
 
-async function invoke(params: Record<string, unknown>): Promise<Responded> {
+async function invoke(params: Record<string, unknown>, client?: unknown): Promise<Responded> {
   let seen: Responded = { ok: false };
   const respond = (ok: boolean, payload?: unknown, error?: unknown) => {
     seen = { ok, payload, error };
   };
-  await voiceHandlers["chat.mode"]({ params, respond } as never);
+  await voiceHandlers["chat.mode"]({ params, ...(client ? { client } : {}), respond } as never);
   return seen;
 }
 
@@ -204,6 +204,60 @@ describe("chat.mode as a core gateway method", () => {
     });
     expect(result.ok).toBe(false);
     expect(result.error).toEqual({ code: "chat_mode_error", message: "store unavailable" });
+  });
+
+  it("requires an owner connection for action set while keeping action get readable", async () => {
+    const writeOnlyDevice = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        device: { id: "dev-write-only" },
+        client: { id: "player-one-control-ui", mode: "ui" },
+      },
+    };
+    const nonOwnerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: false },
+      },
+    };
+    const ownerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: true },
+      },
+    };
+
+    for (const caller of [writeOnlyDevice, nonOwnerApp]) {
+      const refused = await invoke(
+        { sessionKey: "agent:main:chat", agentId: "main", mode: "speak-back", action: "set", enabled: true },
+        caller,
+      );
+      expect(refused.ok).toBe(false);
+      expect(refused.error).toMatchObject({ code: "owner_only" });
+    }
+    expect(setSpeakBackMode).not.toHaveBeenCalled();
+
+    const readRes = await invoke(
+      { sessionKey: "agent:main:chat", agentId: "main", mode: "speak-back", action: "get" },
+      writeOnlyDevice,
+    );
+    expect(readRes.ok).toBe(true);
+
+    const ownerAppSet = await invoke(
+      { sessionKey: "agent:main:chat", agentId: "main", mode: "speak-back", action: "set", enabled: true },
+      ownerApp,
+    );
+    expect(ownerAppSet.ok).toBe(true);
+    expect(setSpeakBackMode).toHaveBeenCalledTimes(1);
   });
 });
 

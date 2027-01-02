@@ -43,6 +43,9 @@ export function toSubagentWaitResult(payload: unknown): SubagentWaitResult {
     ...(status === "error" && typeof answer.errorCode === "string" && answer.errorCode
       ? { errorCode: answer.errorCode }
       : {}),
+    ...(status === "timeout" && typeof answer.abortReason === "string" && answer.abortReason
+      ? { abortReason: answer.abortReason }
+      : {}),
     ...(queued ? { queued } : {}),
   };
 }

@@ -86,9 +86,8 @@ export function listEntry(
 ): HarnessPoolListEntry {
   const cred = store.profiles[account.profileId];
   const label = authProfileDisplayName(cred);
-  const { yesIsChatPlace: _internal, ...shown } = account;
   if (cred?.type === "machine") {
-    return { ...shown, ...(label ? { label } : {}), served, ...machineSignInStanding(store, account.profileId, now) };
+    return { ...account, ...(label ? { label } : {}), served, ...machineSignInStanding(store, account.profileId, now) };
   }
   const stands = standing.get(account.profileId);
   const notServing = isVirtualAccountCredential(cred) && cred.display?.status === "not_serving";
@@ -104,7 +103,7 @@ export function listEntry(
         ? "parked"
         : "signed-out";
   return {
-    ...shown,
+    ...account,
     ...(label ? { label } : {}),
     served: served && !notServing,
     state,

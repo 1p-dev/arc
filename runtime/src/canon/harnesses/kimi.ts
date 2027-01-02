@@ -53,6 +53,7 @@ export const KIMI_HARNESS = {
   home: ".kimi-code",
   login: { kind: "native-login" },
   provider: "kimi",
+  fallbackProvider: "moonshot",
   routingProfile: "kimi-code",
   endpoint: {
     surface: "openai",

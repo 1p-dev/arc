@@ -15,13 +15,14 @@
 
 import { listActiveSessionRuns } from "../gateway/active-session-runs.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
+import { isOwnerOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
 import {
   type Checked,
   invalidRequest,
   readRequestParams,
   readSessionKeyParam,
 } from "../gateway/server-methods/request-params.js";
-import type { GatewayRequestHandlers, GatewayRequestOptions } from "../gateway/server-methods/types.js";
+import type { GatewayClient, GatewayRequestHandlers, GatewayRequestOptions } from "../gateway/server-methods/types.js";
 import { type JournalBoardDeps, parseJournalBoardParams, readJournalBoard } from "./board-read.js";
 import { encodeJournalCursor } from "./cursor.js";
 import { hasJournalControlCharacter } from "./fields.js";
@@ -94,10 +95,12 @@ function refusalAnswer(respond: Respond, refusal: JournalRefusal): void {
   respond(true, { ok: false, code: refusal.code, message: refusal.message });
 }
 
-function guarded(run: (raw: unknown, respond: Respond, context: RequestContext) => Promise<void> | void): Handler {
-  return async ({ params, respond, context }) => {
+function guarded(
+  run: (raw: unknown, respond: Respond, client: GatewayClient | null, context: RequestContext) => Promise<void> | void,
+): Handler {
+  return async ({ params, respond, client, context }) => {
     try {
-      await run(params, respond, context);
+      await run(params, respond, client, context);
     } catch (error) {
       respond(
         false,
@@ -113,7 +116,17 @@ export function createJournalHandlers(
   boardDeps?: () => JournalBoardDeps,
 ): GatewayRequestHandlers {
   return {
-    [JOURNAL_RPC_METHODS.append]: guarded(async (raw, respond) => {
+    [JOURNAL_RPC_METHODS.append]: guarded(async (raw, respond, client) => {
+      if (client && !isOwnerOperatorCaller(client)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may write to the journal.", {
+            details: { code: "owner_only" },
+          }),
+        );
+        return;
+      }
       const params = readRequestParams(raw, APPEND_PARAMS, JOURNAL_RPC_METHODS.append);
       if (!params.ok) {
         return invalidRequest(respond, params.message);
@@ -204,7 +217,7 @@ export function createJournalHandlers(
       });
     }),
 
-    [JOURNAL_RPC_METHODS.board]: guarded(async (raw, respond, context) => {
+    [JOURNAL_RPC_METHODS.board]: guarded(async (raw, respond, _client, context) => {
       const params = readRequestParams(raw, BOARD_PARAMS, JOURNAL_RPC_METHODS.board);
       if (!params.ok) {
         return invalidRequest(respond, params.message);

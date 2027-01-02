@@ -1,5 +1,7 @@
+import { hasActiveCliRunForSession } from "../agents/cli-active-runs.js";
 import { isSessionRunQueued } from "../agents/pi-embedded-runner/queued-runs.js";
-import { isEmbeddedPiRunActive } from "../agents/pi-embedded-runner/runs.js";
+import { hasPendingSessionTurn, isEmbeddedPiRunActive } from "../agents/pi-embedded-runner/runs.js";
+import { isSessionTurnComing } from "../agents/pi-embedded-runner/session-turn-coming.js";
 import type { SessionInputQueueSummary } from "../agents/session-input/queue-view.js";
 import {
   readSessionTeamBranch,
@@ -8,6 +10,8 @@ import {
   type SessionTeamRow,
 } from "../chat-catalog/session-team.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { peekAcceptPending } from "../gateway/accept-pending.js";
+import { isSessionCompacting } from "../gateway/session-activity.js";
 import { getTurnHoldForSession, isSessionWaitingInTurnBudget, type TurnPauseReason } from "../process/turn-budget.js";
 import { isAcpSessionKey, isSubagentSessionKey } from "./session-key-utils.js";
 import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
@@ -120,9 +124,8 @@ export function sessionTreeKind(input: { key: string; hasAcp: boolean }): Sessio
   return isSubagentSessionKey(input.key) ? "subagent" : "chat";
 }
 
-/** The states a run record or a session entry can hold (SessionEntry["status"]). */
+/** Stored states trusted when no live run is active; `"running"` is never trusted from disk alone. */
 const STORED_STATES: readonly NonNullable<SessionEntry["status"]>[] = [
-  "running",
   "waiting",
   "done",
   "failed",
@@ -130,13 +133,31 @@ const STORED_STATES: readonly NonNullable<SessionEntry["status"]>[] = [
   "timeout",
 ];
 
-/**
- * Where a session's work stands. A harness reports its own state; otherwise a
- * live run is running whatever the record says, a turn waiting in a lane is
- * queued whatever the last run left in the record (protocol test 3: a manager
- * read `done` for the 91 s a message to it waited), and a session with no run
- * and no stored status it recognises is idle.
- */
+export const POST_RESTART_RUNNING_GRACE_MS = 10 * 60_000;
+const PROCESS_STARTED_AT_MS = Date.now();
+export function isPostRestartGrace(now = Date.now()): boolean {
+  const startedAt = (globalThis as Record<symbol, unknown>)[Symbol.for("player-one.gatewayStartedAtMs")];
+  return now - (typeof startedAt === "number" ? startedAt : PROCESS_STARTED_AT_MS) < POST_RESTART_RUNNING_GRACE_MS;
+}
+
+export function isSessionLiveRunning(params: { sessionKey: string; sessionId?: string }): boolean {
+  return (
+    Boolean(params.sessionId && isEmbeddedPiRunActive(params.sessionId, { orWaiting: true })) ||
+    hasActiveCliRunForSession(params.sessionKey) ||
+    isSessionCompacting(params.sessionKey)
+  );
+}
+
+export function isSessionLiveQueued(params: { sessionKey: string; sessionId?: string }): boolean {
+  return (
+    isSessionRunQueued(params) ||
+    isSessionWaitingInTurnBudget(params.sessionKey) ||
+    isSessionTurnComing(params) ||
+    hasPendingSessionTurn(params.sessionKey) ||
+    peekAcceptPending(params.sessionKey) !== null
+  );
+}
+
 export function sessionTreeState(input: {
   status?: string;
   acpState?: "idle" | "running" | "error";
@@ -159,6 +180,9 @@ export function sessionTreeState(input: {
   if (input.runQueued) {
     return "queued";
   }
+  if (input.status === "running" && isPostRestartGrace()) {
+    return "running";
+  }
   return STORED_STATES.find((state) => state === input.status) ?? "idle";
 }
 
@@ -169,7 +193,7 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
   const title = row.displayName?.trim() || undefined;
   const description = row.description?.trim() || undefined;
   const statusLine = row.statusLine?.trim() || undefined;
-  const runActive = Boolean(row.sessionId && isEmbeddedPiRunActive(row.sessionId, { orWaiting: true }));
+  const runActive = isSessionLiveRunning({ sessionKey: row.key, sessionId: row.sessionId });
   const hold = getTurnHoldForSession(row.key);
   const pauseReason = !row.acp && !runActive ? (hold?.pauseReason ?? row.pauseReason) : undefined;
   return {
@@ -184,8 +208,7 @@ function toNode(row: SessionTeamRow, parentKey: string | null, depth: number): S
       status: row.status,
       acpState: row.acp?.state,
       runActive,
-      runQueued:
-        isSessionRunQueued({ sessionKey: row.key, sessionId: row.sessionId }) || isSessionWaitingInTurnBudget(row.key),
+      runQueued: isSessionLiveQueued({ sessionKey: row.key, sessionId: row.sessionId }),
       ...(pauseReason ? { pauseReason } : {}),
     }),
     ...(pauseReason ? { pauseReason } : {}),

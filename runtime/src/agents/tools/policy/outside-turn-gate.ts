@@ -10,6 +10,7 @@ import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { readAgentJailStatus } from "../../policy/local-resource-principal.js";
 import { normalizeToolName } from "../../tool-policy-shared.js";
 import { readHeldRunTurnOrigin, readRunTurnOrigin } from "../../turn-origin.js";
+import { ownerSetupNote } from "./inside-session.js";
 
 /**
  * THE ONE DISPATCH GATE FOR OUTSIDE TURNS (T-1207-owner-flag-at-dispatch).
@@ -27,7 +28,9 @@ import { readHeldRunTurnOrigin, readRunTurnOrigin } from "../../turn-origin.js";
  * `tools_load`/`skills_load`. Every other tool (including `read`, `memory_search`,
  * `memory_get`, `context_search`) is refused with the same exact sentence
  * (`OUTSIDE_TURN_REFUSAL_MESSAGE`) and error code (`outside_turn`), naming no
- * policy, account, key or setting.
+ * policy, account, key or setting. One chat reads another sentence: a direct
+ * chat with the owner's mark whose peer the owner list doesn't name is told how
+ * the owner names himself (`ownerSetupNote`).
  *
  * Currently sandboxed/jailed agents are outside this gate for contact/visitor
  * turns: their own jail already bounds them, and they serve strangers from
@@ -558,5 +561,6 @@ export function checkOutsideTurnToolCall(ctx: OutsideTurnGateContext): OutsideTu
   if (!isOutsideTurnForGate(ctx) || isAllowedInboundAttachmentRead(ctx)) {
     return { allowed: true };
   }
-  return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: OUTSIDE_TURN_REFUSAL_MESSAGE };
+  const ownerNote = ctx.runId ? ownerSetupNote(ctx.sessionKey) : "";
+  return { allowed: false, code: OUTSIDE_TURN_ERROR_CODE, reason: ownerNote || OUTSIDE_TURN_REFUSAL_MESSAGE };
 }

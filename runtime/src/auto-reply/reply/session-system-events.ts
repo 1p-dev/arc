@@ -1,7 +1,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { buildChannelSummary } from "../../infra/channel-summary.js";
 import type { SystemEventOriginClass } from "../../infra/system-event-origin.js";
-import { drainSystemEventEntries, type SystemEventRunAuthority } from "../../infra/system-events.js";
+import { drainSystemEventEntries, type SystemEvent, type SystemEventRunAuthority } from "../../infra/system-events.js";
 import { sessionSettingsSlot } from "../../sessions/settings-change.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import { formatEnvelopeZonedTime, resolveEnvelopeFormatOptions } from "../envelope.js";
@@ -36,6 +36,7 @@ export async function drainSystemEventsEntry(params: {
   isNewSession: boolean;
   runAuthority?: SystemEventRunAuthority;
   originClass?: SystemEventOriginClass;
+  where?: (event: SystemEvent) => boolean;
 }): Promise<InboundSystemEntry | undefined> {
   const compactSystemEvent = (line: string): string | null => {
     const trimmed = line.trim();
@@ -76,6 +77,7 @@ export async function drainSystemEventsEntry(params: {
   const queued = drainSystemEventEntries(params.sessionKey, {
     runAuthority: params.runAuthority,
     originClass: params.originClass,
+    ...(params.where ? { where: params.where } : {}),
   });
   // A setting changed several times before this turn: the model reads only its
   // newest change, the chat shows each. Earlier turns' notices stay in the
@@ -137,6 +139,7 @@ export async function drainFormattedSystemEvents(params: {
   isNewSession: boolean;
   runAuthority?: SystemEventRunAuthority;
   originClass?: SystemEventOriginClass;
+  where?: (event: SystemEvent) => boolean;
 }): Promise<string | undefined> {
   return (await drainSystemEventsEntry(params))?.text;
 }

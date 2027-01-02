@@ -261,28 +261,28 @@ describe("allowing a model places the account it bills for the kind", () => {
 
 const HOUR = 60 * 60 * 1000;
 
-describe("allowing a Pay per use model on an account that is on for the kind", () => {
-  const ROUTER = "my-router:default";
+describe("allowing a model a local Ollama passes on to Ollama Cloud, on an account that is on for the kind", () => {
+  const ROUTER = "ollama:default";
   const seedRouter = (yes?: object) =>
     writeStore({
       version: 1,
       accountYesSince: Date.now() - HOUR,
-      profiles: { [ROUTER]: { type: "api_key", provider: "my-router", key: "fixture-router" } }, // secret-scan-ok
+      profiles: { [ROUTER]: { type: "api_key", provider: "ollama", key: "ollama-local" } }, // secret-scan-ok
       accountPlace: { [ROUTER]: "routable" },
       accountYes: { [ROUTER]: { chat: { by: "operator", at: 1, via: "page", phrase: "in_your_plan" } } },
       ownerBilling: {
         [ROUTER]: {
           default: { mode: "flat_rate", by: "operator", at: "2026-12-01T00:00:00.000Z" },
-          models: { paid: { mode: "pay_per_use", by: "operator", at: "2026-12-01T00:00:00.000Z", ...yes } },
+          models: { "paid:cloud": { mode: "pay_per_use", by: "operator", at: "2026-12-01T00:00:00.000Z", ...yes } },
         },
       },
     } as AuthProfileStore);
   const NAMED = [{ profileId: ROUTER, setAt: "2026-12-01T00:00:00.000Z" }];
   const allow = (commit?: () => void, named: typeof NAMED | undefined = NAMED) =>
     placeAccountForAllowedModel({
-      provider: "my-router",
+      provider: "ollama",
       kind: "chat",
-      modelId: "paid",
+      modelId: "paid:cloud",
       rowPhrase: "pay_per_use",
       via: "model-allow",
       named,
@@ -290,7 +290,13 @@ describe("allowing a Pay per use model on an account that is on for the kind", (
       ...(commit ? { commit } : {}),
     });
   const paidPlace = () =>
-    readAccountPlace(ensureAuthProfileStore(dir, { allowKeychainPrompt: false }), ROUTER, "chat", "paid", "my-router");
+    readAccountPlace(
+      ensureAuthProfileStore(dir, { allowKeychainPrompt: false }),
+      ROUTER,
+      "chat",
+      "paid:cloud",
+      "ollama",
+    );
 
   it("records the yes for that model and use, and leaves the account's own as it was", async () => {
     seedRouter();
@@ -298,7 +304,7 @@ describe("allowing a Pay per use model on an account that is on for the kind", (
     expect(await allow()).toBe(ROUTER);
     expect(paidPlace()).toBe("routable");
     const store = ensureAuthProfileStore(dir, { allowKeychainPrompt: false });
-    expect(store.ownerBilling?.[ROUTER]?.models?.paid?.yes).toEqual({
+    expect(store.ownerBilling?.[ROUTER]?.models?.["paid:cloud"]?.yes).toEqual({
       chat: { at: expect.any(Number), via: "model-allow" },
     });
     expect(readAccountYes(store, ROUTER, "chat")?.phrase).toBe("in_your_plan");
@@ -316,17 +322,17 @@ describe("allowing a Pay per use model on an account that is on for the kind", (
 
   it("switches on no other account when the one the card named is no longer used in Arc", async () => {
     const at = "2026-12-01T00:00:00.000Z";
-    const other = "my-router:second";
+    const other = "ollama:second";
     const paid = {
       default: { mode: "flat_rate", by: "operator", at },
-      models: { paid: { mode: "pay_per_use", by: "operator", at } },
+      models: { "paid:cloud": { mode: "pay_per_use", by: "operator", at } },
     };
     writeStore({
       version: 1,
       accountYesSince: Date.now() - HOUR,
       profiles: {
-        [ROUTER]: { type: "api_key", provider: "my-router", key: "fixture-router" }, // secret-scan-ok
-        [other]: { type: "api_key", provider: "my-router", key: "fixture-second" }, // secret-scan-ok
+        [ROUTER]: { type: "api_key", provider: "ollama", key: "ollama-local" }, // secret-scan-ok
+        [other]: { type: "api_key", provider: "ollama", key: "ollama-local" }, // secret-scan-ok
       },
       accountPlace: { [ROUTER]: "not_routable", [other]: "not_routable" },
       arcUse: { [ROUTER]: { allowed: false, by: "operator", at } },
@@ -348,14 +354,14 @@ describe("allowing a Pay per use model on an account that is on for the kind", (
       version: 1,
       accountYesSince: Date.now() - HOUR,
       profiles: {
-        [ROUTER]: { type: "api_key", provider: "my-router", key: "fixture-router" }, // secret-scan-ok
+        [ROUTER]: { type: "api_key", provider: "ollama", key: "ollama-local" }, // secret-scan-ok
       },
       accountPlace: { [ROUTER]: "routable" },
       arcUse: { [ROUTER]: { allowed: false, by: "operator", at } },
       ownerBilling: {
         [ROUTER]: {
           default: { mode: "flat_rate", by: "operator", at },
-          models: { paid: { mode: "pay_per_use", by: "operator", at } },
+          models: { "paid:cloud": { mode: "pay_per_use", by: "operator", at } },
         },
       },
     } as AuthProfileStore);
@@ -432,6 +438,42 @@ function writeStore(store: AuthProfileStore) {
   fs.writeFileSync(path.join(dir, "auth-profiles.json"), JSON.stringify(store));
   clearRuntimeAuthProfileStoreSnapshots();
 }
+
+describe("a model set to Pay per use on an account that otherwise adds nothing to a bill", () => {
+  const ROUTER = "my-router:default";
+  const by = { by: "operator" as const, at: "2026-12-01T00:00:00.000Z" };
+  const read = (kind: "chat" | "image-generation", places: Partial<AuthProfileStore>) =>
+    readAccountPlace(
+      {
+        version: 1,
+        accountYesSince: 1,
+        profiles: { [ROUTER]: { type: "api_key", provider: "my-router", key: "fixture-router" } }, // secret-scan-ok
+        ownerBilling: {
+          [ROUTER]: { default: { mode: "flat_rate", ...by }, models: { paid: { mode: "pay_per_use", ...by } } },
+        },
+        ...places,
+      },
+      ROUTER,
+      kind,
+      "paid",
+      "my-router",
+    );
+
+  it("follows the account, for each use on its own, with no yes to the model", () => {
+    const chatOnly: Partial<AuthProfileStore> = {
+      accountPlace: { [ROUTER]: "routable" },
+      accountKindPlaces: { [ROUTER]: { places: { "image-generation": "not_routable" } } },
+    };
+    expect(read("chat", chatOnly)).toBe("routable");
+    expect(read("image-generation", chatOnly)).toBe("not_routable");
+    expect(read("chat", { accountPlace: { [ROUTER]: "not_routable" } })).toBe("not_routable");
+  });
+
+  it("waits while the last step of adding the account is open", () => {
+    const open = { accountKindPlaces: { [ROUTER]: { places: {}, stepOpenAt: 1 } } };
+    expect(read("chat", { accountPlace: { [ROUTER]: "routable" }, ...open })).toBe("not_routable");
+  });
+});
 
 describe("allowing a model switches on the account its row describes", () => {
   it("switches on the plan sign-in and leaves an earlier pay-per-use key off when the row says In your plan", async () => {
@@ -1135,12 +1177,12 @@ describe("allowing a model answers the last step of adding its account", () => {
     ["model-allow", "flat_rate", "in_your_plan"],
     ["page", "free", "free"],
   ] as const)(
-    "closes the step for an account that can't bill (%s, %s), and leaves other uses off",
+    "closes the step for an account that can't bill (%s, %s): its models follow it, and its other uses stay off",
     async (via, mode, phrase) => {
       addedRouter({ default: operatorSet(mode), models: { "paid-y": operatorSet("pay_per_use") } });
       expect(await allow("plan-x", phrase, { via })).toBe(ROUTER);
       expect(isPlaceStepOpen(read(), ROUTER)).toBe(false);
-      expect(readAccountPlace(read(), ROUTER, "chat", "paid-y")).toBe("not_routable");
+      expect(readAccountPlace(read(), ROUTER, "chat", "paid-y")).toBe("routable");
       expect(place(ROUTER, "image-generation")).toBe("not_routable");
     },
   );

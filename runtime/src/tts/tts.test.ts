@@ -10,6 +10,7 @@ import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { withEnv, withEnvAsync } from "../test-utils/env.js";
 import { placeKindRows } from "../test-utils/kind-lists.js";
+import { type OpenAIRealtimeTtsParams, setOpenAIRealtimeTtsTransportForTest } from "./openai-realtime-tts.js";
 import * as tts from "./tts.js";
 
 let completeSimple: typeof import("../agents/pi-api-registry.js").completeSimple;
@@ -825,33 +826,32 @@ describe("tts", () => {
   });
 
   describe("textToSpeechTelephony – openai instructions", () => {
-    const withMockedTelephonyFetch = async (run: (fetchMock: ReturnType<typeof vi.fn>) => Promise<void>) => {
-      const originalFetch = globalThis.fetch;
-      const fetchMock = vi.fn(async () => ({
-        ok: true,
-        arrayBuffer: async () => new ArrayBuffer(2),
-      }));
-      globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const withMockedTelephonyRealtime = async (
+      run: (
+        realtimeMock: ReturnType<typeof vi.fn<(params: OpenAIRealtimeTtsParams) => Promise<Buffer>>>,
+      ) => Promise<void>,
+    ) => {
+      const realtimeMock = vi.fn(async (_params: OpenAIRealtimeTtsParams) => Buffer.alloc(2));
+      setOpenAIRealtimeTtsTransportForTest({ synthesize: realtimeMock });
       try {
-        await run(fetchMock);
+        await run(realtimeMock);
       } finally {
-        globalThis.fetch = originalFetch;
+        setOpenAIRealtimeTtsTransportForTest(undefined);
       }
     };
 
     async function expectTelephonyInstructions(model: string, expectedInstructions: string | undefined) {
-      await withMockedTelephonyFetch(async (fetchMock) => {
+      await withMockedTelephonyRealtime(async (realtimeMock) => {
         const result = await tts.textToSpeechTelephony({
           text: "Hello there, friendly caller.",
           cfg: createOpenAiTelephonyCfg(model),
         });
 
         expect(result.success).toBe(true);
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-        const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-        expect(typeof init.body).toBe("string");
-        const body = JSON.parse(init.body as string) as Record<string, unknown>;
-        expect(body.instructions).toBe(expectedInstructions);
+        expect(realtimeMock).toHaveBeenCalledTimes(1);
+        const [req] = realtimeMock.mock.calls[0];
+        expect(req.instructions).toBe(expectedInstructions);
+        expect(req.responseFormat).toBe("pcm");
       });
     }
 
@@ -880,19 +880,17 @@ describe("tts", () => {
       },
     };
 
-    const withMockedAutoTtsFetch = async (run: (fetchMock: ReturnType<typeof vi.fn>) => Promise<void>) => {
+    const withMockedAutoTtsFetch = async (
+      run: (synthMock: ReturnType<typeof vi.fn<(params: OpenAIRealtimeTtsParams) => Promise<Buffer>>>) => Promise<void>,
+    ) => {
       const prevPrefs = process.env.PLAYER_ONE_TTS_PREFS;
       process.env.PLAYER_ONE_TTS_PREFS = `/tmp/tts-test-${Date.now()}.json`;
-      const originalFetch = globalThis.fetch;
-      const fetchMock = vi.fn(async () => ({
-        ok: true,
-        arrayBuffer: async () => new ArrayBuffer(1),
-      }));
-      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      const synthMock = vi.fn(async (_params: OpenAIRealtimeTtsParams) => Buffer.alloc(1));
+      setOpenAIRealtimeTtsTransportForTest({ synthesize: synthMock });
       try {
-        await run(fetchMock);
+        await run(synthMock);
       } finally {
-        globalThis.fetch = originalFetch;
+        setOpenAIRealtimeTtsTransportForTest(undefined);
         process.env.PLAYER_ONE_TTS_PREFS = prevPrefs;
       }
     };
@@ -1005,15 +1003,23 @@ describe("spoken replies choose by one list (routable model lists plan, phase 6)
   };
   const TEXT = "Hello there, friendly caller.";
 
-  const withFetch = async (run: (fetchMock: ReturnType<typeof vi.fn>) => Promise<void>) => {
+  const withFetch = async (
+    run: (
+      fetchMock: ReturnType<typeof vi.fn>,
+      openaiRealtimeMock: ReturnType<typeof vi.fn<(params: OpenAIRealtimeTtsParams) => Promise<Buffer>>>,
+    ) => Promise<void>,
+  ) => {
     const originalFetch = globalThis.fetch;
     const fetchMock = vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(2) }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const openaiRealtimeMock = vi.fn(async (_params: OpenAIRealtimeTtsParams) => Buffer.alloc(2));
+    setOpenAIRealtimeTtsTransportForTest({ synthesize: openaiRealtimeMock });
     const prevPrefs = process.env.PLAYER_ONE_TTS_PREFS;
     process.env.PLAYER_ONE_TTS_PREFS = `/tmp/tts-list-${Date.now()}-${Math.random()}.json`;
     try {
-      await run(fetchMock);
+      await run(fetchMock, openaiRealtimeMock);
     } finally {
+      setOpenAIRealtimeTtsTransportForTest(undefined);
       globalThis.fetch = originalFetch;
       process.env.PLAYER_ONE_TTS_PREFS = prevPrefs;
     }
@@ -1028,11 +1034,12 @@ describe("spoken replies choose by one list (routable model lists plan, phase 6)
   });
 
   it("speaks on the first row, and says nothing, when it can serve", async () => {
-    await withFetch(async (fetchMock) => {
+    await withFetch(async (fetchMock, openaiRealtimeMock) => {
       const result = await tts.textToSpeech({ text: TEXT, cfg });
       expect(result).toMatchObject({ success: true, provider: "openai" });
       expect(result.notice).toBeUndefined();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(openaiRealtimeMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 
@@ -1245,17 +1252,17 @@ describe("spoken replies choose by one list (routable model lists plan, phase 6)
       ...cfg,
       messages: { tts: { auto: "always", openai: { model, voice: narrow?.row.voices?.[0] } } },
     });
-    await withFetch(async (fetchMock) => {
+    await withFetch(async (_fetchMock, openaiRealtimeMock) => {
       expect(await tts.textToSpeech({ text: TEXT, cfg: on(full?.id as string), agentId: "nova" })).toMatchObject({
         success: true,
         provider: "openai",
       });
-      expect(JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string).voice).toBe(onlyFull);
+      expect(openaiRealtimeMock.mock.calls[0][0].voice).toBe(onlyFull);
       // The settings name a model without the agent's voice: the reply speaks in the settings' voice, as before.
       expect(await tts.textToSpeech({ text: TEXT, cfg: on(narrow?.id as string), agentId: "nova" })).toMatchObject({
         success: true,
       });
-      expect(JSON.parse((fetchMock.mock.calls[1] as [string, RequestInit])[1].body as string)).toMatchObject({
+      expect(openaiRealtimeMock.mock.calls[1][0]).toMatchObject({
         model: narrow?.id,
         voice: narrow?.row.voices?.[0],
       });
@@ -1269,12 +1276,11 @@ describe("spoken replies choose by one list (routable model lists plan, phase 6)
       ...cfg,
       agents: { ...cfg.agents, defaults: { ...cfg.agents?.defaults, voiceModels: { speech: { openai: picked } } } },
     };
-    await withFetch(async (fetchMock) => {
+    await withFetch(async (_fetchMock, openaiRealtimeMock) => {
       expect(await tts.textToSpeech({ text: TEXT, cfg: picking, agentId: "plain" })).toMatchObject({
         provider: "openai",
       });
-      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(JSON.parse(init.body as string).model).toBe(picked);
+      expect(openaiRealtimeMock.mock.calls[0][0].model).toBe(picked);
     });
   });
 

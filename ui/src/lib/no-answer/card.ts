@@ -147,6 +147,8 @@ function repairOfCause(n: NoAnswer): { button: NoAnswerButton; note?: string; on
       };
     case "all_only_when_picked":
       return { button: { kind: "pick-model", label: "Choose a model" }, note: then(n, "After that"), only: true };
+    case "all_off_in_arc":
+      return { button: accounts, note: then(n, "After you switch one on"), only: true };
     case "picked_account_removed":
       return { button: ANOTHER_MODEL, note: then(n, "After that"), only: true };
     case "route_account_removed":
@@ -163,6 +165,7 @@ function titleOf(n: NoAnswer): string {
   const reasons = n.cause ? [n.cause.reason] : n.accounts.map((a) => a.reason);
   if (n.cause?.reason === "nothing_connected") return "No AI account is connected";
   if (n.cause?.reason === "all_only_when_picked") return "No model is picked for this chat";
+  if (n.cause?.reason === "all_off_in_arc") return "Every chat account is switched off in Arc";
   if (n.cause?.reason === "pool_no_chat_account") return "No account can answer this chat";
   if (n.cause?.reason === "pools_unreadable") return "No account can answer right now";
   const model = n.model?.name;
@@ -334,6 +337,25 @@ export function noAnswerCard(
             : "Try again later.",
         },
       ],
+      others: offerConnect ? [{ kind: "link", to: "/admin/accounts", label: "Connect your own AI" }] : [],
+      details: [],
+      hideAttempts: true,
+      ...(note ? { note } : {}),
+    };
+  }
+  if (n.cause?.reason === "trial_ended") {
+    const offerConnect = n.cause.canConnectOwnAi === true && canConnect;
+    const note = n.mayHaveActed ? "Check what's already done before you try again." : undefined;
+    return {
+      title: "The free Player One AI has ended",
+      lines: [
+        {
+          text: offerConnect
+            ? "It's no longer on this Arc. Choose another model, or connect your own AI."
+            : "It's no longer on this Arc. Choose another model.",
+        },
+      ],
+      main: ANOTHER_MODEL,
       others: offerConnect ? [{ kind: "link", to: "/admin/accounts", label: "Connect your own AI" }] : [],
       details: [],
       hideAttempts: true,

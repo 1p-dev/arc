@@ -1,12 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetDiagnosticSessionStateForTest } from "../logging/diagnostic-session-state.js";
 import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
-import { holdRunTurnOrigin } from "./turn-origin.js";
 
 type ToolDefinitionAdapterModule = typeof import("./pi-tool-definition-adapter.js");
 type PiToolsAbortModule = typeof import("./pi-tools.abort.js");
 type BeforeToolCallModule = typeof import("./pi-tools.before-tool-call.js");
+type TurnOriginModule = typeof import("./turn-origin.js");
 
 type ToClientToolDefinitions = ToolDefinitionAdapterModule["toClientToolDefinitions"];
 type ToToolDefinitions = ToolDefinitionAdapterModule["toToolDefinitions"];
@@ -14,6 +14,8 @@ type WrapToolWithAbortSignal = PiToolsAbortModule["wrapToolWithAbortSignal"];
 type BeforeToolCallTesting = BeforeToolCallModule["__testing"];
 type ConsumeAdjustedParamsForToolCall = BeforeToolCallModule["consumeAdjustedParamsForToolCall"];
 type WrapToolWithBeforeToolCallHook = BeforeToolCallModule["wrapToolWithBeforeToolCallHook"];
+type HoldRunTurnOrigin = TurnOriginModule["holdRunTurnOrigin"];
+type ResetRunTurnOriginsForTest = TurnOriginModule["resetRunTurnOriginsForTest"];
 
 let toClientToolDefinitions!: ToClientToolDefinitions;
 let toToolDefinitions!: ToToolDefinitions;
@@ -21,6 +23,8 @@ let wrapToolWithAbortSignal!: WrapToolWithAbortSignal;
 let beforeToolCallTesting!: BeforeToolCallTesting;
 let consumeAdjustedParamsForToolCall!: ConsumeAdjustedParamsForToolCall;
 let wrapToolWithBeforeToolCallHook!: WrapToolWithBeforeToolCallHook;
+let holdRunTurnOrigin!: HoldRunTurnOrigin;
+let resetRunTurnOriginsForTest!: ResetRunTurnOriginsForTest;
 
 beforeEach(async () => {
   if (!wrapToolWithBeforeToolCallHook) {
@@ -31,6 +35,7 @@ beforeEach(async () => {
       consumeAdjustedParamsForToolCall,
       wrapToolWithBeforeToolCallHook,
     } = await import("./pi-tools.before-tool-call.js"));
+    ({ holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("./turn-origin.js"));
   }
 });
 
@@ -55,8 +60,13 @@ describe("before_tool_call hook integration", () => {
   beforeEach(() => {
     resetGlobalHookRunner();
     resetDiagnosticSessionStateForTest();
+    resetRunTurnOriginsForTest();
     beforeToolCallTesting.adjustedParamsByToolCallId.clear();
     beforeToolCallHook = installBeforeToolCallHook();
+  });
+
+  afterEach(() => {
+    resetRunTurnOriginsForTest();
   });
 
   it("executes tool normally when no hook is registered", async () => {
@@ -122,7 +132,6 @@ describe("before_tool_call hook integration", () => {
   });
 
   it("normalizes non-object params for hook contract", async () => {
-    holdRunTurnOrigin("run-main", { origin: "operator", passedOn: false });
     beforeToolCallHook = installBeforeToolCallHook({
       runBeforeToolCallImpl: async () => undefined,
     });
@@ -136,7 +145,12 @@ describe("before_tool_call hook integration", () => {
     });
     const extensionContext = {} as Parameters<typeof tool.execute>[3];
 
-    await tool.execute("call-5", "not-an-object", undefined, extensionContext);
+    const releaseRun = holdRunTurnOrigin("run-main", { origin: "operator", passedOn: false }, "main");
+    try {
+      await tool.execute("call-5", "not-an-object", undefined, extensionContext);
+    } finally {
+      releaseRun();
+    }
 
     expect(beforeToolCallHook).toHaveBeenCalledWith(
       {
@@ -157,8 +171,6 @@ describe("before_tool_call hook integration", () => {
   });
 
   it("keeps adjusted params isolated per run when toolCallId collides", async () => {
-    holdRunTurnOrigin("run-a", { origin: "operator", passedOn: false });
-    holdRunTurnOrigin("run-b", { origin: "operator", passedOn: false });
     beforeToolCallHook = installBeforeToolCallHook({
       runBeforeToolCallImpl: vi
         .fn()
@@ -178,8 +190,15 @@ describe("before_tool_call hook integration", () => {
     const extensionContextB = {} as Parameters<typeof toolB.execute>[3];
     const sharedToolCallId = "shared-call";
 
-    await toolA.execute(sharedToolCallId, { path: "/tmp/a.txt" }, undefined, extensionContextA);
-    await toolB.execute(sharedToolCallId, { path: "/tmp/b.txt" }, undefined, extensionContextB);
+    const releaseA = holdRunTurnOrigin("run-a", { origin: "operator", passedOn: false });
+    const releaseB = holdRunTurnOrigin("run-b", { origin: "operator", passedOn: false });
+    try {
+      await toolA.execute(sharedToolCallId, { path: "/tmp/a.txt" }, undefined, extensionContextA);
+      await toolB.execute(sharedToolCallId, { path: "/tmp/b.txt" }, undefined, extensionContextB);
+    } finally {
+      releaseA();
+      releaseB();
+    }
 
     expect(consumeAdjustedParamsForToolCall(sharedToolCallId, "run-a")).toEqual({
       path: "/tmp/a.txt",

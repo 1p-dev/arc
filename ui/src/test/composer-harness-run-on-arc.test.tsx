@@ -62,6 +62,7 @@ vi.mock("@/gateway/store", async () => {
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => mocks.gateway,
   useGatewayStatus: () => ({ status: "connected", error: null }),
+  useFeatures: () => null,
 }));
 vi.mock("@/monitors/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/monitors/hooks")>()),

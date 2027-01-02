@@ -32,6 +32,7 @@ import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { resolvePlayerOneAgentDir } from "../../canon/paths.js";
 import { createConfigIO, getRuntimeConfigSnapshot } from "../../config/io.js";
+import { writeFileAtomic } from "../../infra/atomic-write.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 
@@ -418,6 +419,18 @@ export async function pruneSessionCaptures(
 }
 
 /**
+ * Per-directory write queues, shared across both the gateway and plugin-loader
+ * module graphs. Serialising writes per capture directory prevents an earlier
+ * capture (`llm_input` or an overlapping turn) from finishing after a newer one
+ * (`llm_output` or a later turn) and overwriting it on disk. Entries remove
+ * themselves once the tail settles so the map never retains idle directories.
+ */
+const promptCaptureWriteQueues = resolveGlobalSingleton(
+  Symbol.for("player-one.prompt-capture.write-queues.v1"),
+  () => new Map<string, Promise<void>>(),
+);
+
+/**
  * Persist a capture (fire-and-forget, errors logged). Writes TWO files under
  * `<stateDir>/agents/<agentId>/prompt-capture/`:
  *
@@ -426,6 +439,11 @@ export async function pruneSessionCaptures(
  *   2. `latest.json` -- the agent-level "latest" view (whichever session fired
  *      most recently). It carries `sessionKey` in the JSON so a caller can tell
  *      which session it belongs to and not read it as "the base".
+ *
+ * Paths and payload are snapshotted synchronously before queuing, writes run
+ * one at a time per capture directory, and each file is replaced atomically so
+ * concurrent readers never see a truncated file and an older write cannot
+ * overtake a newer one.
  *
  * A no-op while `diagnostics.promptCapture` is off, which is the default: the
  * writer is the whole cost of this feature, so the switch is checked here and
@@ -440,37 +458,55 @@ export function saveCapturedToDisk(
     return;
   }
   const dir = promptCaptureDir(agentId);
-  void (async () => {
-    try {
-      await fs.mkdir(dir, { recursive: true });
-    } catch (err: unknown) {
-      // The directory is the whole feature here: one that cannot be created is
-      // worth a warn line, not a silent pod that captures nothing for the rest
-      // of its life.
-      logger.warn(`[prompt-capture] failed to create the capture directory for ${agentId}: ${textFromUnknown(err)}`);
-      return;
-    }
-    try {
-      const payload = JSON.stringify(data) + "\n";
-      await fs.writeFile(latestCapturePath(agentId), payload, "utf-8").catch((err: unknown) => {
-        logger.warn(`[prompt-capture] failed to persist agent-level capture for ${agentId}: ${textFromUnknown(err)}`);
-      });
-      if (data.sessionKey) {
-        const sessionPath = sessionCapturePath(agentId, data.sessionKey);
-        await fs.writeFile(sessionPath, payload, "utf-8").catch((err: unknown) => {
-          logger.warn(
-            `[prompt-capture] failed to persist per-session capture for ${data.sessionKey}: ${textFromUnknown(err)}`,
-          );
-        });
-        // Retention rides the write, as `model-copy/` does: one capture per
-        // session forever is what grew a single workspace to 143 MB and put
-        // prompt dumps in front of Fold's summariser (#730). The file just
-        // written is protected explicitly -- it is the newest, but only until
-        // two writes share a millisecond.
-        await pruneSessionCaptures(dir, { keepFile: sessionPath });
+  const latestPath = nodePath.join(dir, PROMPT_CAPTURE_LATEST_FILENAME);
+  const sessionKey = data.sessionKey ?? null;
+  const sessionPath = sessionKey ? nodePath.join(dir, `${hashSessionKey(sessionKey)}.json`) : null;
+  let payload: string;
+  try {
+    payload = `${JSON.stringify(data)}\n`;
+  } catch {
+    /* diagnostics must never break a turn */
+    return;
+  }
+
+  const prev = promptCaptureWriteQueues.get(dir) ?? Promise.resolve();
+  const task = prev
+    .catch(() => undefined)
+    .then(async () => {
+      try {
+        await fs.mkdir(dir, { recursive: true });
+      } catch (err: unknown) {
+        // The directory is the whole feature here: one that cannot be created is
+        // worth a warn line, not a silent pod that captures nothing for the rest
+        // of its life.
+        logger.warn(`[prompt-capture] failed to create the capture directory for ${agentId}: ${textFromUnknown(err)}`);
+        return;
       }
-    } catch {
-      /* diagnostics must never break a turn */
+      try {
+        await writeFileAtomic(latestPath, payload).catch((err: unknown) => {
+          logger.warn(`[prompt-capture] failed to persist agent-level capture for ${agentId}: ${textFromUnknown(err)}`);
+        });
+        if (sessionPath) {
+          await writeFileAtomic(sessionPath, payload).catch((err: unknown) => {
+            logger.warn(
+              `[prompt-capture] failed to persist per-session capture for ${sessionKey}: ${textFromUnknown(err)}`,
+            );
+          });
+          // Retention rides the write, as `model-copy/` does: one capture per
+          // session forever is what grew a single workspace to 143 MB and put
+          // prompt dumps in front of Fold's summariser (#730). The file just
+          // written is protected explicitly -- it is the newest, but only until
+          // two writes share a millisecond.
+          await pruneSessionCaptures(dir, { keepFile: sessionPath });
+        }
+      } catch {
+        /* diagnostics must never break a turn */
+      }
+    });
+  const settled = task.finally(() => {
+    if (promptCaptureWriteQueues.get(dir) === settled) {
+      promptCaptureWriteQueues.delete(dir);
     }
-  })();
+  });
+  promptCaptureWriteQueues.set(dir, settled);
 }

@@ -76,24 +76,45 @@ export async function placeJailedChatWebUploads(params: {
     return params.message;
   }
   const workspaceDir = resolveAgentWorkspaceDirSync(agentId, { config: params.cfg });
+  const placedByPath = new Map<string, string | null>();
   let changed = false;
   const refs: ChatAttachmentManifestRef[] = [];
   for (const ref of extracted.attachments) {
-    const placed = ref.workspaceId === workspaceId ? await placeWebUpload(workspaceDir, chatDir, ref.path) : null;
+    if (ref.workspaceId !== workspaceId) {
+      refs.push(ref);
+      continue;
+    }
+    const normalised = normalizeWebUploadPath(ref.path);
+    if (!normalised) {
+      refs.push(ref);
+      continue;
+    }
+    let placed: string | null;
+    if (placedByPath.has(normalised)) {
+      placed = placedByPath.get(normalised) ?? null;
+    } else {
+      placed = await placeWebUpload(workspaceDir, chatDir, normalised);
+      placedByPath.set(normalised, placed);
+    }
     changed ||= placed !== null && placed !== ref.path;
     refs.push(placed ? { ...ref, path: placed } : ref);
   }
   return changed ? appendAttachmentManifestToText(extracted.text, refs) : params.message;
 }
 
-/** The copy's workspace-relative path, or null when the reference is not a web upload this may move. */
-async function placeWebUpload(workspaceDir: string, chatDir: string, refPath: string): Promise<string | null> {
+/** Normalised relative path under `attachments/`, or null when the reference does not name one. */
+function normalizeWebUploadPath(refPath: string): string | null {
   const normalised = path.posix.normalize(refPath.replace(/\\/g, "/"));
   // How the reference is WRITTEN, not where it leads: a file under
   // `attachments/`, never the folder itself. Where it leads is judged below.
   if (path.posix.isAbsolute(normalised) || !relativeWithin(WEB_CHAT_UPLOADS_DIR, normalised, { realpath: false })) {
     return null;
   }
+  return normalised;
+}
+
+/** The copy's workspace-relative path, or null when the reference is not a web upload this may move. */
+async function placeWebUpload(workspaceDir: string, chatDir: string, normalised: string): Promise<string | null> {
   const source = containedPath(workspaceDir, normalised);
   const stat = source ? await fs.lstat(source).catch(() => null) : null;
   if (

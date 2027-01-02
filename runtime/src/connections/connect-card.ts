@@ -59,3 +59,34 @@ export function connectCard(manifest: Pick<ConnectionManifest, "id" | "label" | 
     ],
   };
 }
+
+/** Guidance paired with the Google setup offer card so any agent offers it first and loads the skill next. */
+export const GOOGLE_SETUP_OFFER_NOTE =
+  'When the person wants their Google account (Gmail included) connected, show this card first and alone with ui_show before any form, question or link, then stop and wait for the answer (skip it only if they already said how they want to do it or said it is for an organisation). Put its words in the person\'s language, and say "Google account" instead of "Gmail" where they want something other than, or more than, Gmail. Once they have chosen (or said it is for an organisation), load the google-workspace skill before continuing.';
+
+/** First card for connecting a personal Google account; matches `runtime/assets/skills/google-workspace/SKILL.md`. */
+export function googleSetupOfferCard() {
+  return {
+    title: "Connect your Gmail",
+    summary:
+      "This takes a few settings on Google's own pages. I can do them with you in your browser, through a small extension called Sidekick: you choose what I can see and do there. You sign in, accept Google's terms and download one file. It works with a free Gmail account, with no admin and no cost.",
+    components: [
+      { id: "root", component: "Column", children: ["buttons"] },
+      { id: "buttons", component: "Row", children: ["together", "myself"] },
+      {
+        id: "together",
+        component: "Button",
+        variant: "primary",
+        label: "Do it with me (recommended)",
+        action: { event: { name: "set_up_together" } },
+      },
+      {
+        id: "myself",
+        component: "Button",
+        label: "I'll do it myself",
+        action: { event: { name: "set_up_myself" } },
+      },
+    ],
+    finalActions: ["set_up_together", "set_up_myself"],
+  };
+}

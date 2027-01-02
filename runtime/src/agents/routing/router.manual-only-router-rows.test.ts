@@ -365,7 +365,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
         "google-antigravity:via:cliproxy:a8": makeVirtualAccount({
           provider: "google-antigravity",
           prefix: "a8",
-          servedModels: ["gpt-6.3-astra-high", "gpt-6.3-astra-thinking", "claude-sonnet-5-5-high"],
+          servedModels: ["gpt-6.3-astra-high", "gpt-6.3-astra-thinking", "claude-sonnet-5-6-high"],
         }),
       },
     };
@@ -386,7 +386,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     const agRows = autoModelRowsForProvider("google-antigravity").map((r) => r.id);
     expect(agRows).not.toContain("gpt-6.3-astra-high");
     expect(agRows).not.toContain("gpt-6.3-astra-thinking");
-    expect(agRows).toContain("claude-sonnet-5-5-high");
+    expect(agRows).toContain("claude-sonnet-5-6-high");
 
     // Even a narrowed Auto list (`only`) must not admit manualOnly rows.
     const only = new Set(["cliproxy/gpt-6.3-astra(high)", "cliproxy/gpt-6.3-astra", "cliproxy/gpt-6.2-astra"]);

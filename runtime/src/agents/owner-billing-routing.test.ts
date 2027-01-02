@@ -132,11 +132,8 @@ describe("owner-billing routing, billing holds, chain leading, and cost zeroing 
       routable: true,
       decidedBy: "nothing",
     });
-    // Per-model Pay per use override stays held without billing accountYes.
-    expect(judge({ provider: "1p-provider", model: "claude-opus-4-6" })).toMatchObject({
-      routable: false,
-      level: "account",
-    });
+    // A model set to Pay per use follows its account, which is on.
+    expect(judge({ provider: "1p-provider", model: "claude-opus-4-6" })).toMatchObject({ routable: true });
 
     // Chain leading check (`billingRowsPutAhead`):
     const canBill = (key: string): boolean | undefined => {
@@ -203,44 +200,42 @@ describe("owner-billing routing, billing holds, chain leading, and cost zeroing 
   ])(
     "resolves per-model overrides on %s via kindAccountFacts and providerAccessStatus (P2-1)",
     (kind, flatModel, payModel) => {
-      // Account is placed routable for the kind (no billing accountYes), default Flat rate, one Pay per use override.
-      const store = makeStore({
-        accountKindPlaces: {
-          "1p-provider:default": { places: { [kind]: "routable" } },
-        },
-        ownerBilling: {
-          "1p-provider:default": {
-            default: { mode: "flat_rate", by: OWNER_BILLING_BY_OPERATOR, at: AT },
-            models: {
-              [payModel]: { mode: "pay_per_use", by: OWNER_BILLING_BY_OPERATOR, at: AT },
+      // Default Flat rate with one Pay per use override: the model follows its account.
+      const placed = (place: "routable" | "not_routable") =>
+        makeStore({
+          accountKindPlaces: { "1p-provider:default": { places: { [kind]: place } } },
+          ownerBilling: {
+            "1p-provider:default": {
+              default: { mode: "flat_rate", by: OWNER_BILLING_BY_OPERATOR, at: AT },
+              models: { [payModel]: { mode: "pay_per_use", by: OWNER_BILLING_BY_OPERATOR, at: AT } },
             },
           },
-        },
-      });
-      const facts = kindAccountFacts({ kind, authStore: store });
-      expect(facts.accountReason({ provider: "1p-provider", key: `1p-provider/${flatModel}` })).toBeUndefined();
-      expect(facts.accountReason({ provider: "1p-provider", key: `1p-provider/${payModel}` })).toBe(
-        "placed_not_routable",
-      );
-      expect(facts.accountCanBill({ provider: "1p-provider", key: `1p-provider/${payModel}` })).toBe(true);
-      expect(facts.needsOkAccount({ provider: "1p-provider", key: `1p-provider/${payModel}` })).toBe(
-        "1p-provider:default",
-      );
-
-      const deps = { ...providerAccessDepsForStore(store), providerRow: () => undefined };
-      expect(
-        providerAccessStatus({ provider: "1p-provider", ...rowUse(kind, { named: false, modelId: flatModel }) }, deps),
-      ).toMatchObject({ ok: true, profileId: "1p-provider:default" });
-      expect(
-        providerAccessStatus({ provider: "1p-provider", ...rowUse(kind, { named: false, modelId: payModel }) }, deps),
-      ).toEqual({ ok: false, provider: "1p-provider", reason: "kept-out" });
-      // Even with allowed: true, the Pay per use model is refused without operator yes.
-      expect(
+        });
+      const pay = { provider: "1p-provider", key: `1p-provider/${payModel}` };
+      const access = (store: AuthProfileStore, modelId: string, allowed?: true) =>
         providerAccessStatus(
-          { provider: "1p-provider", ...rowUse(kind, { named: false, allowed: true, modelId: payModel }) },
-          deps,
-        ),
-      ).toEqual({ ok: false, provider: "1p-provider", reason: "kept-out" });
+          { provider: "1p-provider", ...rowUse(kind, { named: false, modelId, ...(allowed ? { allowed } : {}) }) },
+          { ...providerAccessDepsForStore(store), providerRow: () => undefined },
+        );
+
+      const on = placed("routable");
+      expect(kindAccountFacts({ kind, authStore: on }).accountReason(pay)).toBeUndefined();
+      for (const model of [flatModel, payModel]) {
+        expect(access(on, model)).toMatchObject({ ok: true, profileId: "1p-provider:default" });
+      }
+
+      if (kind !== "image-generation") {
+        // A custom connection serves no such kind of its own, so an account that is off for it has no say.
+        return;
+      }
+      const off = placed("not_routable");
+      const facts = kindAccountFacts({ kind, authStore: off });
+      expect(facts.accountReason(pay)).toBe("placed_not_routable");
+      expect(facts.accountCanBill(pay)).toBe(true);
+      expect(facts.needsOkAccount(pay)).toBe("1p-provider:default");
+      // Off, allowing the Pay per use model alone doesn't lift the account.
+      expect(access(off, payModel)).toEqual({ ok: false, provider: "1p-provider", reason: "kept-out" });
+      expect(access(off, payModel, true)).toEqual({ ok: false, provider: "1p-provider", reason: "kept-out" });
     },
   );
 

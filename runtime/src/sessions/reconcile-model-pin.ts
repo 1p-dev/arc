@@ -26,6 +26,7 @@ import {
 } from "../agents/auth-profiles/payer-affinity.js";
 import { accountLeftOnInArc } from "../agents/auth-profiles/picked-account-hold.js";
 import { sessionAccountSource } from "../agents/auth-profiles/place-session-account.js";
+import { placedAccountsForKind, storedAccountPlace } from "../agents/auth-profiles/routability.js";
 import { ensureAuthProfileStore, getAuthStoreLoadError } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../agents/availability/evaluate.js";
@@ -67,6 +68,7 @@ import { redirectMigratedSessionModelPin } from "./migrated-model-pin.js";
 import { readModelInitiatedBy } from "./model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "./model-overrides.js";
 import { trackOffPathEntryWrite } from "./off-path-entry-writes.js";
+import { PICKED_ACCOUNT_CLEARED } from "./pin-drop-notice.js";
 import { supersedablePinRef, supersedeSessionModelPin } from "./superseded-model-pin.js";
 
 const log = createSubsystemLogger("model-router");
@@ -171,6 +173,24 @@ function findSameModelRepinTarget(params: {
   evaluate: (query: AvailabilityQuery, deps?: EvaluateAvailabilityDeps) => AvailabilityVerdict;
   evaluateDeps?: EvaluateAvailabilityDeps;
 }): { provider: string; model: string } | undefined {
+  const usableByItself = (modelRef: AvailabilityQuery["modelRef"]): boolean => {
+    const verdict = params.evaluate(
+      {
+        kind: "chat",
+        modelRef,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
+        caller: params.caller,
+        now: params.now,
+      },
+      params.evaluateDeps,
+    );
+    return verdict.enabled && verdict.automatic && verdict.readyProfiles.length > 0;
+  };
+  // Another account of the pin's own provider first: the chat keeps its model and only the account changes.
+  if (usableByItself({ provider: params.pin.provider, model: params.pin.model })) {
+    return { provider: params.pin.provider, model: params.pin.model };
+  }
+
   const canonicalRef = `${params.pin.provider}/${params.pin.model}`;
   const preferredProvider = params.pin.profileId
     ? parseVirtualAccountProfileId(params.pin.profileId)?.adapter.trim().toLowerCase()
@@ -220,17 +240,7 @@ function findSameModelRepinTarget(params: {
     if (!connected.has(normalizeProviderIdForAuth(candidate.provider))) {
       continue;
     }
-    const candidateVerdict = params.evaluate(
-      {
-        kind: "chat",
-        modelRef: { provider: candidate.provider, model: candidate.id },
-        ...(params.poolId ? { poolId: params.poolId } : {}),
-        caller: params.caller,
-        now: params.now,
-      },
-      params.evaluateDeps,
-    );
-    if (candidateVerdict.enabled && candidateVerdict.automatic && candidateVerdict.readyProfiles.length > 0) {
+    if (usableByItself({ provider: candidate.provider, model: candidate.id })) {
       return { provider: candidate.provider, model: candidate.id };
     }
   }
@@ -526,7 +536,7 @@ export function reconcileSessionModelPinDetailed(params: {
       onlyWhenPickedToo: true,
     });
   })();
-  const verdict = evaluate(
+  const found = evaluate(
     {
       kind: "chat",
       modelRef: { provider: pin.provider, model: pin.model },
@@ -538,6 +548,13 @@ export function reconcileSessionModelPinDetailed(params: {
     params.deps?.evaluateDeps,
   );
 
+  const leavesOffAccount =
+    store !== null &&
+    (entry.modelInitiatedBy === "auto" || entry.modelPromotedFrom !== undefined) && // An agent's may have a yes.
+    (found.reason === "only_when_picked_account" || found.reason === "billing_hold") &&
+    found.readyProfiles.some((id) => storedAccountPlace(store, id, "chat") === "not_routable") &&
+    placedAccountsForKind({ store, provider: pin.provider, kind: "chat", modelId: pin.model }).length === 0;
+  const verdict = leavesOffAccount ? { ...found, enabled: false, reason: "disabled_account" as const } : found;
   const pinnedRef = `${pin.provider}/${pin.model}`;
 
   // Case 1: Pin is enabled and has ready profiles (including operator picks of "Only when picked").
@@ -686,7 +703,7 @@ export function reconcileSessionModelPinDetailed(params: {
         ? findSameModelRepinTarget({
             cfg: params.cfg,
             pin,
-            poolId: params.poolId,
+            poolId: params.resolvedPool?.poolId ?? params.poolId,
             caller,
             now,
             evaluate,
@@ -747,11 +764,14 @@ export function reconcileSessionModelPinDetailed(params: {
         // Capture before applyModelOverrideToSessionEntry mutates entry.updatedAt so
         // read-only views (persistRepin: false) emit a stable notice timestamp across polls.
         const stableNoticeAt = entry.updatedAt ?? 0;
+        const accountOnly = sameModelTarget !== undefined && nextRef.toLowerCase() === pinnedRef.toLowerCase();
         const repinNotice: RepinNotice = {
           oldModel: pinnedRef,
           newModel: nextRef,
-          reason:
-            verdict.reason === "model_not_served_by_account"
+          ...(accountOnly ? { accountOnly: true as const } : {}),
+          reason: accountOnly
+            ? PICKED_ACCOUNT_CLEARED
+            : verdict.reason === "model_not_served_by_account"
               ? modelNotOfferedText(pin.provider, pin.model)
               : verdict.explanation,
           at: params.persistRepin === false ? stableNoticeAt : now,

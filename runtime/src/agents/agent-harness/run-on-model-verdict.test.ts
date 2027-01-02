@@ -510,18 +510,23 @@ describe("a Claude model on OpenCode", () => {
     expect(await start("opencode", keyOff)).toMatchObject({ kind: "refused", error: CLAUDE_SIGN_IN_REFUSAL_KEY_OFF });
   });
 
-  it.each([
-    ["on OpenCode's own list", "opencode", "not_routable"],
-    ["on its own list, with Chat on already", "claude", "routable"],
-  ] as const)("names no key to turn on when the key has no yes %s", async (_where, own, place) => {
-    await setAgentHarness({ ...defaultAgentHarnessRow("coder-a", own), reach: "computer" });
-    writeHarnessPoolValue(own, { accounts: [{ profileId: SIGN_IN }, { profileId: API_KEY }] });
-    await readUsage(SIGN_IN, extraUsageOff);
-    const stored = storeOf(SIGN_IN, API_KEY);
-    const store: AuthProfileStore = { ...stored, accountPlace: { ...stored.accountPlace, [API_KEY]: place } };
-    expect(rowOf("opencode", store, agent)).toEqual(refusedRow);
-    expect(await start("opencode", store)).toMatchObject({ kind: "refused", error: CLAUDE_SIGN_IN_REFUSAL });
-  });
+  it.each(["opencode", "claude"] as const)(
+    "names a key of %s's own list to turn on, and starts once it is",
+    async (own) => {
+      await setAgentHarness({ ...defaultAgentHarnessRow("coder-a", own), reach: "computer" });
+      writeHarnessPoolValue(own, { accounts: [{ profileId: SIGN_IN }, { profileId: API_KEY }] });
+      await readUsage(SIGN_IN, extraUsageOff);
+      const stored = storeOf(SIGN_IN, API_KEY);
+      const placed = (place: "routable" | "not_routable"): AuthProfileStore => ({
+        ...stored,
+        accountPlace: { ...stored.accountPlace, [API_KEY]: place },
+      });
+      const off = placed("not_routable");
+      expect(rowOf("opencode", off, agent)).toEqual({ ...refusedRow, reason: CLAUDE_SIGN_IN_REFUSAL_KEY_OFF });
+      expect(await start("opencode", off)).toMatchObject({ kind: "refused", error: CLAUDE_SIGN_IN_REFUSAL_KEY_OFF });
+      expect((await start("opencode", placed("routable"))).kind).toBe("target");
+    },
+  );
 
   it("names the key to turn on in an account pool, but not one the operator paused", async () => {
     poolOf([SIGN_IN, API_KEY]);

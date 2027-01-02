@@ -129,6 +129,7 @@ function resolveTerminalStatus(
   cutByHalt: boolean,
   endedAt: number | undefined,
   waitsForReset: boolean,
+  heldOutage = false,
 ): SessionRunStatus {
   const phase = resolveLifecyclePhase(event);
   if (phase === "error") {
@@ -138,7 +139,11 @@ function resolveTerminalStatus(
     if (cutByHalt) {
       return "killed";
     }
-    return waitsForReset && readCooldownResetAt(event, endedAt) !== undefined ? "waiting" : "failed";
+    return waitsForReset && readCooldownResetAt(event, endedAt) !== undefined
+      ? "waiting"
+      : heldOutage
+        ? "done"
+        : "failed";
   }
 
   // A stop is a stop whatever the model was doing: stopped in the middle of a
@@ -200,6 +205,7 @@ export function deriveGatewaySessionLifecycleSnapshot(params: {
   haltedAt?: number;
   /** The session may wait for a cooldown reset (`sessionWaitsForReset`); without it a cooling end reads as failed. */
   waitsForReset?: boolean;
+  heldOutage?: boolean;
 }): GatewaySessionLifecycleSnapshot {
   const phase = resolveLifecyclePhase(params.event);
   if (!phase) {
@@ -228,6 +234,7 @@ export function deriveGatewaySessionLifecycleSnapshot(params: {
     haltCutRun(params.haltedAt, startedAt, endedAt),
     endedAt,
     params.waitsForReset === true,
+    params.heldOutage === true,
   );
   return {
     updatedAt,
@@ -257,6 +264,7 @@ export function derivePersistedSessionLifecyclePatch(params: {
   queuedAt?: number;
   /** The session's canonical key: whether it may wait for a cooldown reset is read from it and its row. */
   sessionKey?: string;
+  heldOutage?: boolean;
 }): Partial<PersistedLifecycleSessionShape> {
   // Only a session with a lead waits for the reset (lead's ruling on review P2-2, 10 Dec): the operator's own chat, a
   // cron or hook session and a contact's chat keep today's failure, so none gets an unasked turn at the reset.
@@ -266,6 +274,7 @@ export function derivePersistedSessionLifecyclePatch(params: {
     event: params.event,
     ...(typeof params.entry?.haltedAt === "number" ? { haltedAt: params.entry.haltedAt } : {}),
     waitsForReset,
+    heldOutage: params.heldOutage,
   });
   const phase = resolveLifecyclePhase(params.event);
   const endedAt = resolveLifecycleEndedAt(params.event);
@@ -307,6 +316,7 @@ function keptForResume(entry: { haltedInputs?: HaltedInput[] } | null | undefine
 
 /** Sessions whose held messages wait for the operator's resuming message to be dispatched (`deliverHeldAfter`). */
 const resumeGated = new Set<string>();
+export const isResumeGated = (sessionKey: string): boolean => resumeGated.has(sessionKey);
 
 /**
  * Queue the messages a resumed session holds from its halt, and take each off its row once the queue has it. Its
@@ -481,6 +491,7 @@ export async function persistGatewaySessionLifecycleEvent(params: {
   queuedAt?: number;
   /** Who started the run that ended (`resolveRunStarter`), read at its end. */
   startedBy?: RunStarter;
+  heldOutage?: boolean;
 }): Promise<void> {
   const phase = resolveLifecyclePhase(params.event);
   if (!phase) {
@@ -509,6 +520,7 @@ export async function persistGatewaySessionLifecycleEvent(params: {
         ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
         ...(params.queuedAt !== undefined ? { queuedAt: params.queuedAt } : {}),
         senderHalted,
+        heldOutage: params.heldOutage,
       });
       return persistedPatch;
     },
@@ -541,6 +553,9 @@ export async function persistGatewaySessionLifecycleEvent(params: {
   const teammate = isTeammateSession(sessionEntry.canonicalKey, sessionEntry.entry);
   // A page showing the arc live sees the run start or end (`arc-live/session-announce.ts`).
   announceSessionRun({ sessionKey: sessionEntry.canonicalKey, entry: sessionEntry.entry, teammate });
+  if (params.heldOutage) {
+    return;
+  }
   // A teammate's task in and out, and a started harness's, on the journal's record without its tokens
   // (`journal/lifecycle-events.ts`; a failure there never reaches the run).
   await writeLifecycleTaskEvent({

@@ -3,17 +3,13 @@
  * Arc's endpoint now, read from the runtime's own decision (`harnessPoolRoutingAccount` and the endpoint's served
  * models), and when not, the one step that makes it start. The order of the steps is the order a person meets them:
  * an account first (connected on Accounts, then in the harness's list), then a model that account serves.
- *
- * A key that bills never starts a harness on its own family's models (`plan-account.ts`), so such a key is never
- * offered as the fix for that harness: offering it would raise a card whose yes still starts nothing. A harness with no
- * sign-in of its own (GitHub Copilot CLI, Gemini CLI) has no free login to keep, so for it any account starts it once
- * it is in the list, a key that bills on the operator's yes.
  */
 
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { providerHasSignIn } from "./setup-options.js";
 import type { OwnSignInSetup } from "./setup-own-sign-in.js";
 import type { ArcAccountFacts, HarnessSetupCheck, ReadinessAddable, ReadinessListed } from "./setup-readiness.js";
 import { harnessSignIn } from "./sign-in.js";
@@ -25,17 +21,15 @@ function named(account: { profileId: string; label?: string; bills: string }): s
   return `${account.label ?? account.profileId} (${account.bills})`;
 }
 
-/** What to connect on Accounts for a provider, in the catalogue's terms: a sign-in where a sign-in is the plan. */
-function whatToConnect(provider: string): string {
+/** What to connect on Accounts for a provider: a sign-in only where this installation actually offers one. */
+function whatToConnect(provider: string, hasSignIn: boolean, fallback?: string): string {
   const name = providerDisplayName(provider);
+  const alt = fallback ? ` or ${providerDisplayName(fallback).replace(/\s+API$/u, "")} API key` : "";
   return curatedProviderAccount(provider)?.plan === "oauth"
-    ? `a ${name} sign-in (your subscription)`
-    : `a ${name} account`;
-}
-
-/** Whether an account could start the harness on that provider's model once it is in the list. */
-function couldStart(harness: HarnessDefinition, account: { provider: string; canBill: boolean }): boolean {
-  return harness.login.kind === "none" || !account.canBill || account.provider !== harness.provider;
+    ? hasSignIn
+      ? `a ${name} sign-in (your subscription) or API key`
+      : `a ${name} API key`
+    : `a ${name} account${alt}`;
 }
 
 /** The step that changes the model the agent runs: its own default, or the harness's rule when no agent is named. */
@@ -62,10 +56,13 @@ function accountStep(
   provider: string | undefined,
   listed: ReadinessListed[],
   addable: ReadinessAddable[],
+  canSignIn: (provider: string) => boolean,
 ): HarnessSetupCheck["fix"] {
+  const own = (p: string) => p === harness.provider || p === harness.fallbackProvider;
+  const match = (p: string) => p === provider || (provider === harness.provider && own(p));
   const ofProvider = <T extends { provider: string }>(accounts: T[]) =>
-    provider ? accounts.filter((account) => account.provider === provider) : accounts;
-  const held = ofProvider(listed).filter((account) => couldStart(harness, account));
+    provider ? accounts.filter((account) => match(account.provider)) : accounts;
+  const held = ofProvider(listed);
   const needsOk = held.find((account) => account.state === "needs-ok");
   if (needsOk) {
     return {
@@ -88,7 +85,7 @@ function accountStep(
       step: `Switch Chat on for ${named(onlyWhenPicked)} in its Used for panel, on ${ACCOUNTS}: it is used only when picked.`,
     };
   }
-  const candidates = ofProvider(addable).filter((account) => couldStart(harness, account));
+  const candidates = ofProvider(addable);
   if (!provider && candidates.length > 1) {
     // A harness with no model yet (OpenCode) can run on any of them, and which one fits is the person's and the
     // harness's setup skill's call (a provider's terms can keep its plan to its own tool), so the step names them all.
@@ -100,16 +97,23 @@ function accountStep(
   }
   const add = candidates.find((account) => !account.canBill) ?? candidates[0];
   if (add) {
+    if (add.canBill && own(add.provider)) {
+      return {
+        by: "operator",
+        step: `Switch Chat on for ${named(add)} in its Used for panel, on ${ACCOUNTS} (a key that is on joins by itself). If Chat is already on, it was taken out of the list: harness_pools add ${add.profileId} for ${harness.id}.`,
+      };
+    }
     return {
       by: "agent",
       step: `harness_pools add ${add.profileId} for ${harness.id}: ${named(add)}${add.canBill ? ", which can bill, so it raises a card the operator approves" : ", which goes in at once"}.`,
     };
   }
   const connect = provider ?? harness.provider;
+  const fallback = connect === harness.provider ? harness.fallbackProvider : undefined;
   return {
     by: "operator",
     step: connect
-      ? `Add ${whatToConnect(connect)} on ${ACCOUNTS}.`
+      ? `Add ${whatToConnect(connect, canSignIn(connect), fallback)} on ${ACCOUNTS}.`
       : `Add an account on ${ACCOUNTS} for ${harness.displayName} to run on (any provider's).`,
   };
 }
@@ -119,6 +123,7 @@ export function accountCheck(
   row: AgentHarnessRow | undefined,
   arc: ArcAccountFacts | { unreadable: string } | undefined,
   ownSignIn?: OwnSignInSetup,
+  canSignIn: (provider: string) => boolean = providerHasSignIn,
 ): HarnessSetupCheck {
   // On the person's own sign-in: the paired computer it was made on, and the account kept for it there, in its hook's words.
   const signIn = harnessSignIn(harness.id);
@@ -163,7 +168,7 @@ export function accountCheck(
       id: "account",
       ok: false,
       says: `No account in ${harness.displayName}'s list (Admin, Harnesses) can start it${arc.provider ? ` on ${providerDisplayName(arc.provider)}'s models` : ""}.`,
-      fix: accountStep(harness, arc.provider, arc.listed, arc.addable),
+      fix: accountStep(harness, arc.provider, arc.listed, arc.addable, canSignIn),
     };
   }
   if (!row && arc.route === "no-model") {

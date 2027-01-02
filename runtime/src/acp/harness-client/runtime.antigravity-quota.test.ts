@@ -86,6 +86,7 @@ describe("Antigravity CLI's limit in Arc's client", () => {
         message: expect.stringContaining("Antigravity CLI on Sam's server is at its Google limit"),
         limitText: limitText("this turn was not sent"),
         knownRefusal: true,
+        failoverReason: "rate_limit",
       },
     ]);
     // Another harness of the same agent on the same computer is not Antigravity's sign-in.

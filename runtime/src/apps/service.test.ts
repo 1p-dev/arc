@@ -1,11 +1,13 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ICONS } from "../canon/a2ui-chat-catalogue.mjs";
+import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { onUiPrefsUpdated } from "../ui-prefs/events.js";
 import { readUiPrefs, updateUiPref } from "../ui-prefs/store.js";
 import { createAppCredentialStore } from "./app-credential.js";
+import { APPS_SESSION_MINT_METHOD, createAppSessionHandlers } from "./app-session-rpc.js";
 import { goodFiles, PROJECT_A, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
 import { onAppsChanged } from "./events.js";
 import { APP_PAGES_PREFS_KEY, DASHBOARD_PAGE_ID, defaultDashboardPage, type AppPagesState } from "./pages.js";
@@ -15,6 +17,8 @@ import {
   readAppPlacements,
   updateAppPlacements,
 } from "./placements.js";
+import { getApp, listApps } from "./registry.js";
+import { APPS_GET_METHOD, createAppsHandlers } from "./rpc.js";
 import { createAppsService } from "./service.js";
 import { APP_PAGE_ITEMS_MAX, APP_PAGES_MAX } from "./types.js";
 
@@ -459,5 +463,94 @@ describe("the apps service: configurable pages", () => {
       ok: false,
       code: "pages_full",
     });
+  });
+
+  it("computes a project app folder revision only for apps.get, and omits it on mint, listApps, Arc apps, and folders past the cap", async () => {
+    const dir = writeAppFolder(fixture.project(PROJECT_A), "editor");
+    const service = createAppsService({ roots: fixture.roots });
+    const ref = { source: "project" as const, projectId: PROJECT_A, name: "editor" };
+    const rpc = createAppsHandlers({ service: () => service });
+    const callAppsGet = async (target: typeof ref | { source: "arc"; name: string }) => {
+      let answer: { ok: boolean; payload?: { ok: boolean; app?: { ok: boolean; revision?: string } } } | undefined;
+      await rpc[APPS_GET_METHOD]?.({
+        params: { ref: target },
+        respond: (ok: boolean, payload?: unknown) => {
+          answer = { ok, payload: payload as { ok: boolean; app?: { ok: boolean; revision?: string } } };
+        },
+      } as never);
+      return answer?.payload?.app;
+    };
+
+    const first = await callAppsGet(ref);
+    expect(first?.ok).toBe(true);
+    expect(first?.revision).toMatch(/^[0-9a-f]{16}$/);
+    expect((await callAppsGet(ref))?.revision).toBe(first?.revision);
+
+    // Dot-entries do not change the revision; adding, editing, and removing regular files do.
+    writeFileSync(path.join(dir, ".DS_Store"), "x");
+    expect((await callAppsGet(ref))?.revision).toBe(first?.revision);
+    writeFileSync(path.join(dir, "extra.js"), "v1");
+    const afterAdd = await callAppsGet(ref);
+    expect(afterAdd?.revision).not.toBe(first?.revision);
+    writeFileSync(path.join(dir, "extra.js"), "v2-longer");
+    const afterEdit = await callAppsGet(ref);
+    expect(afterEdit?.revision).not.toBe(afterAdd?.revision);
+    rmSync(path.join(dir, "extra.js"));
+    expect((await callAppsGet(ref))?.revision).not.toBe(afterEdit?.revision);
+
+    // Arc apps carry no revision on apps.get.
+    const arcEntry = await callAppsGet({ source: "arc", name: "pulse" });
+    expect(arcEntry?.ok).toBe(true);
+    expect(arcEntry?.revision).toBeUndefined();
+
+    // getApp, plain service.get, listApps, and apps.session.mint carry no revision.
+    const direct = await getApp(ref, fixture.roots);
+    expect(direct && direct.ok && "revision" in direct).toBe(false);
+    const plainServiceGet = await service.get(ref);
+    expect(plainServiceGet && plainServiceGet.ok && "revision" in plainServiceGet).toBe(false);
+    const listed = await listApps({ projectIds: [PROJECT_A] }, fixture.roots);
+    expect(listed.every((row) => !("revision" in row))).toBe(true);
+
+    const sessions = createAppCredentialStore({ startSweep: () => () => undefined });
+    const mintReadEntries: unknown[] = [];
+    const sessionHandlers = createAppSessionHandlers({
+      sessions: () => sessions,
+      projectExists: () => true,
+      getApp: async (r) => {
+        const entry = await service.get(r);
+        mintReadEntries.push(entry);
+        return entry;
+      },
+    });
+    const operatorClient = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.admin"],
+        client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
+        device: { id: "dev-1", publicKey: "k", signature: "s", signedAt: 1, nonce: "n" },
+      },
+    } as unknown as GatewayClient;
+    let minted: Record<string, unknown> | undefined;
+    await sessionHandlers[APPS_SESSION_MINT_METHOD]?.({
+      params: ref,
+      client: operatorClient,
+      respond: (_ok: boolean, payload?: unknown) => {
+        minted = payload as Record<string, unknown>;
+      },
+    } as never);
+    expect(minted?.ok).toBe(true);
+    expect("revision" in (minted ?? {})).toBe(false);
+    expect(mintReadEntries).toHaveLength(1);
+    expect("revision" in (mintReadEntries[0] as Record<string, unknown>)).toBe(false);
+
+    // A folder past the 200-file walk cap stops early and returns no revision.
+    const bigDir = path.join(dir, "node_modules");
+    mkdirSync(bigDir, { recursive: true });
+    for (let i = 0; i < 205; i += 1) {
+      writeFileSync(path.join(bigDir, `f-${i}.js`), String(i));
+    }
+    const pastCap = await callAppsGet(ref);
+    expect(pastCap?.ok).toBe(true);
+    expect(pastCap?.revision).toBeUndefined();
   });
 });

@@ -10,8 +10,8 @@ import {
   OUTSIDE_TURN_NO_ANSWER_MESSAGE,
   tellOwnerTurnGotNoAnswer,
 } from "../../agents/cli-owner-turn.js";
-import { runCliAgent } from "../../agents/cli-runner.js";
 import { cliSessionIsMarked, getCliSessionId } from "../../agents/cli-session.js";
+import { readPendingStoppedCliTurn, runCliTurnWithLifecycle } from "../../agents/cli-turn-lifecycle.js";
 import { buildAgentTurnPromptWithTimeContext } from "../../agents/current-time.js";
 import {
   createModelFallbackCompactionController,
@@ -30,6 +30,7 @@ import {
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
 import { isCliProvider } from "../../agents/model-selection.js";
+import { ownersFailureOf } from "../../agents/no-answer/refusal-card.js";
 import { failureHadCliTurnRefusal } from "../../agents/outside-turn-text.js";
 import {
   didAgentRunAnswerSuccessfully,
@@ -64,6 +65,7 @@ import { logVerbose } from "../../globals.js";
 import { deferAgentTerminalError, emitAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
 import { CANCELLED_TURN_MESSAGE, isCommandLaneCancelled } from "../../process/command-queue.js";
 import { defaultRuntime } from "../../runtime.js";
+import { toldWayRound } from "../../sessions/provider-off-notice.js";
 import { isChatGenerationInTrash } from "../../trash/chat-in-trash.js";
 import { isMarkdownCapableMessageChannel, resolveMessageChannel } from "../../utils/message-channel.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
@@ -75,6 +77,7 @@ import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import {
   buildEmbeddedRunExecutionParams,
   resolveModelFallbackOptions,
+  runProviderIsOff,
   resolveRunAttemptThinkLevel,
 } from "./agent-runner-utils.js";
 import { type BlockReplyPipeline } from "./block-reply-pipeline.js";
@@ -438,11 +441,15 @@ async function runAgentTurnWithFallbackUnchecked(
         // A chosen first model that runs as a program here, refused for this turn: the owner's list is tried from
         // its start (`withRoutePrimaryAhead`). Read only then; every other turn walks as before.
         primaryRefusedForTurn:
-          isCliProvider(params.followupRun.run.provider, params.followupRun.run.config) &&
-          !cliRunMayStartForTurn(cliCheck()),
+          (isCliProvider(params.followupRun.run.provider, params.followupRun.run.config) &&
+            !cliRunMayStartForTurn(cliCheck())) ||
+          runProviderIsOff(params.followupRun.run),
       });
       const fallbackResult = await runWithModelFallback({
         ...walk,
+        ...(params.followupRun.run.pickedByAuto
+          ? { autoPick: { told: toldWayRound(params.getActiveSessionEntry()) } }
+          : {}),
         // A sandboxed session's walk names resting accounts by their stand-ins; a check that cannot tell reads as sandboxed.
         ...(sessionSandboxedOrUnknown({
           cfg: params.followupRun.run.config,
@@ -513,17 +520,29 @@ async function runAgentTurnWithFallbackUnchecked(
               activeEntry?.chatType === "channel" ||
               activeEntry?.origin?.chatType === "group" ||
               activeEntry?.origin?.chatType === "channel";
+            const pendingStoppedCliTurn = readPendingStoppedCliTurn({
+              sessionKey: cliSessionKey,
+              sessionId: params.followupRun.run.sessionId,
+              isGroupTurn: groupTurnForCli,
+              isBackgroundOrHeartbeat: params.isSentry,
+            });
+            const cliRequestSystemContext = groupTurnForCli
+              ? undefined
+              : [
+                  joinRequestContextForCli(
+                    params.followupRun.inboundSystemContext,
+                    params.followupRun.inboundSystemEntries,
+                  ),
+                  pendingStoppedCliTurn?.contextText,
+                ]
+                  .filter(Boolean)
+                  .join("\n\n") || undefined;
             const timedPrompt = buildAgentTurnPromptWithTimeContext({
               // A CLI backend takes one prompt and writes no typed entries, so
               // the message's own entries join the request context there.
               // In a group, the program gets the owner's words alone: none of the context others can write (the
               // group's title, its members' names, labels), only the group's own instructions the owner configured.
-              requestSystemContext: groupTurnForCli
-                ? undefined
-                : joinRequestContextForCli(
-                    params.followupRun.inboundSystemContext,
-                    params.followupRun.inboundSystemEntries,
-                  ),
+              requestSystemContext: cliRequestSystemContext,
               prompt: attemptPrompt,
               requestTimestampMs: params.followupRun.enqueuedAt,
               replyTimestampMs: startedAt,
@@ -543,53 +562,79 @@ async function runAgentTurnWithFallbackUnchecked(
               },
             });
             const cliSessionId = getCliSessionId(params.getActiveSessionEntry(), provider);
+            const cliSessionFile = params.followupRun.run.sessionFile?.trim();
             return (async () => {
               try {
-                const result = await runCliAgent({
-                  sessionId: params.followupRun.run.sessionId,
-                  sessionKey: cliSessionKey,
-                  turn: cliTurn(),
-                  agentId: cliAgentId,
-                  trigger: params.isSentry ? "heartbeat" : "user",
-                  sessionFile: params.followupRun.run.sessionFile,
-                  workspaceDir: params.followupRun.run.workspaceDir,
-                  config: params.followupRun.run.config,
-                  // The CLI runner has no hidden-message channel, so keep the
-                  // system-provided context in this newest prompt suffix. Only
-                  // the embedded runner can split it into a hidden entry.
-                  prompt: timedPrompt,
-                  provider,
-                  model,
-                  thinkLevel: resolveRunAttemptThinkLevel(params.followupRun.run, provider, model),
-                  timeoutMs: params.followupRun.run.timeoutMs,
-                  abortSignal: combineModelFallbackAbortSignals(params.opts?.abortSignal, runOptions?.signal),
-                  runId,
-                  extraSystemPrompt: groupTurnForCli
-                    ? params.sessionCtx.GroupSystemPrompt?.trim() || undefined
-                    : params.followupRun.run.extraSystemPrompt,
-                  ownerNumbers: params.followupRun.run.ownerNumbers,
-                  cliSessionId,
-                  cliSessionMarked: cliSessionIsMarked(params.getActiveSessionEntry(), provider, cliSessionId),
-                  bootstrapPromptWarningSignaturesSeen,
-                  bootstrapPromptWarningSignature:
-                    bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
-                  images: attemptImages,
+                const result = await runCliTurnWithLifecycle({
+                  cli: {
+                    sessionId: params.followupRun.run.sessionId,
+                    sessionKey: cliSessionKey,
+                    turn: cliTurn(),
+                    agentId: cliAgentId,
+                    trigger: params.isSentry ? "heartbeat" : "user",
+                    sessionFile: params.followupRun.run.sessionFile,
+                    workspaceDir: params.followupRun.run.workspaceDir,
+                    config: params.followupRun.run.config,
+                    // The CLI runner has no hidden-message channel, so keep the
+                    // system-provided context in this newest prompt suffix. Only
+                    // the embedded runner can split it into a hidden entry.
+                    prompt: timedPrompt,
+                    userRequestText: attemptPrompt,
+                    provider,
+                    model,
+                    thinkLevel: resolveRunAttemptThinkLevel(params.followupRun.run, provider, model),
+                    timeoutMs: params.followupRun.run.timeoutMs,
+                    abortSignal: combineModelFallbackAbortSignals(params.opts?.abortSignal, runOptions?.signal),
+                    runId,
+                    extraSystemPrompt: groupTurnForCli
+                      ? params.sessionCtx.GroupSystemPrompt?.trim() || undefined
+                      : params.followupRun.run.extraSystemPrompt,
+                    ownerNumbers: params.followupRun.run.ownerNumbers,
+                    cliSessionId,
+                    cliSessionMarked: cliSessionIsMarked(params.getActiveSessionEntry(), provider, cliSessionId),
+                    bootstrapPromptWarningSignaturesSeen,
+                    bootstrapPromptWarningSignature:
+                      bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
+                    images: attemptImages,
+                  },
+                  storePath: params.storePath,
+                  sessionStore: params.activeSessionStore,
+                  getSessionEntry: params.getActiveSessionEntry,
+                  pendingStoppedCliTurn: pendingStoppedCliTurn?.stoppedTurn,
+                  onTurnPersisted: () => {
+                    turnPersisted = true;
+                  },
+                  onAftermathError: (kind, error) => {
+                    const label =
+                      kind === "stopped"
+                        ? "CLI stopped-turn persistence"
+                        : kind === "session"
+                          ? "CLI session-id persistence"
+                          : "CLI transcript persistence";
+                    logVerbose(
+                      `${label} failed for ${cliSessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+                    );
+                  },
+                  transcript: {
+                    body: attemptPrompt,
+                    sessionAgentId: cliAgentId,
+                    sessionCwd: params.followupRun.run.workspaceDir,
+                    ...(cliSessionFile ? { sessionFile: cliSessionFile } : {}),
+                    useStoreForTranscript: !cliSessionFile,
+                    threadId: params.sessionCtx.MessageThreadId ?? undefined,
+                    userIdempotencyKey: runId,
+                    skipUserMessage: resumeFailedTurn,
+                    clientMessageId: params.followupRun.run.clientMessageId,
+                    uiResponse: params.followupRun.run.uiResponse,
+                    replyToMessage: params.followupRun.run.replyToMessage,
+                    inputProvenance: params.followupRun.run.inputProvenance,
+                    emitAssistantSessionKey: false,
+                  },
                 });
                 bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
                   result.meta?.systemPromptReport,
                 );
-
-                // CLI backends don't emit streaming assistant events, so we need to
-                // emit one with the final text so server-chat can populate its buffer
-                // and send the response to TUI/WebSocket clients.
-                const cliText = result.payloads?.[0]?.text?.trim();
-                if (cliText) {
-                  emitAgentEvent({
-                    runId,
-                    stream: "assistant",
-                    data: { text: cliText },
-                  });
-                }
+                const supersededCliTurn = result.meta.aborted === true && result.meta.abortReason === "superseded";
 
                 emitAgentEvent({
                   runId,
@@ -598,6 +643,7 @@ async function runAgentTurnWithFallbackUnchecked(
                     phase: "end",
                     startedAt,
                     endedAt: Date.now(),
+                    ...(supersededCliTurn ? { aborted: true, stopReason: "aborted", abortReason: "superseded" } : {}),
                   },
                 });
                 lifecycleEnded = true;
@@ -1050,7 +1096,7 @@ async function runAgentTurnWithFallbackUnchecked(
     const failureText = reason || "LLM request failed.";
     releaseTerminalFailure(failureText);
     if (contact && (reason || runResult.payloads?.some((payload) => payload.isError))) {
-      tellOwner(runResult.meta.error, failureText);
+      tellOwner(ownersFailureOf(runResult.meta, failureText), failureText);
     }
     // A model that runs as a program here was refused for this turn, and the model that took over failed with its
     // error as the reply: the chat reads the one neutral sentence instead, and the owner, when the turn was his own,

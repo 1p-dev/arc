@@ -410,7 +410,7 @@ describe("routing.eligibleHarnesses for an agent on a computer's own sign-in", (
     const row = await ask();
     expect(row.eligible).toBe(true);
     expect(row.code).toBeUndefined();
-    expect(row.warning).toContain("it was restored from a backup, and the next start checks it");
+    expect(row.warning).toContain("it was restored from a backup or signed in again, and the next start checks it");
     expect(JSON.stringify(row)).not.toContain(SEEN);
   });
 

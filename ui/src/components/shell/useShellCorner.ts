@@ -36,8 +36,8 @@ export const SHELL_CORNER_PREFS_KEY = "shell.corner";
 export const SHELL_CORNER_STORAGE_KEY = "aa:shellCorner";
 
 /**
- * B33: the full corner on the new-chat page and in chat sessions, and on the Dashboard (Frank, 25 Nov 2026, 22:35:
- * "the full toolbar can show on dashboard", its content moved down to stay clear of it); the bell alone elsewhere.
+ * Full status corner routes: the new-chat page, chat sessions, the Dashboard and its tabs, and the whole Inbox
+ * (`/inbox`, History, Waiting on others, open entries). Other pages show no status figures and no search button.
  */
 export function isFullCornerRoute(pathname: string): boolean {
   return (
@@ -45,7 +45,9 @@ export function isFullCornerRoute(pathname: string): boolean {
     pathname === "/chat" ||
     pathname.startsWith("/chat/") ||
     pathname === "/dashboard" ||
-    pathname.startsWith("/dashboard/")
+    pathname.startsWith("/dashboard/") ||
+    pathname === "/inbox" ||
+    pathname.startsWith("/inbox/")
   );
 }
 

@@ -17,7 +17,7 @@
 import * as fs from "fs/promises";
 import { redactRunNoticeEntry } from "../../../run-notice/redact.js";
 import { isOperatorMessage, userSpeakerLabel } from "../../../sessions/message-speaker.js";
-import { filterTranscriptMessageForNonOwner } from "../../../sessions/owner-failure-redaction.js";
+import { filterTranscriptMessageForOutsideReader } from "../../../sessions/owner-failure-redaction.js";
 import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../../../sessions/public-chat.js";
 import {
   findDeletedTranscriptById,
@@ -308,7 +308,7 @@ export function createSessionDigestTool(
       const { entries: rawEntries, total } = await readTranscript(filePath, {
         limit: 10_000, // Read all messages
         roles: ["user", "assistant"], // Skip system and tool at the read level
-        ...(nonOwnerReader ? { transformMessage: filterTranscriptMessageForNonOwner } : {}),
+        ...(nonOwnerReader ? { transformMessage: filterTranscriptMessageForOutsideReader } : {}),
       });
       const entries = rawEntries.map(redactRunNoticeEntry);
 

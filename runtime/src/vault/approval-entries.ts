@@ -23,6 +23,7 @@ import type { AccessEffect } from "../access-control/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { SystemSeverity } from "../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { parseFlowConnectionPrincipalId, type FlowConnectionAccessLevel } from "./flow-connection-grant.js";
 import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import { accessRequestCanBill } from "./provider-key.js";
 import type { VaultAccessRequest, VaultActorRef } from "./types.js";
@@ -76,6 +77,18 @@ export type VaultApprovalEntryData = {
    * project is `recipientLabel`'s.
    */
   flowWebhook?: { flow: string; trigger: string };
+  /**
+   * Set when the recipient is a Flowdown flow (`flow:<ws>:<flow>`) asking to
+   * use a connected account. `access` comes strictly from the connected account
+   * itself (never from the flow's binding).
+   */
+  flowConnection?: { flow: string; access: FlowConnectionAccessLevel };
+  /**
+   * Set when the Vault item belongs to a different project than the requested
+   * target scope, so approval cards surface the cross-project boundary and
+   * route decisions to the Vault page.
+   */
+  itemProjectId?: string;
 };
 
 function bounded(value: string | undefined, limit: number): string | undefined {
@@ -114,6 +127,19 @@ function flowWebhookOf(target: VaultActorRef): VaultApprovalEntryData["flowWebho
     : undefined;
 }
 
+function flowConnectionOf(
+  target: VaultActorRef,
+  access?: FlowConnectionAccessLevel,
+): VaultApprovalEntryData["flowConnection"] {
+  const flow = target.principalType === "agent" ? parseFlowConnectionPrincipalId(target.principalId) : null;
+  return flow
+    ? {
+        flow: bounded(flow.flowName, MAX_LABEL) ?? flow.flowName,
+        access: access ?? "unknown",
+      }
+    : undefined;
+}
+
 export function buildVaultApprovalEntryData(params: {
   event: "requested" | "resolved";
   request: VaultAccessRequest;
@@ -122,9 +148,17 @@ export function buildVaultApprovalEntryData(params: {
   decision?: "approve" | "deny";
   /** Whether the item is a provider API key (`isProviderApiKeyItem`). */
   itemIsProviderKey?: boolean;
+  /** Connected-account access level when targeting a flow principal (`flow:<ws>:<flow>`). */
+  flowConnectionAccess?: FlowConnectionAccessLevel;
+  /** Home project ID of the Vault item, used to flag cross-project requests. */
+  itemProjectId?: string;
 }): VaultApprovalEntryData {
   const { request } = params;
   const flowWebhook = flowWebhookOf(request.target);
+  const flowConnection = flowConnectionOf(request.target, params.flowConnectionAccess);
+  const itemProjectId = bounded(params.itemProjectId, MAX_LABEL);
+  const crossProjectItemProjectId =
+    itemProjectId && request.target.projectId && itemProjectId !== request.target.projectId ? itemProjectId : undefined;
   return {
     source: "vault-approval",
     event: params.event,
@@ -140,6 +174,8 @@ export function buildVaultApprovalEntryData(params: {
     reviewPath: vaultReviewPath(request.id),
     ...(request.target.principalType === "harness" ? { delivery: "file" as const } : {}),
     ...(flowWebhook ? { flowWebhook } : {}),
+    ...(flowConnection ? { flowConnection } : {}),
+    ...(crossProjectItemProjectId ? { itemProjectId: crossProjectItemProjectId } : {}),
     ...(params.event === "requested" ? { expiresAtMs: request.expiresAt } : {}),
     ...(params.event === "requested" && accessRequestCanBill(request, params.itemIsProviderKey === true)
       ? { canBill: true as const }
@@ -190,6 +226,9 @@ function entryText(data: VaultApprovalEntryData): string {
   }
   if (data.flowWebhook) {
     return flowWebhookEntryText(data, data.flowWebhook, item);
+  }
+  if (data.flowConnection) {
+    return flowConnectionEntryText(data, data.flowConnection, item);
   }
   if (data.event === "requested") {
     const verb = data.effect === "deny" ? "Vault block requested" : "Vault access requested";
@@ -264,6 +303,33 @@ function flowWebhookEntryText(
     `The operator approved ${recipient}: it can now verify its signed deliveries with this item.`,
     item,
     "The grant is the webhook's, not yours: you cannot use the item yourself. The approval does not switch the trigger on: check its state with flow_triggers_list, tell the operator whether the webhook is live or still needs activating, and finish the work that waited for it. Requesting this grant again would be a no-op.",
+  ].join("\n");
+}
+
+function flowConnectionEntryText(
+  data: VaultApprovalEntryData,
+  flowConnection: NonNullable<VaultApprovalEntryData["flowConnection"]>,
+  item: string,
+): string {
+  const recipient = `the flow ${JSON.stringify(flowConnection.flow)}`;
+  if (data.event === "requested") {
+    return [
+      `Vault access requested for ${recipient} to use this connected account.`,
+      item,
+      VAULT_REQUEST_PENDING_TEXT,
+    ].join("\n");
+  }
+  if (data.decision === "deny") {
+    return [
+      `The operator did NOT approve ${recipient} using this connected account.`,
+      item,
+      "Tell the operator plainly what the flow cannot do now, and continue with an alternative if you already have one. Do not re-raise this same request for this item unless you have new information or a new instruction.",
+    ].join("\n");
+  }
+  return [
+    `The operator approved ${recipient}: it can now use this connected account.`,
+    item,
+    "The grant belongs to the flow, not to you directly. Check whether the flow's triggers still need switching on (flow_triggers_list / flow_triggers_set_state), finish the work that waited for approval, and tell the operator the outcome. Requesting this grant again would be a no-op.",
   ].join("\n");
 }
 

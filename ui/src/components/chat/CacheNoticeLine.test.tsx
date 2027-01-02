@@ -35,7 +35,7 @@ const gateway = vi.hoisted(() => ({
     return () => state.statuses.delete(handler);
   },
 }));
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway, useFeatures: () => null }));
 vi.mock("@/gateway/useOrchestrationEvents", async () => {
   const { useEffect } = await import("react");
   return {

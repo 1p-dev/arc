@@ -3,7 +3,7 @@ import { isGatewayProcess } from "../infra/gateway-process-context.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { compareSemver } from "../update-gate/semver.js";
-import { playerOneMigrationMarkerKey } from "./marker-key.js";
+import { playerOneMigrationDeferredKey, playerOneMigrationMarkerKey } from "./marker-key.js";
 import { PLAYER_ONE_MIGRATIONS } from "./registry.js";
 import type {
   PlayerOneMigration,
@@ -28,7 +28,12 @@ const log = createSubsystemLogger("player-one-migrations");
 
 // The marker's name lives beside the runner, so a migration can read another's
 // marker without importing the runner (`marker-key.ts`).
-export { PLAYER_ONE_MIGRATION_MARKER_PREFIX, playerOneMigrationMarkerKey } from "./marker-key.js";
+export {
+  PLAYER_ONE_MIGRATION_DEFERRED_PREFIX,
+  PLAYER_ONE_MIGRATION_MARKER_PREFIX,
+  playerOneMigrationDeferredKey,
+  playerOneMigrationMarkerKey,
+} from "./marker-key.js";
 
 const MIGRATION_ID_PATTERN = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -60,6 +65,14 @@ function writeMarker(db: DatabaseSync, key: string, value: string): void {
     `INSERT INTO player_one_meta (key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
   ).run(key, value);
+}
+
+function writeMarkerIfAbsent(db: DatabaseSync, key: string, value: string): void {
+  db.prepare("INSERT OR IGNORE INTO player_one_meta (key, value) VALUES (?, ?)").run(key, value);
+}
+
+function deleteMarker(db: DatabaseSync, key: string): void {
+  db.prepare("DELETE FROM player_one_meta WHERE key = ?").run(key);
 }
 
 /**
@@ -118,6 +131,7 @@ function runOne(
     kind: migration.kind,
   } as const;
   const key = playerOneMigrationMarkerKey(migration.id);
+  const deferredKey = playerOneMigrationDeferredKey(migration.id);
   const context: PlayerOneMigrationContext = {
     db,
     log: logger,
@@ -174,6 +188,7 @@ function runOne(
           outcome: "adopted",
         }),
       );
+      deleteMarker(db, deferredKey);
       db.exec("COMMIT");
     } catch (error) {
       rollbackQuietly(db);
@@ -200,6 +215,30 @@ function runOne(
       return { ...base, outcome: "failed", verified: satisfiedBefore, error: message };
     }
     if (waiting) {
+      if (migration.deferredState && readMarker(db, deferredKey) === undefined) {
+        let snapshot: string | undefined;
+        try {
+          snapshot = migration.deferredState(context);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          logger.warn(
+            `${migration.id}: its deferredState hook threw, so it did not defer cleanly; it retries on the next boot: ${message}`,
+          );
+          return { ...base, outcome: "failed", verified: satisfiedBefore, error: message };
+        }
+        if (typeof snapshot === "string") {
+          try {
+            db.exec("BEGIN IMMEDIATE");
+            writeMarkerIfAbsent(db, deferredKey, snapshot);
+            db.exec("COMMIT");
+          } catch (error) {
+            rollbackQuietly(db);
+            const message = error instanceof Error ? error.message : String(error);
+            logger.warn(`${migration.id}: deferred state write failed; it retries on the next boot: ${message}`);
+            return { ...base, outcome: "failed", verified: satisfiedBefore, error: message };
+          }
+        }
+      }
       logger.info(`${migration.id}: deferred to a later boot: ${waiting}`);
       return { ...base, outcome: "deferred", verified: satisfiedBefore, deferredBecause: waiting };
     }
@@ -222,6 +261,7 @@ function runOne(
         outcome: "ran",
       }),
     );
+    deleteMarker(db, deferredKey);
     db.exec("COMMIT");
   } catch (error) {
     rollbackQuietly(db);
@@ -344,8 +384,15 @@ export async function preparePlayerOneMigrations(
     ) {
       continue;
     }
+    const deferredState = readMarker(db, playerOneMigrationDeferredKey(migration.id));
     try {
-      prepared.set(migration.id, await migration.prepare?.({ log: logger }));
+      prepared.set(
+        migration.id,
+        await migration.prepare?.({
+          log: logger,
+          ...(deferredState !== undefined ? { deferredState } : {}),
+        }),
+      );
     } catch (error) {
       logger.warn(`${migration.id}: prepare failed; it retries on the next boot: ${String(error)}`);
     }
@@ -390,7 +437,9 @@ export function clearPlayerOneMigrationMarkersIntroducedAfter(
     if (compareSemver(migration.introducedIn, release) <= 0) {
       continue;
     }
-    if (Number(remove.run(playerOneMigrationMarkerKey(migration.id)).changes ?? 0) > 0) {
+    const removedMarker = Number(remove.run(playerOneMigrationMarkerKey(migration.id)).changes ?? 0);
+    const removedDeferred = Number(remove.run(playerOneMigrationDeferredKey(migration.id)).changes ?? 0);
+    if (removedMarker > 0 || removedDeferred > 0) {
       cleared.push(migration.id);
     }
   }

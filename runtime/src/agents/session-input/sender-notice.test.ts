@@ -142,6 +142,7 @@ describe("the word a session's lead gets when a run notice is dropped (T-1201)",
       data?: Record<string, unknown>;
       sessionKey?: string;
       origin?: MessageOrigin | null;
+      ownerAuthorityWithheld?: true;
       scheduledJobs?: string[];
       scheduledJobMakers?: ScheduledJobMakers;
     } = {},
@@ -163,6 +164,7 @@ describe("the word a session's lead gets when a run notice is dropped (T-1201)",
           kind: "system",
           type: "run-result",
           ...(overrides.origin === null ? {} : { origin: overrides.origin ?? "operator" }),
+          ...(overrides.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
           ...(overrides.scheduledJobs ? { scheduledJobs: overrides.scheduledJobs } : {}),
           ...(overrides.scheduledJobMakers ? { scheduledJobMakers: overrides.scheduledJobMakers } : {}),
           text: "A run you started on another machine has reported back: it passed.",
@@ -257,6 +259,26 @@ describe("the word a session's lead gets when a run notice is dropped (T-1201)",
     } else {
       expect(notice?.input).not.toHaveProperty("origin");
     }
+  });
+
+  it("carries ownerAuthorityWithheld when the failed run notice withheld owner authority", () => {
+    const withheld = runNoticeFailureLeadNotice({
+      item: droppedRunNotice({ origin: "operator", ownerAuthorityWithheld: true }),
+      attempts: 2,
+      leadSessionKey: LEAD,
+    });
+    expect(withheld?.input).toMatchObject({
+      origin: "operator",
+      ownerAuthorityWithheld: true,
+      data: { ownerAuthorityWithheld: true },
+    });
+
+    const plain = runNoticeFailureLeadNotice({
+      item: droppedRunNotice({ origin: "operator" }),
+      attempts: 2,
+      leadSessionKey: LEAD,
+    });
+    expect(plain?.input).not.toHaveProperty("ownerAuthorityWithheld");
   });
 
   it("names a posted label with spaces hyphenated", () => {

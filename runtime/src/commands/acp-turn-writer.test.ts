@@ -519,3 +519,53 @@ describe("the line about a model the harness did not take, on disk", () => {
     expect(await kinds()).toEqual(["user", "line", "assistant", "user", "line", "assistant"]);
   });
 });
+
+describe("the rows of a system turn that waits for its machine seat, on disk", () => {
+  const KEY = "agent:claude:acp:w1";
+  const GRANT = "You now hold the lock.";
+
+  async function waitingTurn(ends: { failed: boolean }, waiting: boolean) {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "acp-turn-writer-seat-"));
+    dirs.push(dir);
+    const storePath = path.join(dir, "sessions.json");
+    await SessionStore.replace(storePath, KEY, { sessionId: "s1", updatedAt: 1 });
+    const writer = createAcpTurnTranscriptWriter({
+      runId: "run-1",
+      live: false,
+      sessionId: "s1",
+      sessionKey: KEY,
+      sessionEntry: SessionStore.get(storePath, KEY),
+      storePath,
+      sessionAgentId: "claude",
+      sessionCwd: dir,
+      userText: "",
+      systemEntries: [
+        { type: "lock", text: GRANT, data: { source: "lock", event: "granted" }, idempotencyKey: "lock:c1" },
+      ],
+      secretValues: async () => [],
+      turnUsage: () => undefined,
+    });
+    await writer.start();
+    writer.onEvent({
+      type: "status",
+      text: "waiting for a seat",
+      ...(waiting ? { waitingForPlace: true as const } : {}),
+    });
+    await writer.settle({ interrupted: ends.failed, failed: ends.failed });
+    const files = (await fs.readdir(dir, { recursive: true })).filter((name) => String(name).endsWith(".jsonl"));
+    const texts = await Promise.all(files.map((name) => fs.readFile(path.join(dir, String(name)), "utf8")));
+    return texts.join("\n");
+  }
+
+  it("is not written by the line that says the turn waits, and is not written at all once the turn is given up", async () => {
+    expect(await waitingTurn({ failed: true }, true)).not.toContain(GRANT);
+  });
+
+  it("is written by any other status line, as it was before (the twin: only the wait flag differs)", async () => {
+    expect(await waitingTurn({ failed: true }, false)).toContain(GRANT);
+  });
+
+  it("is written when the turn ends having run", async () => {
+    expect(await waitingTurn({ failed: false }, true)).toContain(GRANT);
+  });
+});

@@ -7,10 +7,11 @@
  * are not encrypted, a backup that asks for writes a restore never makes, the
  * held items by kind on the Done screen, and Go live's restart.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImportPreviewSummary, ImportStatusResponse } from "@/gateway/backupApi";
+import type { ConnectionStatus } from "@/gateway/types";
 import {
   ENGRAM_KEPT_WORDS,
   GO_LIVE_RESTART_WORDS,
@@ -24,13 +25,18 @@ import {
 } from "@/gateway/backupWords";
 import { fakeGateway, installBlobReaders, rpcError } from "./backup-fixtures";
 
+type TestGateway = Omit<ReturnType<typeof import("./backup-fixtures").fakeGateway>, "onStatus"> & {
+  onStatus: (handler: (status: ConnectionStatus, error?: string) => void) => () => void;
+};
+
 const state = vi.hoisted(() => ({
-  gateway: null as unknown as ReturnType<typeof import("./backup-fixtures").fakeGateway>,
+  gateway: null as unknown as TestGateway,
+  connectionStatus: "connected" as ConnectionStatus,
 }));
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => state.gateway,
-  useGatewayStatus: () => ({ status: "connected", error: null }),
+  useGatewayStatus: () => ({ status: state.connectionStatus, error: null }),
 }));
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: () => undefined }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
@@ -111,6 +117,7 @@ function renderAt(current: () => ImportStatusResponse, goLive?: () => unknown) {
 
 beforeEach(() => {
   state.gateway = fakeGateway({});
+  state.connectionStatus = "connected";
 });
 
 describe("the preview of a full restore", () => {
@@ -441,6 +448,93 @@ describe("the Done screen of a full restore", () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go live" }));
     await waitFor(() => expect(screen.getByText("Arc is restarting")).toBeInTheDocument());
+  });
+
+  it("clears Arc is restarting once Arc reconnects after Go live, not before, and keeps Live and failed items", async () => {
+    let released = false;
+    const failedItems = ["webhook \u201CInvoice hook\u201D: store busy"];
+    const view = renderAt(
+      () =>
+        status({
+          status: "applied",
+          phase: "done",
+          hold: released
+            ? { ...hold, releasedAt: "2026-09-30T13:00:00.000Z", failed: failedItems }
+            : hold,
+        }),
+      () => {
+        released = true;
+        return { enabled: hold.items, failed: failedItems, restarting: true };
+      },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
+    expect(await screen.findByText("Arc is restarting")).toBeInTheDocument();
+    expect(screen.getByText("Live, but not everything could be switched on. Switch these on by hand:")).toBeInTheDocument();
+    expect(screen.getByText("webhook \u201CInvoice hook\u201D: store busy")).toBeInTheDocument();
+
+    // Still shown while the connection is down.
+    state.connectionStatus = "reconnecting";
+    view.rerender(
+      <MemoryRouter initialEntries={["/admin/backups/restore?import=imp1"]}>
+        <RestoreTab intent="restore" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Arc is restarting")).toBeInTheDocument();
+
+    // Clears by itself when Arc comes back, leaving the Live result and failures in place.
+    state.connectionStatus = "connected";
+    view.rerender(
+      <MemoryRouter initialEntries={["/admin/backups/restore?import=imp1"]}>
+        <RestoreTab intent="restore" />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.queryByText("Arc is restarting")).not.toBeInTheDocument());
+    expect(screen.getByText("Live, but not everything could be switched on. Switch these on by hand:")).toBeInTheDocument();
+    expect(screen.getByText("webhook \u201CInvoice hook\u201D: store busy")).toBeInTheDocument();
+  });
+
+  it("clears Arc is restarting even on a quick drop-and-reconnect before React renders the down state", async () => {
+    let released = false;
+    const listeners = new Set<(next: ConnectionStatus) => void>();
+    const gw = fakeGateway({
+      "backup.import.status": () =>
+        status({
+          status: "applied",
+          phase: "done",
+          hold: released ? { ...hold, releasedAt: "2026-09-30T13:00:00.000Z" } : hold,
+        }),
+      "backup.import.golive": () => {
+        released = true;
+        return { enabled: hold.items, failed: [], restarting: true };
+      },
+    });
+    state.gateway = {
+      ...gw,
+      onStatus: vi.fn((cb: (next: ConnectionStatus) => void) => {
+        listeners.add(cb);
+        return () => {
+          listeners.delete(cb);
+        };
+      }),
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/admin/backups/restore?import=imp1"]}>
+        <RestoreTab intent="restore" />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
+    expect(await screen.findByText("Arc is restarting")).toBeInTheDocument();
+    expect(screen.getByText("Live: everything that was on at the old instance is switched back on here.")).toBeInTheDocument();
+
+    // A quick drop and reconnect fired through onStatus while useGatewayStatus stays "connected".
+    act(() => {
+      for (const cb of listeners) cb("reconnecting");
+      for (const cb of listeners) cb("connected");
+    });
+
+    await waitFor(() => expect(screen.queryByText("Arc is restarting")).not.toBeInTheDocument());
+    expect(screen.getByText("Live: everything that was on at the old instance is switched back on here.")).toBeInTheDocument();
   });
 
   it("ticks the Go live checklist step immediately without a reload and refreshes status", async () => {
@@ -958,29 +1052,21 @@ describe("a full restore that finished with steps to look at", () => {
 describe("a stopped full restore on an Arc that can't take another one", () => {
   const items = "This Arc already has items from the stopped restore, so it can't take the whole backup again.";
   const most = "Most of the backup is in place, but this Arc can't take the whole backup again.";
+
   const unknown = "This Arc isn't empty any more, so it can't take the whole backup again.";
 
-  const goBackTail =
-    "then start the old one again if you stopped it. It still has everything, so don't delete it. You may have to sign in to some accounts again.";
-  const fileFallback =
-    "keep it somewhere outside this Arc, don't delete this Arc, and write to support. In this version a new Arc may refuse the whole backup.";
-  const encryptedFileFallback =
-    "keep it and its passphrase or unlock code somewhere outside this Arc, don't delete this Arc, and write to support. In this version a new Arc may refuse the whole backup.";
-  const pullFallback =
-    "don't delete this one, and write to support. In this version a new Arc may refuse the whole backup.";
-
-  const uploadedWay = `To go on with everything, stop this Arc, ${goBackTail} If only the backup file is left, ${fileFallback}`;
-  const encryptedUploadedWay = `To go on with everything, stop this Arc, ${goBackTail} If only the backup file is left, ${encryptedFileFallback}`;
-  const pulledWay = `To go on with everything, stop this Arc, ${goBackTail} If the old Arc is gone, ${pullFallback}`;
+  const sentence = (words: string) => words[0].toUpperCase() + words.slice(1);
+  const uploaded = "set up a new, empty Arc. Copy the backup file off this Arc if it's only here, stop this Arc, then restore the backup on the new one. You may have to sign in to some accounts again.";
+  const pulled = "set up a new, empty Arc and stop this one. Then get a new code from the old Arc, starting it again if you stopped it, and use the code on the new one. You may have to sign in to some accounts again.";
 
   it.each([
-    ["unknown", "upload", `${unknown} ${uploadedWay}`],
-    ["unknown", "pull", `${unknown} ${pulledWay}`],
-    ["items", "upload", `${items} ${uploadedWay}`],
-    ["items", "pull", `${items} ${pulledWay}`],
-    ["most", "upload", `${most} ${uploadedWay}`],
-    ["most", "pull", `${most} ${pulledWay}`],
-  ] as const)("(%s, %s) sends the operator back to the old Arc or support, without Start over", async (stoppedRestoreLeft, source, words) => {
+    ["unknown", "upload", `${unknown} ${sentence(uploaded)}`],
+    ["unknown", "pull", `${unknown} ${sentence(pulled)}`],
+    ["items", "upload", `${items} ${sentence(uploaded)}`],
+    ["items", "pull", `${items} ${sentence(pulled)}`],
+    ["most", "upload", `${most} To get all of it: ${uploaded}`],
+    ["most", "pull", `${most} To get all of it: ${pulled}`],
+  ] as const)("(%s, %s) says where the backup can be restored, without Start over", async (stoppedRestoreLeft, source, words) => {
     renderAt(() => status({ status: "needs_attention", phase: "done", error: "The restart failed", source, stoppedRestoreLeft }));
     expect(await screen.findByText(words)).toBeInTheDocument();
     expect(screen.getByText("The restore stopped")).toBeInTheDocument();
@@ -996,18 +1082,16 @@ describe("a stopped full restore on an Arc that can't take another one", () => {
   };
   const released = { ...hold, releasedAt: "2026-09-30T13:00:00.000Z" };
   const keep = "Keep this Arc: stop the old one, then press Go live below. What didn't come across stays missing.";
-  const goBack = `Go back to the old Arc: stop this one, ${goBackTail}`;
-  const onlyFile = `If only the backup file is left: ${fileFallback}`;
-  const onlyEncryptedFile = `If only the backup file is left: ${encryptedFileFallback}`;
-  const oldGone = `If the old Arc is gone: ${pullFallback}`;
+  const upload = `Get everything: ${uploaded}`;
+  const pull = `Get everything: ${pulled}`;
 
   it.each([
-    ["most", "upload", most, [keep, goBack, onlyFile]],
-    ["most", "pull", most, [keep, goBack, oldGone]],
-    ["items", "upload", items, [goBack, keep, onlyFile]],
-    ["items", "pull", items, [goBack, keep, oldGone]],
-    ["unknown", "upload", unknown, [goBack, keep, onlyFile]],
-    ["unknown", "pull", unknown, [goBack, keep, oldGone]],
+    ["most", "upload", most, [keep, upload]],
+    ["most", "pull", most, [keep, pull]],
+    ["items", "upload", items, [upload, keep]],
+    ["items", "pull", items, [pull, keep]],
+    ["unknown", "upload", unknown, [upload, keep]],
+    ["unknown", "pull", unknown, [pull, keep]],
   ] as const)("(%s, %s) gives the choice before Go live while items are switched off", async (stoppedRestoreLeft, source, here, choices) => {
     renderAt(() => status({ status: "needs_attention", phase: "done", error: "Stopped", source, stoppedRestoreLeft, hold }));
     const list = await screen.findByRole("list", { name: "What you can do" });
@@ -1018,54 +1102,40 @@ describe("a stopped full restore on an Arc that can't take another one", () => {
     expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
   });
 
-  const liveGoBack =
-    "To go back to the old Arc, stop this one, then start the old one again if you stopped it. It still has everything from before, but not what was done on this Arc since it went live, so don't delete either of them. You may have to sign in to some accounts again.";
-  const liveUploadedWay = `${liveGoBack} If only the backup file is left, ${fileFallback}`;
-  const liveEncryptedUploadedWay = `${liveGoBack} If only the backup file is left, ${encryptedFileFallback}`;
-  const livePulledWay = `${liveGoBack} If the old Arc is gone, ${pullFallback}`;
-
+  const since = "What was done on this Arc since it went live won't be on the new one.";
   it.each([
-    ["most", "upload", `${most} ${liveUploadedWay}`],
-    ["most", "pull", `${most} ${livePulledWay}`],
-    ["items", "upload", `${items} ${liveUploadedWay}`],
-    ["items", "pull", `${items} ${livePulledWay}`],
-    ["unknown", "upload", `${unknown} ${liveUploadedWay}`],
-    ["unknown", "pull", `${unknown} ${livePulledWay}`],
-  ] as const)("(%s, %s) says what the old Arc won't have once this one is live", async (stoppedRestoreLeft, source, words) => {
+    ["most", "upload", `${most} To get all of it: ${uploaded} ${since}`],
+    ["most", "pull", `${most} To get all of it: ${pulled} ${since}`],
+    ["items", "upload", `${items} ${sentence(uploaded)} ${since}`],
+    ["items", "pull", `${items} ${sentence(pulled)} ${since}`],
+    ["unknown", "upload", `${unknown} ${sentence(uploaded)} ${since}`],
+    ["unknown", "pull", `${unknown} ${sentence(pulled)} ${since}`],
+  ] as const)("(%s, %s) says what the new Arc won't have once this one is live", async (stoppedRestoreLeft, source, words) => {
     renderAt(() => status({ status: "needs_attention", phase: "done", error: "Stopped", source, stoppedRestoreLeft, hold: released }));
     expect(await screen.findByText(words)).toBeInTheDocument();
-    expect(screen.queryByText(/won't be on the old one/)).not.toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "What you can do" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
   it.each([null, { ...hold, items: [] }])("says to stop this Arc also where nothing was switched off", async (nothingHeld) => {
     renderAt(() => status({ status: "needs_attention", phase: "done", error: "Stopped", stoppedRestoreLeft: "most", hold: nothingHeld }));
-    expect(await screen.findByText(`${most} ${uploadedWay}`)).toBeInTheDocument();
+    expect(await screen.findByText(`${most} To get all of it: ${uploaded}`)).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "What you can do" })).not.toBeInTheDocument();
   });
 
   it.each([
-    ["items", "upload", items, [goBack, keep, onlyEncryptedFile], `${items} ${encryptedUploadedWay}`, `${items} ${liveEncryptedUploadedWay}`],
-    ["items", "pull", items, [goBack, keep, oldGone], `${items} ${pulledWay}`, `${items} ${livePulledWay}`],
-    ["most", "upload", most, [keep, goBack, onlyEncryptedFile], `${most} ${encryptedUploadedWay}`, `${most} ${liveEncryptedUploadedWay}`],
-    ["most", "pull", most, [keep, goBack, oldGone], `${most} ${pulledWay}`, `${most} ${livePulledWay}`],
-    ["unknown", "upload", unknown, [goBack, keep, onlyEncryptedFile], `${unknown} ${encryptedUploadedWay}`, `${unknown} ${liveEncryptedUploadedWay}`],
-    ["unknown", "pull", unknown, [goBack, keep, oldGone], `${unknown} ${pulledWay}`, `${unknown} ${livePulledWay}`],
-  ] as const)("(%s, %s) names the passphrase of an encrypted backup only beside its file", async (stoppedRestoreLeft, source, here, choices, way, liveWay) => {
+    ["upload", uploaded.replace("the backup file off this Arc if it's only here", "the backup file and its passphrase or unlock code off this Arc if they're only here")],
+    ["pull", pulled],
+  ] as const)("(%s) names the passphrase of an encrypted backup only beside its file", async (source, words) => {
     const base = preview();
     const encrypted = preview({ summary: { ...base.summary, encrypted: true } });
-    const stopped = { status: "needs_attention", phase: "done", error: "Stopped", stoppedRestoreLeft, preview: encrypted, source } as const;
-    const before = renderAt(() => status({ ...stopped, hold }));
+    const stopped = { status: "needs_attention", phase: "done", error: "Stopped", stoppedRestoreLeft: "most", preview: encrypted, source } as const;
+    const { unmount } = renderAt(() => status({ ...stopped, hold }));
     const list = await screen.findByRole("list", { name: "What you can do" });
-    expect(screen.getByText(`${here} You can:`)).toBeInTheDocument();
-    expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual(choices);
-    before.unmount();
-    const notLive = renderAt(() => status({ ...stopped, hold: null }));
-    expect(await screen.findByText(way)).toBeInTheDocument();
-    notLive.unmount();
-    renderAt(() => status({ ...stopped, hold: released }));
-    expect(await screen.findByText(liveWay)).toBeInTheDocument();
+    expect(within(list).getByText(/^Get everything:/).closest("li")).toHaveTextContent(`Get everything: ${words}`);
+    unmount();
+    renderAt(() => status({ ...stopped, hold: null }));
+    expect(await screen.findByText(`${most} To get all of it: ${words}`)).toBeInTheDocument();
   });
 
   it("changes from the choice to the live words when Go live is pressed", async () => {
@@ -1074,7 +1144,7 @@ describe("a stopped full restore on an Arc that can't take another one", () => {
       () => ({ enabled: hold.items, failed: [], restarting: false }),
     );
     fireEvent.click(await screen.findByRole("button", { name: "Go live" }));
-    expect(await screen.findByText(`${most} ${liveUploadedWay}`)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`${since}$`))).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "What you can do" })).not.toBeInTheDocument();
   });
 

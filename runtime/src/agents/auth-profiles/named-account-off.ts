@@ -8,16 +8,24 @@
 
 import type { AccountUseRefusal, AvailabilityContext } from "../../canon/availability-verdict.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { accountListsModel } from "../providers/router-account-lists.js";
+import { switchedOffRouterOf } from "../providers/switched-off.js";
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
 import { isPendingRouterDropIfSingleStore, isProfileIdForProvider } from "../routing/removed-account-refusal.js";
 import { type TurnContextInput, refusalMayNameAccounts } from "../turn-use-scope.js";
 import { accountUseRefusal, accountUseRefusalMessage, accountUseSubject } from "./account-use-refusal.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import type { AuthProfileStore } from "./types.js";
-import { isProfileDisabledUpstream } from "./virtual-account-fields.js";
+import { isProfileDisabledUpstream, virtualAccountServesModel } from "./virtual-account-fields.js";
 
 /** Why an account can't be used: one of its use switches, its router's pause or list, or no sign-in that works. */
-export type AccountOffCode = AccountUseRefusal | "disabled_upstream" | "auth_expired" | "not_listed_by_router";
+export type AccountOffCode =
+  | AccountUseRefusal
+  | "disabled_upstream"
+  | "router_switched_off"
+  | "auth_expired"
+  | "not_listed_by_router"
+  | "model_not_offered";
 
 export type NamedAccountOff = { profileId: string; code: AccountOffCode };
 
@@ -48,6 +56,9 @@ function accountOffCode(
   if (isProfileDisabledUpstream(store, profileId)) {
     return "disabled_upstream";
   }
+  if (switchedOffRouterOf(store, profileId) !== undefined) {
+    return "router_switched_off";
+  }
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value
   return credential && !evaluateStoredCredentialEligibility({ credential, now }).eligible ? "auth_expired" : undefined;
 }
@@ -61,6 +72,8 @@ export function namedAccountOff(params: {
   store: AuthProfileStore;
   profileId: string | undefined;
   provider: string;
+  /** Given, an account whose own model list leaves this model out can't be used for it. */
+  modelId?: string;
   poolId?: string;
   turnContext?: AvailabilityContext;
   now?: number;
@@ -82,7 +95,11 @@ export function namedAccountOff(params: {
   ) {
     return undefined;
   }
-  const code = accountOffCode(store, profileId, params.turnContext, params.now);
+  const modelId = params.modelId?.trim();
+  const offered =
+    !modelId || (virtualAccountServesModel(credential, modelId) && accountListsModel(profileId, modelId) !== false);
+  const code =
+    accountOffCode(store, profileId, params.turnContext, params.now) ?? (offered ? undefined : "model_not_offered");
   return code && isOverrideInActivePool(profileId, params.poolId?.trim() || undefined)
     ? { profileId, code }
     : undefined;
@@ -94,6 +111,14 @@ export function accountOffMessage(store: AuthProfileStore, off: NamedAccountOff,
   const subject = outside ? "This account" : accountUseSubject(store, off.profileId);
   if (off.code === "disabled_upstream") {
     return `${subject} is paused in its router.`;
+  }
+  if (off.code === "router_switched_off") {
+    return outside
+      ? `${subject} can't be used right now.`
+      : `${subject} is behind a router that is switched off. Re-enable it under Admin → Accounts & Pools.`;
+  }
+  if (off.code === "model_not_offered") {
+    return `${subject} doesn't offer this model.`;
   }
   if (off.code === "not_listed_by_router") {
     return outside ? `${subject} can't be used right now.` : `${subject} isn't listed by its router right now.`;

@@ -828,6 +828,12 @@ export async function preflightDiscordMessage(
     const ensured = await ensureConfiguredBindingRouteReady({
       cfg: freshCfg,
       bindingResolution: configuredBinding,
+      inboundSender: {
+        channel: "discord",
+        accountId: params.accountId,
+        senderId: sender.id,
+        isGroup: !isDirectMessage,
+      },
     });
     if (!ensured.ok) {
       logVerbose(

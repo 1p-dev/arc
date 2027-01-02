@@ -153,6 +153,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // like `status`; its sibling `platform.versions` sits in WRITE only because
     // the flip kept every plugin-registered method where it resolved.
     "platform.upgrade.status",
+    // Signed updates.1p.dev/latest.json reader: read-only status snapshot
+    // (callable by operator UI and agents via `updates_status`; zero outbound fetches).
+    "updates.status",
     // The installation's locks: who holds what, why, and who waits.
     "locks.status",
     // The installation's machines list: 1p.db machines joined with live node state and seats.
@@ -944,6 +947,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "health.ready",
     "onboarding.status",
     "onboarding.kickoff",
+    "onboarding.ownAccount",
     // The fold.* family (plugin-migration chunk 23, cutover batch 2): all
     // fifteen were plugin-registered and, unlike their fold_sources.* and
     // context_connections.* siblings (already classified above by name, reads
@@ -1179,6 +1183,14 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // instance is the operator's to start, like `update.run` (ADMIN by prefix),
     // and the call is audited with the signed-in user.
     "platform.upgrade.start",
+    // Self-hosted update consent, manual check, choice-notice dismissal, model-list
+    // preview, and live model-list apply: strictly direct owner operator only (also
+    // checked inside each handler via `isDirectOwnerOperatorCaller`).
+    "updates.checkNow",
+    "updates.dismissChoicePrompt",
+    "updates.setPolicy",
+    "updates.previewModels",
+    "updates.applyModels",
     // Backup and restore writes. A backup can carry every secret this instance
     // holds and a restore replaces its stores, so both are the operator's
     // admin territory (private-repo/1p/plans/backup-restore/sections/03-full-export-import.md, "Who may

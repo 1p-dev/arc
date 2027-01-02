@@ -335,7 +335,7 @@ export default {
     expect(
       ModelDefinitionSchema.safeParse({
         ...sparse,
-        canonicalRef: "anthropic/claude-sonnet-5-5",
+        canonicalRef: "anthropic/claude-sonnet-5-6",
         maxTokensKnown: false,
       }).success,
     ).toBe(true);
@@ -487,7 +487,7 @@ export default {
       capabilities: { agentic: "native" },
     });
     setDiscoveredModelMetadata("mixed-discovery", "real-graded-model", {
-      canonicalRef: "anthropic/claude-sonnet-5-5",
+      canonicalRef: "anthropic/claude-sonnet-5-6",
       mappingStatus: "catalogue-match",
       costMode: "canonical",
     });

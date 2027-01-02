@@ -11,8 +11,6 @@ import { cn } from "@/lib/utils";
 
 export interface SidebarTitleRowProps {
   drawer: boolean;
-  /** Compact Sidebar (no rail): desktop clears the top-left toggle icon, and drawer keeps the search button. */
-  compact?: boolean;
   /** The desktop column's project picker opened in place, or closed. */
   onProjectPickerOpenChange: (open: boolean) => void;
   navigateAfterSidebarReveal?: (to: string) => void;
@@ -21,11 +19,11 @@ export interface SidebarTitleRowProps {
 }
 
 /**
- * The list's title row: the project selector, or the site's name where Projects is off. With the app rail the
- * sidebar icon stands on the rail; in Compact Sidebar it stands over the title row's left end, so the row starts
- * 46px in on desktop, and the phone drawer keeps the search button clear of the close button at its right.
+ * Compact Sidebar's title row: the project selector, or the site's name where Projects is off. On desktop the sidebar
+ * icon stands over the row's left end, so the row starts 46px in; in the phone drawer it keeps the search button clear
+ * of the close button at its right.
  */
-export function SidebarTitleRow({ drawer, compact = false, onProjectPickerOpenChange, navigateAfterSidebarReveal, children }: SidebarTitleRowProps) {
+export function SidebarTitleRow({ drawer, onProjectPickerOpenChange, navigateAfterSidebarReveal, children }: SidebarTitleRowProps) {
   const location = useLocation();
   const desktopWindow = Boolean(usePresentation().desktop);
   const { enabled: projectsEnabled } = useProject();
@@ -33,7 +31,7 @@ export function SidebarTitleRow({ drawer, compact = false, onProjectPickerOpenCh
   // (ruling 20: text only, no mark).
   const { settings: siteSettings } = useSiteSettings();
   const siteName = siteSettings.siteName.trim() || DEFAULT_SITE_NAME;
-  const drawerSearch = drawer && compact && navigateAfterSidebarReveal ? (
+  const drawerSearch = drawer && navigateAfterSidebarReveal ? (
     <button
       type="button"
       data-sidebar-touch-target
@@ -52,7 +50,7 @@ export function SidebarTitleRow({ drawer, compact = false, onProjectPickerOpenCh
       className={cn(
         // Its own fill: without it all the text of the list goes grey on Windows while the list floats over a page.
         "flex h-12 shrink-0 items-center gap-0.5 bg-sidebar",
-        drawer ? "pl-3.5 pr-14" : compact ? "pl-[46px] pr-2" : "px-2",
+        drawer ? "pl-3.5 pr-14" : "pl-[46px] pr-2",
       )}
     >
       {content}

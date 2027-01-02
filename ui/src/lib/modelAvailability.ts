@@ -291,6 +291,17 @@ export function isModelNotUsedInArc(model: {
   return model.verdict?.reason === "not_used_in_arc" || model.availability?.reason === "not_used_in_arc";
 }
 
+/** True when at least one model or account is connected and every one is switched off in Arc. */
+export function allAccountsOffInArc(params: {
+  models: readonly { verdict?: ModelAvailabilityVerdict; availability?: ModelAvailabilityInfo }[];
+  providers: readonly { uses?: { arc?: { allowed?: boolean } } }[];
+}): boolean {
+  return (
+    (params.models.length > 0 && params.models.every((m) => isModelNotUsedInArc(m))) ||
+    (params.providers.length > 0 && params.providers.every((p) => p.uses?.arc?.allowed === false))
+  );
+}
+
 export function availabilityPresentation(
   a: ModelAvailabilityInfo | undefined,
   now: number,

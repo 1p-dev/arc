@@ -78,6 +78,23 @@ describe("useThreadReveal", () => {
     expect(result.current).toBe(false);
   });
 
+  it("pins the bottom and reveals an empty thread once non-message content is ready", () => {
+    const { result, viewport, rerender, props } = renderReveal({ messageCount: 0, hasContent: false });
+    frame();
+    frame();
+    expect(result.current).toBe(false);
+    expect(viewport!.scrollTop).toBe(0);
+
+    rerender({ ...props, messageCount: 0, hasContent: true });
+    frame();
+    frame();
+    frame();
+    expect(result.current).toBe(false);
+    frame();
+    expect(result.current).toBe(true);
+    expect(viewport!.scrollTop).toBe(viewport!.scrollHeight);
+  });
+
   it("reveals a revisit-cache seed immediately, pinned to the bottom, no frames needed", () => {
     // No frame() calls: the fast path must not depend on the rAF loop. If the
     // seeded branch regresses into the settle heuristic, this stays false.

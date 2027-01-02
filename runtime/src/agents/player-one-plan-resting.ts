@@ -76,6 +76,16 @@ export function playerOnePlanTier(
   }
 }
 
+/** Whether the marker holds `profileId`'s plan as neither used up nor suspended; false when it can't be read. */
+export function isPlayerOnePlanActive(profileId: string, read: typeof getProvider = getProvider): boolean {
+  try {
+    const plan = readPlanSummaryEntry(profileId, read);
+    return plan !== undefined && plan.status !== "exhausted" && plan.status !== "suspended";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The used-up refusal for a turn whose every account is a Player One AI plan resting on its used-up window; undefined
  * when any account is not, or rests for another reason.

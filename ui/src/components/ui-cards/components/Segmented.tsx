@@ -22,7 +22,7 @@ import { choiceOptions, failingChecks, weightStyle, type ChoiceOption, type Comm
 
 export interface SegmentedProps extends FieldProps {
   options: ChoiceOption[];
-  value: string;
+  value: string | string[];
   onChange?: (value: string) => void;
 }
 
@@ -118,7 +118,8 @@ function SegmentedField({ id, label, description, required, options, value, chec
   const ids = useFieldIds(description, failing);
   const items = choiceOptions(options);
   const values = items.map((option) => option.value);
-  const current = typeof value === "string" && values.includes(value) ? value : (values[0] ?? "");
+  const raw = Array.isArray(value) && value.length === 1 && typeof value[0] === "string" ? value[0] : value;
+  const current = typeof raw === "string" && values.includes(raw) ? raw : (values[0] ?? "");
   // A segmented control always shows a chosen word, so only a failing check holds a submit; one press is an answer.
   const form = useFormField(id, { getValue: () => current, blocking: () => failing.length > 0, instant: true });
   const locked = readOnly || form.locked;
@@ -148,7 +149,8 @@ export type SegmentedComponentProps = SegmentedProps & CommonProps & Partial<Hos
 export default function Segmented(props: SegmentedComponentProps) {
   if (props.id === undefined) {
     // Chrome use from another component: no host props, `label` is the accessible name.
-    return <SegmentedControl options={props.options} value={props.value} onChange={props.onChange} disabled={props.readOnly} ariaLabel={props.label ?? props.accessibility?.label} />;
+    const raw = Array.isArray(props.value) && props.value.length === 1 && typeof props.value[0] === "string" ? props.value[0] : props.value;
+    return <SegmentedControl options={props.options} value={typeof raw === "string" ? raw : ""} onChange={props.onChange} disabled={props.readOnly} ariaLabel={props.label ?? props.accessibility?.label} />;
   }
   return <SegmentedField {...(props as ComponentProps<SegmentedProps>)} />;
 }

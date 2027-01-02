@@ -22,7 +22,7 @@ const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
 /** A `placement-stop` card is about the whole install: its target, and the pool it names, are fixed. */
 export const PLACEMENT_STOP_TARGET_ID = "install";
 export const PLACEMENT_STOP_POOL_ID = "default";
-const POOL_ASSIGN_PLACEMENTS = ["spread", "fill", "reserve"] as const;
+const POOL_ASSIGN_PLACEMENTS = ["spread", "fill", "reserve", "soonest-refill"] as const;
 export type PoolAssignPlacement = (typeof POOL_ASSIGN_PLACEMENTS)[number];
 export type PoolAssignAllowedHarness = PoolHarnessId;
 export type PoolAssignStrategy =
@@ -691,7 +691,7 @@ export function normalizePoolAssignRequestChange(
       ) {
         placement = raw.placement.trim().toLowerCase() as PoolAssignPlacement;
       } else {
-        return { ok: false, reason: 'placement must be "spread", "fill", "reserve", or null' };
+        return { ok: false, reason: 'placement must be "spread", "fill", "reserve", "soonest-refill", or null' };
       }
     }
 
@@ -803,7 +803,7 @@ export function normalizePoolAssignRequestChange(
       ) {
         placement = raw.placement.trim().toLowerCase() as PoolAssignPlacement;
       } else {
-        return { ok: false, reason: 'placement must be "spread", "fill", "reserve", or null' };
+        return { ok: false, reason: 'placement must be "spread", "fill", "reserve", "soonest-refill", or null' };
       }
     }
 
@@ -880,7 +880,10 @@ export function normalizePoolAssignRequestChange(
       return { ok: false, reason: "targetId must match poolId on a placement pool-assign request" };
     }
     if (!("placement" in raw) || raw.placement === undefined) {
-      return { ok: false, reason: 'placement pool-assign requires placement ("spread", "fill", "reserve", or null)' };
+      return {
+        ok: false,
+        reason: 'placement pool-assign requires placement ("spread", "fill", "reserve", "soonest-refill", or null)',
+      };
     }
     if (raw.placement === null) {
       placement = null;
@@ -890,7 +893,7 @@ export function normalizePoolAssignRequestChange(
     ) {
       placement = raw.placement.trim().toLowerCase() as PoolAssignPlacement;
     } else {
-      return { ok: false, reason: 'placement must be "spread", "fill", "reserve", or null' };
+      return { ok: false, reason: 'placement must be "spread", "fill", "reserve", "soonest-refill", or null' };
     }
   }
 

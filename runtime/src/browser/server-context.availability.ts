@@ -460,7 +460,7 @@ export function createProfileAvailability({
       throw new BrowserProfileUnavailableError(
         remoteCdp
           ? `Remote CDP websocket for profile "${profile.name}" is not reachable.`
-          : `Browser attachOnly is enabled and CDP websocket for profile "${profile.name}" is not reachable.`,
+          : `The browser for profile "${profile.name}" could not be reached this time, so the action did not run. Try the same call again in a few seconds; stop the profile only if it keeps failing.`,
       );
     }
 

@@ -132,6 +132,7 @@ describe("only the operator moves an anchor", () => {
         return store;
       }) as never,
       markCooldown: vi.fn() as never,
+      clearCooldown: vi.fn() as never,
     };
     const result = await confirmSignInIdentity(
       { harness: "antigravity", machine: "dev-wsl", storeId: "default" },

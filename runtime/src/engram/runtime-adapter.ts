@@ -113,6 +113,7 @@ function toPendingWork(pending: MemorySpacePendingInputs): EngramPendingWork {
     inboxFiles: pending.inboxFiles,
     pendingKeys: [...pending.pendingKeys],
     hasZoneWork: pending.organizeOnce.length > 0,
+    ...(pending.cleanupHasContent !== undefined ? { cleanupHasContent: pending.cleanupHasContent } : {}),
     inboxEntries: pending.inboxEntries.map((entry) => ({
       name: entry.name,
       sizeBytes: entry.sizeBytes,

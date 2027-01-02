@@ -4,7 +4,7 @@
 // the stage hugs the turned cards, a face carries the item's details, and a pick from the fan answers with the item's
 // own value, never the card's list position.
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import UiSurface from "./UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "./host/canon";
 import type { CardRecord, CardSpec } from "./host/cardRecord";
@@ -54,6 +54,9 @@ function record(data: Record<string, unknown> = deck.data): CardRecord {
 const items = deck.data.items as Array<{ value: string; title: string; meta?: string }>;
 
 describe("the items deck", () => {
+  // A pick is kept until its card is answered, and every test here draws the same open card.
+  beforeEach(() => sessionStorage.clear());
+
   it("hugs its cards: the stage is padded by exactly what the turned cards reach, and the caption counts them", () => {
     const { container } = render(<UiSurface card={record()} onAction={vi.fn()} readOnly={false} />);
     const stage = container.querySelector(".uc-deck-stage") as HTMLElement;

@@ -98,6 +98,7 @@ function errnoCode(err: unknown): string | undefined {
 
 /** Only these mean the root is really not there; any other readdir failure is "unreadable". */
 const ABSENT_ROOT_CODES = new Set(["ENOENT", "ENOTDIR"]);
+const isAbsentCode = (code: string | undefined): boolean => code !== undefined && ABSENT_ROOT_CODES.has(code);
 
 /**
  * The root's candidate child names, sorted and capped; null when the root does
@@ -186,13 +187,19 @@ export function sameRootDirStamp(
   );
 }
 
+type ContainedRealPath = { real: string } | "absent" | "outside" | "err";
+
 /** Realpath containment: the resolved file must stay inside the root. */
-async function containedRealPath(rootReal: string, candidate: string): Promise<string | null> {
+async function containedRealPath(rootReal: string, candidate: string): Promise<ContainedRealPath> {
   try {
     const real = await withFsSlot(() => fsp.realpath(candidate));
-    return real === rootReal || real.startsWith(rootReal + path.sep) ? real : null;
-  } catch {
-    return null;
+    return real === rootReal || real.startsWith(rootReal + path.sep) ? { real } : "outside";
+  } catch (err) {
+    const code = errnoCode(err);
+    if (isAbsentCode(code)) {
+      return "absent";
+    }
+    return code === "ELOOP" ? "outside" : "err";
   }
 }
 
@@ -213,21 +220,24 @@ export function normalizeTagList(raw: string | undefined): string[] {
     .filter(Boolean);
 }
 
-async function statOrNull(p: string): Promise<FileStamp | null> {
+async function statOrNull(p: string, flagUnreadable = false): Promise<FileStamp | "err" | null> {
   skillCatalogScanCounters.fileStats += 1;
   try {
     const st = await withFsSlot(() => fsp.stat(p));
     return st.isFile() ? { mtimeMs: st.mtimeMs, size: st.size } : null;
-  } catch {
-    return null;
+  } catch (err) {
+    const code = errnoCode(err);
+    return flagUnreadable && !isAbsentCode(code) && code !== "ELOOP" ? "err" : null;
   }
 }
 
 type FileStamp = { mtimeMs: number; size: number };
+type SigField = FileStamp | "err" | null;
 
 /** One child's part of a source signature; scan and signature share it so they cannot drift. */
-function signaturePart(name: string, skill: FileStamp | null, notes: FileStamp | null): string {
-  return `${name}:${skill ? `${skill.mtimeMs}:${skill.size}` : "-"}:${notes ? `${notes.mtimeMs}:${notes.size}` : "-"}`;
+function signaturePart(name: string, skill: SigField, notes: SigField): string {
+  const fmt = (s: SigField) => (s === "err" ? "err" : s ? `${s.mtimeMs}:${s.size}` : "-");
+  return `${name}:${fmt(skill)}:${fmt(notes)}`;
 }
 
 /**
@@ -263,6 +273,7 @@ export async function computeSourceSignature(rootDir: string): Promise<string> {
 export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Promise<SourceScan> {
   const entries: CatalogEntry[] = [];
   const noteHomes = new Map<string, NoteHome>();
+  let incomplete = false;
   skillCatalogScanCounters.rootReads += 1;
   const names = await listCandidateNames(rootDir);
   if (!names) {
@@ -286,7 +297,9 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
       const dir = path.join(rootDir, name);
       const skillFile = path.join(dir, "SKILL.md");
       const notesPath = path.join(dir, "NOTES.md");
-      const [skillStat, notesStat] = await Promise.all([statOrNull(skillFile), statOrNull(notesPath)]);
+      const [skillRes, notesRes] = await Promise.all([statOrNull(skillFile, true), statOrNull(notesPath, true)]);
+      const skillStat = skillRes === "err" ? null : skillRes;
+      const notesStat = notesRes === "err" ? null : notesRes;
       // Admission guards decide catalog ENTRY only; the signature part always
       // uses the raw stat, so computeSourceSignature (guard-free) and this
       // scan can never desynchronize into a rescan loop over a guarded skill.
@@ -296,15 +309,19 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
       }
       // The body is read through the real path the containment check
       // resolved, never through the link again.
-      const realSkillFile = admitted ? await containedRealPath(rootReal, skillFile) : null;
+      const realRes = admitted ? await containedRealPath(rootReal, skillFile) : null;
+      const realSkillFile = realRes && typeof realRes === "object" ? realRes.real : null;
       let entry: CatalogEntry | null = null;
       if (admitted && realSkillFile) {
         let content: string;
         skillCatalogScanCounters.fileReads += 1;
         try {
           content = await withFsSlot(() => fsp.readFile(realSkillFile, "utf8"));
-        } catch {
-          content = "";
+        } catch (err) {
+          const code = errnoCode(err);
+          const skillSig: SigField = isAbsentCode(code) ? null : code === "ELOOP" ? skillRes : "err";
+          incomplete ||= skillSig === "err" || notesRes === "err";
+          return { name, notesPath, notesStat, entry: null, sigPart: signaturePart(name, skillSig, notesRes) };
         }
         const fm = parseFrontmatter(content);
         entry = {
@@ -322,7 +339,9 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
           size: admitted.size,
         };
       }
-      return { name, notesPath, notesStat, entry, sigPart: signaturePart(name, skillStat, notesStat) };
+      const skillSig: SigField = realRes === "err" ? "err" : realRes === "absent" ? null : skillRes;
+      incomplete ||= skillSig === "err" || notesRes === "err";
+      return { name, notesPath, notesStat, entry, sigPart: signaturePart(name, skillSig, notesRes) };
     }),
   );
   const sigParts: string[] = [];
@@ -339,7 +358,7 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
     }
     sigParts.push(child.sigPart);
   }
-  return { entries, noteHomes, signature: md5(sigParts.join("|")) };
+  return { entries, noteHomes, signature: md5(sigParts.join("|")), ...(incomplete ? { incomplete: true } : {}) };
 }
 
 /**

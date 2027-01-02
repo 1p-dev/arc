@@ -59,6 +59,24 @@ describe("a harness's pool, on the account walk", () => {
     expect((await walk.next())?.profileId).toBe("anthropic-b");
   });
 
+  it("asks an account the owner keeps back after the list's others, unless the key is on it", async () => {
+    const cfg = { auth: { placement: { strategy: "reserve" as const, reserve: "anthropic-a" } } };
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const walk = (prefs: AccountWalkPreferences) =>
+      createAccountWalk({
+        cfg,
+        provider: "anthropic",
+        model: CLAUDE_ROW,
+        store: store(),
+        agentDir: "/test/agent",
+        ...prefs,
+      });
+    const listed = ["anthropic-a", "anthropic-b"];
+    expect(await drain(walk({ listed }))).toEqual(["anthropic-b", "anthropic-a"]);
+    expect(await drain(walk({}))).toEqual(["anthropic-b", "anthropic-a"]);
+    expect(await drain(walk({ listed, preferredProfile: "anthropic-a" }))).toEqual(listed);
+  });
+
   it("moves off the account the key is on when it is resting, to the next that is usable", async () => {
     const resting = store({
       usageStats: { "anthropic-b": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } },

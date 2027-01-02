@@ -122,6 +122,66 @@ describe("search_query", () => {
     expect(String((result as unknown as { message: string }).message)).toContain("500");
   });
 
+  it("explains a 504 search timeout with actionable advice instead of a bare status code", async () => {
+    reply = { status: 504, body: { ok: false, error: "search_timeout" } };
+    const result = await createSearchQueryTool("main").execute("call", {
+      q: "deploy check status",
+      filter: 'session_key = "agent:main:aa:long"',
+    });
+
+    expect(result).toMatchObject({
+      status: "error",
+      error: "search_query_failed",
+      message: expect.stringMatching(/timed out.*fewer or rarer words/i),
+    });
+    expect(result).not.toHaveProperty("hits");
+    const errMessage = "message" in result && typeof result.message === "string" ? result.message : "";
+    expect(errMessage).not.toContain("search_indexer_http_504");
+  });
+
+  it("includes an incomplete-results notice when the indexer returns partial first-pass hits", async () => {
+    reply = {
+      status: 200,
+      body: {
+        hits: [{ id: "doc-1", title: "Alpha" }],
+        query: "deploy check status",
+        processingTimeMs: 420,
+        estimatedTotalHits: 1,
+        partial: true,
+      },
+    };
+    const result = await createSearchQueryTool("main", { senderIsOwner: true }).execute("call", {
+      q: "deploy check status",
+    });
+
+    expect(result).toMatchObject({
+      status: "ok",
+      hits: [{ id: "doc-1", title: "Alpha" }],
+      notice: expect.stringMatching(/only results with all the words.*wider search ran out of time.*fewer or rarer words/i),
+    });
+  });
+
+  it("omits the partial notice when a search finishes normally", async () => {
+    reply = {
+      status: 200,
+      body: {
+        hits: [
+          { id: "doc-1", title: "Alpha" },
+          { id: "doc-2", title: "Beta" },
+        ],
+        query: "deploy check",
+        processingTimeMs: 35,
+        estimatedTotalHits: 2,
+      },
+    };
+    const result = await createSearchQueryTool("main", { senderIsOwner: true }).execute("call", {
+      q: "deploy check",
+    });
+
+    expect(result).toMatchObject({ status: "ok", estimatedTotalHits: 2 });
+    expect(result).not.toHaveProperty("notice");
+  });
+
   it("searches for the empty string rather than refusing a missing query", async () => {
     reply = { status: 200, body: { hits: [], query: "", processingTimeMs: 0 } };
     const result = await createSearchQueryTool("main").execute("call", {});

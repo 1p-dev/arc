@@ -249,4 +249,15 @@ describe("Flowdown credential executor", () => {
       }),
     ).rejects.toThrow(/approved Vault request or rate limit/iu);
   });
+
+  it("preserves a safe Vault session expiry error", async () => {
+    for (const stderr of ["the vault use session has expired\n", "vault use session has expired\n"]) {
+      await expect(
+        executeFlowRuntimeCredentialRequest(input(), {
+          spawnProcess: vi.fn(() => failedChild(stderr)) as any,
+          currentUid,
+        }),
+      ).rejects.toThrow(/Flowdown credential session has expired/iu);
+    }
+  });
 });

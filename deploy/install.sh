@@ -365,10 +365,6 @@ OPT_RELEASE_BASE_URL=""
 USE_SUDO_DOCKER=0
 TMP_WORK_DIR=""
 TMP_ENV_FILE=""
-SCRIPT_DIR=""
-if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
-  SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-fi
 
 cleanup() {
   if [[ -n "${TMP_WORK_DIR:-}" && -d "$TMP_WORK_DIR" ]]; then
@@ -870,6 +866,9 @@ run_preflight() {
   ram_gb=$(( (ram_mib + 512) / 1024 ))
   if (( ram_mib > 0 && ram_mib < MIN_RAM_MIB )); then
     if (( OPT_FORCE_PREFLIGHT == 0 )); then
+      if [[ "${ARC_IN_CONTAINER:-0}" == "1" ]]; then
+        die "$(printf 'Memory check failed: found %s GB RAM inside Docker; Arc requires at least 8 GB.\nRaise WSL 2 memory in %%USERPROFILE%%\\.wslconfig (under [wsl2], set memory=8GB or higher),\nthen run "wsl --shutdown" in PowerShell, restart Docker Desktop, and run the installer again.' "$ram_gb")" 1
+      fi
       # shellcheck disable=SC2059
       die "$(printf "$MSG_PREFLIGHT_RAM_FMT" "$ram_gb")" 1
     fi
@@ -1966,18 +1965,6 @@ resolve_target_version() {
     printf ''
     return 0
   fi
-  if (( OPT_DRY_RUN == 1 )) && [[ -z "$OPT_API_BASE_URL" && -z "${ARC_API_BASE_URL:-}" ]]; then
-    if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/versions.env" ]]; then
-      local local_ver
-      local_ver="$(read_env_value "${SCRIPT_DIR}/versions.env" "ARC_VERSION" || true)"
-      if [[ -n "$local_ver" ]]; then
-        normalize_version "$local_ver"
-        return 0
-      fi
-    fi
-    printf '4.1.0'
-    return 0
-  fi
   local resolved rc=0
   resolved="$(resolve_latest_github_release)" || rc=$?
   if (( rc == 0 )); then
@@ -2027,7 +2014,11 @@ fetch_deploy_files() {
     die "Release archive deploy/ directory is missing docker-compose.yml." 1
   fi
 
-  # Copy all deploy files except .env (never overwrite an existing .env).
+  # Copy versions.env first so even a mid-unpack interruption marks an Arc folder,
+  # then copy all deploy files except .env (never overwrite an existing .env).
+  if [[ -f "${src_dir}/versions.env" ]]; then
+    cp -f "${src_dir}/versions.env" "${install_dir}/versions.env"
+  fi
   (
     cd "$src_dir"
     tar -cf - --exclude='./.env' --exclude='.env' .
@@ -2210,7 +2201,8 @@ fold_embedding_label() {
 # containers' host.docker.internal alias is tried as localhost.
 check_fold_ollama() {
   local url="$1"
-  local host_url="${url/:\/\/host.docker.internal/://127.0.0.1}"
+  local host_url="$url"
+  [[ "${ARC_IN_CONTAINER:-0}" == "1" ]] || host_url="${url/:\/\/host.docker.internal/://127.0.0.1}"
   # shellcheck disable=SC2059
   printf "$MSG_FOLD_OLLAMA_CHECK_FMT\n" "$url"
   if (( OPT_DRY_RUN == 1 )); then
@@ -2595,8 +2587,13 @@ main() {
       fi
     fi
 
-    # shellcheck disable=SC2059
-    printf "$MSG_ALREADY_INSTALLED_UPGRADE_HINT_FMT\n" "$install_dir" "${target_version:-<version>}"
+    if [[ "${ARC_IN_CONTAINER:-0}" == "1" ]]; then
+      printf 'To upgrade an existing installation, run:\n  cd "%s"\n  .\\upgrade.cmd v%s\n' \
+        "${ARC_HOST_DIR:-$install_dir}" "${target_version:-<version>}"
+    else
+      # shellcheck disable=SC2059
+      printf "$MSG_ALREADY_INSTALLED_UPGRADE_HINT_FMT\n" "$install_dir" "${target_version:-<version>}"
+    fi
     exit 0
   fi
 
@@ -2768,8 +2765,13 @@ main() {
     fi
   fi
 
-  # shellcheck disable=SC2059
-  printf "$MSG_SUCCESS_FMT\n" "$target_version" "$public_url" "$public_url" "$username" "$install_dir"
+  if [[ "${ARC_IN_CONTAINER:-0}" == "1" ]]; then
+    printf '\nArc v%s is running at: %s\n\nNext steps:\n  1. Open %s and sign in as "%s".\n  2. Open Accounts and connect an AI model provider.\n  3. To upgrade later:\n       cd "%s"\n       .\\upgrade.cmd <new-version>\n  4. After a Windows restart: open Docker Desktop Settings > General and turn on\n     "Start Docker Desktop when you sign in to your computer". Arc starts again\n     only after somebody has signed in to Windows.\n' \
+      "$target_version" "$public_url" "$public_url" "$username" "${ARC_HOST_DIR:-$install_dir}"
+  else
+    # shellcheck disable=SC2059
+    printf "$MSG_SUCCESS_FMT\n" "$target_version" "$public_url" "$public_url" "$username" "$install_dir"
+  fi
   # shellcheck disable=SC2059
   printf "\n$MSG_FOLD_SUMMARY_FMT\n" "$(fold_embedding_label)"
 }

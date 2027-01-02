@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { resumeHeldMessage } from "../acp/runtime/resume-held.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { startHarnessRestartRelay } from "./acp-restart-relay.js";
-import { startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
+import { RESTART_BEFORE_SESSION_LEAD, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
 
 const delivered = vi.hoisted(() => ({
   deliver: vi.fn(async (_params: unknown) => ({ deliveryId: "d-9", status: "queued" as const })),
@@ -171,5 +171,70 @@ describe("a harness turn resumed after a gateway restart", () => {
     const text2 = (delivered.deliver.mock.calls.at(-1)?.[0] as { input: { text: string } } | undefined)?.input.text;
     expect(text2).toBe(`claude run failed. Check its chat (${HARNESS}) for the error.`);
     relay2?.dispose();
+  });
+
+  it("tells the starter once with a stable root key when cut before the coding app opened a session, also across two restarts", () => {
+    const entry = { sessionId: "s-1", updatedAt: 1, spawnedBy: MANAGER, label: "coder-before-open" };
+    delivered.deliver.mockClear();
+
+    for (const [runId, restartCount] of [
+      ["r-boot-1", 1],
+      ["r-boot-2", 2],
+    ] as const) {
+      const relay = startHarnessRestartRelay({
+        runId,
+        sessionKey: HARNESS,
+        entry,
+        agentId: "claude",
+        systemEntries: [{ type: "gateway-restart", data: { rootRunId: "orig-run-1", restartCount } }],
+      });
+      emitAgentEvent({
+        runId,
+        stream: "lifecycle",
+        data: {
+          phase: "error",
+          error: `${RESTART_BEFORE_SESSION_LEAD}, so it may never have got the message above, and nothing was resumed. If there is no work on it, send it again.`,
+        },
+      });
+      relay?.dispose();
+    }
+
+    expect(delivered.deliver).toHaveBeenCalledTimes(2);
+    const first = delivered.deliver.mock.calls[0]?.[0] as {
+      sessionKey: string;
+      idempotencyKey: string;
+      input: { type: string; text: string };
+    };
+    const second = delivered.deliver.mock.calls[1]?.[0] as { idempotencyKey: string };
+    expect(first.sessionKey).toBe(MANAGER);
+    expect(first.idempotencyKey).toBe("acp-restart-no-session:orig-run-1:1");
+    expect(second.idempotencyKey).toBe(first.idempotencyKey);
+    expect(first.input.type).toBe("acp-progress");
+    expect(first.input.text).toBe(
+      `A gateway restart cut coder-before-open short before its coding app opened a session, and it was not told to carry on. Its task may stand in its chat (${HARNESS}) although the coding app never got it. If the chat shows no work on it, send the whole task again.`,
+    );
+  });
+
+  it("does not report a drain-aborted lifecycle error as a run failure to the starter", () => {
+    delivered.deliver.mockClear();
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "r-drain-aborted",
+      parentSessionKey: MANAGER,
+      childSessionKey: HARNESS,
+      agentId: "coder-drain",
+    });
+
+    emitAgentEvent({
+      runId: "r-drain-aborted",
+      stream: "lifecycle",
+      data: {
+        phase: "error",
+        aborted: true,
+        error: "Gateway is draining for restart; new tasks are not accepted",
+      },
+    });
+
+    expect(delivered.deliver).not.toHaveBeenCalled();
+    relay.dispose();
   });
 });

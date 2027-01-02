@@ -203,11 +203,15 @@ export const ROUTER_VENDOR_ACCOUNT_USAGE_POLICY: ProviderUsagePolicy = {
   rateLimitBackoffMs: 20 * MINUTE_MS,
 };
 
-function resolveUsagePolicy(auth: ProviderAuth): ProviderUsagePolicy {
-  if (auth.virtualAccount) {
+export function resolveProviderUsagePolicy(provider: UsageProviderId, isVirtual = false): ProviderUsagePolicy {
+  if (isVirtual) {
     return ROUTER_VENDOR_ACCOUNT_USAGE_POLICY;
   }
-  return PROVIDER_USAGE_POLICIES[auth.provider] ?? DEFAULT_USAGE_POLICY;
+  return PROVIDER_USAGE_POLICIES[provider] ?? DEFAULT_USAGE_POLICY;
+}
+
+function resolveUsagePolicy(auth: ProviderAuth): ProviderUsagePolicy {
+  return resolveProviderUsagePolicy(auth.provider, Boolean(auth.virtualAccount));
 }
 
 export type ProviderUsageInvalidationTarget = {
@@ -255,6 +259,11 @@ type LoadAccountsOptions = {
   auths: ProviderAuth[];
   now: number;
   force?: boolean;
+  /**
+   * Await any refresh that is due and starts (or is already in flight) without
+   * bypassing any floor, normal interval, rate-limit backoff, or Retry-After.
+   */
+  awaitRefresh?: boolean;
   read: (auth: ProviderAuth, context?: UsageRefreshContext) => Promise<ProviderUsageSnapshot>;
   /** Invoked ONLY when a non-error snapshot is accepted for the current state generation. */
   onCommit?: (
@@ -289,6 +298,11 @@ function targetMatches(state: AccountState, target?: ProviderUsageInvalidationTa
 
 function isRateLimit(snapshot: ProviderUsageSnapshot): boolean {
   return snapshot.issue?.reason === "rate_limit" || /^HTTP 429(?:\b|:)/i.test(snapshot.error ?? "");
+}
+
+function isSignedOutIssue(issue: ProviderUsageRefreshIssue | undefined): boolean {
+  const reason = issue?.issue?.reason;
+  return reason === "auth" || reason === "auth_permanent" || issue?.message.trim() === "Signed out";
 }
 
 function issueFromSnapshot(snapshot: ProviderUsageSnapshot, observedAt: number): ProviderUsageRefreshIssue {
@@ -477,12 +491,53 @@ export class ProviderUsageOrchestrator {
     }
   }
 
+  public clearSignedOutHold(target: ProviderUsageInvalidationTarget, rereadIfHealthy = false): boolean {
+    let cleared = false;
+    for (const state of this.states.values()) {
+      if (!targetMatches(state, target)) {
+        continue;
+      }
+      const signedOut = isSignedOutIssue(state.refreshIssue) || state.lastObserved?.status === "needs-sign-in";
+      if (!signedOut && !(rereadIfHealthy && !state.refreshIssue)) {
+        continue;
+      }
+      state.epoch += 1;
+      state.invalidated = true;
+      state.rereadDue = true;
+      if (signedOut) {
+        state.refreshIssue = undefined;
+        state.lastObserved = state.lastSuccessful;
+        state.nextRefreshAt = 0;
+      }
+      cleared = true;
+    }
+    return cleared;
+  }
+
   /**
    * Every account's latest snapshot as `load` projects it, starting no read and waiting for none: for a reader that
    * must not add a request of its own (the account placer), and takes what the scheduled reads already hold.
    */
   public peekSnapshots(now: number): ProviderUsageSnapshot[] {
     return [...this.states.values()].map((state) => projectState(state, now));
+  }
+
+  /**
+   * Held snapshot for `profileId` while its floor, normal interval, rate-limit
+   * backoff, provider Retry-After, or an in-flight read still holds (unless a
+   * reread is due). Callers that must not resolve or refresh credentials inside
+   * an active floor check this before loading auth.
+   */
+  public peekBlockedProfile(profileId: string, now: number): ProviderUsageSnapshot | undefined {
+    const state = this.states.get(`profile:${profileId}`);
+    if (!state || state.rereadDue === true) {
+      return undefined;
+    }
+    const retryAt = state.refreshIssue?.retryAt ?? 0;
+    if (!state.inFlight && now >= state.nextRefreshAt && now >= retryAt) {
+      return undefined;
+    }
+    return projectState(state, now);
   }
 
   /** Test isolation only. Production invalidation must retain policy deadlines. */
@@ -588,7 +643,7 @@ export class ProviderUsageOrchestrator {
       const pending = readAnew
         ? this.startRefreshAfterInFlight(state, policy, options.now, options.read, options.onCommit, options.force)
         : this.startRefresh(state, policy, options.now, options.read, options.onCommit, options.force);
-      if (pending && (!hadObservation || options.force || readAnew)) {
+      if (pending && (!hadObservation || options.force || readAnew || options.awaitRefresh)) {
         firstLoads.push(pending);
       }
     }
@@ -799,4 +854,10 @@ export class ProviderUsageOrchestrator {
         this.providerConcurrency ?? PROVIDER_USAGE_POLICIES[provider]?.concurrency ?? DEFAULT_PROVIDER_CONCURRENCY,
     );
   }
+}
+
+export const providerUsageOrchestrator = new ProviderUsageOrchestrator();
+
+export function clearSignedOutUsageHold(target: ProviderUsageInvalidationTarget, rereadIfHealthy = false): boolean {
+  return providerUsageOrchestrator.clearSignedOutHold(target, rereadIfHealthy);
 }

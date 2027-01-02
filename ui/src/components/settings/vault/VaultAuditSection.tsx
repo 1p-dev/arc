@@ -44,6 +44,7 @@ const ACTION_WORDS: Record<string, string> = {
   access_request: "Access requested",
   access_request_approve: "Request approved",
   access_request_deny: "Request denied",
+  access_request_cancel: "Request cancelled",
   binding_create: "Connected",
   binding_revoke: "Disconnected",
   session_open: "Session started",

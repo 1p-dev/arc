@@ -147,9 +147,9 @@ function RevealNote({ grow, verdict, said, children }: { grow: boolean; verdict:
   );
 }
 
-function asList(v: ChoiceCardsProps["value"]): string[] {
-  if (Array.isArray(v)) return v.filter((x) => typeof x === "string");
-  return typeof v === "string" ? [v] : [];
+function asList(v: ChoiceCardsProps["value"], allowEmpty = false): string[] {
+  if (Array.isArray(v)) return v.filter((x) => typeof x === "string" && (allowEmpty || x !== ""));
+  return typeof v === "string" && (allowEmpty || v !== "") ? [v] : [];
 }
 
 /** Ids for the options' words, unique on the page and free of the colons `useId` puts in (jsdom's `:has()` throws on them). */
@@ -210,10 +210,11 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   // choice with no action, keeps it.
   const oneTap = (autoSubmit === true || underColumns) && action !== undefined && !multiple;
   const options = Array.isArray(props.options) ? props.options : [];
+  const allowEmpty = options.some((o) => o.value === "");
   const [uid] = useState(() => `choices-${(serial += 1)}`);
   const controlled = props.value !== undefined;
-  const [inner, setInner] = useState<string[]>(() => asList(props.value));
-  const sel = controlled ? asList(props.value) : inner;
+  const [inner, setInner] = useState<string[]>(() => asList(props.value, allowEmpty));
+  const sel = controlled ? asList(props.value, allowEmpty) : inner;
   const need = Math.max(min ?? 1, 1);
   const valid = multiple ? sel.length >= need && (max == null || sel.length <= max) : sel.length === 1;
   const { locked: formLocked, changed, ref: fieldRef } = useFormField(id, {

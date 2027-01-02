@@ -112,6 +112,16 @@ type HookDispatchers = {
   }) => Promise<{ ok: true } | { ok: false; error: string; status: number }>;
 };
 
+function isGmailHookPath(subPath: string): boolean {
+  const path = subPath.trim().toLowerCase();
+  return path === "gmail" || path.startsWith("gmail/");
+}
+
+/** The Gmail hook's own address, as the mapping's path is compared: the mail its model setting names an account for. */
+function isGmailHookAddress(subPath: string): boolean {
+  return subPath.trim().replace(/^\/+|\/+$/g, "") === "gmail";
+}
+
 function resolveMappedHookExternalContentSource(params: {
   subPath: string;
   payload: Record<string, unknown>;
@@ -119,7 +129,7 @@ function resolveMappedHookExternalContentSource(params: {
 }) {
   const normalizedSubPath = params.subPath.trim().toLowerCase();
   const payloadSource = typeof params.payload.source === "string" ? params.payload.source.trim().toLowerCase() : "";
-  if (normalizedSubPath === "gmail" || normalizedSubPath.startsWith("gmail/") || payloadSource === "gmail") {
+  if (isGmailHookPath(normalizedSubPath) || payloadSource === "gmail") {
     return "gmail" as const;
   }
   return resolveHookExternalContentSourceFromSession(params.sessionKey) ?? "webhook";
@@ -661,6 +671,7 @@ export function createHooksRequestHandler(
       ) ?? null;
     const now = Date.now();
 
+    let fireRecordedOnDispatch = false;
     const result = await dispatchRegistryEndpoint(
       {
         endpoint,
@@ -674,7 +685,12 @@ export function createHooksRequestHandler(
       {
         hooksConfig,
         dispatchNotify: dispatchNotifyHook,
-        dispatchAgent: dispatchAgentHook,
+        dispatchAgent: (payload) => {
+          recordEndpointFireByName(endpoint.name, { ok: true }, now);
+          fireRecordedOnDispatch = true;
+          const meta = { endpointName: endpoint.name, endpointId: endpoint.id, acceptedAtMs: now };
+          return dispatchAgentHook({ ...payload, ...meta });
+        },
         // A run's report into the session that minted it (`run-notice/`), through the durable queue.
         deliverSessionNotice: async (delivery) =>
           (await import("../agents/session-input/system-delivery.js")).deliverSystemSessionInput(delivery),
@@ -708,7 +724,7 @@ export function createHooksRequestHandler(
       hookAuthLimiter.reset(clientKey, AUTH_RATE_LIMIT_SCOPE_HOOK_AUTH);
     }
 
-    if (result.fire) {
+    if (result.fire && !fireRecordedOnDispatch) {
       recordEndpointFireByName(endpoint.name, result.fire);
     }
     if (endpoint.kind === "session_notice" && result.status >= 400) {
@@ -967,15 +983,17 @@ export function createHooksRequestHandler(
         sessionKey: sessionKey.value,
         targetAgentId,
       });
+      recordEndpointFireByName("agent", { ok: true }, now);
       const runId = dispatchAgentHook({
         ...normalized.value,
         idempotencyKey,
         sessionKey: normalizedDispatchSessionKey,
         agentId: targetAgentId,
         externalContentSource: "webhook",
+        endpointName: "agent",
+        acceptedAtMs: now,
       });
       rememberHookRunId(replayKey, runId, now);
-      recordEndpointFireByName("agent", { ok: true });
       sendJson(res, 200, { ok: true, runId });
       return true;
     }
@@ -1097,6 +1115,7 @@ export function createHooksRequestHandler(
             externalContentSource === "gmail" || isMailHookPayload(payload as Record<string, unknown>)
               ? undefined
               : mapped.mappingId;
+          recordEndpointFireByName(subPath, { ok: true }, now);
           const runId = dispatchAgentHook({
             message: mapped.action.message,
             name: mapped.action.name ?? "Hook",
@@ -1112,11 +1131,13 @@ export function createHooksRequestHandler(
             timeoutSeconds: mapped.action.timeoutSeconds,
             allowUnsafeExternalContent: mapped.action.allowUnsafeExternalContent,
             externalContentSource,
+            ...(isGmailHookAddress(subPath) ? { atGmailHook: true as const } : {}),
             ...(hookSourceId ? { hookSourceId } : {}),
             ...(mapped.action.projectId ? { projectId: mapped.action.projectId } : {}),
+            endpointName: subPath,
+            acceptedAtMs: now,
           });
           rememberHookRunId(replayKey, runId, now);
-          recordEndpointFireByName(subPath, { ok: true });
           sendJson(res, 200, { ok: true, runId });
           return true;
         }

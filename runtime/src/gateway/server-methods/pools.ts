@@ -41,6 +41,7 @@ import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-a
 import { resolveProjectIdsForAgentIds } from "../../agents/harnesses/machine-sign-in-usage.js";
 import { readOperatorDisabledProviderIds } from "../../agents/model-selection.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { switchedOffRouterOf } from "../../agents/providers/switched-off.js";
 import { describePoolPayer, emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { isRoutingStorePoolsLost } from "../../agents/routing/pool-fence-seen.js";
@@ -51,7 +52,11 @@ import {
   poolsContainingProfiles,
   writeAccountAddTarget,
 } from "../../agents/routing/pool-membership.js";
-import { finishOperatorPoolsWrite } from "../../agents/routing/pool-operator-write.js";
+import {
+  finishOperatorPoolsWrite,
+  formatPoolLogId,
+  formatPoolLogOrder,
+} from "../../agents/routing/pool-operator-write.js";
 import {
   buildPoolInUseRefusal,
   formatPoolUsersUnreadableMessage,
@@ -94,6 +99,7 @@ import {
 import { assignProjectAccountPools } from "../../agents/routing/project-pool-assign.js";
 import { effectiveAllowedPoolsForProject, normalizePoolRuleRef } from "../../agents/routing/session-pool-rule.js";
 import { openRoutingStoreHandle, readRoutingTable } from "../../agents/routing/store.js";
+import { appCallerKey } from "../../apps/permissions/index.js";
 import {
   hasTerminalOAuthRefreshEvidence,
   isOperatorDisableActive,
@@ -119,13 +125,32 @@ import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { listProjectIdsForEntities, listProjects } from "../../projects/store.js";
 import { countLiveApiKeysByPool } from "../api-keys-store.js";
 import { isPlatformCallerClient } from "../platform-caller.js";
-import { switchedOffRouterOf } from "../protocol-proxy-provider-off.js";
+import { GATEWAY_CLIENT_IDS, normalizeGatewayClientId } from "../protocol/client-info.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { withholdsSessionTarget } from "../session-target-access.js";
 import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
 const log = createSubsystemLogger("gateway/pools");
+
+const WEB_APP_CLIENTS = new Set<string>([
+  GATEWAY_CLIENT_IDS.WEBCHAT_UI,
+  GATEWAY_CLIENT_IDS.CONTROL_UI,
+  GATEWAY_CLIENT_IDS.WEBCHAT,
+]);
+
+function poolClientActor(client: Parameters<GatewayRequestHandler>[0]["client"]): string {
+  const app = formatPoolLogId(appCallerKey(client));
+  const rawId = client?.connect?.client?.id;
+  const normalizedId = normalizeGatewayClientId(rawId);
+  const id = formatPoolLogId(normalizedId ?? rawId);
+  const who = app
+    ? app
+    : normalizedId && WEB_APP_CLIENTS.has(normalizedId)
+      ? "owner-web-app"
+      : `owner:${id ?? "unknown"}`;
+  return `by=${who}`;
+}
 
 const OWNER_ONLY_POOL_WRITE =
   "Account pool changes are owner-only; non-owner callers cannot change which accounts pay.";
@@ -927,7 +952,7 @@ const createPool: GatewayRequestHandler = ({ params, respond, client }) => {
           undefined,
           errorShape(
             ErrorCodes.INVALID_REQUEST,
-            "Invalid pool placement strategy (use 'spread', 'fill', 'reserve', or null).",
+            "Invalid pool placement strategy (use 'spread', 'fill', 'reserve', 'soonest-refill', or null).",
           ),
         );
         return;
@@ -984,7 +1009,7 @@ const createPool: GatewayRequestHandler = ({ params, respond, client }) => {
       now,
     });
     log.info(
-      `evt=pool-created id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
+      `evt=pool-created id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"} order=${formatPoolLogOrder(pool.accountOrder)} ${poolClientActor(client)}`,
     );
     respond(true, { pool: row }, undefined);
   } catch (err) {
@@ -1100,7 +1125,7 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
           undefined,
           errorShape(
             ErrorCodes.INVALID_REQUEST,
-            "Invalid pool placement strategy (use 'spread', 'fill', 'reserve', or null).",
+            "Invalid pool placement strategy (use 'spread', 'fill', 'reserve', 'soonest-refill', or null).",
           ),
         );
         return;
@@ -1190,7 +1215,7 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
       now,
     });
     log.info(
-      `evt=pool-updated id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
+      `evt=pool-updated id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"} before=${formatPoolLogOrder(existing.accountOrder)} after=${formatPoolLogOrder(pool.accountOrder)} ${poolClientActor(client)}`,
     );
     respond(true, { pool: row }, undefined);
   } catch (err) {
@@ -1265,7 +1290,7 @@ const deletePool: GatewayRequestHandler = ({ params, respond, client }) => {
       return;
     }
     finishOperatorPoolsWrite();
-    log.info(`evt=pool-deleted id=${id}`);
+    log.info(`evt=pool-deleted id=${id} ${poolClientActor(client)}`);
     respond(true, { ok: true }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));

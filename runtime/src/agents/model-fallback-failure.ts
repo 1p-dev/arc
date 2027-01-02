@@ -21,8 +21,10 @@ import {
   type FallbackAttempt,
   type ModelCandidate,
   ROUTER_MODEL_NOT_PICKED_CODE,
+  PROVIDER_SWITCHED_OFF_CODE,
 } from "./model-fallback.types.js";
 import type { NoAnswer, NoAnswerCard } from "./no-answer/index.js";
+import { isTrialNoAnswerCause } from "./no-answer/types.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
 import { isPlayerOnePlanUsedUpError, playerOnePlanUsedUpCard } from "./player-one-plan-used-up.js";
@@ -55,8 +57,21 @@ function isArcInternalRefusalAttempt(attempt: FallbackAttempt, resolvedReason: F
     attempt.code === REMOVED_ACCOUNT_ERROR_CODE ||
     attempt.code === REMOVED_ROUTE_ACCOUNT_ERROR_CODE ||
     attempt.code === "not_listed_by_router" ||
+    attempt.code === "model_not_offered" ||
     attempt.code === "auth_expired"
   );
+}
+
+/** Arc's own sentence for a switched-off provider names the router when that is what is off; a sandboxed chat reads this. */
+const SANDBOXED_PROVIDER_OFF_ERROR = "This model's provider is switched off.";
+
+function sandboxedAttemptError(attempt: FallbackAttempt, resolvedReason: FailoverReason | undefined): string {
+  if (attempt.code === PROVIDER_SWITCHED_OFF_CODE && attempt.dispatched !== true) {
+    return SANDBOXED_PROVIDER_OFF_ERROR;
+  }
+  return isSandboxedSafeAttemptError(attempt, resolvedReason)
+    ? attempt.error
+    : genericProviderAttemptError(attempt.provider);
 }
 
 /** Pre-dispatch provider skip summaries built by Arc's unavailable-accounts helper (stand-ins when sandboxed). */
@@ -94,9 +109,7 @@ export function sanitizeAttemptsForSandboxedDetails(attempts: readonly FallbackA
     return {
       ...rest,
       ...(resolvedReason ? { reason: resolvedReason } : {}),
-      error: isSandboxedSafeAttemptError(attempt, resolvedReason)
-        ? attempt.error
-        : genericProviderAttemptError(attempt.provider),
+      error: sandboxedAttemptError(attempt, resolvedReason),
     };
   });
 }
@@ -159,6 +172,11 @@ export type TerminalModelFailurePresentation = {
   sentenceOnly?: true;
 };
 
+/** The reason a card gives for an attempt: accounts switched off in Arc are not signed out, whatever the walk goes by. */
+export function explainedReason(attempt: Pick<FallbackAttempt, "code" | "reason">): FailoverReason {
+  return attempt.code === "not_used_in_arc" ? "no_usable_account" : (attempt.reason ?? "unknown");
+}
+
 /**
  * The walk as explainer trace rows (and, for a displacement, the candidate
  * about to serve). `dispatched` decides skipped vs failed; `until` rides along
@@ -182,7 +200,9 @@ export function toFallbackTraceSteps(
         // The pools' fault, not a sign-in's, whose words ask to reconnect the account.
         ...(isPoolsUnreadableAttempt(attempt)
           ? { reason: "unknown" as const, note: "its account pools can't be read" }
-          : { reason: attempt.reason ?? "unknown" }),
+          : attempt.code === PROVIDER_SWITCHED_OFF_CODE
+            ? { reason: "provider_switched_off" as const }
+            : { reason: explainedReason(attempt) }),
         ...(attempt.until !== undefined ? { until: attempt.until } : {}),
       }),
     ),
@@ -191,6 +211,14 @@ export function toFallbackTraceSteps(
     steps.push({ ref: `${served.provider}/${served.model}`, outcome: "served" });
   }
   return steps;
+}
+
+/** The model asked for is on a switched-off provider, and no other had an account that may answer: none was asked. */
+export function endsOnProviderOff(attempts: readonly FallbackAttempt[]): boolean {
+  return (
+    attempts[0]?.code === PROVIDER_SWITCHED_OFF_CODE &&
+    attempts.every((attempt) => !attempt.dispatched && attempt.reason === "no_usable_account")
+  );
 }
 
 export class ModelFallbackFailureError extends FailoverError {
@@ -220,7 +248,8 @@ export class ModelFallbackFailureError extends FailoverError {
       // off. Derived from the AGGREGATED reason, not the last attempt's, so the
       // status describes the whole chain rather than whichever candidate
       // happened to fail last.
-      status: resolveFailoverStatus(params.presentation.reason),
+      // A switched-off provider is a refusal: trying again changes nothing.
+      status: endsOnProviderOff(params.attempts) ? 403 : resolveFailoverStatus(params.presentation.reason),
       retryAfterMs: params.retryAfterMs,
       cause: params.cause,
     });
@@ -246,6 +275,27 @@ export function serializeOwnersModelFailure(error: ModelFallbackFailureError): T
   return ownersPresentations.get(error) ?? serializeTerminalModelFailure(error);
 }
 
+/** Name-free words when every pool account for the provider only omits the asked model. */
+export function notOfferedCardWords(
+  card: NoAnswerCard | undefined,
+): { sentence: string; words: { title: string; message: string }; remedy: string } | undefined {
+  if (
+    !card ||
+    card.cause ||
+    card.accounts.length === 0 ||
+    !card.accounts.every((a) => a.reason === "model_not_offered")
+  ) {
+    return undefined;
+  }
+  const sentence = `The connection doesn't offer ${card.model?.name ?? "this model"} at the moment.`;
+  const remedy = "Try again later or pick another model.";
+  return {
+    sentence,
+    words: { title: "This model isn't available right now", message: `${sentence} ${remedy}` },
+    remedy,
+  };
+}
+
 /** A presentation that says which account couldn't answer, in the card's words when it has some. */
 export function withNoAnswer(
   presentation: TerminalModelFailurePresentation,
@@ -255,7 +305,9 @@ export function withNoAnswer(
     return presentation;
   }
   const cause = noAnswer.card.cause;
-  const isTrialCard = cause?.reason === "trial_busy" || cause?.reason === "trial_unknown";
+  const isTrialCard = isTrialNoAnswerCause(cause);
+  const trialEnded = cause?.reason === "trial_ended";
+  const notOffered = isTrialCard ? undefined : notOfferedCardWords(noAnswer.card);
   const resetAt =
     noAnswer.card.accounts.find((account) => account.resetAt !== undefined)?.resetAt ??
     (cause?.untilGiven === true ? cause.resetAt : undefined);
@@ -263,10 +315,18 @@ export function withNoAnswer(
     ? cause?.canConnectOwnAi === true
       ? { label: "Connect your own AI", path: "/admin/accounts" }
       : { label: "Back to the chat", path: "/" }
-    : undefined;
+    : notOffered
+      ? { label: "Review model routing", path: "/admin/models" }
+      : undefined;
+  const remedy = trialEnded
+    ? cause.canConnectOwnAi
+      ? "Choose another model, or connect your own AI."
+      : "Choose another model."
+    : notOffered?.remedy;
   return {
     ...presentation,
     ...noAnswer.words,
+    ...((trialEnded || notOffered) && noAnswer.words ? { why: noAnswer.words.message, remedy } : {}),
     ...(trialAction ? { action: trialAction } : {}),
     ...(resetAt !== undefined ? { resetAt } : {}),
     ...(noAnswer.idsShown ? { accountIdsShown: "message" as const } : {}),
@@ -355,7 +415,7 @@ export function resolveCooldownWaitResetAt(
  * account in cooldown.
  */
 export function attemptReason(attempt: FallbackAttempt): FailoverReason {
-  const reason = attempt.reason ?? "unknown";
+  const reason = explainedReason(attempt);
   // A candidate whose attempt already carries a recorded usage-cooldown reason
   // from the auth store (e.g. "rate-limit-burst", "5h-limit") is a genuine
   // account cooldown, never a bare provider throttle. Decide from that source
@@ -386,6 +446,9 @@ export function resolveTerminalModelFailureReason(attempts: readonly FallbackAtt
     return "gateway_restarting";
   }
   const reasons = attempts.map(attemptReason);
+  if (reasons.at(-1) === "own_fault") {
+    return "own_fault";
+  }
   if (reasons.length === 0) {
     return "unknown";
   }
@@ -575,6 +638,7 @@ const REFUSED_BY_CHOICE: ReadonlySet<string> = new Set([
   "not_for_unattended",
   "not_for_others",
   "disabled_upstream",
+  "router_switched_off",
   CLI_BACKEND_WITH_POOLS_CODE,
   ROUTER_MODEL_NOT_PICKED_CODE,
 ]);
@@ -818,6 +882,23 @@ function presentTerminalModelFailureBase(params: {
       remedy: keyNeverUsedReason(missingExtension.provider)
         ? "Pick another model or account for this chat."
         : "Pick another model or account for this chat, or install the extension.",
+    };
+  }
+
+  const [providerOff] = attempts;
+  if (providerOff && endsOnProviderOff(attempts)) {
+    return {
+      reason,
+      provider,
+      title: "The provider is switched off",
+      message: providerOff.error,
+      action: { label: "Review accounts", path: "/admin/accounts" },
+      attempts,
+      availableProviders,
+      trace,
+      why: providerOff.error,
+      errors,
+      remedy: "Switch the provider back on under Admin → Accounts & Pools, or pick another model for this chat.",
     };
   }
 
@@ -1079,7 +1160,7 @@ function presentTerminalModelFailureBase(params: {
         trace,
         why: removedAccount.error,
         errors,
-        remedy: "Pick another account or model for this chat, or reconnect the account under Admin → Accounts & Pools.",
+        remedy: "Pick another account or model for this chat.",
       };
     }
     // Refused by the operator's own settings (Use in Arc, its turn switches, "only when you pick it"): the refusal's own
@@ -1139,6 +1220,23 @@ function presentTerminalModelFailureBase(params: {
         remedy,
       };
     }
+    // The picked account works, but not for this model: nothing to switch on or connect again.
+    const notOffered = attempts.find((attempt) => attempt.code === "model_not_offered");
+    if (notOffered) {
+      return {
+        reason,
+        provider,
+        title: "The picked account doesn't offer this model",
+        message: notOffered.error,
+        action: { label: "Review accounts", path: "/admin/accounts" },
+        attempts,
+        availableProviders,
+        trace,
+        why,
+        errors,
+        remedy: "Pick another account or model for this chat.",
+      };
+    }
     return {
       reason,
       provider,
@@ -1172,6 +1270,22 @@ function presentTerminalModelFailureBase(params: {
       message: detail
         ? `${detail} No provider was contacted, so no model or account is at fault.`
         : "This instance's configuration prevents it from running the request. No provider was contacted, so no model or account is at fault.",
+      action: { label: "Back to the chat", path: "/" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
+  if (reason === "own_fault") {
+    return {
+      reason,
+      title: "Arc couldn't finish this message",
+      message:
+        "This is a fault in Arc itself, not in your model or account, and neither was paused for it. If it happens again in this chat, start a new one; this chat is kept.",
       action: { label: "Back to the chat", path: "/" },
       attempts,
       availableProviders,
@@ -1390,9 +1504,24 @@ export function createModelFallbackFailureError(params: {
       ? { ...shown, message: `${shown.message} This chat follows your routing rule "${params.ruleId}"${alone}.` }
       : shown;
   const hideRuleOnPresentation = params.poolHint?.outside === true || params.sanitizeAttemptErrors === true;
-  const presentation = hideRuleOnPresentation
-    ? withNoAnswer(base, params.noAnswer)
-    : withRule(withNoAnswer(base, params.noAnswer));
+  const outsideUnavailable =
+    params.poolHint?.outside === true &&
+    !params.noAnswer &&
+    !isEndedByArc(base) &&
+    (params.ownersNoAnswer?.card.cause?.reason === "trial_ended" ||
+      Boolean(notOfferedCardWords(params.ownersNoAnswer?.card)));
+  const presentation = outsideUnavailable
+    ? {
+        ...base,
+        title: "This model isn't available right now",
+        message: "Try again later.",
+        why: "Try again later.",
+        remedy: "Try again later.",
+        action: { label: "Back to the chat" as const, path: "/" as const },
+      }
+    : hideRuleOnPresentation
+      ? withNoAnswer(base, params.noAnswer)
+      : withRule(withNoAnswer(base, params.noAnswer));
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
   // A Player One AI plan whose allowance is used up ended the walk: its own card, with its two ways on (A3). Not when
   // Arc itself stopped the turn and the resting plan was only passed over after it: that sentence stands alone.
@@ -1416,8 +1545,8 @@ export function createModelFallbackFailureError(params: {
 }
 
 /** The card of a turn refused before any model was asked. It offers no step that sends the message. */
-export function nothingToAskCard(cause: NonNullable<NoAnswerCard["cause"]>): NoAnswerCard {
-  return { accounts: [], cause, mayHaveActed: false, ownMessage: false };
+export function nothingToAskCard(cause: NonNullable<NoAnswerCard["cause"]>, ownMessage = false): NoAnswerCard {
+  return { accounts: [], cause, mayHaveActed: false, ownMessage };
 }
 
 /**
@@ -1431,7 +1560,11 @@ export function nothingToAskCard(cause: NonNullable<NoAnswerCard["cause"]>): NoA
  * credentials, which routing does not count as a connection, the message names
  * the account to add (host-cloud-hint.ts).
  */
-export function noConnectedProviderFailure(env: NodeJS.ProcessEnv = process.env): ModelFallbackFailureError {
+export function noConnectedProviderFailure(
+  env: NodeJS.ProcessEnv = process.env,
+  /** The refused message was the owner's own. */
+  ownMessage = false,
+): ModelFallbackFailureError {
   // Host cloud credentials (AWS, Google) are not a connection; when the host holds some, name the fix.
   const hint = hostCloudAccountHint(env);
   const failure = createModelFallbackFailureError({
@@ -1446,7 +1579,7 @@ export function noConnectedProviderFailure(env: NodeJS.ProcessEnv = process.env)
     attempts: [],
     presentation: {
       ...failure.presentation,
-      noAnswer: nothingToAskCard({ reason: "nothing_connected" }),
+      noAnswer: nothingToAskCard({ reason: "nothing_connected" }, ownMessage),
       title: "No model provider is connected",
       message: fix,
       action: { label: "Open Accounts", path: "/admin/accounts" },
@@ -1454,6 +1587,26 @@ export function noConnectedProviderFailure(env: NodeJS.ProcessEnv = process.env)
         ? "No model provider is connected. This computer's own cloud credentials are not an account until you add one."
         : "No model provider is connected.",
       remedy: `What you can do: ${fix}`,
+    },
+  });
+}
+
+export const ACCOUNTS_UNREADABLE_TITLE = "Arc can't read its accounts";
+const ACCOUNTS_UNREADABLE_FIX =
+  "Check that the accounts file named in the gateway's log is intact and that Arc may read it, then send the message again.";
+export const ACCOUNTS_UNREADABLE_MESSAGE = `Arc couldn't read its saved accounts, so no model was asked. The file was left as it is. ${ACCOUNTS_UNREADABLE_FIX}`;
+
+/** The refusal for a turn with no model to run on because the saved accounts can't be read: not that none is connected. */
+export function accountsUnreadableFailure(): ModelFallbackFailureError {
+  return new ModelFallbackFailureError(ACCOUNTS_UNREADABLE_MESSAGE, {
+    attempts: [],
+    presentation: {
+      ...presentTerminalModelFailure({ attempts: [], reason: "no_usable_account" }),
+      title: ACCOUNTS_UNREADABLE_TITLE,
+      message: ACCOUNTS_UNREADABLE_MESSAGE,
+      action: { label: "Review accounts", path: "/admin/accounts" },
+      why: "Arc couldn't read its saved accounts.",
+      remedy: `What you can do: ${ACCOUNTS_UNREADABLE_FIX.charAt(0).toLowerCase()}${ACCOUNTS_UNREADABLE_FIX.slice(1)}`,
     },
   });
 }
@@ -1471,18 +1624,44 @@ export const NO_ROUTABLE_MODEL_MESSAGE = `Nothing connected is used automaticall
  * a turn started any other way (a job, a teammate, a channel) stops here and
  * names the fix. Same card as `noConnectedProviderFailure`, other words.
  */
-export function noRoutableModelFailure(): ModelFallbackFailureError {
+export function noRoutableModelFailure(ownMessage = false): ModelFallbackFailureError {
   const base = presentTerminalModelFailure({ attempts: [], reason: "no_usable_account" });
   return new ModelFallbackFailureError(NO_ROUTABLE_MODEL_MESSAGE, {
     attempts: [],
     presentation: {
       ...base,
-      noAnswer: nothingToAskCard({ reason: "all_only_when_picked" }),
+      noAnswer: nothingToAskCard({ reason: "all_only_when_picked" }, ownMessage),
       title: NO_ROUTABLE_MODEL_TITLE,
       message: NO_ROUTABLE_MODEL_MESSAGE,
       action: { label: "Review accounts", path: "/admin/accounts" },
       why: NO_ROUTABLE_MODEL_MESSAGE,
       remedy: `What you can do: select ${NO_ROUTABLE_MODEL_FIX}`,
+    },
+  });
+}
+
+/** What the failure says when every account that can chat is switched off in Arc. */
+export const ALL_OFF_IN_ARC_TITLE = "Every chat account is off in Arc";
+export const ALL_OFF_IN_ARC_MESSAGE =
+  "Every account that can chat is switched off in Arc, so none can answer. Switch one on under Admin → Accounts & Pools.";
+
+/**
+ * The refusal for a turn with no model to run on because every account that can chat is switched off in Arc ("Use in
+ * Arc"), not merely used only when picked. Same card as `noRoutableModelFailure`, with the reason the page beside it
+ * gives; nothing is asked, so nobody is billed.
+ */
+export function allOffInArcFailure(ownMessage = false): ModelFallbackFailureError {
+  const base = presentTerminalModelFailure({ attempts: [], reason: "no_usable_account" });
+  return new ModelFallbackFailureError(ALL_OFF_IN_ARC_MESSAGE, {
+    attempts: [],
+    presentation: {
+      ...base,
+      noAnswer: nothingToAskCard({ reason: "all_off_in_arc" }, ownMessage),
+      title: ALL_OFF_IN_ARC_TITLE,
+      message: ALL_OFF_IN_ARC_MESSAGE,
+      action: { label: "Review accounts", path: "/admin/accounts" },
+      why: ALL_OFF_IN_ARC_MESSAGE,
+      remedy: "What you can do: switch one on under Admin → Accounts & Pools.",
     },
   });
 }

@@ -89,6 +89,34 @@ export function providerDisplayName(provider: string): string {
   return PROVIDER_NAMES[provider] ?? provider;
 }
 
+const DATA_TERMS_COMPANIES: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["Anthropic", ["anthropic"]],
+  ["OpenAI", ["openai-codex"]],
+  ["Google", ["gemini", "google-vertex", "anthropic-vertex", "google-antigravity", "google-gemini-cli"]],
+  ["Ollama", ["cloud-ollama"]],
+  ["fal", ["fal"]],
+  ["Voyage AI", ["voyage"]],
+  ["Moonshot AI", ["kimi", "kimi-code", "kimi-coding", "moonshot"]],
+  ["Xiaomi", ["xiaomi", "xiaomi-token-plan"]],
+  ["Alibaba Cloud", ["modelstudio", "modelstudio-api"]],
+  ["Volcengine", ["volcengine-plan"]],
+  ["BytePlus", ["byteplus-plan"]],
+  ["MiniMax", ["minimax", "minimax-portal"]],
+  ["Baidu", ["qianfan", "qianfan-token-plan"]],
+  ["OpenCode", ["opencode", "opencode-go"]],
+  ["GitHub", ["github-copilot"]],
+  ["Amazon Web Services", ["amazon-bedrock", "bedrock", "aws-bedrock"]],
+  ["Brave", ["brave"]],
+  ["Vercel", ["vercel-ai-gateway"]],
+  ["Cloudflare", ["cloudflare-ai-gateway"]],
+];
+export function dataTermsCompany(providerId: string, fallback?: string): string {
+  const id = providerId.trim().toLowerCase();
+  if (id.startsWith("player-one-")) return fallback?.trim() || providerId;
+  const company = DATA_TERMS_COMPANIES.find(([, ids]) => ids.includes(id))?.[0];
+  return company ?? PROVIDER_NAMES[id] ?? (fallback?.trim() || providerId);
+}
+
 /**
  * The name of the provider a fallback landed on, when it is the same model on another provider's account (a plan's
  * Claude Sonnet 5.5 falling through to Player One Provider's), so "running on Claude Sonnet 5.5" does not read as

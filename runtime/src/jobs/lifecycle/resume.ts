@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { liftSessionHalt } from "../../gateway/session-lifecycle-state.js";
 import { clearTerminalNotifications } from "../model/safety.js";
+import { withdrawJobInboxEntrySafely } from "../orchestrator/job-inbox-entry.js";
 import { reviveCancelledJobWork } from "../orchestrator/job-revive.js";
 import { getJob, saveJob } from "../store/jobs.js";
 import { listMessages, saveMessages } from "../store/mailbox.js";
@@ -204,7 +205,7 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
   const priorStatus = job.status;
   job.status = "active";
   job.updatedAt = now;
-  await saveJob(job);
+  await saveJob(job, { allowReactivate: true });
 
   const messages = await listMessages(jobId);
   // Tell the coordinator what it is walking back into. A revived board has
@@ -235,6 +236,7 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
     readBy: [],
   });
   await saveMessages(jobId, messages);
+  await withdrawJobInboxEntrySafely(jobId, "job_resumed");
 
   // Arming `needsResume` alone leaves the coordinator idle until the
   // orchestrator's next 30s tick, which reads as a job that was told to

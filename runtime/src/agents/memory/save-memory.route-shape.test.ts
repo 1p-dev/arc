@@ -17,9 +17,10 @@ import { createSaveMemoryTool } from "./save-memory.js";
 
 /**
  * `save_memory({})` (Frank, 2026-11-20: no wasted calls or tokens): each
- * writable space with its ref, its one description and how to save there, so
- * an agent that must choose picks and writes with no second call. A space's
- * full guide is pointed to only where its WRITE.md has rules of its own, and a
+ * writable space with its ref and its one description, and how to save said
+ * once for them all, so an agent that must choose picks and writes with no
+ * second call. A space's full guide is pointed to only where its WRITE.md has
+ * rules of its own, and a
  * ref the answer gave is taken back as `target_slug`. The full guide names the
  * space by its ref too, and says its notes are found by search only when the
  * space has a search index here.
@@ -98,8 +99,8 @@ async function save(projectId: string, params: Record<string, unknown>): Promise
   return await createSaveMemoryTool(undefined, { agentId: "worker-a", projectId }).execute("save", params);
 }
 
-describe("save_memory({}) gives each writable space its ref, description and how to save there", () => {
-  it("lists each location with its ref, its one description and a save line with its guarded target", async () => {
+describe("save_memory({}) gives each writable space its ref and description, and how to save once", () => {
+  it("lists each location with its ref and its one description, and the guarded target once for them all", async () => {
     const project = createProject({ name: "Acme" });
     const pricing = await sharedSpace(
       "pricing",
@@ -121,16 +122,19 @@ describe("save_memory({}) gives each writable space its ref, description and how
     expect(text).toContain(`\`pricing\` arc://arc.example.com/${pricing} (system: instance)`);
     expect(text).toContain(`\`ops\` arc://arc.example.com/${ops} (system: instance)`);
     expect(text).toContain("Pricing decisions and seat plans.");
-    expect(text).toMatch(
-      /Save: a dated note with workspace_write_file\(\{"memorySpace":"[^"]+","path":"[^"]*inbox\/YYYY-MM-DD-short-slug\.md"\}\)\./,
-    );
-    // Only the space whose WRITE.md has rules of its own sends the agent to its guide.
+    expect(
+      text.split('workspace_write_file({"memorySpace":"<slug>","path":"memory/inbox/YYYY-MM-DD-short-slug.md"})'),
+    ).toHaveLength(2);
+    // When to use them is one heading, not a line on each.
+    expect(text.split("This project's memory: what holds for this project")).toHaveLength(2);
+    // Only the space whose WRITE.md has rules of its own sends the agent to its guide, by the step the system gives.
     const pricingBlock = text.slice(
       text.indexOf("`pricing`"),
       text.indexOf("`ops`") > text.indexOf("`pricing`") ? text.indexOf("`ops`") : undefined,
     );
-    expect(pricingBlock).not.toContain("target_slug");
-    expect(text).toContain('save_memory({ target_slug: "ops" })');
+    expect(pricingBlock).not.toContain("Own writing rules");
+    expect(text).toMatch(/The operations runbook\.\n {3}Own writing rules\./);
+    expect(text).toContain('save_memory({ target_slug: "<slug>" })');
     expect(text).not.toContain("For one space's own guide");
   });
 
@@ -182,7 +186,10 @@ describe("save_memory's full guide for the one writable space", () => {
     expect(guide).not.toContain("Fold-indexed zone");
     expect(guide).not.toContain("is indexed for semantic search");
     expect(guide).toContain("**Not searchable yet**: this Space has no search index here");
+    expect(guide).toContain("Then everything under `memory/` is indexed.");
     expect(guide).toContain('memory_system_attach_fold slug="main-mem"');
+    expect(guide).not.toContain("**Root**");
+    expect(guide).not.toContain(directory);
   });
 
   // On an instance with no Fold, memory_system_attach_fold refuses with
@@ -209,7 +216,25 @@ describe("save_memory's full guide for the one writable space", () => {
 
     const guide = String(await save(project.id, {}));
 
-    expect(guide).toMatch(/\*\*Fold-indexed zone\*\*: everything under `[^`]+\/main-mem\/memory` is indexed/);
+    expect(guide).toContain("- **Fold-indexed zone**: everything under `memory/` is indexed for semantic search.");
     expect(guide).not.toContain("Not searchable yet");
+    expect(guide).not.toContain("**Root**");
+    expect(guide).not.toContain(directory);
+  });
+
+  it("omits the host disk path for a legacy Space as well", async () => {
+    const project = createProject({ name: "Acme" });
+    await sharedSpace("legacy-mem", project.id, "Older notes.", newMemorySpaceWriteContract(), {
+      project: "legacy-mem",
+      projectId: "0b6f0c1e-5d52-4f7a-9d1c-1f1f5a0e7a12",
+    });
+    mkdirSync(join(directory, "legacy-mem-container", "legacy-mem", "inbox"), { recursive: true });
+    getOrchestrationDb().prepare("UPDATE memory_systems SET is_legacy_engram = 1 WHERE slug = 'legacy-mem'").run();
+
+    const guide = String(await save(project.id, {}));
+
+    expect(guide).toContain("- **Fold-indexed zone**: this legacy Space's whole root is indexed for semantic search.");
+    expect(guide).not.toContain("**Root**");
+    expect(guide).not.toContain(directory);
   });
 });

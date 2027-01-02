@@ -23,6 +23,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { RUN_NOTICE_ENDPOINT_PREFIX } from "../run-notice/redact.js";
+import { removeRunNoticeUrlFile } from "../run-notice/url-file.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -290,6 +291,8 @@ export function recordEndpointFire(
         `UPDATE webhook_endpoints SET revokedAt = ?, revokedReason = 'one_shot_fired'
          WHERE id = ? AND oneShot = 1 AND revokedAt IS NULL`,
       ).run(...sqlParams(nowMs, id));
+      // A spent run notice's URL file goes with it (`run-notice/url-file.ts`).
+      removeRunNoticeUrlFile(id);
     }
   } catch (err) {
     console.warn(`[webhook-endpoints] recordEndpointFire failed for ${id}: ${(err as Error).message}`);
@@ -311,6 +314,24 @@ export function recordEndpointFireByName(
   }
 }
 
+/** Update `lastError` for an already-counted async fire without bumping `fireCount` or overwriting a newer fire. */
+export function recordEndpointRunError(target: { id?: string; name?: string }, error: string, at?: number): void {
+  try {
+    const id = target.id ?? (target.name ? getEndpointByName(target.name)?.id : undefined);
+    if (!id) {
+      return;
+    }
+    const ts = typeof at === "number" && Number.isFinite(at) ? at : null;
+    const sql =
+      "UPDATE webhook_endpoints SET lastError = ? WHERE id = ? AND (? IS NULL OR (lastFiredAt IS NOT NULL AND lastFiredAt <= ?))";
+    getDb()
+      .prepare(sql)
+      .run(...sqlParams((error.trim() || "error").slice(0, 2000), id, ts, ts));
+  } catch (err) {
+    console.warn(`[webhook-endpoints] recordEndpointRunError failed: ${(err as Error).message}`);
+  }
+}
+
 export function setEndpointEnabled(id: string, enabled: boolean, opts?: { reason?: WebhookDisabledReason }): boolean {
   const disabledReason = enabled ? null : (opts?.reason ?? "operator");
   const res = getDb()
@@ -323,6 +344,8 @@ export function revokeEndpoint(id: string, reason: WebhookRevokeReason, nowMs: n
   const res = getDb()
     .prepare(`UPDATE webhook_endpoints SET revokedAt = ?, revokedReason = ? WHERE id = ? AND revokedAt IS NULL`)
     .run(...sqlParams(nowMs, reason, id));
+  // A revoked run notice's URL file goes with it; there is none for any other endpoint.
+  removeRunNoticeUrlFile(id);
   return Number(res.changes ?? 0) > 0;
 }
 
@@ -362,6 +385,7 @@ export function revokeSessionNoticeEndpoints(
     if (Number(res.changes ?? 0) > 0) {
       revoked += 1;
     }
+    removeRunNoticeUrlFile(row.id);
   }
   return revoked;
 }

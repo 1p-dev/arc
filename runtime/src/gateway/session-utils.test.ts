@@ -767,7 +767,7 @@ describe("the sessions list names a harness chat's own model (T-6c1d8e2f9a47)", 
   // Reopened 14 Dec: unpinned running Antigravity chats had no `acp.currentModel` until turn end, so they fell through
   // to the instance default (claude-opus-5-5) while every transcript row ran gemini-4-neon; and pinned chats whose
   // turns ran another model need both the actual latest-turn model and the differing requested model surfaced.
-  const cfg = createModelDefaultsConfig({ primary: "anthropic/claude-sonnet-5-5" });
+  const cfg = createModelDefaultsConfig({ primary: "anthropic/claude-sonnet-5-6" });
   const ref = harnessOwnModelRef(ANTIGRAVITY_HARNESS, "gemini-9-unlisted");
   const key = "agent:agy:acp:b338";
   const store: Record<string, SessionEntry> = {
@@ -1069,7 +1069,7 @@ describe("the sessions list names a harness chat's own model (T-6c1d8e2f9a47)", 
 describe("the sessions list names no route default for a coding harness's own subagent (A-1127)", () => {
   // On mai an Antigravity CLI subagent on its research role (not `self`) was listed on the instance default, Claude
   // Sonnet 5.5: its row has no model, and the reader fell through to the agent's route.
-  const cfg = createModelDefaultsConfig({ primary: "anthropic/claude-sonnet-5-5" });
+  const cfg = createModelDefaultsConfig({ primary: "anthropic/claude-sonnet-5-6" });
   const parentKey = "agent:agy:acp:98901e1e";
   const helper = (key: string, model?: { modelProvider: string; model: string }): SessionEntry => ({
     sessionId: `sess-${key}`,
@@ -1091,7 +1091,7 @@ describe("the sessions list names no route default for a coding harness's own su
   };
   // The route default comes from the routing store, not the config: seeded, so that a row falling through to it shows.
   beforeEach(() => {
-    seedConnectedRoutingDefaultChain(["anthropic/claude-sonnet-5-5"]);
+    seedConnectedRoutingDefaultChain(["anthropic/claude-sonnet-5-6"]);
   });
   afterEach(() => {
     resetModelFallbackFixture();
@@ -1115,7 +1115,7 @@ describe("the sessions list names no route default for a coding harness's own su
 
   test("an ordinary session with no model still lists the route default", () => {
     const row = rowOf("agent:agy:main");
-    expect(`${row?.modelProvider}/${row?.model}`).toBe("anthropic/claude-sonnet-5-5");
+    expect(`${row?.modelProvider}/${row?.model}`).toBe("anthropic/claude-sonnet-5-6");
   });
 });
 

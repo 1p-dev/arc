@@ -1,6 +1,11 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
+import { writeAccountPool } from "../agents/routing/pools-store.js";
+import { setRoutingDbPathForTests } from "../agents/routing/store.js";
 
 // The LLM endpoint names its model on purpose and leaves the account to the
 // runtime's own pick, which names chat as its kind (protocol-proxy-inference.ts,
@@ -32,5 +37,26 @@ describe("the LLM endpoint's account pick", () => {
     const store = keys({ accountPlace: { "openai:billed": "not_routable", "openai:work": "not_routable" } });
     const auth = await resolveApiKeyForProvider({ provider: "openai", store, routableFor: "chat", apiKeyOnly: true });
     expect(auth.profileId).toBe("openai:billed");
+  });
+
+  it("refuses in a pool whose only account is used only when picked, by the code the endpoint reads", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "endpoint-account-pick-"));
+    setRoutingDbPathForTests(join(dir, "routing.db"));
+    try {
+      writeAccountPool({
+        id: "team",
+        name: "Team",
+        isDefault: false,
+        accountOrder: ["openai:billed"],
+        strategy: { kind: "inherit" },
+      });
+      const store = keys({ accountPlace: { "openai:billed": "not_routable" } });
+      await expect(
+        resolveApiKeyForProvider({ provider: "openai", store, poolId: "team", routableFor: "chat", apiKeyOnly: true }),
+      ).rejects.toMatchObject({ code: "only_when_picked" });
+    } finally {
+      setRoutingDbPathForTests(null);
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -78,6 +78,7 @@ import {
 } from "./registry.js";
 import { markOperatorReplyRouted, operatorRequestClosedMark, relayOperatorReplyToChat } from "./request-entries.js";
 import { listUnverifiedOperatorChannelRows, readOperatorChannelConfig } from "./store.js";
+import { reconcileVaultInboxRequests } from "./vault-request-sync.js";
 
 export function setupOperatorChannel(api: PlayerOnePluginApi): void {
   // -- sync config reader -------------------------------------------------
@@ -563,6 +564,7 @@ export function startOperatorTimeoutSweep(): void {
       await opTimeoutPastDeadline();
       await opReleaseDueHeldRequests();
       await opEscalateDueReminders();
+      await reconcileVaultInboxRequests();
     },
   });
 }

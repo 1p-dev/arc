@@ -75,6 +75,8 @@ export type SessionSystemInput = {
   scheduledJobs?: string[];
   /** And their maker stamps, which the runtime alone writes (`sessions/turn-scheduled-jobs.ts`). */
   scheduledJobMakers?: ScheduledJobMakers;
+  /** Owner authority withheld on the turn that created this system input (`sessions/message-origin.ts`). */
+  ownerAuthorityWithheld?: true;
   severity?: SystemSeverity;
   rollupKey?: string;
   modelContextLimit?: number;
@@ -312,11 +314,15 @@ export type StoredSessionInputPayload = {
    * from the editing connection.
    */
   operatorConnection?: true;
+  /** Server-only mark set when the primary operator's own connection queued or edited this row. */
+  primaryOperatorQueued?: true;
   /**
    * Gateway-recorded client scopes captured from the direct operator connection when the row was
    * queued or edited. Never caller supplied; cleared on any non-operator edit.
    */
   gatewayClientScopes?: string[];
+  /** Gateway-recorded operator device id captured alongside `gatewayClientScopes`. Never caller supplied. */
+  gatewayClientDeviceId?: string;
   /**
    * Gateway-stamped proof that the card's door accepted this row's `uiResponse` from the connection that queued it
    * (`acceptUiResponseAtDoor`). The queue sends the row on through the runtime's own client, which the door would
@@ -372,6 +378,13 @@ export function isOperatorQueuedMessage(item: {
     hasTrustedSteerProvenance(item.payload) &&
     item.payload.steerProvenance?.origin === "operator"
   );
+}
+
+/** Whether the primary operator's own connection queued or last edited this composer message. */
+export function isPrimaryOperatorQueuedMessage(
+  item: Parameters<typeof isOperatorQueuedMessage>[0] & { payload: { primaryOperatorQueued?: unknown } },
+): boolean {
+  return item.payload.primaryOperatorQueued === true && isOperatorQueuedMessage(item);
 }
 
 /** The card a queued row's accepted answer is for (`cardPressAccepted`), or undefined for any other row. */
@@ -488,18 +501,26 @@ export type ComposerQueueItemState =
   | "failed"
   | "applying";
 
+export type ComposerQueueWaitReason = "other_chat" | "after_reply";
+
 export type ComposerQueueLiveState = {
   /**
    * `entered`: a row run as its own turn whose user message is now in the transcript. The turn still holds the row
    * until it ends, but the queue no longer lists it: the message is in the thread (D-3a7025f60c59).
    */
-  state: "preprocessing" | "delivering" | "steered" | "read" | "applying" | "entered";
+  state: "queued" | "preprocessing" | "delivering" | "steered" | "read" | "applying" | "entered";
   processingKind?: "audio";
   agentRead?: boolean;
   /** Beside `delivering`: no reply took the message, so it is on its way to a turn of its own. */
   ownTurn?: true;
   /** Beside `delivering` and `ownTurn`: this message's own reply has started, so the running reply is its own. */
   ownTurnStarted?: true;
+  /**
+   * Why a message waits instead of joining or stopping the running CLI turn:
+   * - `other_chat`: another chat currently holds the shared CLI backend queue.
+   * - `after_reply`: this chat's running CLI turn cannot be stopped safely, so this goes after it finishes.
+   */
+  waitReason?: ComposerQueueWaitReason;
 };
 
 export type ServerComposerQueueItem = {
@@ -520,6 +541,8 @@ export type ServerComposerQueueItem = {
   ownTurn?: true;
   /** Beside `ownTurn`: this message's own reply has started, so the running reply is its own. */
   ownTurnStarted?: true;
+  /** Why this message waits on a command-line backend (`other_chat` or `after_reply`). */
+  waitReason?: ComposerQueueWaitReason;
   deliveryIssue?: string;
   /** Set beside `deliveryIssue` when the attached file is the problem, so another file can help. */
   attachmentAtFault?: true;
@@ -535,6 +558,8 @@ export type QueueSnapshot = {
   paused: boolean;
   pauseReason: ComposerQueuePauseReason | null;
   revision: number;
+  /** Present when this chat is waiting on a command-line backend (`other_chat` or `after_reply`). */
+  cliWaitReason?: ComposerQueueWaitReason;
   items: ServerComposerQueueItem[];
 };
 

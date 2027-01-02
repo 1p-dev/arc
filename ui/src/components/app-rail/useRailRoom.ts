@@ -1,51 +1,49 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { RAIL_DIVIDER_PX, RAIL_ENTRY_PX, RAIL_STEP_PX } from "./app-rail-measures";
+import { RAIL_ENTRY_PX, RAIL_GAP_PX, RAIL_STEP_PX } from "./app-rail-measures";
+import type { AppRailPresentation } from "./app-rail-types";
 
 /**
- * What scrolls on the rail: its middle, between a top and a foot that stand still; in a low window the top together with
- * the middle, over the foot; in one with no room for even that, the whole rail.
+ * What scrolls between the fixed head (logo + project entry) and the person's card at the foot:
+ * - `"top"`: the bottom zone stays whole and the top zone scrolls above it (or both fit with empty room between them);
+ * - `"all"`: in a window too low for that, everything between the project entry and his picture scrolls together.
  */
-export type RailScrolls = "middle" | "top-and-middle" | "all";
+export type RailScrolls = "top" | "all";
 
 export interface RailHeights {
-  /** The rail's room, without the sidebar icon's at its top. */
+  /** The rail's room between its fixed head and his picture at the foot. */
   room: number;
   top: number;
-  middle: number;
-  foot: number;
+  bottom: number;
 }
 
-/** With less of the middle in sight than two entries, or all of it when it is shorter, the top gives way. */
-const LEAST_MIDDLE_PX = RAIL_STEP_PX + RAIL_ENTRY_PX;
-
-/** The foot goes first: the person's card is the only way to Admin and to Log out, so it is never cut off. */
-export function railScrolls({ room, top, middle, foot }: RailHeights): RailScrolls {
+/** Keeps the bottom zone whole while at least two top entries (or all of top if shorter) fit above it. */
+export function railScrolls({ room, top, bottom }: RailHeights, presentation: AppRailPresentation = "desktop"): RailScrolls {
   // Not laid out: the desktop's rail on a phone, or a test.
-  if (room === 0) return "middle";
-  const overFoot = room - foot - RAIL_DIVIDER_PX;
-  if (overFoot < RAIL_ENTRY_PX) return "all";
-  return overFoot - top - RAIL_DIVIDER_PX < Math.min(middle, LEAST_MIDDLE_PX) ? "top-and-middle" : "middle";
+  if (room === 0) return "top";
+  const leastTopPx = RAIL_STEP_PX[presentation] + RAIL_ENTRY_PX[presentation];
+  const gap = top > 0 && bottom > 0 ? RAIL_GAP_PX[presentation] : 0;
+  const overBottom = room - bottom - gap;
+  return overBottom < Math.min(top, leastTopPx) ? "all" : "top";
 }
 
-/** Measures the rail's parts and says what scrolls. None of the four heights depends on the answer, so it can't flicker. */
-export function useRailRoom() {
+/** Measures the rail's parts and says what scrolls. None of the three heights depends on the answer, so it can't flicker. */
+export function useRailRoom(presentation: AppRailPresentation = "desktop") {
   const roomRef = useRef<HTMLDivElement>(null);
-  const topRef = useRef<HTMLUListElement>(null);
-  const middleRef = useRef<HTMLDivElement>(null);
-  const footRef = useRef<HTMLUListElement>(null);
-  const [scrolls, setScrolls] = useState<RailScrolls>("middle");
+  const topRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLUListElement>(null);
+  const [scrolls, setScrolls] = useState<RailScrolls>("top");
 
   // Before the first paint, so that a low window never shows the other rail first.
   useLayoutEffect(() => {
-    const [room, top, middle, foot] = [roomRef.current, topRef.current, middleRef.current, footRef.current];
-    if (!room || !top || !middle || !foot) return;
+    const [room, top, bottom] = [roomRef.current, topRef.current, bottomRef.current];
+    if (!room || !top || !bottom) return;
     const measure = () =>
-      setScrolls(railScrolls({ room: room.clientHeight, top: top.offsetHeight, middle: middle.offsetHeight, foot: foot.offsetHeight }));
+      setScrolls(railScrolls({ room: room.clientHeight, top: top.offsetHeight, bottom: bottom.offsetHeight }, presentation));
     measure();
     const observer = new ResizeObserver(measure);
-    for (const part of [room, top, middle, foot]) observer.observe(part);
+    for (const part of [room, top, bottom]) observer.observe(part);
     return () => observer.disconnect();
-  }, []);
+  }, [presentation]);
 
-  return { scrolls, roomRef, topRef, middleRef, footRef };
+  return { scrolls, roomRef, topRef, bottomRef };
 }

@@ -20,7 +20,7 @@ import { liveShareInChat } from "./send.js";
 export type ShareWordsOutcome = {
   participantId: string;
   name: string;
-  outcome: "taken_up" | "waiting" | "unreachable" | "refused";
+  outcome: "taken_up" | "waiting" | "unconfirmed" | "unreachable" | "refused";
   reason?: string;
 };
 
@@ -75,7 +75,9 @@ export async function sendShareWords(params: {
             ? "taken_up"
             : "waiting"
           : answer.status === null
-            ? "unreachable"
+            ? answer.reason === "unconfirmed"
+              ? "unconfirmed"
+              : "unreachable"
             : "refused",
         ...(answer.ok ? {} : { reason: answer.reason }),
       };

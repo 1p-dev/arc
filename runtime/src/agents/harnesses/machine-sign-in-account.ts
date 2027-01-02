@@ -20,12 +20,18 @@ import {
   machineSignInProfileId,
   machineSignInProviderOfHarness,
 } from "../../canon/machine-sign-in.js";
-import { recordMachineQuotaExhausted, recordMachineQuotaRenewed } from "../../gateway/harness-pool/machine-sessions.js";
+import { readMachineQuotaSpent } from "../../gateway/harness-pool/machine-quota-spent.js";
+import {
+  machineSignInChangedAt,
+  recordMachineQuotaExhausted,
+  recordMachineQuotaRenewed,
+  recordMachineSignInChanged,
+} from "../../gateway/harness-pool/machine-sessions.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isMachineSignInCredential, seenEmailOf } from "../auth-profiles/machine-sign-in-credential.js";
 import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../auth-profiles/store.js";
 import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
-import { markProfileUsageCooldown } from "../auth-profiles/usage.js";
+import { clearAuthProfileCooldown, markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { applyProbedIdentity, confirmMachineSignInIdentity, toldEmailMayAnchor } from "./machine-sign-in-identity.js";
 import type { HarnessSignInChange } from "./types.js";
 
@@ -36,8 +42,10 @@ import type { HarnessSignInChange } from "./types.js";
  */
 export type MachineSignInAccountChange =
   | HarnessSignInChange
-  /** `gone`: the probe answered, and showed no sign-in there. */
-  | { kind: "probed"; email?: string; gone?: true }
+  /** `gone`: the probe answered, and showed no sign-in there. `begunAt`: when the probe was started, epoch ms. */
+  | { kind: "probed"; email?: string; gone?: true; begunAt?: number }
+  /** The operator signed in there from Arc, and the CLI said it worked. */
+  | { kind: "signed-in-again" }
   /** The operator confirmed the sign-in a probe saw as the account's identity (`confirmMachineSignInIdentity`). */
   | { kind: "confirmed" };
 
@@ -90,6 +98,7 @@ function nextStatus(
   switch (change.kind) {
     case "turn-ok":
     case "probed":
+    case "signed-in-again":
       return "signed-in";
     case "failed":
       return change.status;
@@ -102,6 +111,11 @@ function nextStatus(
       // A limit or a plan comes only from the provider answering the sign-in: it works, unless already marked otherwise.
       return current ?? "signed-in";
   }
+}
+
+/** Whether the change says the sign-in was made again, and not who it is. */
+function madeAgain(change: MachineSignInAccountChange): boolean {
+  return change.kind === "signed-in-again" || (change.kind === "told" && change.status === "signed-in");
 }
 
 /**
@@ -150,6 +164,11 @@ export function applyMachineSignIn(
   const existing = store.profiles[profileId];
   // Never over another kind of entry at this id: that is not this writer's.
   if (existing && !isMachineSignInCredential(existing)) {
+    return false;
+  }
+  // A probe begun before the sign-in was made again may show the one before it.
+  const unreadSince = Number(existing?.metadata?.[MACHINE_SIGN_IN_METADATA.signInUnreadSince]);
+  if (change.kind === "probed" && change.begunAt !== undefined && unreadSince > change.begunAt) {
     return false;
   }
   // Whether the last probe that answered found a sign-in there is a mark of its own: the email seen before stays, since
@@ -225,6 +244,12 @@ export function applyMachineSignIn(
       metadata[MACHINE_SIGN_IN_METADATA.planAt] = String(Math.trunc(now));
     }
   }
+  if (madeAgain(change)) {
+    metadata[MACHINE_SIGN_IN_METADATA.signInUnreadSince] = String(Math.trunc(now));
+    if (!metadata[MACHINE_SIGN_IN_METADATA.seenEmail]) {
+      metadata[MACHINE_SIGN_IN_METADATA.accountMovedAt] = String(Math.trunc(now));
+    }
+  }
   let email = existing?.email;
   // A told email sets the anchor only while no probe has checked it: never an agent's word over what the computer showed.
   if (change.kind === "told" && change.email && toldEmailMayAnchor(existing)) {
@@ -266,42 +291,113 @@ export type MachineSignInAccountDeps = {
   read: () => AuthProfileStore;
   update: typeof updateAuthProfileStoreWithLock;
   markCooldown: typeof markProfileUsageCooldown;
+  clearCooldown: typeof clearAuthProfileCooldown;
+  /** Whether the sign-in's quota is used up, by a read on its computer (`machine-quota-spent.ts`). */
+  quotaSpent?: typeof readMachineQuotaSpent;
+  /** The time a change is recorded at; `Date.now` when absent. */
+  clock?: () => number;
 };
 
 const liveDeps: MachineSignInAccountDeps = {
   read: () => loadAuthProfileStore(),
   update: updateAuthProfileStoreWithLock,
   markCooldown: markProfileUsageCooldown,
+  clearCooldown: clearAuthProfileCooldown,
 };
+
+/** Whether both name an email, and not the same one. */
+function anotherEmail(before: string | undefined, after: string | undefined): boolean {
+  return Boolean(before && after) && before?.trim().toLowerCase() !== after?.trim().toLowerCase();
+}
+
+/**
+ * What one change says of the sign-in itself, from the account before and after it.
+ *
+ * - `signInChanged`: a probe saw another email there than the last one did, or the sign-in was made again.
+ * - `accountChanged`: the account now stands for another email, by a probe or the operator's confirmation, and a probe
+ *   had seen the one before. A told email never counts, as the one before or the one after: a limit is not lifted on
+ *   an agent's word.
+ */
+function signInMoveOf(
+  change: MachineSignInAccountChange,
+  before: MachineSignInCredential | undefined,
+  after: MachineSignInCredential,
+): { signInChanged: boolean; accountChanged: boolean } {
+  const { seenEmail, emailTold } = MACHINE_SIGN_IN_METADATA;
+  const seenBefore = before?.metadata?.[seenEmail];
+  return {
+    signInChanged: madeAgain(change) || anotherEmail(seenBefore, after.metadata?.[seenEmail]),
+    accountChanged:
+      (change.kind === "probed" || change.kind === "confirmed") &&
+      Boolean(seenBefore) &&
+      before?.metadata?.[emailTold] !== "1" &&
+      anotherEmail(before?.email, after.email),
+  };
+}
 
 async function applyAndStore(
   params: Parameters<typeof applyMachineSignIn>[1],
   deps: MachineSignInAccountDeps,
-): Promise<MachineSignInCredential | undefined> {
+): Promise<{ before: MachineSignInCredential | undefined; account: MachineSignInCredential | undefined } | undefined> {
   const { provider } = params;
   const target = { nodeId: params.nodeId, ...(params.home ? { home: params.home } : {}) };
   // Every turn that ends well says so: only one that would change the account takes the store's lock.
   const seen = structuredClone(deps.read());
+  const seenBefore = machineSignInAccountOf(seen, target, provider);
   if (!applyMachineSignIn(seen, params)) {
-    return machineSignInAccountOf(seen, target, provider);
+    return { before: seenBefore, account: seenBefore };
   }
+  let before: MachineSignInCredential | undefined;
+  let account: MachineSignInCredential | undefined;
   let changed = false;
   const store = await deps.update({
     updater: (fresh) => {
+      const current = machineSignInAccountOf(fresh, target, provider);
+      before = current ? structuredClone(current) : undefined;
       changed = applyMachineSignIn(fresh, params);
+      const after = machineSignInAccountOf(fresh, target, provider);
+      account = changed ? (after ? structuredClone(after) : undefined) : before;
       return changed;
     },
   });
   if (!store) {
     return undefined;
   }
-  const account = machineSignInAccountOf(store, target, provider);
   if (changed && account) {
     log.info(
       `evt=${accountLogEventPrefix(provider)}-recorded profile=${machineSignInProfileId(target.nodeId, provider, target.home)} status=${account.status} by=${params.change.kind}`,
     );
   }
-  return account;
+  return { before, account };
+}
+
+/**
+ * How long a limit rests the sign-in. One only the turn's own text told of is read on the computer first: used up, it
+ * rests until the reset that read shows; not used up, or signed in again meanwhile, it does not; unread, it rests for
+ * the short time.
+ */
+async function confirmedRest(
+  rest: Extract<MachineSignInAccountChange, { kind: "resting" }>["rest"],
+  signIn: { provider: MachineSignInProvider; nodeId: string; home?: string },
+  changedBefore: number | undefined,
+  deps: MachineSignInAccountDeps,
+): Promise<{ until: number; reason: string } | undefined> {
+  if (machineSignInChangedAt(signIn) !== changedBefore) {
+    return undefined;
+  }
+  if (rest.untilIfUnread === undefined) {
+    return rest;
+  }
+  const spent = await (deps.quotaSpent ?? readMachineQuotaSpent)({
+    provider: signIn.provider,
+    nodeId: signIn.nodeId,
+    ...(signIn.home ? { home: signIn.home } : {}),
+  });
+  if (spent.state === "left" || machineSignInChangedAt(signIn) !== changedBefore) {
+    return undefined;
+  }
+  const until = spent.state === "spent" ? (spent.resetAt ?? rest.until) : rest.untilIfUnread;
+  return { until, reason: rest.reason };
 }
 
 /**
@@ -326,11 +422,29 @@ export async function recordMachineSignIn(
     log.warn(`evt=${eventPrefix}-unwritten profile=${profileId} reason=not_machine_sign_in_provider`);
     return undefined;
   }
+  const signIn = { provider, nodeId: params.nodeId, ...(params.home ? { home: params.home } : {}), now: params.now };
   try {
-    const account = await applyAndStore(params, deps);
+    const changedBefore = machineSignInChangedAt(signIn);
+    const stored = await applyAndStore(params, deps);
+    const account = stored?.account;
+    const moved = account ? signInMoveOf(params.change, stored.before, account) : undefined;
+    if (moved?.signInChanged) {
+      // Stamped now that it is stored: a process that started before this was checked against the account before it.
+      recordMachineSignInChanged({ ...signIn, now: (deps.clock ?? Date.now)() });
+    }
+    if (moved?.accountChanged) {
+      // The rest was the account signed in before: this one has a quota of its own.
+      await deps.clearCooldown({ store: deps.read(), profileId });
+      recordMachineQuotaRenewed(signIn);
+      log.info(`evt=${eventPrefix}-rest-lifted profile=${profileId} reason=another-account by=${params.change.kind}`);
+    }
     if (params.change.kind === "resting" && account) {
       // The rest is the account's usage cooldown, through that cooldown's own writer, under its own lock.
-      const { rest } = params.change;
+      const rest = await confirmedRest(params.change.rest, signIn, changedBefore, deps);
+      if (!rest) {
+        log.info(`evt=${eventPrefix}-limit-not-confirmed profile=${profileId}`);
+        return account;
+      }
       await deps.markCooldown({
         store: deps.read(),
         profileId,
@@ -339,26 +453,12 @@ export async function recordMachineSignIn(
         now: params.now,
         recordFailureAt: true,
       });
-      const { shouldNotifyAssigner } = recordMachineQuotaExhausted({
-        provider,
-        nodeId: params.nodeId,
-        ...(params.home ? { home: params.home } : {}),
-        until: rest.until,
-        now: params.now,
-      });
+      const { shouldNotifyAssigner } = recordMachineQuotaExhausted({ ...signIn, until: rest.until });
       log.info(
         `evt=${eventPrefix}-resting profile=${profileId} until=${new Date(rest.until).toISOString()} notifyAssigner=${shouldNotifyAssigner}`,
       );
-    } else if (
-      account &&
-      (params.change.kind === "turn-ok" || (params.change.kind === "told" && params.change.status === "signed-in"))
-    ) {
-      recordMachineQuotaRenewed({
-        provider,
-        nodeId: params.nodeId,
-        ...(params.home ? { home: params.home } : {}),
-        now: params.now,
-      });
+    } else if (account && (params.change.kind === "turn-ok" || madeAgain(params.change))) {
+      recordMachineQuotaRenewed(signIn);
     }
     return account;
   } catch (error) {

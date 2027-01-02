@@ -364,6 +364,7 @@ export async function resolvePairingSetupFromConfig(
         await issueDeviceBootstrapToken({
           baseDir: options.pairingBaseDir,
           profile: PAIRING_SETUP_BOOTSTRAP_PROFILE,
+          signInMethod: "setup-code",
         })
       ).token,
     },

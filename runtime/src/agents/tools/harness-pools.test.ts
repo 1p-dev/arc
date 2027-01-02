@@ -127,7 +127,7 @@ describe("the harness_pools tool", () => {
     expect(await run({ action: "list", harness: "claude" })).toMatchObject({
       list: [
         { profileId: "anthropic:stored", joined: "added" },
-        { profileId: "anthropic:joined", joined: "by itself (its family's plan account)" },
+        { profileId: "anthropic:joined", joined: "by itself (its family's account)" },
       ],
     });
   });
@@ -146,6 +146,41 @@ describe("the harness_pools tool", () => {
     expect(result.message).toContain(why);
     expect(result.message).toContain(fix);
     expect(result).not.toHaveProperty("list");
+  });
+
+  it("answers an error for action=list and falls back to the edit list on refreshedList when poolUnreadable is true", async () => {
+    mocks.request.mockResolvedValue({
+      ...VIEW,
+      storedSettings: { state: "ok" },
+      poolUnreadable: true,
+      list: [],
+      addable: [],
+    });
+    const listed = (await run({ action: "list", harness: "claude" })) as Record<string, unknown>;
+    expect(listed).toMatchObject({ status: "error", error: "harness_pool_unreadable" });
+    expect(String(listed.message)).toContain("account pool");
+    expect(listed).not.toHaveProperty("list");
+
+    // When a post-edit refresh returns poolUnreadable with an empty list, refreshedList keeps the edit's fallback rows.
+    let getCalls = 0;
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "harnesses.pool.get") {
+        getCalls += 1;
+        return getCalls === 1
+          ? VIEW
+          : { ...VIEW, storedSettings: { state: "ok" }, poolUnreadable: true, list: [], addable: [] };
+      }
+      return { changed: true, list: VIEW.list };
+    });
+    const added = (await run({ action: "add", harness: "claude", profileId: "anthropic:home" })) as Record<
+      string,
+      unknown
+    >;
+    expect(added).toMatchObject({
+      status: "ok",
+      changed: true,
+      list: [expect.objectContaining({ profileId: "anthropic:work" })],
+    });
   });
 
   it("says how to make the account of a computer's sign-in that Arc has none for, and nothing of it for another", async () => {

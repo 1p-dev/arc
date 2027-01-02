@@ -8,6 +8,11 @@ import type { CronDelivery, CronJobCreate, CronJobCreatedBy, CronMessageChannel 
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
 import { wrapExternalContent } from "../../security/external-content.js";
+import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
+import {
+  formatAudioTranscriptReferenceLine,
+  readAudioTranscriptReference,
+} from "../../sessions/large-transcript-reference-strip.js";
 import { originToRecord, type TurnOrigin } from "../../sessions/message-origin.js";
 import { userSpeakerLabel } from "../../sessions/message-speaker.js";
 import { extractCronJobIdFromSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
@@ -231,7 +236,14 @@ function extractMessageText(message: ChatMessage): { label: string; text: string
   if (systemEntry && !isSystemEntryKeptInMemory(message)) {
     return null;
   }
-  const text = extractTextFromChatContent(message.content);
+  const rawText = extractTextFromChatContent(message.content);
+  const transcript = role === "user" && !systemEntry ? readAudioTranscriptReference(message) : undefined;
+  const visibleRaw = transcript && rawText ? extractAttachmentManifestFromText(rawText).text.trim() : rawText;
+  const refLine =
+    transcript && (!visibleRaw || !visibleRaw.includes(transcript.path))
+      ? formatAudioTranscriptReferenceLine(transcript)
+      : undefined;
+  const text = [visibleRaw, refLine].filter((part): part is string => Boolean(part)).join("\n\n");
   if (!text) {
     return null;
   }

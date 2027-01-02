@@ -35,7 +35,16 @@ import {
   type FullMapTarget,
 } from "../../apps/panel-view.js";
 import { getAppsRail, type AppsRail } from "../../apps/rail-store.js";
-import { RAIL_ENTRY_KINDS, readRailEntryId, type RailAddedBy, type RailEntryId, type RailOp } from "../../apps/rail.js";
+import {
+  RAIL_ENTRY_KINDS,
+  RAIL_FIXED_BOTTOM_KEYS,
+  RAIL_FIXED_TOP_KEYS,
+  readRailEntryId,
+  readRailZone,
+  type RailAddedBy,
+  type RailEntryId,
+  type RailOp,
+} from "../../apps/rail.js";
 import { getAppsService, type AppsService, type PageSiteScopeActor } from "../../apps/service.js";
 import { readSidebarLayout, type SidebarLayout } from "../../apps/sidebar-layout.js";
 import { APP_PLACES, type AppPage, type AppRef, type PageItem, type PageItemWhat } from "../../apps/types.js";
@@ -101,7 +110,7 @@ export const APPS_TOOL_DESCRIPTION =
   "Arc apps: small web apps (a folder with index.html and app.json) the operator can show on sidebar Pages (alone or as a row of tabs), as a Side panel beside a chat, a Dashboard tile, or a Window on its own URL. " +
   "list and get show Arc's own apps and this project's, with why one does not read; add writes a new app into the project, copy copies one under a new name, remove deletes one (confirm: true; without it you see what would go). " +
   "pages, page_create, page_update, page_delete and page_reset read and arrange the sidebar pages and their tabs (including the built-in Dashboard page, which cannot be deleted and resets to its default tabs); place, unplace and placements manage single-app placements (page, panel, tile or window). " +
-  "rail, rail_add, rail_remove and rail_move read and arrange the ribbon, the strip of entries at the far left of Arc: projects, pages, chats and agents. " +
+  "rail, rail_add, rail_remove and rail_move read and arrange the ribbon, the strip at the far left of Arc, in two zones: projects, pages, chats and agents. " +
   "Owner agents arrange pages, placements and the ribbon when it helps the person and say in a line what they changed (on the operator's turns and work they passed on; refused on sandboxed and outside turns). " +
   "prefer sets how an app opens in the side panel, the whole app or one of its tabs, and where the Organization pop-up's Full map opens (fullMap: panel, window or browser; for this chat with scope chat), on the operator's word and turn only. " +
   "A coding agent may list, get, add, copy and manage pages and the ribbon, not remove apps or change other placements or preferences. " +
@@ -302,6 +311,7 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
     if (params.targets.length === 0) {
       return { ok: true, actor: ownerDirect ? "owner-turn" : "card-allowed-agent" };
     }
+    // This installation's own apps are trusted as the operator, so owner turns from them proceed without an extra card.
     if (ownerDirect) {
       return { ok: true, actor: "owner-turn" };
     }
@@ -320,6 +330,7 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
           ...(agentId ? { agentId } : {}),
         },
         ...(agentId ? { agentId } : {}),
+        operatorOnly: true,
       },
       deps.takeOnCard,
     );
@@ -385,16 +396,17 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
       return refused;
     }
     const entry = readRailEntryId(params.entry);
+    const zone = params.zone !== undefined ? readRailZone(params.zone) : undefined;
     const before = params.before !== undefined ? readRailEntryId(params.before) : undefined;
-    if (!entry || before === null) {
+    if (!entry || zone === null || before === null) {
       return err(
         "invalid_params",
-        `entry, and before when given, need kind (one of ${RAIL_ENTRY_KINDS.join(", ")}) and ref. The Dashboard is builtin dashboard, not a page.`,
+        `entry, and before when given, need kind (one of ${RAIL_ENTRY_KINDS.join(", ")}) and ref, and zone when given must be top or bottom. The Dashboard is builtin dashboard, not a page.`,
       );
     }
     const rail = (deps.rail ?? getAppsRail)();
     const result = await rail.change(
-      { op, entry, ...(before ? { before } : {}) },
+      { op, entry, ...(zone ? { zone } : {}), ...(before ? { before } : {}) },
       { addedBy: callerAddedBy(), pages: service() },
     );
     if (!result.ok) {
@@ -615,7 +627,11 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
           return refused;
         }
         const hiddenNotice = sidebarLayout() === "compact" ? { ribbonHidden: true, note: RIBBON_HIDDEN_READ_NOTE } : {};
-        return ok({ entries: (deps.rail ?? getAppsRail)().full(), ...hiddenNotice });
+        return ok({
+          entries: (deps.rail ?? getAppsRail)().full(),
+          fixed: { top: [...RAIL_FIXED_TOP_KEYS], bottom: [...RAIL_FIXED_BOTTOM_KEYS] },
+          ...hiddenNotice,
+        });
       }
       case "rail_add":
         return changeRail("add", params);

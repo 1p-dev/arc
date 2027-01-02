@@ -1,6 +1,10 @@
 import { resolveNextRecommendedModel, resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { fastModeOfAttempt } from "../../agents/fast-mode.js";
 import type { ThinkLevel } from "../../agents/model-selection.js";
+import { readChatAccountAt } from "../../agents/pi-embedded-runner/run/keep-account.js";
+import { chatProviderOffFailure } from "../../agents/provider-off.js";
+import { readOperatorDisabledProviderIds } from "../../agents/providers/switched-off.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { TraceStep } from "../../canon/displacement.js";
 import { getChannelPlugin } from "../../channels/plugins/index.js";
@@ -115,6 +119,22 @@ export function resolveRunNamedAccount(run: FollowupRun["run"]): {
   };
 }
 
+/** The run's model can't answer because its provider, or the router its accounts are behind, is switched off. */
+export function runProviderIsOff(run: FollowupRun["run"]): boolean {
+  return (
+    readOperatorDisabledProviderIds().size > 0 &&
+    chatProviderOffFailure({
+      cfg: run.config,
+      store: ensureAuthProfileStore(run.agentDir, { allowKeychainPrompt: false }),
+      provider: run.provider,
+      model: run.model,
+      ...(run.poolId ? { poolId: run.poolId } : {}),
+      ...(run.primaryAllowedProfileIds ? { allowedProfileIds: run.primaryAllowedProfileIds } : {}),
+      ...(run.pickedAccountId ? { named: run.pickedAccountId } : {}),
+    }) !== undefined
+  );
+}
+
 export function resolveModelFallbackOptions(
   run: FollowupRun["run"],
   /** The run's chosen first model runs as a program here and this turn may not start it (`agents/cli-owner-turn.ts`). */
@@ -150,7 +170,7 @@ export function resolveModelFallbackOptions(
     provider: run.provider,
     model: run.model,
     ...(run.pickedModel ? { pickedModel: true } : {}),
-    ...(run.operatorPickedModel ? { operatorPickedModel: true } : {}),
+    ...(run.operatorPickedModel ? { operatorPickedModel: true, chatAccountOf: readChatAccountAt(run) } : {}),
     ...allowed,
     ruleId: ruleOfRun(run),
     ...(run.poolId ? { poolId: run.poolId } : {}),

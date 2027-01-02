@@ -55,6 +55,26 @@ export function pressRefusalReason(error: unknown): string {
   return "The card did not accept this answer. Try again.";
 }
 
+/** The chat put no answer in and shows the reason itself. */
+export const PRESS_REFUSED_BY_CHAT = "Your answer was not sent. The chat says why.";
+export const PRESS_IN_READ_ONLY_CHAT = "This chat is read-only, so your answer was not sent.";
+
+/**
+ * Why a press never got an answer from the runtime, from what the chat's send threw, in the card's words. `unsure`: it
+ * was on its way, and may have arrived.
+ */
+export function pressFailure(error: unknown): { reason: string; unsure: boolean } {
+  const cause = (error as { cause?: unknown } | null)?.cause ?? error;
+  const noAnswer = (cause as { reason?: unknown } | null)?.reason;
+  if (noAnswer === "not_connected") return { reason: "Not connected, so your answer was not sent. Try again in a moment.", unsure: false };
+  if (noAnswer === "connection_lost" || noAnswer === "timeout") {
+    return { reason: "Your answer may not have arrived. If this card stays open, send it again.", unsure: true };
+  }
+  // The runtime's own refusal, which has its sentence.
+  if (cause && typeof cause === "object" && !(cause instanceof Error)) return { reason: pressRefusalReason(cause), unsure: false };
+  return { reason: "Your answer was not sent. Try again.", unsure: false };
+}
+
 /** The door's reason code, when the error carries one. */
 export function pressRefusalCode(error: unknown): PressRefusalCode | undefined {
   const reason = (error as { details?: { reason?: unknown } } | null)?.details?.reason;

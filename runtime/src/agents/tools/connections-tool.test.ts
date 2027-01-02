@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { GOOGLE_SETUP_OFFER_NOTE, googleSetupOfferCard } from "../../connections/connect-card.js";
 import { ConnectionFailure } from "../../connections/failures.js";
+import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "../../connections/google-workspace.js";
 import { VaultAccessDeniedError } from "../../vault/service.js";
 import { createConnectionsTool } from "./connections-tool.js";
 
@@ -265,5 +267,146 @@ describe("connections tool: the installation's own main agent", () => {
     start.mockClear();
     expect(JSON.stringify(await execute(build("main"), startArgs))).toContain("access_denied");
     expect(start).not.toHaveBeenCalled();
+  });
+});
+
+describe("connections tool: Google setup offer", () => {
+  const dropbox = {
+    id: "dropbox",
+    label: "Dropbox",
+    presentation: { gives: ["storage"] },
+    setup: { steps: [{ id: "credentials", stage: "credentials", form: { title: "Dropbox", fields: [] } }] },
+  };
+  const google = structuredClone(GOOGLE_WORKSPACE_CONNECTION_MANIFEST);
+
+  const build = (runtime: Record<string, unknown>, agentId = "main") =>
+    createConnectionsTool(
+      { agentId, sessionKey: `agent:${agentId}:chat-1`, senderIsOwner: true },
+      {
+        getRuntime: () => runtime as never,
+        getProjectId: () => "project-1",
+        getEmailAccounts: () => [],
+      },
+    );
+
+  it("puts the offer step before the options form in catalogue when Google is not connected, leaving the form reachable and other services unchanged", async () => {
+    const catalogue = vi.fn(async () => [google, dropbox]);
+    const list = vi.fn(async () => []);
+    const result = (await execute(build({ catalogue, list }), { action: "catalogue" })) as {
+      details: {
+        adapters: Array<{
+          id: string;
+          setup: { steps: Array<{ id: string; stage: string; when?: string; card?: unknown }> };
+        }>;
+      };
+    };
+
+    const googleAdapter = result.details.adapters.find((entry) => entry.id === "google-workspace")!;
+    expect(googleAdapter.setup.steps.map((step) => step.stage)).toEqual(["offer", "options", "credentials"]);
+    expect(googleAdapter.setup.steps[0]).toEqual({
+      id: "offer",
+      stage: "offer",
+      when: GOOGLE_SETUP_OFFER_NOTE,
+      card: googleSetupOfferCard(),
+    });
+    expect(googleAdapter.setup.steps[1].card).toMatchObject({ title: "Connect your Google account" });
+
+    const dropboxAdapter = result.details.adapters.find((entry) => entry.id === "dropbox")!;
+    expect(dropboxAdapter.setup.steps.map((step) => step.stage)).toEqual(["credentials"]);
+
+    // Once Google is connected in this project, catalogue goes straight to options (e.g. scope expansion).
+    const connectedResult = (await execute(
+      build({ catalogue, list: vi.fn(async () => [{ adapter: "google-workspace", projectId: "project-1" }]) }),
+      { action: "catalogue" },
+    )) as typeof result;
+    const connectedGoogle = connectedResult.details.adapters.find((entry) => entry.id === "google-workspace")!;
+    expect(connectedGoogle.setup.steps.map((step) => step.stage)).toEqual(["options", "credentials"]);
+  });
+
+  it("returns the offer card on list and not_connected for the main agent, while non-setup agents and other services keep the link card", async () => {
+    const reason = "Connect your own AI provider first.";
+    const googleWithBrokeredOff = { ...google, brokered: { offered: false as const, reason } };
+    const listRuntime = {
+      list: vi.fn(async () => []),
+      catalogue: vi.fn(async () => [googleWithBrokeredOff, dropbox]),
+    };
+
+    const mainList = (await execute(build(listRuntime, "main"), { action: "list" })) as {
+      details: {
+        notConnected: Array<{ adapter: string; brokered?: unknown; connectCard: unknown; setupNote?: string }>;
+        hint: string;
+      };
+    };
+    const mainGoogle = mainList.details.notConnected.find((entry) => entry.adapter === "google-workspace")!;
+    expect(mainGoogle.connectCard).toEqual(googleSetupOfferCard());
+    expect(mainGoogle.setupNote).toBe(GOOGLE_SETUP_OFFER_NOTE);
+    expect(mainGoogle.brokered).toEqual({ offered: false, reason });
+    const mainDropbox = mainList.details.notConnected.find((entry) => entry.adapter === "dropbox")!;
+    expect(JSON.stringify(mainDropbox.connectCard)).toContain("/admin/connections?connect=dropbox");
+    expect(mainDropbox.setupNote).toBeUndefined();
+    expect(mainList.details.hint).toContain("Where an entry in notConnected has a setupNote, follow it first.");
+
+    const workerList = (await execute(build(listRuntime, "worker"), { action: "list" })) as typeof mainList;
+    const workerGoogle = workerList.details.notConnected.find((entry) => entry.adapter === "google-workspace")!;
+    expect(JSON.stringify(workerGoogle.connectCard)).toContain("/admin/connections?connect=google-workspace");
+    expect(workerGoogle.setupNote).toBeUndefined();
+
+    // not_connected failure: main agent gets offer card + note; non-setup agent and needs_reconnect keep the link.
+    const ref = { source: "connection", provider: "player-one", adapter: "google-workspace", id: "item-1" };
+    const notConnectedRuntime = {
+      prepareUse: vi.fn(async () => {
+        throw new ConnectionFailure("not_connected", "not connected", "google-workspace");
+      }),
+      catalogue: vi.fn(async () => [google]),
+    };
+    const mainFail = (await execute(build(notConnectedRuntime, "main"), {
+      action: "use",
+      connectionRef: ref,
+      capability: "gmail",
+    })) as { details: { errorContext?: { remedy?: string }; connectCard?: unknown } };
+    expect(mainFail.details.connectCard).toEqual(googleSetupOfferCard());
+    expect(mainFail.details.errorContext?.remedy).toBe(GOOGLE_SETUP_OFFER_NOTE);
+
+    const workerFail = (await execute(build(notConnectedRuntime, "worker"), {
+      action: "use",
+      connectionRef: ref,
+      capability: "gmail",
+    })) as typeof mainFail;
+    expect(JSON.stringify(workerFail.details.connectCard)).toContain("/admin/connections?connect=google-workspace");
+
+    const reconnectRuntime = {
+      prepareUse: vi.fn(async () => {
+        throw new ConnectionFailure("needs_reconnect", "sign-in stopped", "google-workspace");
+      }),
+      catalogue: vi.fn(async () => [google]),
+    };
+    const mainReconnect = (await execute(build(reconnectRuntime, "main"), {
+      action: "use",
+      connectionRef: ref,
+      capability: "gmail",
+    })) as typeof mainFail;
+    expect(JSON.stringify(mainReconnect.details.connectCard)).toContain("/admin/connections?connect=google-workspace");
+  });
+
+  it("keeps the one-click link card and omits the offer step when brokered Google sign-in is offered", async () => {
+    const brokeredGoogle = {
+      ...google,
+      brokered: { offered: true as const, clientId: "managed-oauth", capabilities: ["email.send"] as const },
+    };
+    const runtime = {
+      list: vi.fn(async () => []),
+      catalogue: vi.fn(async () => [brokeredGoogle]),
+    };
+    const listRes = (await execute(build(runtime, "main"), { action: "list" })) as {
+      details: { notConnected: Array<{ adapter: string; connectCard: unknown; setupNote?: string }> };
+    };
+    const entry = listRes.details.notConnected[0];
+    expect(JSON.stringify(entry.connectCard)).toContain("/admin/connections?connect=google-workspace");
+    expect(entry.setupNote).toBeUndefined();
+
+    const catRes = (await execute(build(runtime, "main"), { action: "catalogue" })) as {
+      details: { adapters: Array<{ setup: { steps: Array<{ stage: string }> } }> };
+    };
+    expect(catRes.details.adapters[0].setup.steps.map((step) => step.stage)).toEqual(["options", "credentials"]);
   });
 });

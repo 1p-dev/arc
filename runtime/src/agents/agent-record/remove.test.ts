@@ -59,6 +59,8 @@ import { createTeam } from "../../teams/write.js";
 import { readAgentProfileRow } from "../agent-profiles/store.js";
 import { harnessAgentHomes } from "../harnesses/agent-homes.js";
 import { loadAgentTitleCache } from "../registry/title.js";
+import { readAgentPool } from "../routing/pools-store.js";
+import { closeRoutingStore, openRoutingStoreHandle, setRoutingDbPathForTests } from "../routing/store.js";
 import { loadAgentOwnershipCache } from "../sandbox/ownership.js";
 import { loadToolConfigCache } from "../tools/registry/agent-tool-config.js";
 import { PLUGIN_STATE_BASENAME } from "./plugin-state-file.js";
@@ -88,6 +90,7 @@ beforeEach(async () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   closePlayerOneDb();
   setOrchestrationDbPathForTests(":memory:");
+  setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
   loadToolConfigCache();
   loadAgentOwnershipCache();
   loadAgentTitleCache();
@@ -101,6 +104,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
+  closeRoutingStore();
+  setRoutingDbPathForTests(null);
   closePlayerOneDb();
   if (savedStateDir === undefined) {
     delete process.env.PLAYER_ONE_STATE_DIR;
@@ -129,7 +134,9 @@ describe("the one removal of everything stored about an agent", () => {
         "project_links",
       ]),
     );
-    expect(seeded).toEqual(expect.arrayContaining(["contact_card", "exec_approvals", "team_memberships"]));
+    expect(seeded).toEqual(
+      expect.arrayContaining(["contact_card", "exec_approvals", "team_memberships", "account_pool"]),
+    );
     const novaBefore = storedRecordLeftovers("nova");
 
     const report = await removeAgentRecord("scout", { store: getOrchestrationDb });
@@ -173,6 +180,30 @@ describe("the one removal of everything stored about an agent", () => {
     expect(roster()).toEqual([{ agentId: "kit", role: "worker" }]);
     // Another agent's teams are as they were.
     expect(storedRecordLeftovers("nova")).toContain("team_memberships");
+  });
+
+  it("clears the account pool set for the agent, and no other agent's", async () => {
+    expect(readAgentPool("scout")).toBe("studio");
+
+    const report = await removeAgentRecord("scout", { store: getOrchestrationDb });
+
+    expect(report.steps.find((step) => step.place === "account_pool")).toEqual({
+      place: "account_pool",
+      ok: true,
+      note: "removed",
+    });
+    expect(readAgentPool("scout")).toBeUndefined();
+    expect(readAgentPool("nova")).toBe("studio");
+  });
+
+  it("says by name that the account pool could not be cleared, and still takes the rest", async () => {
+    openRoutingStoreHandle()!.db.exec("DROP TABLE agent_pools");
+
+    const report = await removeAgentRecord("scout", { store: getOrchestrationDb });
+
+    expect(failed(report)).toEqual(["account_pool"]);
+    expect(describeRemovalFailures(report)).toMatch(/^account_pool \(.*no such table/);
+    expect(pluginStateSectionsNaming("scout")).toEqual([]);
   });
 
   it("takes the five plugin-state sections in one write of the file", async () => {

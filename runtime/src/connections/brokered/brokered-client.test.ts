@@ -1079,7 +1079,8 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
     const { service, store, handler } = makeService();
     const caller = { sessionKey: "agent:main:chat-3", agentId: "main" };
 
-    // Connect cards link only to the install's own Connections page and never call client.start()
+    // Connect cards never call client.start(); main gets the Google setup offer when brokered is unavailable,
+    // keeping brokered.reason on the entry, while a non-setup agent gets the Connections page link with the reason.
     const tool = createConnectionsTool(
       { agentId: "main", sessionKey: "agent:main:chat-4", senderIsOwner: true },
       { getRuntime: () => service.runtime, getProjectId: () => "proj-1", getEmailAccounts: () => [] },
@@ -1090,14 +1091,30 @@ describe("brokered connection client seam (end-to-end with real Vault + SQLite +
       notConnected: Array<{
         adapter: string;
         brokered?: unknown;
-        connectCard: { components: Array<{ text?: string; href?: string }> };
+        setupNote?: string;
+        connectCard: {
+          title?: string;
+          finalActions?: string[];
+          components: Array<{ text?: string; href?: string; label?: string }>;
+        };
       }>;
     };
     const googleEntry = listPayload.notConnected.find((e) => e.adapter === "google-workspace")!;
     expect(googleEntry.brokered).toEqual({ offered: false, reason });
-    expect(googleEntry.connectCard.components.some((c) => c.text === reason)).toBe(true);
+    expect(googleEntry.setupNote).toContain("google-workspace");
+    expect(googleEntry.connectCard.finalActions).toEqual(["set_up_together", "set_up_myself"]);
+
+    const workerTool = createConnectionsTool(
+      { agentId: "worker", sessionKey: "agent:worker:chat-4", senderIsOwner: true },
+      { getRuntime: () => service.runtime, getProjectId: () => "proj-1", getEmailAccounts: () => [] },
+    );
+    const workerListResult = await workerTool.execute("call-1b", { action: "list" });
+    const workerPayload = workerListResult.details as typeof listPayload;
+    const workerGoogle = workerPayload.notConnected.find((e) => e.adapter === "google-workspace")!;
+    expect(workerGoogle.brokered).toEqual({ offered: false, reason });
+    expect(workerGoogle.connectCard.components.some((c) => c.text === reason)).toBe(true);
     expect(
-      googleEntry.connectCard.components.some((c) => c.href === "/admin/connections?connect=google-workspace"),
+      workerGoogle.connectCard.components.some((c) => c.href === "/admin/connections?connect=google-workspace"),
     ).toBe(true);
 
     const dropboxEntry = listPayload.notConnected.find((e) => e.adapter === "dropbox")!;

@@ -804,7 +804,7 @@ export function createMemorySystemSleepTriggerTool() {
     name: "memory_system_sleep_trigger",
     label: "Trigger Memory System Sleep",
     description:
-      "Queue a manual sleep pass for one Memory Space through the gateway Engram coordinator. The coordinator applies its concurrency, pause and fault controls. If a permanent fault switched sleep off for that Space, triggering sleep re-enables it and queues the run in one step once the cause is fixed.",
+      "Queue a manual sleep pass for one Memory Space through the gateway Engram coordinator. The coordinator applies its concurrency, pause and fault controls. If a permanent fault switched sleep off for that Space, triggering sleep re-enables it and queues the run in one step once the cause is fixed. It does not lift a per-Space safety cooldown pause (set after an unconfirmed, no-progress or transient/unknown failure); while paused, triggering is refused until the pause expires or the operator resumes that Space on the Dashboard or Engram Settings.",
     parameters: {
       type: "object",
       required: ["slug"],

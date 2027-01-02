@@ -1,7 +1,7 @@
 /**
  * The Chat settings modal's layout, measured in a real browser (operator, 2026-11-13: "the modal can be bigger"; frame-layout.ts):
  *
- * - Desktop: a large dialog, 56rem by 44rem at most, kept 2rem off the window's sides and 3rem off its top and bottom,
+ * - Desktop: a large dialog, 64.4rem by 50.6rem at most, kept 2rem off the window's sides and 3rem off its top and bottom,
  *   so it clears the chat's own controls, which float above every dialog; a 14rem rail down its left holding one flat
  *   list of 32px rows (Frank, 2026-11-16: no This chat / All chats switch, "a single list with a divider showing the
  *   change", then "bit too spacious vertically" and the pages as tabs on the right): This chat's items, the "All
@@ -87,16 +87,16 @@ function sameValue(values: number[], what: string): void {
 }
 
 test.describe("on a desktop", () => {
-  test.use({ viewport: { width: 1280, height: 860 } });
+  test.use({ viewport: { width: 1280, height: 960 } });
 
-  test("is a large dialog, 56rem by 44rem, centred, clear of the chat's own controls", async ({ page }) => {
+  test("is a large dialog, 64.4rem by 50.6rem, centred, clear of the chat's own controls", async ({ page }) => {
     const dialog = await openModal(page);
     await shoot(page, "chat-settings-desktop");
     const frame = await box(dialog);
-    near(frame.width, 896, "width");
-    near(frame.height, 704, "height");
-    near(frame.x, (1280 - 896) / 2, "left");
-    near(frame.y, (860 - 704) / 2, "top");
+    near(frame.width, 1030.4, "width");
+    near(frame.height, 809.6, "height");
+    near(frame.x, (1280 - 1030.4) / 2, "left");
+    near(frame.y, (960 - 809.6) / 2, "top");
     expect(await dialog.getAttribute("data-chat-settings-layout")).toBe("rail");
 
     const controls = await box(page.getByTestId("chat-header-controls"));
@@ -128,7 +128,7 @@ test.describe("on a desktop", () => {
     const rail = dialog.locator("[data-chat-settings-nav]");
     const railBox = await box(rail);
     near(railBox.width, 224, "rail width");
-    near(railBox.height, 704, "rail height");
+    near(railBox.height, 809.6, "rail height");
     const tones = await page.evaluate(() => {
       const paint = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
       return { rail: paint("[data-chat-settings-nav]"), pane: paint("[data-chat-settings-dialog]") };
@@ -239,8 +239,8 @@ test.describe("on a desktop", () => {
     await expect(dialog.locator("[data-chat-settings-pane] [data-chat-settings-scope]")).toHaveText("These apply to every chat.");
     await expect(dialog.locator("[data-chat-settings-page-tabs]")).toHaveCount(0);
     const frame = await box(dialog);
-    near(frame.width, 896, "width");
-    near(frame.height, 704, "height");
+    near(frame.width, 1030.4, "width");
+    near(frame.height, 809.6, "height");
     // Its rows line up as This chat's do.
     const rows = await boxes(dialog.locator("[data-chat-wide-setting]"));
     expect(rows.length).toBeGreaterThanOrEqual(4);

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ApiKeyCaller } from "../../gateway/api-key-caller.js";
+import { sanitizeChatHistoryMessages } from "../../gateway/chat-history-policy.js";
+import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { MCP_BUDGET } from "../budget.js";
 import { McpToolError, type McpToolContext, type McpToolDefinition } from "../tool-definition.js";
 import { READ_TOOLS } from "./read.js";
@@ -241,6 +243,36 @@ describe("chat_read", () => {
     expect(call.mock.calls[0][1]).toMatchObject({ after: 7 });
     expect(result.structured).toMatchObject({ cursor: 8, more: true });
     expect(result.text).toContain("More follows: chat_read with after 8.");
+  });
+
+  it("keeps the saved audio transcript path and size after chat.history strips the agent instructions", async () => {
+    const voiceRef = {
+      workspaceId: "ws-main",
+      path: "voice/recording.webm",
+      fileName: "recording.webm",
+      mimeType: "audio/webm",
+      size: 64_000,
+      origin: "voice-recorder" as const,
+    };
+    const transcriptPath = "attachments/transcripts/audio-transcript-mcp-1.txt";
+    const base = appendAttachmentManifestToText("", [voiceRef]);
+    const stored =
+      `${base}\n\n` +
+      `The attached audio transcript is saved at \`${transcriptPath}\` (15,100 UTF-8 bytes).\n\n` +
+      "The transcript is this message: read it and respond to it. For a summary or analysis, use `summarise_file` with the path instead of loading the whole transcript into this chat.";
+    const sanitized = sanitizeChatHistoryMessages([
+      { role: "user", content: [{ type: "text", text: stored }], __playerOne: { id: "u-1", seq: 1 } },
+    ]);
+    const { ctx } = fakeContext({
+      "chat.history.page": {
+        sessionKey: "agent:main:aa:1",
+        messages: sanitized,
+        throughSeq: 1,
+        latestSeq: 1,
+      },
+    });
+    const result = await tool("chat_read").run(ctx, { chat: "agent:main:aa:1" });
+    expect(result.text).toContain(`\`${transcriptPath}\` (15,100 UTF-8 bytes)`);
   });
 
   it("redacts credentials and clips an oversized message, saying so", async () => {

@@ -347,3 +347,95 @@ export function showsCodeToPerson(request: DeviceConnectRequest, ownOrigin: stri
 export function navigateToRedirect(url: string): void {
   window.location.assign(url);
 }
+
+/**
+ * In-page code hand-off between `/connect-device` and the Sidekick browser
+ * extension's injected script (`window.postMessage` on this instance's origin).
+ */
+export const SIDEKICK_SIGN_IN_PROTOCOL_VERSION = 1;
+export const SIDEKICK_SIGN_IN_READY = "sidekick:sign-in-ready";
+export const SIDEKICK_SIGN_IN_HERE = "sidekick:sign-in-here";
+export const SIDEKICK_SIGN_IN_CODE = "sidekick:sign-in-code";
+export const SIDEKICK_SIGN_IN_TAKEN = "sidekick:sign-in-taken";
+export const SIDEKICK_SIGN_IN_WAIT_MS = 3_000;
+export const SIDEKICK_SIGN_IN_ACK_TIMEOUT_MS = 10_000;
+
+export type InPageExtensionMessage =
+  | { type: typeof SIDEKICK_SIGN_IN_HERE; v: 1; state: string }
+  | { type: typeof SIDEKICK_SIGN_IN_TAKEN; v: 1; state: string };
+
+export type InPageCodeMessage =
+  | { type: typeof SIDEKICK_SIGN_IN_CODE; v: 1; state: string; code: string }
+  | { type: typeof SIDEKICK_SIGN_IN_CODE; v: 1; state: string; error: "access_denied" };
+
+/** True when this approval request is for the browser extension on this instance's own `/connect-device` page. */
+export function usesInPageExtensionSignIn(
+  request: DeviceConnectRequest,
+  ownOrigin: string = pageOrigin(),
+): boolean {
+  return request.platform === "browser" && Boolean(ownOrigin) && parseSelfReturnRedirect(request.redirectUri, ownOrigin) !== null;
+}
+
+/** Top-frame, non-opaque origin check shared by the in-page handshake. */
+export function canUseInPageSignInWindow(
+  win: { top: unknown; location?: { origin?: string } } = window,
+): boolean {
+  const origin = win.location?.origin;
+  return win.top === win && typeof origin === "string" && origin.length > 0 && origin !== "null";
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * Parse a `window` message sent by the extension script to the approval page.
+ *
+ * Accepts only the page's inbound allow-list (`sidekick:sign-in-here` and
+ * `sidekick:sign-in-taken`) from the same top-level window and origin with
+ * matching `v === 1` and `state`.
+ */
+export function readInPageExtensionMessage(
+  event: { source: unknown; origin: string; data: unknown },
+  expectedState: string,
+  win: { top: unknown; location?: { origin?: string } } = window,
+): InPageExtensionMessage | null {
+  if (!canUseInPageSignInWindow(win)) return null;
+  if (event.source !== win) return null;
+  if (event.origin !== win.location?.origin) return null;
+  if (!isPlainRecord(event.data)) return null;
+  if (event.data.v !== SIDEKICK_SIGN_IN_PROTOCOL_VERSION) return null;
+  if (typeof event.data.state !== "string" || event.data.state !== expectedState) return null;
+  if (event.data.type === SIDEKICK_SIGN_IN_HERE) {
+    return { type: SIDEKICK_SIGN_IN_HERE, v: 1, state: expectedState };
+  }
+  if (event.data.type === SIDEKICK_SIGN_IN_TAKEN) {
+    return { type: SIDEKICK_SIGN_IN_TAKEN, v: 1, state: expectedState };
+  }
+  return null;
+}
+
+/**
+ * Validate a `sidekick:sign-in-code` payload against the strict contract:
+ * non-empty `code` XOR `error: "access_denied"`, never both and never other errors.
+ */
+export function parseInPageCodeMessage(
+  data: unknown,
+  expectedState: string,
+): InPageCodeMessage | null {
+  if (!isPlainRecord(data)) return null;
+  if (data.type !== SIDEKICK_SIGN_IN_CODE) return null;
+  if (data.v !== SIDEKICK_SIGN_IN_PROTOCOL_VERSION) return null;
+  if (typeof data.state !== "string" || data.state !== expectedState) return null;
+  const hasCode = typeof data.code === "string" && data.code.length > 0 && data.error === undefined;
+  const hasError = data.error === "access_denied" && data.code === undefined;
+  if (hasCode) {
+    return { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: expectedState, code: data.code as string };
+  }
+  if (hasError) {
+    return { type: SIDEKICK_SIGN_IN_CODE, v: 1, state: expectedState, error: "access_denied" };
+  }
+  return null;
+}

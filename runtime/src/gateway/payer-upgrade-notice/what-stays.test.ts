@@ -117,10 +117,10 @@ describe("accountsBillingIn", () => {
     expect(billing({ operatorDisabled: { [KEY]: { setAt: 1 } } })).toEqual([]);
   });
 
-  it("names a flat-rate account's one per-use model only with a yes for it", () => {
+  it("names a flat-rate account with one per-use model while the account is on", () => {
     const mixed = { ownerBilling: { [FLAT]: { default: flat, models: { alpha: perUse } } } };
-    expect(billing(mixed)).toEqual([KEY]);
-    expect(billing({ ...mixed, accountYes: { ...store.accountYes, [FLAT]: { chat: yes } } })).toEqual([KEY, FLAT]);
+    expect(billing(mixed)).toEqual([KEY, FLAT]);
+    expect(billing({ ...mixed, accountPlace: { ...store.accountPlace, [FLAT]: "not_routable" } })).toEqual([KEY]);
   });
 
   it("names a key off for chat only for a harness that has a yes for it", () => {

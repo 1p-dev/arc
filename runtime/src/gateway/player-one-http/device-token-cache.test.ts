@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approveDevicePairing,
   getPairedDevice,
@@ -9,6 +9,40 @@ import {
   requestDevicePairing,
   revokeDeviceToken,
 } from "../../infra/device-pairing.js";
+
+const readFileSyncFailure = vi.hoisted(() => {
+  const holder: {
+    match: ((filePath: string) => NodeJS.ErrnoException | null) | null;
+    wrapFs: (actual: typeof import("node:fs")) => typeof import("node:fs");
+  } = {
+    match: null,
+    wrapFs: (actual) => {
+      const wrappedReadFileSync = ((...args: Parameters<typeof actual.readFileSync>) => {
+        const target = typeof args[0] === "string" ? args[0] : "";
+        const err = holder.match?.(target);
+        if (err) {
+          throw err;
+        }
+        return actual.readFileSync(...args);
+      }) as typeof actual.readFileSync;
+      return {
+        ...actual,
+        readFileSync: wrappedReadFileSync,
+        default: {
+          ...actual,
+          readFileSync: wrappedReadFileSync,
+        },
+      } as typeof import("node:fs");
+    },
+  };
+  return holder;
+});
+
+vi.mock("fs", async (importOriginal) => readFileSyncFailure.wrapFs(await importOriginal<typeof import("node:fs")>()));
+vi.mock("node:fs", async (importOriginal) =>
+  readFileSyncFailure.wrapFs(await importOriginal<typeof import("node:fs")>()),
+);
+
 import { authorizesOperatorWrite, invalidateDeviceTokenCache } from "./handler.js";
 
 describe("HTTP operator device token cache invalidation", () => {
@@ -26,6 +60,7 @@ describe("HTTP operator device token cache invalidation", () => {
   });
 
   afterEach(() => {
+    readFileSyncFailure.match = null;
     invalidateDeviceTokenCache();
     if (prevStateDir === undefined) {
       delete process.env.PLAYER_ONE_STATE_DIR;
@@ -91,5 +126,33 @@ describe("HTTP operator device token cache invalidation", () => {
     expect(authorizesOperatorWrite(req)).toBe(true);
     fs.writeFileSync(path.join(stateDir, "devices", "revoked.json"), "{not-valid-json");
     expect(authorizesOperatorWrite(req)).toBe(false);
+  });
+
+  it.each([
+    ["revoked.json", "EMFILE"],
+    ["revoked.json", "EACCES"],
+    ["paired.json", "EMFILE"],
+    ["paired.json", "EACCES"],
+  ] as const)("does not cache an empty device token map after a failed %s read (%s)", async (fileName, code) => {
+    const token = await pairOperator(`dev-cache-${fileName}-${code}`);
+    const req = { headers: { authorization: `Bearer ${token}` } };
+    fs.writeFileSync(path.join(stateDir, "devices", "revoked.json"), "[]");
+    invalidateDeviceTokenCache();
+
+    const suffix = path.join("devices", fileName);
+    readFileSyncFailure.match = (target) => {
+      if (!target.endsWith(suffix)) {
+        return null;
+      }
+      const err = new Error(`${code}: ${target}`) as NodeJS.ErrnoException;
+      err.code = code;
+      err.path = target;
+      return err;
+    };
+    expect(authorizesOperatorWrite(req)).toBe(false);
+
+    // Once readable again with unchanged file metadata, no stale empty map is served.
+    readFileSyncFailure.match = null;
+    expect(authorizesOperatorWrite(req)).toBe(true);
   });
 });

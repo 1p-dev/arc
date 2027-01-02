@@ -10,6 +10,7 @@
  * index. On the old plan the session search here takes tens of seconds; on the fixed plan,
  * tens of milliseconds.
  */
+import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -19,18 +20,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SearchIndexerConfig } from "../config.js";
 import { ensureSchema, openDatabase, type Database } from "../db.js";
 import { SearchAbandonedError, SearchBusyError, SearchRunner, SearchTimeoutError } from "../search-runner.js";
-import { createServer, toFtsQuery, type SearchRequest } from "../server.js";
+import { createServer, runSearchPass, toFtsQuery, type SearchRequest } from "../server.js";
 
 // Counts every process the runner forks, in the parent: a child killed before it boots
 // never runs a line of its own, so it cannot count itself.
-const forks = vi.hoisted(() => ({ count: 0 }));
+const forks = vi.hoisted(() => ({ count: 0, children: [] as ChildProcess[] }));
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   return {
     ...actual,
     fork: (...args: Parameters<typeof actual.fork>) => {
       forks.count += 1;
-      return actual.fork(...args);
+      const child = actual.fork(...args);
+      forks.children.push(child);
+      return child;
     },
   };
 });
@@ -497,4 +500,168 @@ describe("server with a search runner", () => {
     expect(bad.status).toBe(500);
     expect((await postSearch(url, { q: "anything" })).status).toBe(200);
   });
+
+  it("keeps first-pass hits with partial:true when the second pass times out, replacing the process once", async () => {
+    forks.count = 0;
+    const pidFile = path.join(tempDir(), "fallback-spin.pid");
+    process.env.SPIN_PID_FILE = pidFile;
+    cleanups.push(() => {
+      delete process.env.SPIN_PID_FILE;
+    });
+    const { url } = await startServer({
+      runner: (dbPath) =>
+        new SearchRunner({ dbPath, timeoutMs: 1_500, processes: 1, maxQueued: 8, entry: SPINNING_ENTRY }),
+    });
+    const { status, json } = await postSearch(url, { q: "fallback-spin" });
+    expect(status).toBe(200);
+    expect(json.hits).toEqual([{ id: "pass1-hit" }]);
+    expect(json.partial).toBe(true);
+    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    await expect
+      .poll(() => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      })
+      .toBe(false);
+    // Initial process plus one replacement: no respawn churn.
+    expect(forks.count).toBe(2);
+    const next = await postSearch(url, { q: "hello" });
+    expect(next.status).toBe(200);
+    expect(next.json.partial).toBeUndefined();
+    expect(forks.count).toBe(2);
+  }, 20_000);
+
+  it("returns the full second-pass result without partial when the second pass finishes in time", async () => {
+    forks.count = 0;
+    const { url } = await startServer({
+      runner: (dbPath) =>
+        new SearchRunner({ dbPath, timeoutMs: 5_000, processes: 1, maxQueued: 8, entry: SPINNING_ENTRY }),
+    });
+    const { status, json } = await postSearch(url, { q: "fallback-fast" });
+    expect(status).toBe(200);
+    expect(json.hits).toEqual([{ id: "pass1-hit" }, { id: "pass2-hit" }]);
+    expect(json.partial).toBeUndefined();
+    expect(forks.count).toBe(1);
+  }, 20_000);
+
+  it("ignores a late first-pass message from a killed process or stale job id", async () => {
+    forks.children.length = 0;
+    const pidFile = path.join(tempDir(), "late-fallback.pid");
+    process.env.SPIN_PID_FILE = pidFile;
+    cleanups.push(() => {
+      delete process.env.SPIN_PID_FILE;
+    });
+    const runner = new SearchRunner({
+      dbPath: "unused",
+      timeoutMs: 1_500,
+      processes: 1,
+      maxQueued: 8,
+      entry: SPINNING_ENTRY,
+    });
+    cleanups.push(() => runner.close());
+
+    const first = runner.run({ query: "spin", limit: 8, offset: 0 }).catch((error: unknown) => error);
+    await expect.poll(() => fs.existsSync(pidFile), { timeout: 5_000 }).toBe(true);
+    const firstPid = Number(fs.readFileSync(pidFile, "utf8"));
+    const killedChild = forks.children[0];
+    if (!killedChild) {
+      throw new Error("expected first child process");
+    }
+    expect(await first).toBeInstanceOf(SearchTimeoutError);
+
+    // Next search starts on the replacement process with no fallback of its own.
+    fs.unlinkSync(pidFile);
+    const second = runner.run({ query: "spin", limit: 8, offset: 0 }).catch((error: unknown) => error);
+    await expect.poll(() => fs.existsSync(pidFile), { timeout: 5_000 }).toBe(true);
+    expect(Number(fs.readFileSync(pidFile, "utf8"))).not.toBe(firstPid);
+
+    // Late fallback emitted on the killed child (even matching the new job's id) must be ignored.
+    const leaked = JSON.stringify({ hits: [{ id: "leaked-hit" }], query: "spin", partial: true });
+    killedChild.emit("message", { id: 1, fallback: leaked });
+    killedChild.emit("message", { id: 2, fallback: leaked });
+    expect(await second).toBeInstanceOf(SearchTimeoutError);
+
+    // A stale job id sent by the live child must also be ignored.
+    const stale = runner.run({ query: "stale-fallback-spin", limit: 8, offset: 0 }).catch((error: unknown) => error);
+    expect(await stale).toBeInstanceOf(SearchTimeoutError);
+  }, 30_000);
+
+  it("defers the OR pass with a partial fallback only when pass 1 found hits, and keeps pass 2 clean when it finishes", async () => {
+    const { url, db } = await startServer({
+      seed: (seeded) => {
+        const insert = seeded.prepare(`INSERT INTO search_documents
+          (doc_id, type, source_id, scope_key, title, body, session_key, session_title, lineage, seq, chunk_no,
+           tags, created_at, updated_at, updated_at_ts, content_hash, indexed_at, status)
+          VALUES (?, 'session_message', ?, ?, 'chat', ?, ?, 'chat', 'l', ?, 0, '["session_message"]', '', '', ?, 'h', '', 'indexed')`);
+        seeded.exec("BEGIN");
+        insert.run("m0", "m0", `session:${BIG_SESSION}`, "quasar deploy alpha", BIG_SESSION, 0, 100);
+        insert.run("m1", "m1", `session:${BIG_SESSION}`, "deploy beta", BIG_SESSION, 1, 101);
+        insert.run("m2", "m2", `session:${BIG_SESSION}`, "deploy gamma", BIG_SESSION, 2, 102);
+        seeded.exec("COMMIT");
+      },
+      runner: (dbPath) => new SearchRunner({ dbPath, timeoutMs: 10_000, processes: 1, maxQueued: 8 }),
+    });
+
+    // Pass 1 has 1 strict hit (< limit 8): emits partial fallbackBody while keeping body clean.
+    const withHits = runSearchPass(
+      db,
+      { query: "quasar deploy", filterParam: `session_key = "${BIG_SESSION}"`, limit: 8, offset: 0 },
+      "first",
+    );
+    expect(withHits.fallbackBody).toBeDefined();
+    const fallbackJson = JSON.parse(withHits.fallbackBody ?? "{}") as { hits: Array<{ id: string }>; partial?: boolean };
+    expect(fallbackJson.hits.map((h) => h.id)).toEqual(["m0"]);
+    expect(fallbackJson.partial).toBe(true);
+    const cleanFirst = JSON.parse(withHits.body) as { partial?: boolean };
+    expect(cleanFirst.partial).toBeUndefined();
+
+    // Pass 1 has 0 strict hits: never emits a fallbackBody, so a pass-2 timeout returns 504 instead of [].
+    const withoutHits = runSearchPass(
+      db,
+      { query: "quasar nonexistent", filterParam: `session_key = "${BIG_SESSION}"`, limit: 8, offset: 0 },
+      "first",
+    );
+    expect(withoutHits.fallbackBody).toBeUndefined();
+
+    // Through the live search process, when pass 2 finishes in time, hits expand and partial is absent.
+    const expanded = await postSearch(url, {
+      q: "quasar deploy",
+      filter: `session_key = "${BIG_SESSION}"`,
+      limit: 8,
+    });
+    expect(expanded.status).toBe(200);
+    expect((expanded.json.hits as Array<{ id: string }>).length).toBe(3);
+    expect(expanded.json.partial).toBeUndefined();
+
+    // When pass 2 finishes in time and finds no additional rows, pass 1's clean body (no partial) is returned.
+    const unchanged = await postSearch(url, {
+      q: "quasar alpha",
+      filter: `session_key = "${BIG_SESSION}"`,
+      limit: 8,
+    });
+    expect(unchanged.status).toBe(200);
+    expect((unchanged.json.hits as Array<{ id: string }>).map((h) => h.id)).toEqual(["m0"]);
+    expect(unchanged.json.partial).toBeUndefined();
+
+    // Pass 2 reuses cached first-pass vectorHits instead of scanning search_vectors a second time.
+    const cachedVectors = [{ id: "vec-from-pass1", vector_score: 0.9 }];
+    const withCachedVectors = runSearchPass(
+      db,
+      {
+        query: "quasar deploy",
+        filterParam: `session_key = "${BIG_SESSION}"`,
+        limit: 8,
+        offset: 0,
+        vector: { model: "m", values: [1, 0], limit: 2 },
+      },
+      "or",
+      cachedVectors,
+    );
+    const parsedVectors = JSON.parse(withCachedVectors.body) as { vectorHits?: Array<{ id: string }> };
+    expect(parsedVectors.vectorHits).toEqual(cachedVectors);
+  }, 30_000);
 });

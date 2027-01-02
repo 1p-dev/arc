@@ -6,6 +6,7 @@ import {
   type DeviceBootstrapProfile,
   type DeviceBootstrapProfileInput,
 } from "../shared/device-bootstrap-profile.js";
+import { normalizeDeviceSignInMethod, type DeviceSignInMethod } from "./device-sign-in-method.js";
 import { resolvePairingPaths } from "./pairing-files.js";
 import { createAsyncLock, pruneExpiredPending, readJsonFile, writeJsonAtomic } from "./pairing-files.js";
 import { generatePairingToken, verifyPairingToken } from "./pairing-token.js";
@@ -18,6 +19,8 @@ export type DeviceBootstrapTokenRecord = {
   deviceId?: string;
   /** Who signed in for it. Absent for a setup code, which names no person. */
   userId?: string;
+  /** How the sign-in that minted this bootstrap token took place. */
+  signInMethod?: DeviceSignInMethod;
   publicKey?: string;
   profile?: DeviceBootstrapProfile;
   roles?: string[];
@@ -70,11 +73,13 @@ async function loadState(baseDir?: string): Promise<DeviceBootstrapStateFile> {
     const token = typeof record.token === "string" && record.token.trim().length > 0 ? record.token : tokenKey;
     const issuedAtMs = typeof record.issuedAtMs === "number" ? record.issuedAtMs : 0;
     const profile = resolvePersistedBootstrapProfile(record);
+    const signInMethod = normalizeDeviceSignInMethod(record.signInMethod);
     state[tokenKey] = {
       token,
       profile,
       deviceId: typeof record.deviceId === "string" ? record.deviceId : undefined,
       userId: typeof record.userId === "string" ? record.userId : undefined,
+      ...(signInMethod ? { signInMethod } : {}),
       publicKey: typeof record.publicKey === "string" ? record.publicKey : undefined,
       issuedAtMs,
       ts: typeof record.ts === "number" ? record.ts : issuedAtMs,
@@ -104,6 +109,8 @@ export async function issueDeviceBootstrapToken(
     deviceId?: string;
     /** The person signing in, whom the device it pairs is then signed in as (`PairedDevice.signedInUserId`). */
     userId?: string;
+    /** How the sign-in that minted this token took place (`PairedDevice.signInMethod`). */
+    signInMethod?: DeviceSignInMethod;
   } = {},
 ): Promise<{ token: string; expiresAtMs: number }> {
   return await withLock(async () => {
@@ -112,6 +119,7 @@ export async function issueDeviceBootstrapToken(
     const issuedAtMs = Date.now();
     const profile = resolveIssuedBootstrapProfile(params);
     const deviceId = params.deviceId?.trim();
+    const signInMethod = normalizeDeviceSignInMethod(params.signInMethod);
     state[token] = {
       token,
       ts: issuedAtMs,
@@ -119,6 +127,7 @@ export async function issueDeviceBootstrapToken(
       issuedAtMs,
       ...(deviceId ? { deviceId } : {}),
       ...(params.userId ? { userId: params.userId } : {}),
+      ...(signInMethod ? { signInMethod } : {}),
     };
     await persistState(state, params.baseDir);
     return { token, expiresAtMs: issuedAtMs + DEVICE_BOOTSTRAP_TOKEN_TTL_MS };
@@ -180,7 +189,7 @@ export async function verifyDeviceBootstrapToken(params: {
   role: string;
   scopes: readonly string[];
   baseDir?: string;
-}): Promise<{ ok: true; userId?: string } | { ok: false; reason: string }> {
+}): Promise<{ ok: true; userId?: string; signInMethod?: DeviceSignInMethod } | { ok: false; reason: string }> {
   return await withLock(async () => {
     const state = await loadState(params.baseDir);
     const providedToken = params.token.trim();
@@ -218,6 +227,10 @@ export async function verifyDeviceBootstrapToken(params: {
     // success so the same token cannot be replayed to mutate a pending request.
     delete state[tokenKey];
     await persistState(state, params.baseDir);
-    return { ok: true, ...(record.userId ? { userId: record.userId } : {}) };
+    return {
+      ok: true,
+      ...(record.userId ? { userId: record.userId } : {}),
+      ...(record.signInMethod ? { signInMethod: record.signInMethod } : {}),
+    };
   });
 }

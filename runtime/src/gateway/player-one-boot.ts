@@ -44,13 +44,11 @@ import { ensureCoreAgents } from "../agents/registry/provision.js";
 import { migrateSupersededRoutingChains } from "../agents/routing/superseded.js";
 import { ensureSandboxCliCurrent } from "../agents/sandbox/cli-install.js";
 import { ensureOrchestrationSkills } from "../agents/skills/sync.js";
+import { warmAgentToolAllowlistCache } from "../agents/tools/policy/allowlist.js";
 import { resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir, playerOneWorkspaceStatePath } from "../canon/paths.js";
 import { confirmCatalogueCacheOnce } from "../catalog/catalogue-cache.js";
-import {
-  reloadAfterPlayerOnePlanModelChange,
-  startGatewayModelCatalogueRefresh,
-} from "../catalog/catalogue-gateway.js";
+import { reloadAfterPlayerOnePlanModelChange } from "../catalog/catalogue-gateway.js";
 import { checkAndFixModelRouting } from "../catalog/model-routing-check.js";
 import { sessionIndexReconcileProjectMirror } from "../chat-catalog/session-index.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
@@ -210,9 +208,9 @@ export function runPlayerOneBootSequence({
   bootTimeSync("player-one-plans:model", () =>
     installPlayerOnePlanModels(() => reloadAfterPlayerOnePlanModelChange(log)),
   );
-  // Then check the published catalogue in the background, now and every 30
-  // minutes; a newer verified one replaces it without a restart.
-  startGatewayModelCatalogueRefresh(log);
+  // Signed update checks (`updates.1p.dev/latest.json`) are owned by the
+  // gateway's policy-aware updates coordinator started in `server.impl.ts`
+  // (model lists update automatically by default; Arc versions and notices wait).
 
   startVaultBrokerControl({
     logger: log,
@@ -458,6 +456,7 @@ export function runPlayerOneBootSequence({
       signal.throwIfAborted();
       return ensureCoreAgents(log, { signal });
     });
+    warmAgentToolAllowlistCache();
     try {
       signal.throwIfAborted();
       const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
@@ -877,7 +876,9 @@ export function runPlayerOneBootSequence({
       let initialAvailabilityFailed = false;
       try {
         const { reconcileFoldSourceAvailability } = await import("../context-sources/service.js");
-        const sweep = await bootTimeLate("fold-heal:source-availability", () => reconcileFoldSourceAvailability());
+        const sweep = await bootTimeLate("fold-heal:source-availability", () =>
+          reconcileFoldSourceAvailability({ signal }),
+        );
         initialAvailabilitySweep = sweep;
         // Unconditional: a quiet run that logs nothing is indistinguishable
         // from a sweep that stopped running (F4, 0.3.187).
@@ -901,7 +902,7 @@ export function runPlayerOneBootSequence({
         signal.throwIfAborted();
         bootJobs.start("fold-sources:availability-retry", (retrySignal) =>
           retryFoldSourceAvailability({
-            run: () => reconcileFoldSourceAvailability(),
+            run: () => reconcileFoldSourceAvailability({ signal: retrySignal }),
             initialSweep: initialAvailabilitySweep ?? undefined,
             signal: retrySignal,
             logger: log,

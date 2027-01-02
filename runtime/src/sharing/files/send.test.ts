@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { TimeoutError } from "../../infra/timeout.js";
 import { setShareTransportForTests } from "../client.js";
 import { resolveShareOutboxRoot } from "../outbox.js";
 import { sharePeerId, shareCopyPath } from "../paths.js";
@@ -137,12 +138,29 @@ describe("a send", () => {
   it("an unreachable recipient's set is cancelled and the snapshot goes with it", async () => {
     world = await setupShareFilesWorld();
     setShareTransportForTests(async () => {
-      throw new Error("connect ECONNREFUSED");
+      throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
     });
     const result = await send();
-    expect(result).toMatchObject({ ok: true, recipients: [{ participantId: MEMBER_ID, outcome: "unreachable" }] });
+    expect(result).toMatchObject({
+      ok: true,
+      recipients: [{ participantId: MEMBER_ID, outcome: "unreachable", reason: "unreachable" }],
+    });
     expect(world.recorded.calls.some((call) => call.startsWith("cancel "))).toBe(true);
     expect(outboxFolders()).toEqual([]);
+  });
+
+  it("an unconfirmed recipient keeps its offer and snapshot so the peer can still fetch if the announce arrived", async () => {
+    world = await setupShareFilesWorld();
+    setShareTransportForTests(async () => {
+      throw new TimeoutError("fetch member.example", 30_000);
+    });
+    const result = await send();
+    expect(result).toMatchObject({
+      ok: true,
+      recipients: [{ participantId: MEMBER_ID, outcome: "unconfirmed", reason: "unconfirmed" }],
+    });
+    expect(world.recorded.calls.some((call) => call.startsWith("cancel "))).toBe(false);
+    expect(outboxFolders()).toHaveLength(1);
   });
 
   it("sends only to members on the roster", async () => {

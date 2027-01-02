@@ -113,8 +113,8 @@ import type { RestoreHoldCollector } from "./restore-hold.js";
 import { PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
 import { assertWholeBackupChoices } from "./whole-backup-import.js";
 
-/** Compute the diff for a staged import. */
-export async function previewImport(importId: string): Promise<ImportDiff> {
+/** Compute the diff for a staged import. Pass `commit: false` when the caller saves status and summary together. */
+export async function previewImport(importId: string, options: { commit?: boolean } = {}): Promise<ImportDiff> {
   const rec = getImport(importId);
   if (!rec) {
     throw new Error(`import not found: ${importId}`);
@@ -280,13 +280,15 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     });
   }
 
-  updateImportStatus(importId, "previewed", {
-    diffJson: JSON.stringify(diff),
-  });
-  writeAudit(rec.createdBy, "import.preview", importId, {
-    entities: diff.length,
-    ...(problems.length > 0 ? { unrestorable: problems.length } : {}),
-  });
+  if (options.commit !== false) {
+    updateImportStatus(importId, "previewed", {
+      diffJson: JSON.stringify(diff),
+    });
+    writeAudit(rec.createdBy, "import.preview", importId, {
+      entities: diff.length,
+      ...(problems.length > 0 ? { unrestorable: problems.length } : {}),
+    });
+  }
 
   const requiresTargetProject =
     master.schemaVersion === 1 &&

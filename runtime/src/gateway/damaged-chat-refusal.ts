@@ -1,6 +1,7 @@
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
-import { DamagedSessionRowError } from "../config/sessions/damaged-row.js";
+import { DamagedSessionRowError, SessionRowUnreadableError } from "../config/sessions/damaged-row.js";
 import { resolveAgentMainSessionKey, resolveMainSessionKey } from "../config/sessions/main-session.js";
+import { getStoredSessionRowStrict } from "../config/sessions/store.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import {
   CHAT_SETTINGS_DAMAGED_REASON,
@@ -10,6 +11,7 @@ import {
   readDamagedChat,
 } from "../sessions/damaged-chat.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
+import { buildGatewaySessionStoreScanTargets, resolveSessionStoreAgentId } from "./session-utils.lookup.js";
 
 /** What `loadSessionEntry` answers, as far as a damaged row can be told from it. */
 type LoadedChat = {
@@ -94,6 +96,44 @@ export function damagedChatOf(loaded: LoadedChat): DamagedChat | undefined {
   });
 }
 
+/** `details.reason` of a message refused because its chat could not be read. It is not written into the chat. */
+export const CHAT_NOT_READ_REASON = "chat_not_read";
+
+/**
+ * Was the chat just loaded answered as one with no row although the store doesn't say so? Then the read failed, and the
+ * chat must not start as a new one.
+ */
+export function chatRowNotRead(loaded: LoadedChat): boolean {
+  const { cfg, storePath, canonicalKey } = loaded;
+  if (loaded.entry || !storePath || !canonicalKey) {
+    return false;
+  }
+  const keys = cfg
+    ? buildGatewaySessionStoreScanTargets({
+        cfg,
+        key: loaded.requestedKey ?? canonicalKey,
+        canonicalKey,
+        agentId: resolveSessionStoreAgentId(cfg, canonicalKey),
+      })
+    : [canonicalKey];
+  return keys.some((key) => getStoredSessionRowStrict(storePath, key).state !== "missing");
+}
+
+/** The row of a chat just loaded, for a start that takes no row for a new chat. Throws when it could not be read. */
+export function entryOfReadChat<Entry>(loaded: LoadedChat & { entry?: Entry }): Entry | undefined {
+  if (chatRowNotRead(loaded)) {
+    throw new SessionRowUnreadableError();
+  }
+  return loaded.entry;
+}
+
+/** The refusal of a message whose chat could not be read. Nothing was started or changed, so it may be sent again. */
+export function chatNotReadRefusal(
+  message = "Arc couldn't read this chat just now, so the message wasn't sent. Please send it again.",
+) {
+  return errorShape(ErrorCodes.UNAVAILABLE, message, { retryable: true, details: { reason: CHAT_NOT_READ_REASON } });
+}
+
 /** The refusal every method gives for a damaged chat; the web app reads `details`. */
 export function damagedChatRefusal(chat: DamagedChat) {
   return errorShape(ErrorCodes.INVALID_REQUEST, damagedChatMessage(chat), {
@@ -118,6 +158,9 @@ function readConfiguredMainKey(): string | undefined {
 
 /** The same refusal for a write the store turned away, or `undefined` for any other error. */
 export function damagedRowErrorRefusal(error: unknown) {
+  if (error instanceof SessionRowUnreadableError) {
+    return chatNotReadRefusal("Arc couldn't read this chat just now, so nothing was changed. Please try again.");
+  }
   return error instanceof DamagedSessionRowError
     ? damagedChatRefusal({ replaceable: isReplaceableChat(error.sessionKey, { mainKey: readConfiguredMainKey() }) })
     : undefined;

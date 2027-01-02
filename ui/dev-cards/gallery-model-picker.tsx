@@ -71,6 +71,11 @@ const HONEST = params.get("honest") === "1";
 const TEMP_FALLBACK = params.get("tempfallback") === "1";
 const REPIN = params.get("repin") === "1";
 const MODAL = params.get("modal") === "1";
+// `?call=1` gives the composer its call button (the runtime answers that voice is on).
+const CALL = params.get("call") === "1";
+// `?agent=1` reserves the agent picture's room left of the model button (34px plus the row's 2px gap = 36px,
+// matching the room a real chat leaves).
+const AGENT = params.get("agent") === "1";
 // `?fellback=1`: the chat was picked as Player One Provider's Claude Sonnet 5.5, moved to the Anthropic plan, and every
 // plan account is out, so the turn fell through to Player One Provider (T-01ba3cb8b672): the chip, the picker's
 // fallback line and the transcript's Arc Routing card as the runtime sends them.
@@ -129,8 +134,10 @@ function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) 
       });
     }
     if (PER_USE) {
-      restoreModel(FELL_BACK_PICKED);
-      restoreChatChoice({ sessionKey: SESSION_KEY, pin: FELL_BACK_PICKED, chosenBy: { by: "you" } as never });
+      // `&pin=<provider/model>` picks another of the per-use rows (the long name of the phone button's spec).
+      const picked = PIN_PARAM || FELL_BACK_PICKED;
+      restoreModel(picked);
+      restoreChatChoice({ sessionKey: SESSION_KEY, pin: picked, chosenBy: { by: "you" } as never });
       return;
     }
     if (FELL_BACK) {
@@ -211,6 +218,8 @@ function ChatPage() {
               <Thread
                 placeholder="Write to Mai..."
                 agentName="main"
+                composerExtra={AGENT ? <div aria-hidden className="h-[36px] w-[34px] shrink-0" /> : undefined}
+                onVoiceCall={CALL ? noop : undefined}
                 onForkAtMessage={noop}
                 onDeleteMessage={noop}
                 onRewindToMessage={noop}

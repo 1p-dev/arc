@@ -1,10 +1,11 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
-import { connectCard } from "../../connections/connect-card.js";
+import { connectCard, GOOGLE_SETUP_OFFER_NOTE, googleSetupOfferCard } from "../../connections/connect-card.js";
 import { CUSTOM_OAUTH_ADAPTER_ID } from "../../connections/custom-oauth/config.js";
 import { ConnectionFailure, type ConnectionFailureCode } from "../../connections/failures.js";
-import { GOOGLE_WORKSPACE_SERVICES } from "../../connections/google-workspace-config.js";
+import { GOOGLE_WORKSPACE_ADAPTER_ID, GOOGLE_WORKSPACE_SERVICES } from "../../connections/google-workspace-config.js";
 import { isConnectionOwnerAgent } from "../../connections/owner-agent.js";
+import { connectionVisibleToProject } from "../../connections/project-visibility.js";
 import { CONNECTIONS_PAGE_PATH, getGatewayConnectionRuntime } from "../../connections/runtime.js";
 import { withFreeSecretNames } from "../../connections/secret-names.js";
 import type { ConnectionCallerContext, ConnectionRef, ConnectionRuntime } from "../../connections/types.js";
@@ -22,11 +23,15 @@ import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
 
+function offersGoogleSetupFirst(manifest: { id?: unknown; brokered?: { offered?: boolean } }, canSetUp: boolean) {
+  return canSetUp && manifest.id === GOOGLE_WORKSPACE_ADAPTER_ID && manifest.brokered?.offered !== true;
+}
+
 /**
  * Each adapter's setup steps with their form as a ready card (`ui-cards/form-card.ts`): the `ui_show`
  * arguments the agent passes as they are, so a setup form is never rebuilt by hand.
  */
-function withSetupCards<T>(adapters: T): T {
+function withSetupCards<T>(adapters: T, connected: ReadonlySet<string>): T {
   if (!Array.isArray(adapters)) {
     return adapters;
   }
@@ -36,15 +41,24 @@ function withSetupCards<T>(adapters: T): T {
       return adapter;
     }
     const setup = (adapter as { setup: Record<string, unknown> }).setup;
+    const offer = offersGoogleSetupFirst(
+      adapter as { id?: unknown; brokered?: { offered?: boolean } },
+      !connected.has(GOOGLE_WORKSPACE_ADAPTER_ID),
+    )
+      ? [{ id: "offer", stage: "offer", when: GOOGLE_SETUP_OFFER_NOTE, card: googleSetupOfferCard() }]
+      : [];
     return {
       ...adapter,
       setup: {
         ...setup,
-        steps: steps.map((step) =>
-          step && typeof step === "object" && (step as { form?: unknown }).form
-            ? { ...step, card: formCard((step as { form: FormCardSource }).form) }
-            : step,
-        ),
+        steps: [
+          ...offer,
+          ...steps.map((step) =>
+            step && typeof step === "object" && (step as { form?: unknown }).form
+              ? { ...step, card: formCard((step as { form: FormCardSource }).form) }
+              : step,
+          ),
+        ],
       },
     };
   }) as T;
@@ -91,7 +105,7 @@ const ConnectionsInput = Type.Object(
   {
     action: stringEnum(CONNECTION_ACTIONS, {
       description:
-        "list says what is connected, what each connection gives and the capability ids request and use take for it, and any agent may ask. request calls the provider's API for you, adding the token; use opens it to exec for large or streamed work. Both are for any agent Vault has given the account. catalogue lists connection adapters and their setup steps, each with its form as a ready card: show it with ui_show, passing the step's card as it is. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
+        "list says what is connected, what each connection gives and the capability ids request and use take for it, and any agent may ask. request calls the provider's API for you, adding the token; use opens it to exec for large or streamed work. Both are for any agent Vault has given the account. catalogue lists connection adapters and their setup steps, each with a ready card: show them in order with ui_show, passing each step's card as it is (apart from any wording note in when) and following any when note. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
     }),
     adapter: Type.Optional(
       Type.String({
@@ -314,15 +328,16 @@ export function createConnectionsTool(
     label: "Connections",
     ownerOnly: true,
     description:
-      "Set up and manage tenant-owned external connections through one runtime-owned catalogue. Start with catalogue, then show each selected adapter setup step at the stated stage with ui_show, passing the step's card as it is (its title, components, data and finalActions). Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Arc owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
+      "Set up and manage tenant-owned external connections through one runtime-owned catalogue. Start with catalogue, then show each selected adapter setup step in order at the stated stage with ui_show, passing the step's card as it is (its title, summary, components, data and finalActions, apart from any wording note in when) and following any when note before later forms or questions. Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Arc owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
     parameters: ConnectionsInput,
     async execute(_id, args) {
       const requestedAction =
         typeof (args as Record<string, unknown>).action === "string" ? (args as Record<string, unknown>).action : "";
       // Any agent the owner is talking to may see what is connected, and use what Vault has given
       // it, which Vault decides; setting one up stays with the main agent.
+      const canSetUp = isOwnerAgent(caller.agentId);
       const anyAgent = requestedAction === "list" || requestedAction === "use" || requestedAction === "request";
-      if (caller.senderIsOwner !== true || (!isOwnerAgent(caller.agentId) && !anyAgent)) {
+      if (caller.senderIsOwner !== true || (!canSetUp && !anyAgent)) {
         return failure(
           "access_denied",
           "Setting up a connection is restricted to this installation's main agent.",
@@ -395,15 +410,23 @@ export function createConnectionsTool(
                 label: manifest.label,
                 gives: manifest.presentation?.gives ?? [],
                 ...(manifest.brokered ? { brokered: manifest.brokered } : {}),
-                connectCard: connectCard(manifest),
+                ...(offersGoogleSetupFirst(manifest, canSetUp)
+                  ? { connectCard: googleSetupOfferCard(), setupNote: GOOGLE_SETUP_OFFER_NOTE }
+                  : { connectCard: connectCard(manifest) }),
               })),
             emailAccounts: getEmailAccounts(),
             connectPage: CONNECTIONS_PAGE_PATH,
-            hint: `Each connection gives what its gives list says. When what you need is not listed, tell the person they can connect it on the Connections page, ${CONNECTIONS_PAGE_PATH}.`,
+            hint: `Each connection gives what its gives list says. When what you need is not listed, tell the person they can connect it on the Connections page, ${CONNECTIONS_PAGE_PATH}. Where an entry in notConnected has a setupNote, follow it first.`,
           });
         }
         if (action === "catalogue") {
           const projectId = getProjectId(sessionKey);
+          const accounts = await accountsOrNone(runtime);
+          const connected = new Set(
+            accounts
+              .filter((account) => connectionVisibleToProject(account.projectId, projectId))
+              .map((account) => account.adapter),
+          );
           return jsonResult({
             status: "ok",
             adapters: withSetupCards(
@@ -414,8 +437,9 @@ export function createConnectionsTool(
                     ...(projectId ? { projectId } : {}),
                   }),
                 ),
-                await accountsOrNone(runtime),
+                accounts,
               ),
+              connected,
             ),
           });
         }
@@ -625,12 +649,14 @@ export function createConnectionsTool(
                     .catch(() => [])
                 )[0]
               : undefined;
+          const offerFirst =
+            error.code === "not_connected" && manifest !== undefined && offersGoogleSetupFirst(manifest, canSetUp);
           return failure(
             error.code,
             error.message,
-            FAILURE_REMEDY[error.code],
+            offerFirst ? GOOGLE_SETUP_OFFER_NOTE : FAILURE_REMEDY[error.code],
             "config",
-            manifest ? { connectCard: connectCard(manifest) } : {},
+            manifest ? { connectCard: offerFirst ? googleSetupOfferCard() : connectCard(manifest) } : {},
           );
         }
         if (error instanceof PlatformRefusalError) {

@@ -8,22 +8,35 @@ import type { GatewayClient } from "@/gateway/client";
 import { GatewayContext } from "@/gateway/store";
 import { readSavedRail } from "./app-rail-api";
 import { appRailGroups } from "./app-rail-entries";
-import type { AppRailChange } from "./app-rail-order";
+import { SETTINGS_ENTRY_ID, type AppRailChange } from "./app-rail-order";
+import type { AppRailZone } from "./app-rail-types";
 import { resetAppRailOrderForTests, useAppRailOrder } from "./useAppRailOrder";
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
-type Sent = { method: string; params: Record<string, unknown>; answer: (payload: unknown, ok?: boolean) => Promise<void>; fail: (error: Error) => Promise<void> };
+type Sent = {
+  method: string;
+  params: Record<string, unknown>;
+  answer: (payload: unknown, ok?: boolean) => Promise<void>;
+  fail: (error: Error) => Promise<void>;
+};
 
-/** A gateway whose answers the test gives one by one, in the order it likes. */
+/** A gateway whose answers and connection state the test drives step by step. */
 function fakeGateway() {
   const sent: Sent[] = [];
   const listeners = new Set<() => void>();
+  const statusListeners = new Set<(status: "connected" | "disconnected") => void>();
+  let status: "connected" | "disconnected" = "connected";
   const gateway = {
-    status: "connected",
+    get status() {
+      return status;
+    },
     error: null,
-    onStatus: () => () => {},
+    onStatus: (listener: (next: "connected" | "disconnected") => void) => {
+      statusListeners.add(listener);
+      return () => statusListeners.delete(listener);
+    },
     on: (event: string, listener: () => void) => {
       if (event === "apps.changed") listeners.add(listener);
       return () => listeners.delete(listener);
@@ -38,7 +51,16 @@ function fakeGateway() {
         });
       }),
   };
-  return { gateway: gateway as unknown as GatewayClient, sent, changedElsewhere: () => act(async () => listeners.forEach((listener) => listener())) };
+  return {
+    gateway: gateway as unknown as GatewayClient,
+    sent,
+    changedElsewhere: () => act(async () => listeners.forEach((listener) => listener())),
+    setStatus: (next: "connected" | "disconnected") =>
+      act(async () => {
+        status = next;
+        statusListeners.forEach((listener) => listener(next));
+      }),
+  };
 }
 
 const project = (id: string, name: string) => ({ id, name, avatar: { kind: "initials" as const } });
@@ -48,16 +70,23 @@ const GROUPS = appRailGroups({
   ownPages: [],
   pathname: "/",
   chatsTo: "/",
-  searchTo: "/search",
   projects: { current: null, pinned: [HARBOUR, ORCHARD, KILN] },
   unreadChats: null,
   inboxBadge: null,
   trashCount: 0,
 });
 
-const line = (ref: string) => ({ kind: ref === "all" ? "builtin" : "project", ref, addedBy: "person" });
-const order = (...refs: string[]) => ({ entries: refs.map(line) });
-const toFront = (ref: string, before: string): AppRailChange => ({ op: "move", entry: { kind: "project", ref }, before: { kind: "project", ref: before } });
+const BUILTINS = new Set(["inbox", "chats", "dashboard"]);
+const line = (ref: string, zone: AppRailZone) => ({ kind: BUILTINS.has(ref) ? "builtin" : "project", ref, zone, addedBy: "person" });
+const order = (top: string[], bottom: string[]) => ({
+  entries: [...top.map((ref) => line(ref, "top")), ...bottom.map((ref) => line(ref, "bottom"))],
+});
+const toFront = (ref: string, before: string, zone: AppRailZone = "top"): AppRailChange => ({
+  op: "move",
+  entry: { kind: BUILTINS.has(ref) ? "builtin" : "project", ref },
+  zone,
+  before: { kind: BUILTINS.has(before) ? "builtin" : "project", ref: before },
+});
 
 function mount() {
   const fake = fakeGateway();
@@ -65,7 +94,8 @@ function mount() {
   const view = renderHook(() => useAppRailOrder(), { wrapper });
   return {
     ...fake,
-    middle: () => view.result.current.order(GROUPS).middle.map((entry) => entry.name),
+    top: () => view.result.current.order(GROUPS).top.map((entry) => entry.name),
+    bottom: () => view.result.current.order(GROUPS).bottom.map((entry) => entry.name),
     change: (next: AppRailChange) => {
       let made: Promise<boolean> = Promise.resolve(false);
       act(() => {
@@ -83,73 +113,94 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("the saved order", () => {
-  it("starts with only All until it is read, and stands from the first frame when mounted again", async () => {
+describe("the saved order across two zones", () => {
+  it("starts with top Chats, Inbox and bottom Dashboard until read, and stands from the first frame when mounted again", async () => {
     const first = mount();
-    expect(first.middle()).toEqual(["All"]);
+    expect(first.top()).toEqual(["Chats", "Inbox"]);
+    expect(first.bottom()).toEqual(["Dashboard"]);
     expect(first.sent.map(({ method }) => method)).toEqual(["apps.rail.get"]);
-    await first.sent[0].answer(order("kiln", "all", "harbour", "orchard"));
-    expect(first.middle()).toEqual(["Kiln", "All", "Harbour", "Orchard"]);
+    await first.sent[0].answer(order(["kiln", "chats", "inbox"], ["harbour", "dashboard"]));
+    expect(first.top()).toEqual(["Kiln", "Chats", "Inbox"]);
+    expect(first.bottom()).toEqual(["Harbour", "Dashboard"]);
     first.unmount();
-    expect(mount().middle()).toEqual(["Kiln", "All", "Harbour", "Orchard"]);
+    const again = mount();
+    expect(again.top()).toEqual(["Kiln", "Chats", "Inbox"]);
+    expect(again.bottom()).toEqual(["Harbour", "Dashboard"]);
   });
 
-  it("stays as it is when it cannot be read, without a notice", async () => {
+  it("keeps his order intact across a dropped connection and a failed reconnect read, never drawing the default over it", async () => {
     const rail = mount();
-    await rail.sent[0].answer("unknown method", false);
-    expect(rail.middle()).toEqual(["All"]);
+    await rail.sent[0].answer(order(["chats", "inbox", "harbour"], ["orchard", "dashboard"]));
+    await rail.setStatus("disconnected");
+    expect(rail.top()).toEqual(["Chats", "Inbox", "Harbour"]);
+    expect(rail.bottom()).toEqual(["Orchard", "Dashboard"]);
+
+    await rail.setStatus("connected");
+    await rail.sent[1].answer("temporary failure", false);
+    expect(rail.top()).toEqual(["Chats", "Inbox", "Harbour"]);
+    expect(rail.bottom()).toEqual(["Orchard", "Dashboard"]);
     expect(toastError).not.toHaveBeenCalled();
   });
 
   it("follows a change made elsewhere", async () => {
     const rail = mount();
-    await rail.sent[0].answer(order());
+    await rail.sent[0].answer(order(["inbox", "chats"], ["dashboard"]));
     await rail.changedElsewhere();
-    await rail.sent[1].answer(order("orchard"));
-    expect(rail.middle()).toEqual(["Orchard", "All"]);
+    await rail.sent[1].answer(order(["inbox", "chats", "orchard"], ["dashboard"]));
+    expect(rail.top()).toEqual(["Inbox", "Chats", "Orchard"]);
   });
 });
 
-describe("a move", () => {
-  const initial = order("all", "harbour", "orchard", "kiln");
+describe("a move within and across zones", () => {
+  const initial = order(["inbox", "chats", "harbour", "orchard", "kiln"], ["dashboard"]);
 
-  it("is drawn at once and sent as one change", async () => {
+  it("is drawn at once across zones, sent as one change with zone, and stays the same after the answer", async () => {
     const rail = mount();
     await rail.sent[0].answer(initial);
-    const made = rail.change(toFront("kiln", "harbour"));
-    expect(rail.middle()).toEqual(["All", "Kiln", "Harbour", "Orchard"]);
+    const moveToBottomEnd: AppRailChange = {
+      op: "move",
+      entry: { kind: "project", ref: "kiln" },
+      zone: "bottom",
+      before: SETTINGS_ENTRY_ID,
+    };
+    const made = rail.change(moveToBottomEnd);
+    expect(rail.top()).toEqual(["Inbox", "Chats", "Harbour", "Orchard"]);
+    expect(rail.bottom()).toEqual(["Dashboard", "Kiln"]);
     expect(rail.sent[1]).toMatchObject({
       method: "apps.rail.update",
-      params: { op: "move", kind: "project", ref: "kiln", before: { kind: "project", ref: "harbour" } },
+      params: { op: "move", kind: "project", ref: "kiln", zone: "bottom", before: { kind: "builtin", ref: "settings" } },
     });
-    await rail.sent[1].answer({ ok: true, ...order("all", "kiln", "harbour", "orchard") });
+    await rail.sent[1].answer({ ok: true, ...order(["inbox", "chats", "harbour", "orchard"], ["dashboard", "kiln"]) });
     expect(await made).toBe(true);
-    expect(rail.middle()).toEqual(["All", "Kiln", "Harbour", "Orchard"]);
+    expect(rail.top()).toEqual(["Inbox", "Chats", "Harbour", "Orchard"]);
+    expect(rail.bottom()).toEqual(["Dashboard", "Kiln"]);
   });
 
   it.each([
     ["refused", (sent: Sent) => sent.answer({ ok: false, code: "not_found", message: "That entry isn't there to move." }), "That entry isn't there to move."],
     ["not sent", (sent: Sent) => sent.fail(new Error("Not connected")), "Not connected"],
-  ])("goes back when it is %s, and says why", async (_, end, message) => {
+  ])("goes back to its original zone when it is %s, and says why", async (_, end, message) => {
     const rail = mount();
     await rail.sent[0].answer(initial);
-    const made = rail.change(toFront("kiln", "harbour"));
+    const made = rail.change({ op: "move", entry: { kind: "project", ref: "kiln" }, zone: "bottom" });
+    expect(rail.bottom()).toEqual(["Kiln", "Dashboard"]);
     await end(rail.sent[1]);
     expect(await made).toBe(false);
-    expect(rail.middle()).toEqual(["All", "Harbour", "Orchard", "Kiln"]);
+    expect(rail.top()).toEqual(["Inbox", "Chats", "Harbour", "Orchard", "Kiln"]);
+    expect(rail.bottom()).toEqual(["Dashboard"]);
     expect(toastError.mock.calls).toEqual([[message]]);
   });
 
-  it("does not flicker when a second one is made before the first is saved", async () => {
+  it("does not flicker when a second move is made before the first is saved", async () => {
     const rail = mount();
     await rail.sent[0].answer(initial);
     void rail.change(toFront("kiln", "harbour"));
     void rail.change(toFront("orchard", "kiln"));
-    expect(rail.middle()).toEqual(["All", "Orchard", "Kiln", "Harbour"]);
-    await rail.sent[1].answer({ ok: true, ...order("all", "kiln", "harbour", "orchard") });
-    expect(rail.middle()).toEqual(["All", "Orchard", "Kiln", "Harbour"]);
-    await rail.sent[2].answer({ ok: true, ...order("all", "orchard", "kiln", "harbour") });
-    expect(rail.middle()).toEqual(["All", "Orchard", "Kiln", "Harbour"]);
+    expect(rail.top()).toEqual(["Inbox", "Chats", "Orchard", "Kiln", "Harbour"]);
+    await rail.sent[1].answer({ ok: true, ...order(["inbox", "chats", "kiln", "harbour", "orchard"], ["dashboard"]) });
+    expect(rail.top()).toEqual(["Inbox", "Chats", "Orchard", "Kiln", "Harbour"]);
+    await rail.sent[2].answer({ ok: true, ...order(["inbox", "chats", "orchard", "kiln", "harbour"], ["dashboard"]) });
+    expect(rail.top()).toEqual(["Inbox", "Chats", "Orchard", "Kiln", "Harbour"]);
   });
 
   it("is not undone by a read that began before it was saved", async () => {
@@ -157,19 +208,37 @@ describe("a move", () => {
     await rail.sent[0].answer(initial);
     await rail.changedElsewhere();
     void rail.change(toFront("kiln", "harbour"));
-    await rail.sent[2].answer({ ok: true, ...order("all", "kiln", "harbour", "orchard") });
+    await rail.sent[2].answer({ ok: true, ...order(["inbox", "chats", "kiln", "harbour", "orchard"], ["dashboard"]) });
     await rail.sent[1].answer(initial);
-    expect(rail.middle()).toEqual(["All", "Kiln", "Harbour", "Orchard"]);
-    // It reads again instead, in case something else had changed as well.
+    expect(rail.top()).toEqual(["Inbox", "Chats", "Kiln", "Harbour", "Orchard"]);
     expect(rail.sent[3].method).toBe("apps.rail.get");
   });
 });
 
 describe("readSavedRail", () => {
-  it("drops a bad line or a repeat alone, and reads anything else as no order", () => {
-    const good = { kind: "page", ref: "tides" };
-    const entries = [good, null, { kind: "widget", ref: "x" }, { kind: "chat" }, { ...good, hidden: true }, { kind: "builtin", ref: "search", hidden: true, addedBy: "system" }];
-    expect(readSavedRail({ entries })).toEqual([good, { kind: "builtin", ref: "search", hidden: true }]);
-    for (const payload of [undefined, null, "x", { entries: {} }]) expect(readSavedRail(payload)).toEqual([]);
+  it("keeps zones, accepts lines without zones, drops unknown kinds, malformed lines, repeats, and retired/fixed built-ins", () => {
+    const good = { kind: "page", ref: "tides", zone: "bottom" };
+    const noZone = { kind: "project", ref: "harbour" };
+    const entries = [
+      good,
+      noZone,
+      null,
+      { kind: "widget", ref: "x", zone: "top" },
+      { kind: "chat" },
+      { ...good, zone: "top", hidden: true },
+      { kind: "builtin", ref: "search", hidden: true, addedBy: "system" },
+      { kind: "builtin", ref: "all" },
+      { kind: "builtin", ref: "manage" },
+      { kind: "builtin", ref: "settings", zone: "bottom" },
+      { kind: "builtin", ref: "dashboard", zone: "bottom", hidden: true, addedBy: "person" },
+    ];
+    expect(readSavedRail({ entries })).toEqual([
+      good,
+      noZone,
+      { kind: "builtin", ref: "dashboard", zone: "bottom", hidden: true },
+    ]);
+    for (const payload of [undefined, null, "x", { entries: {} }, { entries: [] }]) {
+      expect(readSavedRail(payload)).toEqual([]);
+    }
   });
 });

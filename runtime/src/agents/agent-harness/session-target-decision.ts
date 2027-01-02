@@ -9,6 +9,7 @@
  * only to the settled pool's `allowedHarnesses` policy when stored.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import { isOperatorDisableActive, isUsageCooldownActive } from "../../canon/availability.js";
 import {
@@ -568,8 +569,15 @@ function passedOverHarnessOf(
   diagnostics: readonly HarnessCandidateDiagnostic[],
   forAgent?: boolean,
   model?: string,
+  redactSignInLocations?: boolean,
 ): { passedOverHarnessNote?: string } {
-  const note = passedOverHarnessNote(runsOn, diagnostics, forAgent, model);
+  const note = passedOverHarnessNote(
+    runsOn,
+    diagnostics,
+    forAgent,
+    model,
+    redactSignInLocations ? { redactSignInLocations: true } : undefined,
+  );
   return note ? { passedOverHarnessNote: note } : {};
 }
 
@@ -861,17 +869,46 @@ function harnessOption(harness: ChainEntryHarness, verdict: RunOnModelVerdict | 
     : { harness, eligible: false, code: verdict.code, reason: reasonShown(verdict) };
 }
 
+const MAX_ORDINARY_FOLDER_LENGTH = 512;
+
+function realPathOrNull(target: string): string | null {
+  try {
+    return fs.realpathSync(target);
+  } catch {
+    return null;
+  }
+}
+
 function resolveOrdinaryGatewayCwd(home: string, folder: string | undefined): { ok: true; cwd: string } | Refusal {
   const raw = folder?.trim();
   if (!raw) {
     return { ok: true, cwd: home };
   }
-  const candidate = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(home, raw);
-  if (!relativeWithin(home, candidate, { realpath: false })) {
-    return no(
+  const outside = () =>
+    no(
       "ordinary_agent_folder_outside_workspace",
       `Folder "${raw}" is outside this agent's workspace (${home}). Nothing was started.`,
     );
+  if (raw.length > MAX_ORDINARY_FOLDER_LENGTH || raw.includes("\0")) {
+    return outside();
+  }
+  const candidate = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(home, raw);
+  if (!relativeWithin(home, candidate, { realpath: false })) {
+    return outside();
+  }
+  if (fs.existsSync(home)) {
+    const homeReal = realPathOrNull(home);
+    if (homeReal === null) {
+      return outside();
+    }
+    let probe = candidate;
+    while (!fs.existsSync(probe) && probe !== path.dirname(probe) && relativeWithin(home, probe, { realpath: false })) {
+      probe = path.dirname(probe);
+    }
+    const probeReal = realPathOrNull(probe);
+    if (probeReal === null || !relativeWithin(homeReal, probeReal, { realpath: false })) {
+      return outside();
+    }
   }
   return { ok: true, cwd: candidate };
 }
@@ -1086,6 +1123,7 @@ function removedFirstEntryRefusal(params: {
   store?: AuthProfileStore;
   /** Set for an ordinary agent: an entry that runs on Arc is left to the router, which refuses it itself. */
   leaveArcToRouter?: boolean;
+  redactSignInLocations?: boolean;
 }): Extract<SessionStartTargetDecision, { kind: "refused" }> | undefined {
   const first = params.entries
     .map((raw) => splitTrailingThinkingLevel(raw))
@@ -1104,7 +1142,12 @@ function removedFirstEntryRefusal(params: {
     ? {
         kind: "refused",
         code: "removed_account",
-        error: formatRemovedHarnessFirstEntryRefusal({ agentId: params.agentId, model: model.trim(), record }),
+        error: formatRemovedHarnessFirstEntryRefusal({
+          agentId: params.agentId,
+          model: model.trim(),
+          record,
+          ...(params.redactSignInLocations ? { redactSignInLocations: true } : {}),
+        }),
         diagnostics: [],
       }
     : undefined;
@@ -1693,6 +1736,7 @@ export async function resolveSessionStartTarget(
       entries: entries.map((entry) => entry.raw),
       agentId: params.agentId,
       ...(params.store ? { store: params.store } : {}),
+      ...(params.redactSignInLocations ? { redactSignInLocations: true } : {}),
       leaveArcToRouter: true,
     });
     if (firstEntryRemoved) {
@@ -1712,6 +1756,7 @@ export async function resolveSessionStartTarget(
           entries: wholeList.map(({ raw }) => raw),
           agentId: params.agentId,
           ...(params.store ? { store: params.store } : {}),
+          ...(params.redactSignInLocations ? { redactSignInLocations: true } : {}),
         });
         if (orderStopped) {
           return { ...orderStopped, diagnostics };
@@ -1731,7 +1776,7 @@ export async function resolveSessionStartTarget(
         // names the model that runs now.
         const wentPastLimit =
           (entry.ownRoute || pastPick) && diagnostics.some((passed) => passed.code === "pool_sign_in_resting");
-        const pastLimit = wentPastLimit ? entry.rule?.ruleId : undefined;
+        const pastLimit = wentPastLimit && !params.redactSignInLocations ? entry.rule?.ruleId : undefined;
         const runsNow = !pastLimit
           ? undefined
           : verdict.kind === "target"
@@ -1739,7 +1784,13 @@ export async function resolveSessionStartTarget(
             : params.requestedModel?.trim() && !pastPick
               ? undefined
               : arcModelPastLimit(params.cfg, params.agentId, params.arcPoolScope ?? poolScope, pastLimit);
-        const passedOverHarness = passedOverHarnessOf(targetHarness, diagnostics, params.forAgent, runsNow);
+        const passedOverHarness = passedOverHarnessOf(
+          targetHarness,
+          diagnostics,
+          params.forAgent,
+          runsNow,
+          params.redactSignInLocations,
+        );
         if (verdict.kind === "native") {
           return {
             kind: "none",
@@ -1781,7 +1832,10 @@ export async function resolveSessionStartTarget(
       // entry tried in its place would open the chat somewhere the person didn't choose for it.
       // A sign-in only at its limit is no failed start, and goes on as before.
       if (entry.ownRoute && p.harness !== undefined && verdict.code !== "pool_sign_in_resting") {
-        const error = chosenPlaceRefusal({ harness: targetHarness, code: verdict.code, reason: verdict.error });
+        const error = chosenPlaceRefusal(
+          { harness: targetHarness, code: verdict.code, reason: verdict.error },
+          params.redactSignInLocations ? { redactSignInLocations: true } : undefined,
+        );
         return { kind: "refused", code: verdict.code, error, diagnostics };
       }
       lastRefusal = verdict;
@@ -1877,6 +1931,7 @@ export async function resolveSessionStartTarget(
       entries: entries.map((entry) => entry.raw),
       agentId: row.agentId,
       ...(params.store ? { store: params.store } : {}),
+      ...(params.redactSignInLocations ? { redactSignInLocations: true } : {}),
     });
     if (firstEntryRemoved) {
       return firstEntryRemoved;
@@ -1939,7 +1994,7 @@ export async function resolveSessionStartTarget(
           kind: "native",
           ...verdict.native,
           ...(harnessChosenBy ? { harnessChosenBy } : {}),
-          ...passedOverHarnessOf("arc", diagnostics, params.forAgent),
+          ...passedOverHarnessOf("arc", diagnostics, params.forAgent, undefined, params.redactSignInLocations),
           diagnostics,
         };
       }
@@ -1960,7 +2015,7 @@ export async function resolveSessionStartTarget(
         ...verdict.target,
         ...(entry.rule ? { entryRule: entry.rule } : {}),
         ...(harnessChosenBy ? { harnessChosenBy } : {}),
-        ...passedOverHarnessOf(targetHarness, diagnostics, params.forAgent),
+        ...passedOverHarnessOf(targetHarness, diagnostics, params.forAgent, undefined, params.redactSignInLocations),
       };
       // An entry that names no harness of its own says nothing about this one.
       const ignoredRuleModel: IgnoredRuleModel | undefined =

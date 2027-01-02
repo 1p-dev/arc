@@ -109,8 +109,11 @@ function linesOf(params: Asked, verdicts: readonly AvailabilityAccountVerdict[])
   return verdicts.flatMap((verdict) => {
     const { profileId, status } = verdict;
     const nothingHeld = status === "ready" || status.startsWith("only_when_picked") || status === "billing_hold";
+    // The walk refused the picked account over the model: that it is kept for a pick is no reason, since it was picked.
     const declined =
-      status === "ready" && accountDeclinesModel({ store, provider: asked.provider, modelId: asked.model, profileId });
+      (attempt.code === "model_not_offered" && profileId === params.chatProfileId) ||
+      (status === "ready" &&
+        accountDeclinesModel({ store, provider: asked.provider, modelId: asked.model, profileId }));
     const wasAsked = profileId === askedOf && attempt.dispatched === true;
     const failedItself = nothingHeld && !declined && wasAsked;
     if (status === "ready" && !declined && !failedItself) {

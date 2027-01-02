@@ -163,4 +163,157 @@ describe("session input delivery with an armed steer", () => {
     await refused.service.waitForIdle();
     expect(refused.deps.runTurn).toHaveBeenCalledOnce();
   });
+
+  it("re-offers a teammate steer after a compaction expiry and still falls back on origin_mismatch", async () => {
+    let callbacks: SessionInputSteerCallbacks | undefined;
+    let calls = 0;
+    const harness = createHarness({
+      trySteer: vi.fn((_item, next) => {
+        calls += 1;
+        callbacks = next;
+        if (calls <= 2) {
+          next.onArmed?.();
+          return true;
+        }
+        next.onRefused?.("origin_mismatch");
+        return false;
+      }),
+    });
+    harnesses.push(harness);
+
+    harness.service.deliver({
+      ...reply,
+      steerMode: "interrupt",
+      input: {
+        kind: "user",
+        text: "still waiting during compaction",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:lead:main", origin: "operator" },
+      },
+    });
+    await vi.waitFor(() => expect(callbacks).toBeDefined());
+    expect(calls).toBe(1);
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+
+    // First max_wait during compaction re-offers synchronously in place without releasing to FIFO.
+    callbacks?.onExpired?.("compacting");
+    expect(calls).toBe(2);
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+
+    // Next expiry re-offers and honors origin_mismatch by falling back to a queued turn.
+    callbacks?.onExpired?.("compacting");
+    await harness.service.waitForIdle();
+
+    expect(calls).toBeGreaterThanOrEqual(3);
+    expect(harness.deps.runTurn).toHaveBeenCalledOnce();
+    expect(harness.store.countQueued()).toBe(0);
+  });
+
+  it.each(["fifo", "interrupt"] as const)(
+    "settles cleanly when stop() fires while %s is awaiting hasPersisted",
+    async (path) => {
+      let releasePersisted: ((persisted: boolean) => void) | undefined;
+      const harness = createHarness({
+        hasPersisted: vi.fn(
+          () =>
+            new Promise<boolean>((resolve) => {
+              releasePersisted = resolve;
+            }),
+        ),
+      });
+      harnesses.push(harness);
+
+      const delivery =
+        path === "interrupt"
+          ? {
+              ...reply,
+              steerMode: "interrupt" as const,
+              input: {
+                kind: "user" as const,
+                text: "teammate interrupt",
+                inputProvenance: {
+                  kind: "inter_session" as const,
+                  sourceSessionKey: "agent:lead:main",
+                  origin: "operator" as const,
+                },
+              },
+            }
+          : reply;
+
+      harness.service.deliver(delivery);
+      await harness.service.drainNow();
+      await vi.waitFor(() => expect(releasePersisted).toBeDefined());
+
+      harness.service.stop();
+      releasePersisted?.(false);
+      await harness.service.waitForIdle();
+
+      expect(harness.deps.trySteer).not.toHaveBeenCalled();
+      expect(harness.deps.runTurn).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["fifo", "interrupt"] as const)(
+    "unblocks the session for the next message when cancel() fires while %s is awaiting hasPersisted",
+    async (path) => {
+      let releaseFirst: ((persisted: boolean) => void) | undefined;
+      const steered: string[] = [];
+      const delivered: string[] = [];
+      const harness = createHarness({
+        hasPersisted: vi.fn((item) => {
+          if (item.idempotencyKey === "cancelled-in-preflight") {
+            return new Promise<boolean>((resolve) => {
+              releaseFirst = resolve;
+            });
+          }
+          return false;
+        }),
+        trySteer: vi.fn((item) => {
+          steered.push(item.idempotencyKey);
+          return false;
+        }),
+        runTurn: vi.fn(async (item) => {
+          delivered.push(item.idempotencyKey);
+        }),
+      });
+      harnesses.push(harness);
+
+      const makeDelivery = (idempotencyKey: string, text: string) =>
+        path === "interrupt"
+          ? {
+              sessionKey: reply.sessionKey,
+              idempotencyKey,
+              steerMode: "interrupt" as const,
+              input: {
+                kind: "user" as const,
+                text,
+                inputProvenance: {
+                  kind: "inter_session" as const,
+                  sourceSessionKey: "agent:lead:main",
+                  origin: "operator" as const,
+                },
+              },
+            }
+          : {
+              sessionKey: reply.sessionKey,
+              idempotencyKey,
+              input: { kind: "user" as const, text },
+            };
+
+      const first = makeDelivery("cancelled-in-preflight", "cancelled message");
+      const second = makeDelivery("delivered-after-cancel", "next message in same chat");
+
+      harness.service.deliver(first);
+      await harness.service.drainNow();
+      await vi.waitFor(() => expect(releaseFirst).toBeDefined());
+
+      expect(harness.service.cancel(first)).toMatchObject({ cancelled: true });
+      harness.service.deliver(second);
+      releaseFirst?.(false);
+      await harness.service.waitForIdle();
+
+      expect(steered).not.toContain("cancelled-in-preflight");
+      expect(delivered).toEqual(["delivered-after-cancel"]);
+      expect(harness.store.countQueued()).toBe(0);
+    },
+  );
 });

@@ -132,8 +132,8 @@ describe("/model chat UX", () => {
     const reply = await resolveModelInfoReply();
 
     expect(reply?.text).toContain("Current:");
-    expect(reply?.text).toContain("Browse: /models");
-    expect(reply?.text).toContain("Switch: /model <provider/model>");
+    expect(reply?.text).toContain("Browse: `/models` (providers) or `/models <provider>` (models)");
+    expect(reply?.text).toContain("Switch: `/model <provider/model>`");
   });
 
   it("shows active runtime model when different from selected model", async () => {
@@ -185,7 +185,8 @@ describe("/model chat UX", () => {
 
     expect(resolved.modelSelection).toBeUndefined();
     expect(resolved.errorText).toContain("Numeric model selection is not supported in chat.");
-    expect(resolved.errorText).toContain("Browse: /models or /models <provider>");
+    expect(resolved.errorText).toContain("Browse: `/models` or `/models <provider>`");
+    expect(resolved.errorText).toContain("Switch: `/model <provider/model>`");
   });
 
   it("refuses a /model pin on an ignored model with the one calm sentence (ruling 25)", () => {

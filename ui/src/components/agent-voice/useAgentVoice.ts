@@ -63,7 +63,7 @@ export type AgentVoice = {
   readFailed: boolean;
   readAgain: () => void;
   /** Whether the voice services' connections are known yet; until they are, none can be called unconnected. */
-  services: { known: boolean; failed: boolean; readAgain: () => void };
+  services: { known: boolean; failed: boolean; readAgain: () => void; connections: VoiceConnectionStatus[] };
   config: AgentVoiceConfig;
   voicePlan: AgentVoicePlan | undefined;
   /** False when the runtime has no voice bot to reach (`VOICE_BOT_URL` unset). */
@@ -393,6 +393,7 @@ export function useAgentVoice(agentId: string): AgentVoice {
       known: servicesKnown,
       failed: !servicesKnown && Boolean(connectionsError),
       readAgain: () => void refreshConnections(),
+      connections,
     },
     config,
     voicePlan,

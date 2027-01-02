@@ -60,6 +60,15 @@ describe("exec output redaction in the process registry", () => {
     expect(s.tail).not.toContain(SECRET);
   });
 
+  it("masks a split value at the end of a long run of characters, in output kept as it was written", () => {
+    const s = session();
+    s.asWritten = true;
+    const long = "x".repeat(400);
+    appendOutput(s, "stdout", `${long}${SECRET.slice(0, 10)}`);
+    appendOutput(s, "stdout", `${SECRET.slice(10)}\n`);
+    expect(s.aggregated).toBe(`${long}[REDACTED:LLM_PROVIDER_PLAYER_ONE_API_KEY]\n`);
+  });
+
   it("masks stderr too", () => {
     const s = session();
     appendOutput(s, "stderr", `error: bad key ${SECRET}`);
@@ -399,5 +408,62 @@ describe("exec output redaction in the process registry", () => {
         "quick brown fox",
       );
     }
+    const ghRef = "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n";
+    for (let at = 1; at < ghRef.length; at += 1) {
+      expect(run(ghRef.slice(0, at), ghRef.slice(at)), `gh ref split at ${at}`).toBe(ghRef);
+    }
+    const ghSpoof = `GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}${suffixSecret}\n`; // secret-scan-ok -- fixture
+    for (let at = 1; at < ghSpoof.length; at += 1) {
+      expect(run(ghSpoof.slice(0, at), ghSpoof.slice(at)), `gh spoof split at ${at}`).not.toContain(suffixSecret);
+    }
+    const bearerFmt = 'Authorization: Bearer %s"\n';
+    for (let at = 1; at < bearerFmt.length; at += 1) {
+      expect(run(bearerFmt.slice(0, at), bearerFmt.slice(at)), `bearer %s split at ${at}`).toBe(bearerFmt);
+    }
+    const bearerPctSecret = `Authorization: Bearer %s${suffixSecret}\n`; // secret-scan-ok -- fixture
+    for (let at = 1; at < bearerPctSecret.length; at += 1) {
+      expect(
+        run(bearerPctSecret.slice(0, at), bearerPctSecret.slice(at)),
+        `bearer % secret split at ${at}`,
+      ).not.toContain(suffixSecret);
+    }
+    for (const preserved of [
+      `${String.raw`printf 'BREVO_API_KEY=%s\n' "$BREVO_API_KEY"`}\n`,
+      `${String.raw`printf 'BREVO_API_KEY="%s"\n' "$BREVO_API_KEY"`}\n`,
+      `${String.raw`printf "BREVO_API_KEY=\"%s\"\n" "$BREVO_API_KEY"`}\n`,
+      'SUDO_NOPASSWD="yes"\n',
+      "sudo_nopasswd: 'no'\n",
+      "PASS: all five checks are green\n",
+    ]) {
+      for (let at = 1; at < preserved.length; at += 1) {
+        expect(run(preserved.slice(0, at), preserved.slice(at)), `preserved split at ${at}: ${preserved}`).toBe(
+          preserved,
+        );
+      }
+    }
+    const realPw = ["hunt", "er2"].join("");
+    for (const [label, maskedLine, hidden] of [
+      ["printf quoted %s spoof", `${String.raw`printf 'BREVO_API_KEY="%s"`}${suffixSecret}'\n`, suffixSecret],
+      ["assignment %s spoof", `BREVO_API_KEY=%s${suffixSecret}\n`, suffixSecret], // secret-scan-ok -- fixture
+      ["nopasswd suffixed secret", `SUDO_NOPASSWD="yes${suffixSecret}"\n`, suffixSecret], // secret-scan-ok -- fixture
+      ["nopasswd real password", `SUDO_NOPASSWD="${realPw}"\n`, realPw],
+      ["yaml single-quoted nopasswd spoof", `sudo_nopasswd: 'no''${suffixSecret}'\n`, suffixSecret],
+      ["pass check diceware passphrase", "PASS: correct horse battery staple\n", "horse"],
+      ["pass check sentence with secret tail", `PASS: all five checks are ${suffixSecret}\n`, suffixSecret], // secret-scan-ok -- fixture
+      ["pass check single password", `PASS: ${realPw}\n`, realPw],
+      ["prefixed db_pass sentence", "DB_PASS: all five checks are green\n", "checks"],
+      ["lowercase pass sentence", "pass: all five checks are green\n", "checks"],
+    ] as const) {
+      for (let at = 1; at < maskedLine.length; at += 1) {
+        expect(run(maskedLine.slice(0, at), maskedLine.slice(at)), `${label} split at ${at}`).not.toContain(hidden);
+      }
+    }
+    // Streaming poll holds back a partial PASS: sentence until EOL resolves sentence vs secret.
+    const pollSession = session();
+    appendOutput(pollSession, "stdout", "PASS: all five checks are ");
+    expect(drainSession(pollSession).stdout).toBe("PASS: ");
+    appendOutput(pollSession, "stdout", `${suffixSecret}\n`);
+    expect(pollSession.aggregated).toBe("PASS: [REDACTED:PASS]\n");
+    expect(drainSession(pollSession).stdout).toBe("[REDACTED:PASS]\n");
   });
 });

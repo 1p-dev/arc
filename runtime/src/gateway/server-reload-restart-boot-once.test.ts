@@ -56,6 +56,7 @@ vi.mock("../process/turn-budget.js", () => ({
 vi.mock("../agents/pi-embedded-runner/runs.js", () => ({
   abortEmbeddedPiRun: vi.fn(() => false),
   getActiveEmbeddedRunCount: () => 0,
+  getActiveEmbeddedRunPassiveWriter: () => undefined,
   waitForActiveEmbeddedRuns: async () => ({ drained: true }),
 }));
 vi.mock("../auto-reply/reply/dispatcher-registry.js", () => ({

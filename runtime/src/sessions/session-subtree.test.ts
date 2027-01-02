@@ -2,10 +2,19 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { handOverSessionTurn } from "../agents/pi-embedded-runner/handed-over-turns.js";
 import { noteRunQueued, resetQueuedRunsForTest } from "../agents/pi-embedded-runner/queued-runs.js";
-import { __testing as runsTesting, setActiveEmbeddedRun } from "../agents/pi-embedded-runner/runs.js";
+import {
+  __testing as runsTesting,
+  beginPendingSessionTurn,
+  holdWaitingTurn,
+  setActiveEmbeddedRun,
+} from "../agents/pi-embedded-runner/runs.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { clearAcceptPending, markAcceptPending } from "../gateway/accept-pending.js";
+import { beginGatewayInstance } from "../gateway/active-runs.js";
+import { markSessionCompacting, resetCompactingSessionsForTest } from "../gateway/session-activity.js";
 import type { LineageEntryReader } from "./session-lineage.js";
 import {
   createSessionAncestryCheck,
@@ -15,6 +24,7 @@ import {
   listSessionsAbove,
   listSessionsBelow,
   MAX_SUBTREE_DEPTH,
+  POST_RESTART_RUNNING_GRACE_MS,
   sessionTreeKind,
   sessionTreeState,
 } from "./session-subtree.js";
@@ -53,12 +63,16 @@ let directory = "";
 beforeEach(() => {
   entries.clear();
   runsTesting.resetActiveEmbeddedRuns();
+  resetCompactingSessionsForTest();
   directory = mkdtempSync(join(tmpdir(), "player-one-session-subtree-"));
   setChatCatalogDbPathForTests(join(directory, "1p.db"));
 });
 
 afterEach(() => {
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for("player-one.gatewayStartedAtMs")];
+  vi.useRealTimers();
   runsTesting.resetActiveEmbeddedRuns();
+  resetCompactingSessionsForTest();
   closeChatCatalogDbForTests();
   setChatCatalogDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
@@ -315,11 +329,89 @@ describe("sessionTreeKind and sessionTreeState", () => {
     // A session waiting for an account cooldown reset stays "waiting" until its run starts (T-1210).
     [{ status: "waiting", runActive: false }, "waiting"],
     [{ status: "waiting", runActive: true }, "running"],
-    // A harness session queued for a machine seat stays "waiting" while its ACP state is idle (T-1213).
+    // A harness session keeps its own ACP state unchanged.
     [{ acpState: "idle", status: "waiting", runActive: false }, "waiting"],
     [{ acpState: "running", status: "waiting", runActive: false }, "running"],
+    [{ acpState: "running", runActive: false }, "running"],
+    // Stale persisted "running" on an embedded session never reports running without a live run.
+    [{ status: "running", runActive: false }, "idle"],
+    [{ status: "running", runActive: false, runQueued: true }, "queued"],
+    [{ status: "running", runActive: false, pauseReason: "disk" }, "paused"],
   ] as const)("the state of %o is %s", (input, state) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + POST_RESTART_RUNNING_GRACE_MS);
     expect(sessionTreeState(input)).toBe(state);
+  });
+
+  it("believes stored running during the post-restart grace window and drops it after ten minutes", () => {
+    expect(sessionTreeState({ status: "running", runActive: false })).toBe("running");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const afterFirstGrace = Date.now() + POST_RESTART_RUNNING_GRACE_MS;
+    vi.setSystemTime(afterFirstGrace);
+    expect(sessionTreeState({ status: "running", runActive: false })).toBe("idle");
+
+    // An in-process SIGUSR1 restart re-arms the grace window via beginGatewayInstance().
+    beginGatewayInstance();
+    expect(sessionTreeState({ status: "running", runActive: false })).toBe("running");
+    vi.setSystemTime(afterFirstGrace + POST_RESTART_RUNNING_GRACE_MS);
+    expect(sessionTreeState({ status: "running", runActive: false })).toBe("idle");
+  });
+
+  it("never reports stale persisted running as running for embedded sessions, while keeping harness and live waits intact", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + POST_RESTART_RUNNING_GRACE_MS);
+    seed(MAIN, null, MAIN, 0);
+    seed(WORKER, MAIN, MAIN, 1);
+    seed("agent:codex:acp:harness", MAIN, MAIN, 1);
+    seed(HELPER, MAIN, MAIN, 1);
+    seed(SIBLING, MAIN, MAIN, 1);
+    seed(NEPHEW, MAIN, MAIN, 1);
+    entries.set(WORKER, { sessionId: "sid-worker", updatedAt: 1, status: "running" } as SessionEntry);
+    entries.set("agent:codex:acp:harness", {
+      sessionId: "sid-acp-harness",
+      updatedAt: 1,
+      status: "running",
+      acp: { agent: "codex", mode: "persistent", state: "running" },
+    } as unknown as SessionEntry);
+    entries.set(HELPER, { sessionId: "sid-helper", updatedAt: 1, status: "done" } as SessionEntry);
+    entries.set(SIBLING, { sessionId: "sid-sibling", updatedAt: 1, status: "done" } as SessionEntry);
+    entries.set(NEPHEW, { sessionId: "sid-nephew", updatedAt: 1, status: "done" } as SessionEntry);
+
+    // Waiting between retries counts as running; handed-over and accept-pending turns count as queued.
+    const releaseWaiting = holdWaitingTurn("sid-helper", {
+      runId: "r-wait",
+      sessionKey: HELPER,
+      stop: () => {},
+    });
+    const handedOver = handOverSessionTurn({ sessionKey: SIBLING, runId: "r-hand" });
+    markAcceptPending({ sessionKey: NEPHEW, runId: "r-accept" });
+    try {
+      const byKey = new Map(listSessionsBelow({ sessionKey: MAIN }).nodes.map((node) => [node.key, node]));
+      expect(byKey.get(WORKER)?.state).toBe("idle");
+      expect(byKey.get("agent:codex:acp:harness")?.state).toBe("running");
+      expect(byKey.get(HELPER)?.state).toBe("running");
+      expect(byKey.get(SIBLING)?.state).toBe("queued");
+      expect(byKey.get(NEPHEW)?.state).toBe("queued");
+    } finally {
+      releaseWaiting();
+      handedOver.end();
+      clearAcceptPending({ sessionKey: NEPHEW, runId: "r-accept" });
+    }
+
+    // Standalone/pre-turn compaction reads as running, and pending dispatch reads as queued.
+    markSessionCompacting(WORKER, true);
+    const releasePending = beginPendingSessionTurn(SIBLING);
+    try {
+      const during = new Map(listSessionsBelow({ sessionKey: MAIN }).nodes.map((node) => [node.key, node]));
+      expect(during.get(WORKER)?.state).toBe("running");
+      expect(during.get(SIBLING)?.state).toBe("queued");
+    } finally {
+      markSessionCompacting(WORKER, false);
+      releasePending();
+    }
+    const after = new Map(listSessionsBelow({ sessionKey: MAIN }).nodes.map((node) => [node.key, node]));
+    expect(after.get(WORKER)?.state).toBe("idle");
+    expect(after.get(SIBLING)?.state).toBe("done");
   });
 });
 

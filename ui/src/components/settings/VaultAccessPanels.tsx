@@ -35,6 +35,8 @@ import { cn } from "@/lib/utils";
 import {
   VAULT_BILL_NOTE_LEAD,
   VAULT_BILL_NOTE_REST,
+  VAULT_FLOW_CONNECTION_NOTE,
+  vaultFlowConnectionAccessLabel,
   vaultHarnessFileLabel,
   vaultHarnessFileNote,
 } from "@/lib/vaultBillNote";
@@ -51,7 +53,12 @@ import {
 import { VAULT_RECORD_LIST_CLASS } from "./vault/VaultRecordRow";
 import { VaultSharingChangeRow } from "./vault/VaultSharingChangeRow";
 import { useVaultDirectory } from "./vault/useVaultNames";
-import { NO_VAULT_NAMES, type VaultNames, type VaultPrincipalDirectory } from "./vault/vault-names";
+import {
+  NO_VAULT_NAMES,
+  parseFlowPrincipalId,
+  type VaultNames,
+  type VaultPrincipalDirectory,
+} from "./vault/vault-names";
 import { vaultActionList } from "./vault/vault-rights";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
 
@@ -125,6 +132,17 @@ export function resolveVaultPrincipal(
         scopeLabel,
         status: "unknown",
         warnings: ["This record does not contain an agent ID.", ...warnings],
+      };
+    }
+    const flow = parseFlowPrincipalId(actor.principalId);
+    if (flow) {
+      return {
+        typeLabel: "Flow",
+        displayName: flow.flowName,
+        exactId: actor.principalId,
+        scopeLabel,
+        status: scopeStatus,
+        warnings,
       };
     }
     const agent = directory.agents.find((candidate) => candidate.id === actor.principalId);
@@ -412,6 +430,17 @@ export function AccessRequestsPanel({
         {requests.map((request, index) => {
           const target = resolveVaultPrincipal(request.target, directory);
           const requester = resolveVaultPrincipal(request.requester, directory);
+          const sourceProjectId = request.itemProjectId?.trim() || undefined;
+          const crossProject = Boolean(
+            sourceProjectId && request.target.projectId && sourceProjectId !== request.target.projectId,
+          );
+          const sourceProjectName = sourceProjectId
+            ? (directory.projects.find((project) => project.id === sourceProjectId)?.name ?? sourceProjectId)
+            : undefined;
+          const targetProjectName = request.target.projectId
+            ? (directory.projects.find((project) => project.id === request.target.projectId)?.name ??
+              request.target.projectId)
+            : undefined;
           const contextId = `vault-request-context-${index}`;
           return (
             <div
@@ -454,12 +483,28 @@ export function AccessRequestsPanel({
                     </p>
                     <p className="text-xs text-muted-foreground">{vaultHarnessFileNote(target.displayName)}</p>
                   </>
+                ) : request.flowConnection ? (
+                  <>
+                    <p className="text-xs text-muted-foreground" data-vault-request-flow-permissions>
+                      Permissions: {vaultFlowConnectionAccessLabel(request.flowConnection.access)}
+                      {request.reason ? ` · ${request.reason}` : ""}
+                    </p>
+                    <p className="text-xs text-muted-foreground" data-vault-request-flow-note>
+                      {VAULT_FLOW_CONNECTION_NOTE}
+                    </p>
+                  </>
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     Asks to {vaultActionList(request.actions)}
                     {request.reason ? ` · ${request.reason}` : ""}
                   </p>
                 )}
+                {crossProject && sourceProjectName && targetProjectName ? (
+                  <p className="text-xs text-[hsl(var(--tone-warning-fg))]" data-vault-request-cross-project>
+                    Cross-project access: belongs to project {sourceProjectName}, requested for project{" "}
+                    {targetProjectName}.
+                  </p>
+                ) : null}
                 {request.canBill ? (
                   <p className="text-xs text-muted-foreground" data-vault-request-bills>
                     <span className="font-medium text-foreground">{VAULT_BILL_NOTE_LEAD}</span>{" "}
@@ -521,7 +566,20 @@ export function AccessRequestsPanel({
             const directoriesReady = requester.status !== "checking" && target.status !== "checking";
             const itemReady = itemQuery.data?.ref.id === reviewRequest.itemId;
             const canApprove = directoriesReady && problems.length === 0 && itemReady;
+            const sourceProjectId =
+              reviewRequest.itemProjectId?.trim() || itemQuery.data?.projectId?.trim() || undefined;
+            const crossProject = Boolean(
+              sourceProjectId && reviewRequest.target.projectId && sourceProjectId !== reviewRequest.target.projectId,
+            );
+            const sourceProjectName = sourceProjectId
+              ? (directory.projects.find((project) => project.id === sourceProjectId)?.name ?? sourceProjectId)
+              : undefined;
+            const targetProjectName = reviewRequest.target.projectId
+              ? (directory.projects.find((project) => project.id === reviewRequest.target.projectId)?.name ??
+                reviewRequest.target.projectId)
+              : undefined;
             const highRisk =
+              crossProject ||
               reviewRequest.target.principalType === "project" ||
               reviewRequest.target.principalType === "trusted-agents" ||
               !reviewRequest.target.projectId ||
@@ -556,10 +614,16 @@ export function AccessRequestsPanel({
                   </div>
                 </section>
                 <section aria-label="Requested rights">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rights</h3>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    {reviewRequest.flowConnection ? "Permissions" : "Rights"}
+                  </h3>
                   <ul className="mt-1 list-disc space-y-1 pl-5">
                     {reviewRequest.target.principalType === "harness" ? (
                       <li data-vault-review-file>{vaultHarnessFileNote(target.displayName)}</li>
+                    ) : reviewRequest.flowConnection ? (
+                      <li data-vault-review-flow-permissions>
+                        {vaultFlowConnectionAccessLabel(reviewRequest.flowConnection.access)}
+                      </li>
                     ) : (
                       reviewRequest.actions.map((action) => <li key={action}>{ACTION_DESCRIPTIONS[action] ?? action}</li>)
                     )}
@@ -570,6 +634,17 @@ export function AccessRequestsPanel({
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reason supplied</h3>
                     <p className="mt-1 break-words text-muted-foreground">{reviewRequest.reason}</p>
                   </section>
+                ) : null}
+                {crossProject && sourceProjectName && targetProjectName ? (
+                  <Notice tone="warning" accent>
+                    <AlertTriangle aria-hidden="true" />
+                    <NoticeText data-vault-review-cross-project>
+                      Cross-project access: this {reviewRequest.flowConnection ? "connected account" : "item"} belongs
+                      to project <span className="font-medium text-foreground">{sourceProjectName}</span> and this
+                      request grants access in project{" "}
+                      <span className="font-medium text-foreground">{targetProjectName}</span>.
+                    </NoticeText>
+                  </Notice>
                 ) : null}
                 {reviewRequest.canBill ? (
                   <Notice tone="warning" accent>
@@ -598,9 +673,10 @@ export function AccessRequestsPanel({
                   </p>
                 ) : null}
                 <Notice>
-                  <NoticeText>
-                    If approved, this access stays active until an operator removes it. The stated reason is context,
-                    not proof of identity.
+                  <NoticeText data-vault-review-flow-note={reviewRequest.flowConnection ? "" : undefined}>
+                    {reviewRequest.flowConnection
+                      ? VAULT_FLOW_CONNECTION_NOTE
+                      : "If approved, this access stays active until an operator removes it. The stated reason is context, not proof of identity."}
                   </NoticeText>
                 </Notice>
                 <AlertDialogFooter>

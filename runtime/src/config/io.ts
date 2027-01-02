@@ -44,7 +44,13 @@ import {
   rotateConfigBackups,
 } from "./backup-rotation.js";
 import { sanitizeConfigForBoot } from "./boot-sanitize.js";
-import { noteConfigCacheCleared, noteConfigSourcesChanged } from "./config-source-key.js";
+import {
+  configSourceCacheKey,
+  hasConfigCommittedListeners,
+  noteConfigCacheCleared,
+  noteConfigSourcesChanged,
+  notifyConfigCommitted,
+} from "./config-source-key.js";
 import {
   applyCompactionDefaults,
   applySentryDefaults,
@@ -2143,6 +2149,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
 
   async function writeRawConfigStructuralTransaction<T>(options: RawConfigStructuralTransactionOptions<T>): Promise<T> {
     const persistedState: { commit: ConfigWriteCommitResult | null } = { commit: null };
+    let snapshotCacheClearedOnCommit = false;
     try {
       return await withConfigWriteLease(
         {
@@ -2229,15 +2236,13 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           }
           const candidateIncludeIdentities: ConfigIncludeIdentityCollector = new Map();
           const candidateEnv = { ...deps.env };
-          const candidateReadResolution = resolveConfigForRead(
-            resolveConfigIncludesForRead(
-              parsedCandidate.parsed,
-              configPath,
-              { ...deps, env: candidateEnv },
-              candidateIncludeIdentities,
-            ),
-            candidateEnv,
+          const candidateSource = resolveConfigIncludesForRead(
+            parsedCandidate.parsed,
+            configPath,
+            { ...deps, env: candidateEnv },
+            candidateIncludeIdentities,
           );
+          const candidateReadResolution = resolveConfigForRead(candidateSource, candidateEnv);
           const candidateValidated = validateConfigObjectWithPlugins(candidateReadResolution.resolvedConfigRaw, {
             env: candidateEnv,
           });
@@ -2479,6 +2484,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
 
             clearConfigCache();
             clearConfigSnapshotCache();
+            snapshotCacheClearedOnCommit = true;
             registerConfigSourceLineage(
               committedIdentity,
               parsedCandidate.parsed,
@@ -2488,6 +2494,11 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             );
             stagedAgentFiles.commit();
             stageCommitted = true;
+            if (deps.fs === fs) {
+              // What was just committed, includes resolved and checked before the commit: never a reread, which can fail.
+              const committed = composeAgentsListFromFiles(candidateSource as PlayerOneConfig, { env: deps.env });
+              notifyConfigCommitted(configPath, committed as Record<string, unknown>, { seedWhenCold: true });
+            }
             if (!persistedState.commit && stagedAgentFiles.changed) {
               persistedState.commit = {
                 sourceIdentity: committedIdentity,
@@ -2518,7 +2529,12 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             if (rootPersisted || stageCommitted) {
               stagedAgentFiles?.commit();
               clearConfigCache();
-              clearConfigSnapshotCache();
+              if (!snapshotCacheClearedOnCommit) {
+                clearConfigSnapshotCache();
+                snapshotCacheClearedOnCommit = true;
+              } else {
+                configSnapshotCache = null;
+              }
             } else {
               try {
                 stagedAgentFiles?.rollback();
@@ -2546,7 +2562,11 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       const persistedCommit = persistedState.commit;
       if (persistedCommit) {
         clearConfigCache();
-        clearConfigSnapshotCache();
+        if (!snapshotCacheClearedOnCommit) {
+          clearConfigSnapshotCache();
+        } else {
+          configSnapshotCache = null;
+        }
         registerConfigSourceLineage(persistedCommit.sourceIdentity, persistedCommit.sourceConfig);
         throw new ConfigPersistedWriteError(persistedCommit, error);
       }
@@ -2559,6 +2579,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     options: ConfigWriteOptions = {},
   ): Promise<ConfigWriteCommitResult> {
     const persistedState: { commit: ConfigWriteCommitResult | null } = { commit: null };
+    let snapshotCacheClearedOnCommit = false;
     try {
       return await withConfigWriteLease(
         {
@@ -2798,7 +2819,12 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             committedParsed: stampedOutputConfig,
           });
           const nextIncludeIdentities: ConfigIncludeIdentityCollector = new Map();
-          resolveConfigIncludesForRead(stampedOutputConfig, configPath, deps, nextIncludeIdentities);
+          const outputSource = resolveConfigIncludesForRead(
+            stampedOutputConfig,
+            configPath,
+            deps,
+            nextIncludeIdentities,
+          );
           const committedRootIdentity = createConfigSourceIdentity({
             configPath,
             exists: true,
@@ -3094,9 +3120,15 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             // provenance and invalidate byte caches before any runtime refresh can fail.
             clearConfigCache();
             clearConfigSnapshotCache();
+            snapshotCacheClearedOnCommit = true;
             registerConfigSourceLineage(committedIdentity, stampedConfigWithAgents, stampedOutputConfig);
             stagedAgentFiles.commit();
             stageCommitted = true;
+            if (deps.fs === fs) {
+              // What was just committed, includes resolved and checked before the commit: never a reread, which can fail.
+              const committed = composeAgentsListFromFiles(outputSource as PlayerOneConfig, { env: deps.env });
+              notifyConfigCommitted(configPath, committed as Record<string, unknown>, { seedWhenCold: true });
+            }
             // An agent-file-only commit still PERSISTED something. Without this
             // a later failure would surface as an unpersisted write, and the
             // caller would be invited to replay a create that already landed.
@@ -3153,7 +3185,12 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             if (rootPersisted || stageCommitted) {
               stagedAgentFiles?.commit();
               clearConfigCache();
-              clearConfigSnapshotCache();
+              if (!snapshotCacheClearedOnCommit) {
+                clearConfigSnapshotCache();
+                snapshotCacheClearedOnCommit = true;
+              } else {
+                configSnapshotCache = null;
+              }
             } else {
               let rollbackError: unknown;
               try {
@@ -3190,7 +3227,11 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
         // failure, or release failure after this point must never masquerade
         // as an unpersisted write that callers may safely replay.
         clearConfigCache();
-        clearConfigSnapshotCache();
+        if (!snapshotCacheClearedOnCommit) {
+          clearConfigSnapshotCache();
+        } else {
+          configSnapshotCache = null;
+        }
         registerConfigSourceLineage(persistedCommit.sourceIdentity, persistedCommit.sourceConfig);
         throw new ConfigPersistedWriteError(persistedCommit, error);
       }
@@ -3383,6 +3424,16 @@ export function setRuntimeConfigSnapshot(
     registerConfigSourceLineage(inheritedIdentity, runtimeConfigSnapshot, runtimeConfigSourceSnapshot);
   }
   clearConfigCache();
+  const activeConfigPath = resolveConfigPath();
+  if (hasConfigCommittedListeners() && configSourceCacheKey(activeConfigPath) !== null) {
+    try {
+      notifyConfigCommitted(activeConfigPath, readConfigSourceForProjection(activeConfigPath), {
+        seedWhenCold: false,
+      });
+    } catch {
+      // Never refresh last-good caches from an in-memory snapshot when disk cannot be parsed.
+    }
+  }
 }
 
 export function clearRuntimeConfigSnapshot(): void {

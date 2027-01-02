@@ -57,11 +57,12 @@
  */
 
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import { agentHasLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
+import { agentHasLocalResourcePrincipal, readAgentJailStatus } from "../../agents/policy/local-resource-principal.js";
 import { loadConfig } from "../../config/config.js";
 import type { TransferOffer, TransferRefusalToken } from "../../instance-transfer/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { A2aConversationReply } from "../conversation/reply-source.js";
 import type { A2aPublicPart } from "../projection/public.js";
 import type { A2aContext } from "../store/types.js";
@@ -294,11 +295,28 @@ export function resetA2aConversationFileOffersForTests(): void {
   crossingForRow.clear();
 }
 
+/** Whether a hosted reply written under this turn may offer its `workspace://` files. */
+export function a2aHostedReplyMayOfferFiles(
+  conversation: Pick<A2aContext, "localAgentId" | "localSessionKey">,
+  turn: { turnOrigin?: MessageOrigin; scheduledJobs?: readonly string[] },
+): boolean {
+  return (
+    (turn.turnOrigin === "operator" && !turn.scheduledJobs?.length) ||
+    readAgentJailStatus(conversation.localAgentId, { sessionKey: conversation.localSessionKey }) === "jailed"
+  );
+}
+
 async function offerWhatTheReplyNames(conversation: A2aContext, reply: A2aConversationReply): Promise<A2aPublicPart[]> {
+  // Files named in a hosted reply follow the turn that wrote it.
+  const mayOffer = a2aHostedReplyMayOfferFiles(conversation, reply);
   const parts: A2aPublicPart[] = [];
   for (const [index, part] of reply.parts.entries()) {
     if (part.kind !== "text") {
       parts.push(part);
+      continue;
+    }
+    if (!mayOffer) {
+      parts.push({ kind: "text", text: rewriteA2aWorkspaceLinksForCrossing(part.text, () => false) });
       continue;
     }
     const prepared = await offerAndRewrite({

@@ -70,6 +70,9 @@ function rowToJob(row: Record<string, unknown>): Job {
     createdBySession: (row.createdBySession as string) || undefined,
     ...(isMessageOrigin(row.origin) ? { origin: row.origin } : {}),
     ...scheduledJobsOfJobRow(row),
+    ...(row.ownerAuthorityWithheld === 1 || row.ownerAuthorityWithheld === true
+      ? { ownerAuthorityWithheld: true as const }
+      : {}),
     operatorDeviceDenial: (row.operatorDeviceDenial as string) || undefined,
     operatorSession: (row.operatorSession as string) || undefined,
     plan: (row.plan as string) || undefined,

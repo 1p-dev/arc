@@ -10,6 +10,7 @@ import {
   type UiResponseAcceptor,
   type UiResponseRefusal,
 } from "./accept.js";
+import { normalizeChoiceValues } from "./card-values.js";
 import { composeUiResponseText } from "./compose.js";
 import { offeredFiles } from "./file-chips.js";
 import type { UiInstancesStore } from "./store.js";
@@ -208,7 +209,7 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
       };
 
       if (!response || vaultEntries.length === 0) {
-        return accept(input);
+        return accept({ ...input, providedVaultKeys: undefined });
       }
 
       const details = { uiId: response.uiId };
@@ -278,6 +279,7 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
       const accepted = accept({
         ...input,
         uiResponse: { ...(input.uiResponse as Record<string, unknown>), values: rest },
+        providedVaultKeys: new Set(vaultEntries.map(([key]) => key)),
       });
       if (!accepted.ok) {
         return discardOnRefusal(accepted);
@@ -395,9 +397,10 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
       }
 
       // The text the agent reads: each vault key carries the native reference, in the press's own order.
+      const normalized = normalizeChoiceValues(lockedCard, rest);
       const values: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(raw)) {
-        values[key] = isVaultValueKey(key) ? refs.get(key) : value;
+      for (const [key] of Object.entries(raw)) {
+        values[key] = isVaultValueKey(key) ? refs.get(key) : normalized[key];
       }
       const composed = composeUiResponseText({
         card: lockedCard,

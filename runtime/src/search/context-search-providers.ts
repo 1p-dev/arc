@@ -68,7 +68,7 @@ import {
   MAX_SKILLS_LIMIT,
 } from "./context-search-shared.js";
 import { filterSearchHitsForProject } from "./project-membership.js";
-import { querySearchIndex, type SearchQueryResult } from "./search-indexer.js";
+import { querySearchIndex, type SearchIndexGateOptions, type SearchQueryResult } from "./search-indexer.js";
 import { foldSourceSlug } from "./sources/refs.js";
 import { filterUnprojectedWorkspaceHits } from "./workspace-scope.js";
 
@@ -82,7 +82,7 @@ export async function searchFts5(
   limit: number,
   after: string | undefined,
   before: string | undefined,
-  gateOpts: GateRunOptions | undefined,
+  gateOpts: SearchIndexGateOptions | undefined,
   projectScope: ProjectContextSearchScope | undefined,
   projectSkillNames: ReadonlySet<string> | undefined,
   /** The caller, as its `skills_load` resolves: which skill rows it may see. */
@@ -96,6 +96,8 @@ export async function searchFts5(
   /** Authorised workspace ids for an unprojected search (`projectScope === undefined`),
    *  so project-private and other agents' private workspaces stay excluded from FTS5. */
   allowedWorkspaceIds?: ReadonlySet<string>,
+  /** Called when the indexer returned partial pass-1 hits after the wider pass timed out. */
+  onPartial?: () => void,
 ): Promise<UnifiedResult[]> {
   // Build filters
   const filterParts: string[] = [];
@@ -144,6 +146,9 @@ export async function searchFts5(
     },
     gateOpts,
   );
+  if (result.partial) {
+    onPartial?.();
+  }
 
   // Both lists made one, then every filter below runs on the meaning hits exactly as on the keyword hits.
   const { hits: foundHits, byMeaning } = mergeKeywordAndMeaningHits(result.hits, result.vectorHits ?? []);

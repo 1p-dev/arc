@@ -161,7 +161,7 @@ describe("a call whose ElevenLabs voice the plan refuses", () => {
     const result = await call("voice.session.start", { agentId: "main", sessionKey: "agent:main:voice:plan" });
 
     expect(result.ok).toBe(false);
-    expect(result.error).toMatchObject({ code: "voice_session_start_error" });
+    expect(result.error).toMatchObject({ code: "voice_session_start_refused" });
     expect(String((result.error as { message?: string }).message)).toContain(
       "Your ElevenLabs plan can't use the voice",
     );

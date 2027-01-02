@@ -282,8 +282,8 @@ export type TurnOrigin = {
   /**
    * Owner authority is withheld for this turn even if its session carries `ownerAuthority: true` (e.g. a waking
    * harness notice `acp-progress`, or a timer/scheduled job created from such a turn). The turn stays inside for
-   * ordinary inside tools while never granting owner-only rights. Never copied by `turnProvenanceStamp`; kept by
-   * `narrowStatedOrigin`.
+   * ordinary inside tools while never granting owner-only rights. Copied by `turnProvenanceStamp` and kept by
+   * `narrowStatedOrigin` so an `inter_session` or system-input hop cannot regain owner authority.
    */
   ownerAuthorityWithheld?: true;
   /**
@@ -305,14 +305,20 @@ export type TurnOrigin = {
  * carries none, which is outside, so an unknown or session-refused turn never becomes inside one hop on. Any other
  * outside origin is kept.
  */
-export function turnProvenanceStamp(turn: TurnOrigin | undefined): { origin?: MessageOrigin } & ScheduledJobsStamp {
+export function turnProvenanceStamp(
+  turn: TurnOrigin | undefined,
+): { origin?: MessageOrigin; ownerAuthorityWithheld?: true } & ScheduledJobsStamp {
   const unproven =
     turn?.unreadable === true ||
     turn?.doorDefault === true ||
     turn?.sessionRefused === true ||
     turn?.unverifiedReason !== undefined;
   const origin = unproven && (isInsideOrigin(turn?.origin) || turn?.origin === "cron") ? undefined : turn?.origin;
-  return { ...originStamp(origin), ...scheduledJobsStamp(turn) };
+  return {
+    ...originStamp(origin),
+    ...scheduledJobsStamp(turn),
+    ...(turn?.ownerAuthorityWithheld === true ? { ownerAuthorityWithheld: true as const } : {}),
+  };
 }
 
 /**
@@ -550,10 +556,13 @@ export function isHarnessWorkNotice(entry: { type?: unknown; data?: unknown } | 
  * `open-wait` notice carrying a harness's wait). Session-end notices stay unaffected.
  */
 export function isOwnerAuthorityWithheldSystemInput(params: {
-  inputProvenance?: { kind?: unknown; sourceTool?: unknown };
+  inputProvenance?: { kind?: unknown; sourceTool?: unknown; ownerAuthorityWithheld?: unknown };
   inputSystemEntry?: unknown;
   inputSystemEntries?: readonly unknown[];
 }): boolean {
+  if (params.inputProvenance?.ownerAuthorityWithheld === true) {
+    return true;
+  }
   if (params.inputProvenance?.kind === "internal_system" && params.inputProvenance.sourceTool === "acp-progress") {
     return true;
   }

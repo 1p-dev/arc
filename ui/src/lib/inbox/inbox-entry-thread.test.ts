@@ -216,6 +216,223 @@ describe("entryCardOf", () => {
   });
 });
 
+describe("long notices split into title and body", () => {
+  const noticeBase: InboxRequest = {
+    id: "n-1",
+    status: "cancelled",
+    cancelReason: "notify_only",
+    expectReply: false,
+    inboxKind: "notice",
+    unread: true,
+    tags: ["kind:notice"],
+    createdAt: "2026-12-29T10:00:00.000Z",
+    source: { kind: "agent", agentId: "planner", displayName: "Lumi", sessionKey: "agent:planner:main" },
+  };
+
+  it("splits a multi-paragraph notice with bullet lines into a short title and formatted body", () => {
+    const question = [
+      "The studio's quarterly stocktake is finished. Nothing was moved, and no order needs signing today.",
+      "",
+      "Much smoother than in October: every shelf count matched, and backorders are no longer stacking up.",
+      "",
+      "Still open:",
+      "• The east storeroom is 84% full again after Tuesday's delivery. Sam is clearing two bays before noon, though nothing yet caps incoming crates.",
+      "• 14 sample tins remain on the bench, down from 42, beside two cracked glazing trays.",
+      "• Several colour shifts still show up only in the final firing, which wastes kiln cycles.",
+      "• Receiving hasn't started the label tidy-up from last month.",
+      "",
+      "The kiln, packing and sales leads each have their own sheet. One older supplier query slipped off Pat's board; she has it ready for later. I couldn't open the freight ledger.",
+    ].join("\n");
+    const req = { ...noticeBase, question };
+    const card = entryCardOf(thread({ request: req, body: null }), req);
+    expect(card.question).toBe("The studio's quarterly stocktake is finished.");
+    expect(card.untrustedDescription).toBe(true);
+    expect(card.description).toContain("Nothing was moved, and no order needs signing today.\n\nMuch smoother than in October:");
+    expect(card.description).toContain("Still open:\n- The east storeroom is 84% full");
+    expect(card.description).toContain("- Receiving hasn't started the label tidy-up from last month.");
+    expect(card.description).toContain("I couldn't open the freight ledger.");
+    expect(card.description).not.toContain("The studio's quarterly stocktake is finished.");
+  });
+
+  it("leaves a short one-line notice up to 160 characters unchanged", () => {
+    const short = "The bakery oven reached temperature on schedule.";
+    const req = { ...noticeBase, question: short };
+    const card = entryCardOf(thread({ request: req, body: null }), req);
+    expect(card.question).toBe(short);
+    expect(card.description).toBe("");
+    expect(card.untrustedDescription).toBeUndefined();
+
+    const exact160 = "A".repeat(160);
+    const card160 = entryCardOf(thread({ request: { ...noticeBase, question: exact160 }, body: null }), { ...noticeBase, question: exact160 });
+    expect(card160.question).toBe(exact160);
+    expect(card160.description).toBe("");
+  });
+
+  it("splits a long single line at the first sentence, or at the last clause break before 160 when the first sentence is over 160", () => {
+    const twoSentences =
+      "The nightly harvest completed without errors. Every greenhouse zone stayed within the target moisture band and the irrigation pump cycled twice overnight before dawn.";
+    const card1 = entryCardOf(thread({ request: { ...noticeBase, question: twoSentences }, body: null }), { ...noticeBase, question: twoSentences });
+    expect(card1.question).toBe("The nightly harvest completed without errors.");
+    expect(card1.description).toBe(
+      "Every greenhouse zone stayed within the target moisture band and the irrigation pump cycled twice overnight before dawn.",
+    );
+
+    const longClause =
+      "Quarterly greenhouse maintenance finished across the north and south wings: three vents were resealed; sensor calibrations passed — full readings are logged in the ledger for Friday's walk-through.";
+    const card2 = entryCardOf(thread({ request: { ...noticeBase, question: longClause }, body: null }), { ...noticeBase, question: longClause });
+    expect(card2.question).toBe(
+      "Quarterly greenhouse maintenance finished across the north and south wings: three vents were resealed; sensor calibrations passed",
+    );
+    expect(card2.question.length).toBeLessThan(160);
+    expect(card2.description).toBe("full readings are logged in the ledger for Friday's walk-through.");
+
+    const noBreak = "Word ".repeat(40).trim() + ".";
+    const card3 = entryCardOf(thread({ request: { ...noticeBase, question: noBreak }, body: null }), { ...noticeBase, question: noBreak });
+    expect(card3.question).toBe(noBreak);
+    expect(card3.description).toBe("");
+  });
+
+  it("keeps a first line ending with a colon as the title and puts the following lines in the description", () => {
+    const req = { ...noticeBase, question: "Items needing a look:\n• First crate\n• Second crate" };
+    const card = entryCardOf(thread({ request: req, body: null }), req);
+    expect(card.question).toBe("Items needing a look:");
+    expect(card.description).toBe("- First crate\n- Second crate");
+  });
+
+  it("does not cut on version numbers, e.g., addresses, or inside bold, code or links", () => {
+    const req = {
+      ...noticeBase,
+      question:
+        "Version 4.2.1 (e.g. from https://status.example.test/v4.2.1) with **bold. inside**, `cmd --flag.x` and [release! notes](https://example.test/notes) is live. Next check runs at noon.",
+    };
+    const card = entryCardOf(thread({ request: req, body: null }), req);
+    expect(card.question).toBe(
+      "Version 4.2.1 (e.g. from https://status.example.test/v4.2.1) with bold. inside, cmd --flag.x and release! notes is live.",
+    );
+    expect(card.description).toBe("Next check runs at noon.");
+  });
+
+  it("handles written \\n escapes and leaves bullet glyphs inside fenced code blocks literal", () => {
+    const req = {
+      ...noticeBase,
+      question: "First line done.\\n```txt\\n• keep literal\\n```\\n• real item",
+    };
+    const card = entryCardOf(thread({ request: req, body: null }), req);
+    expect(card.question).toBe("First line done.");
+    expect(card.description).toBe("```txt\n• keep literal\n```\n- real item");
+  });
+
+  it("leaves questions, notices with context, and notices with a body or cards unchanged", () => {
+    const longText = "First sentence here. Second sentence follows.\n\n• Bullet item one\n• Bullet item two";
+    const longQuestion = { ...pending, question: longText };
+    const qCard = entryCardOf(thread({ request: longQuestion, body: null }), longQuestion);
+    expect(qCard.question).toBe("First sentence here. Second sentence follows. • Bullet item one • Bullet item two");
+    expect(qCard.description).toBe("");
+
+    const withContext = { ...noticeBase, question: longText, context: "Explicit description." };
+    expect(entryCardOf(thread({ request: withContext, body: null }), withContext).description).toBe("Explicit description.");
+
+    const withBody = { ...noticeBase, question: longText, body: { markdown: "Own body." } };
+    const bodyCard = entryCardOf(thread({ request: withBody, body: withBody.body }), withBody);
+    expect(bodyCard.question).toContain("Bullet item two");
+    expect(bodyCard.description).toBe("");
+
+    const withUiCard = { ...noticeBase, question: longText, body: { uiIds: ["ui_card1"] } };
+    const uiCard = entryCardOf(thread({ request: withUiCard, body: withUiCard.body }), withUiCard);
+    expect(uiCard.question).toContain("Bullet item two");
+    expect(uiCard.description).toBe("");
+  });
+
+  it("avoids duplicating words with a tagline, keeps formatted descriptions, and compares revisions against stored question", () => {
+    const question = "Opening line done.\nRemaining details here.";
+    const sameAsAll = { ...noticeBase, question, tagline: "Opening line done. Remaining details here." };
+    const cardAll = entryCardOf(thread({ request: sameAsAll, body: null }), sameAsAll);
+    expect(cardAll.question).toBe("Opening line done.");
+    expect(cardAll.oneLiner).toBe("");
+    expect(cardAll.description).toBe("Remaining details here.");
+
+    // Split notice whose tagline matches the plain words of formatted rest: drop oneLiner, keep formatted description.
+    const formattedRest = {
+      ...noticeBase,
+      question: "Opening line done.\n\nSee [the log](https://example.test/log).",
+      tagline: "See the log.",
+    };
+    const cardFormatted = entryCardOf(thread({ request: formattedRest, body: null }), formattedRest);
+    expect(cardFormatted.question).toBe("Opening line done.");
+    expect(cardFormatted.oneLiner).toBe("");
+    expect(cardFormatted.description).toBe("See [the log](https://example.test/log).");
+
+    // Non-split entry with explicit context keeps base behaviour: formatted context is not dropped for plain tagline.
+    const unsplitFormatted = {
+      ...pending,
+      tagline: "See the log.",
+      context: "See [the log](https://example.test/log).",
+    };
+    const unsplitCard = entryCardOf(thread({ request: unsplitFormatted, body: null }), unsplitFormatted);
+    expect(unsplitCard.oneLiner).toBe("See the log.");
+    expect(unsplitCard.description).toBe("See [the log](https://example.test/log).");
+
+    // Unchanged stored question does not claim a title change.
+    const unchangedRev = {
+      ...noticeBase,
+      question,
+      revisions: [{ revision: 1, updatedAt: "2026-12-29T09:50:00.000Z", question, tagline: "Old one-liner" }],
+    };
+    const revCard = entryCardOf(thread({ request: unchangedRev, body: null }), unchangedRev);
+    expect(revCard.updated?.previous.question).toBeUndefined();
+    expect(revCard.updated?.previous.description).toBeUndefined();
+    expect(revCard.updated?.previous.oneLiner).toBe("Old one-liner");
+
+    // Real edits (short -> long and link URL change) show the earlier stored question whole.
+    const shortToLong = {
+      ...noticeBase,
+      question: "Stocktake finished.\n\nEverything matched.",
+      revisions: [{ revision: 1, updatedAt: "2026-12-29T09:50:00.000Z", question: "Stocktake finished." }],
+    };
+    expect(entryCardOf(thread({ request: shortToLong, body: null }), shortToLong).updated?.previous.question).toBe(
+      "Stocktake finished.",
+    );
+
+    const urlChanged = {
+      ...noticeBase,
+      question: "Opening line done.\n\nSee [log](https://b.test/log).",
+      revisions: [
+        { revision: 1, updatedAt: "2026-12-29T09:50:00.000Z", question: "Opening line done.\n\nSee [log](https://a.test/log)." },
+      ],
+    };
+    expect(entryCardOf(thread({ request: urlChanged, body: null }), urlChanged).updated?.previous.question).toBe(
+      "Opening line done.\n\nSee [log](https://a.test/log).",
+    );
+  });
+
+  it("strips leading heading hashes from the title and does not split notices starting with a list mark", () => {
+    const h1 = { ...noticeBase, question: "# Weekly report\nAll checks passed." };
+    expect(entryCardOf(thread({ request: h1, body: null }), h1)).toMatchObject({
+      question: "Weekly report",
+      description: "All checks passed.",
+    });
+
+    const h6 = { ...noticeBase, question: "###### Deep heading\nMore details." };
+    expect(entryCardOf(thread({ request: h6, body: null }), h6)).toMatchObject({
+      question: "Deep heading",
+      description: "More details.",
+    });
+
+    for (const listed of [
+      "• First crate\n• Second crate",
+      "- First crate\n- Second crate",
+      "* First crate\n* Second crate",
+      "1. First crate.\n2. Second crate.",
+      "1) First crate.\n2) Second crate.",
+    ]) {
+      const req = { ...noticeBase, question: listed };
+      const card = entryCardOf(thread({ request: req, body: null }), req);
+      expect(card.description).toBe("");
+      expect(card.question).toContain("Second");
+    }
+  });
+});
+
 describe("what an entry offers", () => {
   it("settles as Live arc did: any status but pending, or an answer or dismissal stamped", () => {
     expect(isEntrySettled({ status: "pending" })).toBe(false);
@@ -244,6 +461,17 @@ describe("what an entry offers", () => {
     expect(entryOfferOf(thread(target), { ...pending, status: "answered" })).toMatchObject({ settled: true, canReply: false, showBar: false });
     const others = { ...pending, tags: ["recipient:other"], recipientDisplayName: "Sam" };
     expect(entryOfferOf(thread(target), others)).toMatchObject({ forOthers: true, canReply: false, showBar: false });
+
+    // A notice with an action button takes no reply from the start; a notice waiting on a chat card keeps its reply box.
+    const actionNotice = {
+      ...pending,
+      options: [],
+      expectReply: false,
+      action: { kind: "open_chat", agentId: "main", prompt: "Help.", label: "Open chat" },
+    };
+    expect(entryOfferOf(thread(target), actionNotice)).toMatchObject({ settled: false, isInfo: true, canReply: false, canExplain: false });
+    const chatCardNotice = { ...pending, options: [], expectReply: false };
+    expect(entryOfferOf(thread(target), chatCardNotice)).toMatchObject({ settled: false, isInfo: true, canReply: true });
   });
 });
 

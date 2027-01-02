@@ -7,12 +7,11 @@ import { setProviderExtensionInstalledStateResolver } from "../../canon/provider
 // serve could not answer one turn.
 
 const route = vi.hoisted(() => ({ model: "anthropic/claude-opus-5-5" as string | undefined }));
-// Whether the harness runs on a plan, and the refs the one rule keeps out of chat.
-const rules = vi.hoisted(() => ({ onPlan: true, keptOut: new Set<string>() }));
-vi.mock("../../agents/harness-model.js", () => ({
+// The refs the one rule keeps out of chat.
+const rules = vi.hoisted(() => ({ keptOut: new Set<string>() }));
+vi.mock("../../agents/harness-model.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/harness-model.js")>()),
   resolveHarnessRoute: () => (route.model ? { model: route.model, source: "rule" } : undefined),
-  harnessRunsOnPlan: () => rules.onPlan,
-  harnessProviderOf: () => undefined,
   routableHarnessRef: () => (ref: string) => !rules.keptOut.has(ref),
 }));
 const removed = vi.hoisted(() => ({ ids: [] as string[] }));
@@ -46,26 +45,26 @@ describe("the models a routed harness may name", () => {
     route.model = "anthropic/claude-opus-5-6";
     const models = await readHarnessEndpointModels({
       harness: "claude",
-      listServed: listed("anthropic/claude-opus-5-6", "anthropic/claude-sonnet-5-5", "openai/gpt-6-luna"),
+      listServed: listed("anthropic/claude-opus-5-6", "anthropic/claude-sonnet-5-6", "openai/gpt-6-luna"),
     });
 
     expect(models.main).toBe("claude-opus-5-6");
     expect(models.provider).toBe("anthropic");
-    expect(models.served.map((model) => model.id)).toEqual(["claude-opus-5-6", "claude-sonnet-5-5"]);
+    expect(models.served.map((model) => model.id)).toEqual(["claude-opus-5-6", "claude-sonnet-5-6"]);
     expect(models.served[0]?.names).toMatchObject({ "claude-cli": "opus" });
     expect(models.served[1]?.names).toMatchObject({ "claude-cli": "sonnet" });
   });
 
   it("take the session's own pin over the harness's rule, a catalogue ref or a harness name alike", async () => {
     route.model = "anthropic/claude-opus-5-5";
-    const list = listed("anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5");
+    const list = listed("anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-6");
 
     expect(
-      (await readHarnessEndpointModels({ harness: "claude", listServed: list, pinned: "anthropic/claude-sonnet-5-5" }))
+      (await readHarnessEndpointModels({ harness: "claude", listServed: list, pinned: "anthropic/claude-sonnet-5-6" }))
         .main,
-    ).toBe("claude-sonnet-5-5");
+    ).toBe("claude-sonnet-5-6");
     expect((await readHarnessEndpointModels({ harness: "claude", listServed: list, pinned: "sonnet" })).main).toBe(
-      "claude-sonnet-5-5",
+      "claude-sonnet-5-6",
     );
   });
 
@@ -76,13 +75,13 @@ describe("the models a routed harness may name", () => {
     route.model = "anthropic/claude-opus-5-5";
     const models = await readHarnessEndpointModels({
       harness: "claude",
-      listServed: listed("anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5"),
+      listServed: listed("anthropic/claude-sonnet-5-6", "anthropic/claude-haiku-5-5"),
       ready: () => true,
     });
 
-    expect(models.main).toBe("claude-sonnet-5-5");
+    expect(models.main).toBe("claude-sonnet-5-6");
     expect(models.chain).toBeUndefined();
-    expect(models.served.map((model) => model.id)).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
+    expect(models.served.map((model) => model.id)).toEqual(["claude-sonnet-5-6", "claude-haiku-5-5"]);
   });
 
   it("fall so for a built-in profile with no model at all, read in its pool's provider", async () => {
@@ -157,27 +156,27 @@ describe("the models a routed harness may name", () => {
     }
   });
 
-  it("never fall for a harness that bills per token: it runs no model nobody chose", async () => {
+  it("never fall for a harness with no provider of its own (OpenCode), while falling for one with a provider when routable", async () => {
     const copilot = curatedRowsForProvider("github-copilot")[0]?.id ?? "";
-    const target = {
-      harness: "copilot",
+    const target = (harness: string) => ({
+      harness,
       listServed: async () => [{ model: { provider: "github-copilot", id: copilot, api: "openai-completions" } }],
       readCandidates: () => ({
-        profile: "copilot-cli",
+        profile: harness,
         builtIn: true as const,
         models: [],
         providers: ["github-copilot"],
       }),
       ready: () => true,
-    };
-    rules.onPlan = false;
+    });
+    expect((await readHarnessEndpointModels(target("opencode"))).main).toBeUndefined();
+    expect((await readHarnessEndpointModels(target("copilot"))).main).toBe(copilot);
+    rules.keptOut = new Set([`github-copilot/${copilot}`]);
     try {
-      expect((await readHarnessEndpointModels(target)).main).toBeUndefined();
+      expect((await readHarnessEndpointModels(target("copilot"))).main).toBeUndefined();
     } finally {
-      rules.onPlan = true;
+      rules.keptOut = new Set();
     }
-    // On a plan, the same profile falls to that model: the plan alone decides.
-    expect((await readHarnessEndpointModels(target)).main).toBe(copilot);
   });
 
   it("carry each model's context and output sizes as the endpoint serves it, for a harness that must be told them", async () => {
@@ -188,13 +187,13 @@ describe("the models a routed harness may name", () => {
       listServed: async () => [
         { model: { provider: "anthropic", id: "claude-opus-5-5", contextWindow: 1_000_000, maxTokens: 128_000 } },
         { model: { provider: "anthropic", id: "claude-opus-5-5", contextWindow: 200_000, maxTokens: 64_000 } },
-        { model: { provider: "anthropic", id: "claude-sonnet-5-5", contextWindow: 0, maxTokens: Number.NaN } },
+        { model: { provider: "anthropic", id: "claude-sonnet-5-6", contextWindow: 0, maxTokens: Number.NaN } },
       ],
     });
 
     expect(models.served).toEqual([
       expect.objectContaining({ id: "claude-opus-5-5", contextWindow: 1_000_000, maxTokens: 128_000 }),
-      { id: "claude-sonnet-5-5", names: expect.any(Object), effort: expect.any(Object) },
+      { id: "claude-sonnet-5-6", names: expect.any(Object), effort: expect.any(Object) },
     ]);
   });
 
@@ -342,7 +341,7 @@ describe("the models a routed harness may name, from its routing profile", () =>
         providers: {
           "1p-provider": {
             api: "anthropic-messages",
-            models: [{ id: "claude-sonnet-5-5" }, { id: "claude-opus-5-5" }],
+            models: [{ id: "claude-sonnet-5-6" }, { id: "claude-opus-5-5" }],
           },
         },
       },
@@ -352,27 +351,27 @@ describe("the models a routed harness may name, from its routing profile", () =>
       cfg: configuredCfg as never,
       listServed: rows(
         ["anthropic/claude-opus-5-5", "anthropic-messages"],
-        ["1p-provider/claude-sonnet-5-5", "anthropic-messages"],
+        ["1p-provider/claude-sonnet-5-6", "anthropic-messages"],
       ),
       readCandidates: () => ({
         profile: "claude-code",
         builtIn: true as const,
         models: [
           { provider: "anthropic", id: "claude-opus-5-5", thinking: "low" as const },
-          { provider: "1p-provider", id: "claude-sonnet-5-5", thinking: "high" as const },
+          { provider: "1p-provider", id: "claude-sonnet-5-6", thinking: "high" as const },
         ],
         providers: ["anthropic", "1p-provider"],
       }),
       ready: (provider) => provider === "1p-provider",
     });
 
-    expect(models.main).toBe("claude-sonnet-5-5");
+    expect(models.main).toBe("claude-sonnet-5-6");
     expect(models.provider).toBe("1p-provider");
     expect(models.thinking).toBe("high");
-    const servedSonnet = models.served.find((m) => m.provider === "1p-provider" && m.id === "claude-sonnet-5-5");
+    const servedSonnet = models.served.find((m) => m.provider === "1p-provider" && m.id === "claude-sonnet-5-6");
     expect(servedSonnet?.effort).toEqual({
       levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
-      default: "high",
+      default: "medium",
     });
 
     const withoutLevel = await readHarnessEndpointModels({
@@ -380,20 +379,20 @@ describe("the models a routed harness may name, from its routing profile", () =>
       cfg: configuredCfg as never,
       listServed: rows(
         ["anthropic/claude-opus-5-5", "anthropic-messages"],
-        ["1p-provider/claude-sonnet-5-5", "anthropic-messages"],
+        ["1p-provider/claude-sonnet-5-6", "anthropic-messages"],
       ),
       readCandidates: () => ({
         profile: "claude-code",
         builtIn: true as const,
         models: [
           { provider: "anthropic", id: "claude-opus-5-5", thinking: "low" as const },
-          { provider: "1p-provider", id: "claude-sonnet-5-5" },
+          { provider: "1p-provider", id: "claude-sonnet-5-6" },
         ],
         providers: ["anthropic", "1p-provider"],
       }),
       ready: (provider) => provider === "1p-provider",
     });
-    expect(withoutLevel.main).toBe("claude-sonnet-5-5");
+    expect(withoutLevel.main).toBe("claude-sonnet-5-6");
     expect(withoutLevel.thinking).toBeUndefined();
   });
 
@@ -401,13 +400,13 @@ describe("the models a routed harness may name, from its routing profile", () =>
     const models = await readHarnessEndpointModels({
       harness: "claude",
       listServed: rows(
-        ["anthropic/claude-sonnet-5-5", "anthropic-messages"],
+        ["anthropic/claude-sonnet-5-6", "anthropic-messages"],
         ["player-one-provider/claude-sonnet-5-5", "anthropic-messages"],
       ),
       readCandidates: () => ({
         profile: "claude-code",
         models: [
-          { provider: "anthropic", id: "claude-sonnet-5-5" },
+          { provider: "anthropic", id: "claude-sonnet-5-6" },
           { provider: "player-one-provider", id: "claude-sonnet-5-5" },
         ],
         providers: ["anthropic", "player-one-provider"],
@@ -418,7 +417,7 @@ describe("the models a routed harness may name, from its routing profile", () =>
     const servedP1 = models.served.find((m) => m.provider === "player-one-provider");
     expect(servedAnthropic?.effort).toEqual({
       levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
-      default: "high",
+      default: "medium",
     });
     expect(servedP1?.effort).toEqual({
       levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
@@ -585,6 +584,18 @@ describe("the models a routed harness may name, from its routing profile", () =>
           profileId: "anthropic:gone",
           removed: true,
         });
+      } finally {
+        removed.ids = [];
+      }
+    });
+
+    it("stops at a first entry whose account was removed, says so, and starts on no later one", async () => {
+      removed.ids = ["anthropic:work"];
+      try {
+        const models = await startOn([{ ...OPUS, profileId: "anthropic:work" }, GLM], { without: ["anthropic:work"] });
+        expect(models.main).toBeUndefined();
+        expect(models.stoppedAtEntry).toBe("anthropic/claude-opus-5-5");
+        expect(models.stoppedBecause).toBe("was removed");
       } finally {
         removed.ids = [];
       }

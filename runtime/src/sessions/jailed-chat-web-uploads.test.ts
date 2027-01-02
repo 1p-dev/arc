@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -93,6 +94,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   vi.unstubAllEnvs();
@@ -253,5 +255,50 @@ describe("a web upload in a chat with a jailed agent", () => {
 
     expect(await placeJailedChatWebUploads({ cfg: config(), sessionKey: `agent:${OPEN}:main`, message })).toBe(message);
     expect(fs.existsSync(path.join(workspaceOf(OPEN), "media"))).toBe(false);
+  });
+
+  it("places every distinct web upload attached to a single message", async () => {
+    const total = 25;
+    const refs = Array.from({ length: total }, (_, index) =>
+      uploaded(JAILED, `attachments/2026/oct/20/file-${String(index + 1).padStart(2, "0")}.pdf`, `bytes-${index}`),
+    );
+
+    const placed = extractAttachmentManifestFromText(
+      await placeJailedChatWebUploads({ cfg: config(), sessionKey: OPERATOR_CHAT, message: sent(refs) }),
+    );
+    const own = chatUploadFolderName(OPERATOR_CHAT)!;
+    const operatorDir = path.join(workspaceOf(JAILED), "media", "inbound", own, "operator");
+
+    expect(fs.readdirSync(operatorDir)).toHaveLength(total);
+    expect(placed.attachments.every((ref) => ref.path.startsWith(`media/inbound/${own}/operator/`))).toBe(true);
+  });
+
+  it("deduplicates repeated references to the same web upload within one message", async () => {
+    const first = uploaded(JAILED, "attachments/2026/oct/20/plan.pdf", PLAN);
+    const second = uploaded(JAILED, "attachments/2026/oct/20/second.pdf", "second file");
+    const duplicates = Array.from({ length: 5 }, (_, index) =>
+      index % 2 === 0 ? first : { ...first, path: "attachments/2026/oct/20/./plan.pdf" },
+    );
+    const lstatSpy = vi.spyOn(fsPromises, "lstat");
+
+    const placed = extractAttachmentManifestFromText(
+      await placeJailedChatWebUploads({
+        cfg: config(),
+        sessionKey: OPERATOR_CHAT,
+        message: sent([...duplicates, second]),
+      }),
+    );
+    const own = chatUploadFolderName(OPERATOR_CHAT)!;
+    const attachmentsDir = path.join(workspaceOf(JAILED), "attachments");
+    const attachmentsDirChecks = lstatSpy.mock.calls.filter(([target]) => String(target) === attachmentsDir);
+
+    // `hasNoLinkOnTheWay` stats the `attachments` root once per distinct placement (plan.pdf + second.pdf).
+    expect(attachmentsDirChecks).toHaveLength(2);
+    expect(
+      placed.attachments
+        .slice(0, duplicates.length)
+        .every((ref) => ref.path === `media/inbound/${own}/operator/plan.pdf`),
+    ).toBe(true);
+    expect(placed.attachments.at(-1)?.path).toBe(`media/inbound/${own}/operator/second.pdf`);
   });
 });

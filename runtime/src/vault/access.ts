@@ -3,6 +3,7 @@ import { resolveAgentLocalResourcePrincipal } from "../agents/policy/local-resou
 import { resolveActiveProjectId } from "../agents/skills/resolution.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { getSessionProjectId, resolveProjectIdByIdOrName } from "../projects/store.js";
+import { isFlowConnectionPrincipalId } from "./flow-connection-grant.js";
 import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import type { VaultAccessRequest, VaultAuthorizationContext } from "./types.js";
 
@@ -159,7 +160,11 @@ export function validateVaultAccessRequestIdentities(
   if (request.requester.principalType !== "agent" || !request.requester.principalId || !request.requester.projectId) {
     return { ok: false, reason: "requester_invalid" };
   }
-  if (!isConfiguredVaultAgentId(config, request.requester.principalId)) {
+  const requesterIsSelfFlow =
+    isFlowConnectionPrincipalId(request.requester.principalId) &&
+    request.target.principalType === "agent" &&
+    request.target.principalId === request.requester.principalId;
+  if (!requesterIsSelfFlow && !isConfiguredVaultAgentId(config, request.requester.principalId)) {
     return { ok: false, reason: "requester_agent_not_found" };
   }
   if (!isCurrentVaultProjectId(request.requester.projectId, resolver)) {
@@ -173,6 +178,9 @@ export function validateVaultAccessRequestIdentities(
   if (target.principalType === "agent") {
     if (!target.principalId) {
       return { ok: false, reason: "target_invalid" };
+    }
+    if (isFlowConnectionPrincipalId(target.principalId)) {
+      return { ok: true };
     }
     return isConfiguredVaultAgentId(config, target.principalId)
       ? { ok: true }

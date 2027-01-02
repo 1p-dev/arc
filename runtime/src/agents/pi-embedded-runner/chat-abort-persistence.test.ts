@@ -177,6 +177,81 @@ describe("chat abort persistence", () => {
       idempotencyKey: expect.stringMatching(/^run-stop:\d+:abort-notice$/u),
     });
   });
+
+  it("tells the next turn a superseded reply will not restart automatically, without naming a scheduled task or an action", () => {
+    const harness = createSessionManagerHarness();
+    queuePendingChatAbortPersistence({
+      runId: "run-superseded",
+      sessionId: "session-superseded",
+      sessionKey: "agent:main:main",
+      abortOrigin: "rpc",
+      abortReason: "superseded",
+    });
+    const stoppedAt = __testing.peek("run-superseded")?.queuedAt;
+
+    expect(
+      persistPendingChatAbortToSessionManager({
+        runId: "run-superseded",
+        sessionId: "session-superseded",
+        sessionFile: "/tmp/session-superseded.jsonl",
+        sessionManager: harness.sessionManager,
+      }),
+    ).toBe(true);
+
+    expect(harness.entries).toHaveLength(1);
+    const content = harness.entries[0]?.message.content as Array<{ type: string; text: string }> | undefined;
+    const text = content?.[0]?.text ?? "";
+    expect(text).toBe(
+      "[Response interrupted: Replaced by a newer message. " +
+        "The turn above was stopped and will not be restarted automatically.]",
+    );
+    expect(text.toLowerCase()).not.toContain("scheduled");
+    expect(text.toLowerCase()).not.toContain("unfinished");
+    expect(text.toLowerCase()).not.toContain("check whether");
+    expect(harness.entries[0]?.message).toMatchObject({
+      role: "assistant",
+      playerOneSystem: {
+        type: "abort",
+        data: { reason: "superseded", interruptedAt: stoppedAt },
+      },
+    });
+  });
+
+  it("keeps the no-auto-restart wording limited to superseded aborts", () => {
+    const cases = [
+      { abortReason: "user_stop" as const, expected: "[Response interrupted by user]" },
+      { abortReason: "stop_command" as const, expected: "[Response interrupted: Stopped by command.]" },
+      { abortReason: "sessions_yield" as const, expected: "[Response interrupted: Paused to handle another task.]" },
+      { abortReason: "request_timeout" as const, expected: "[Response interrupted: The response timed out.]" },
+    ];
+
+    for (const [index, entry] of cases.entries()) {
+      const harness = createSessionManagerHarness();
+      const runId = `run-other-${index}`;
+      const sessionId = `session-other-${index}`;
+      queuePendingChatAbortPersistence({
+        runId,
+        sessionId,
+        sessionKey: "agent:main:main",
+        abortOrigin: entry.abortReason === "stop_command" ? "stop-command" : "rpc",
+        abortReason: entry.abortReason,
+      });
+
+      expect(
+        persistPendingChatAbortToSessionManager({
+          runId,
+          sessionId,
+          sessionFile: `/tmp/${sessionId}.jsonl`,
+          sessionManager: harness.sessionManager,
+        }),
+      ).toBe(true);
+
+      const content = harness.entries[0]?.message.content as Array<{ type: string; text: string }> | undefined;
+      const text = content?.[0]?.text ?? "";
+      expect(text).toBe(entry.expected);
+      expect(text).not.toContain("will not be restarted automatically");
+    }
+  });
 });
 
 /**

@@ -8,7 +8,7 @@ import {
   resetHarnessSessionKeysForTests,
 } from "../../seat-keys/harness-session-registry.js";
 import type { AcpRuntime } from "../runtime/types.js";
-import { type HarnessEndpointDeps, routeHarnessSession } from "./harness-endpoint.js";
+import { type HarnessEndpointDeps, checkOwnSignInAccount, routeHarnessSession } from "./harness-endpoint.js";
 import { type OwnSignInAccountFacts, ownSignInAccountRefusal } from "./own-sign-in-account.js";
 
 /**
@@ -43,7 +43,14 @@ const routesAll = { routesThroughEndpoint: () => true } as unknown as AcpRuntime
 
 const route = (
   d: HarnessEndpointDeps,
-  over: { agent: string; machine?: string; starting?: boolean; pinnedModel?: string; runtime?: AcpRuntime },
+  over: {
+    agent: string;
+    machine?: string;
+    starting?: boolean;
+    forOperator?: boolean;
+    pinnedModel?: string;
+    runtime?: AcpRuntime;
+  },
 ) =>
   routeHarnessSession({
     cfg,
@@ -52,6 +59,7 @@ const route = (
     runtime: over.runtime ?? noRoute,
     deps: d,
     starting: over.starting ?? true,
+    ...(over.forOperator !== undefined ? { forOperator: over.forOperator } : {}),
     ...(over.machine !== undefined ? { machine: over.machine } : {}),
     ...(over.pinnedModel !== undefined ? { pinnedModel: over.pinnedModel } : {}),
   });
@@ -245,8 +253,8 @@ describe("the account of the sign-in on the agent's computer, at a session's sta
 });
 
 describe("an account pool that doesn't allow the harness", () => {
-  it("is a refusal Arc understands, and says how to lift it", async () => {
-    const d = {
+  const disallowed = () =>
+    ({
       ...deps(),
       poolAllowed: async () => ({
         ok: false as const,
@@ -254,13 +262,46 @@ describe("an account pool that doesn't allow the harness", () => {
         error: 'Account pool "Shop" does not allow Antigravity CLI (it allows Codex). Nothing was started.',
         fix: "Update the pool's Allowed harnesses setting or choose another pool.",
       }),
-    } satisfies HarnessEndpointDeps;
-    await expect(route(d, { agent: "antigravity", machine: MACHINE })).rejects.toMatchObject({
+    }) satisfies HarnessEndpointDeps;
+
+  it("is a refusal Arc understands, and says how to lift it for the operator", async () => {
+    const expected = {
       message:
         'Account pool "Shop" does not allow Antigravity CLI (it allows Codex). Nothing was started. ' +
         "Update the pool's Allowed harnesses setting or choose another pool.",
       knownRefusal: true,
-    });
+    };
+    await expect(
+      route(disallowed(), { agent: "antigravity", machine: MACHINE, forOperator: true }),
+    ).rejects.toMatchObject(expected);
+    await expect(
+      route(
+        { ...disallowed(), turnIsOperator: () => true },
+        { agent: "antigravity", machine: MACHINE, starting: false },
+      ),
+    ).rejects.toMatchObject(expected);
+  });
+
+  it("omits the settings fix when the start or turn is not the operator's", async () => {
+    const expected = {
+      message: 'Account pool "Shop" does not allow Antigravity CLI (it allows Codex). Nothing was started.',
+      knownRefusal: true,
+    };
+    for (const forOperator of [false, undefined] as const) {
+      await expect(
+        route(disallowed(), {
+          agent: "antigravity",
+          machine: MACHINE,
+          ...(forOperator !== undefined ? { forOperator } : {}),
+        }),
+      ).rejects.toMatchObject(expected);
+    }
+    await expect(
+      route(
+        { ...disallowed(), turnIsOperator: () => false },
+        { agent: "antigravity", machine: MACHINE, starting: false },
+      ),
+    ).rejects.toMatchObject(expected);
   });
 });
 
@@ -364,5 +405,100 @@ describe("the refusal sentence", () => {
     ownSignInAccount.mockClear();
     expect(await route(d, { agent: "antigravity", machine: MACHINE, starting: false })).toBe(false);
     expect(ownSignInAccount).not.toHaveBeenCalled();
+  });
+});
+
+describe("own-sign-in refusal failoverReason classification", () => {
+  const now = Date.parse("2026-12-29T12:00:00Z");
+
+  function baseFacts(overrides: Partial<OwnSignInAccountFacts> = {}): OwnSignInAccountFacts {
+    return {
+      profileId: "google-antigravity:node-1",
+      accountWords: "Google Antigravity account",
+      computerName: MACHINE,
+      ...overrides,
+    };
+  }
+
+  function refusalReason(
+    over: Omit<Parameters<typeof ownSignInAccountRefusal>[0], "harness" | "now" | "onFailoverReason">,
+  ): { message: string | undefined; failoverReason: string | undefined } {
+    let failoverReason: string | undefined;
+    const message = ownSignInAccountRefusal({
+      harness: "Antigravity CLI",
+      now,
+      ...over,
+      onFailoverReason: (reason) => {
+        failoverReason = reason;
+      },
+    });
+    return { message, failoverReason };
+  }
+
+  it("leaves failoverReason unset on permanent resume-identity refusals even when the replacement account is parked or expired", async () => {
+    const firstEmail = ["first", "example.invalid"].join("@");
+    const otherEmail = ["other", "example.invalid"].join("@");
+    const mismatchParked = baseFacts({
+      account: { status: "signed-in", parked: true, expectedEmail: otherEmail },
+    });
+    const mismatchExpired = baseFacts({
+      account: { status: "expired", parked: false, expectedEmail: otherEmail },
+    });
+    const movedParked = baseFacts({
+      account: { status: "signed-in", parked: true, movedAt: now - 1_000 },
+    });
+
+    for (const [facts, extra] of [
+      [mismatchParked, { startedAs: firstEmail }],
+      [mismatchExpired, { startedAs: firstEmail }],
+      [movedParked, { chat: { startedAt: now - 60_000 } }],
+    ] as const) {
+      const details = refusalReason({ facts, resuming: true, ...extra });
+      expect(details.message).toMatch(/start a new session/u);
+      expect(details.failoverReason).toBeUndefined();
+
+      let caught: unknown;
+      try {
+        await checkOwnSignInAccount({
+          cfg,
+          sessionKey: SESSION,
+          agent: "antigravity",
+          machine: MACHINE,
+          ...extra,
+          deps: {
+            ...deps(),
+            ownSignInAccount: async () => facts,
+            now: () => now,
+          },
+        });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toMatchObject({ code: "ACP_SESSION_INIT_FAILED", knownRefusal: true });
+      expect((caught as { failoverReason?: unknown }).failoverReason).toBeUndefined();
+    }
+  });
+
+  it("preserves branch precedence and failoverReason for takenOut, signInUnread, parked, expired, resting and quotaHold", () => {
+    expect(refusalReason({ facts: baseFacts({ takenOut: true, signInUnread: true }) }).failoverReason).toBe(
+      "no_usable_account",
+    );
+    expect(refusalReason({ facts: baseFacts({ signInUnread: true }) }).failoverReason).toBe("unknown");
+    expect(
+      refusalReason({ facts: baseFacts({ account: { status: "signed-in", parked: true } }), resuming: true })
+        .failoverReason,
+    ).toBe("no_usable_account");
+    expect(
+      refusalReason({ facts: baseFacts({ account: { status: "expired", parked: false } }), resuming: true })
+        .failoverReason,
+    ).toBe("auth");
+    expect(
+      refusalReason({
+        facts: baseFacts({ account: { status: "signed-in", parked: false, restingUntil: now + 60_000 } }),
+      }).failoverReason,
+    ).toBe("rate_limit");
+    expect(refusalReason({ facts: baseFacts({ quotaHold: { message: "quota low" } }) }).failoverReason).toBe(
+      "rate_limit",
+    );
   });
 });

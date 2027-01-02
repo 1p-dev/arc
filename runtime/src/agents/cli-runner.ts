@@ -21,7 +21,17 @@ import {
   prependBootstrapPromptWarning,
 } from "./bootstrap-budget.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "./bootstrap-files.js";
-import { resolveCliBackendConfig } from "./cli-backends.js";
+import {
+  clearCliRunSessionSaved,
+  markCliRunSessionSaved,
+  markCliRunStarted,
+  recordStoppedCliTurn,
+  registerPendingCliRun,
+  summarizeStoppedCliPrompt,
+  unregisterCliRun,
+  updateCliRunStopHandler,
+} from "./cli-active-runs.js";
+import { type CliWrittenSessionWatcher, resolveCliBackendConfig } from "./cli-backends.js";
 import { noteCliRunRefused } from "./cli-owner-runs.js";
 import {
   type CliRunTurn,
@@ -115,6 +125,22 @@ export async function runCliAgent(params: {
   withdrawSignal?: AbortSignal;
   /** Called once the CLI run enters execution (past queue wait, before spawning). */
   onRunStarted?: () => void;
+  /**
+   * Called on a fresh turn only once the backend's written-session proof confirms
+   * the program has written its session on disk so a stopped turn can resume.
+   * Must return `true` only when the session id was durably persisted; callers that
+   * omit it or return `false` count as unresumable.
+   */
+  onCliSessionId?: (info: { sessionId: string; startedHere: boolean }) => boolean | Promise<boolean>;
+  /**
+   * Called before releasing the active CLI run registration and backend queue slot so transcript,
+   * interrupted marker, and session-id writes complete before any replacement turn can wake.
+   */
+  onBeforeRelease?: (result: EmbeddedPiRunResult) => void | Promise<void>;
+  /** Clean user request text for stopped-turn context if the operator interrupts this turn. */
+  userRequestText?: string;
+  /** Opt in to stopping this turn when the operator writes a newer message; defaults to false. */
+  allowOperatorStop?: boolean;
   runId: string;
   extraSystemPrompt?: string;
   streamParams?: import("./command/types.js").AgentStreamParams;
@@ -315,12 +341,22 @@ export async function runCliAgent(params: {
       tools: [],
     });
 
-    // Helper function to execute CLI with given session ID
-    const executeCliWithSession = async (
+    // Helper function to execute one CLI attempt while the outer run owns registration and the backend queue slot.
+    const serialize = backend.serialize ?? true;
+    const queueKey = serialize ? backendResolved.id : `${backendResolved.id}:${params.runId}`;
+    const supportsResume = Boolean(
+      params.allowOperatorStop === true &&
+      backend.resumeArgs &&
+      backend.resumeArgs.length > 0 &&
+      backend.sessionMode !== "none" &&
+      params.onCliSessionId,
+    );
+    const executeCliAttempt = async (
       cliSessionIdToUse?: string,
     ): Promise<{
       text: string;
       blocked?: boolean;
+      stoppedForOperator?: boolean;
       sessionId?: string;
       usage?: {
         input?: number;
@@ -383,219 +419,378 @@ export async function runCliAgent(params: {
         useResume,
       });
 
-      const serialize = backend.serialize ?? true;
-      const queueKey = serialize ? backendResolved.id : `${backendResolved.id}:${params.runId}`;
+      let activeManagedRun: { cancel: (reason?: "manual-cancel") => void } | undefined;
+      let writtenSessionWatcher: CliWrittenSessionWatcher | null = null;
+      let stoppedForOperator = false;
+      let runDone = false;
+      let capturedSessionId: string | undefined;
+      let earlySessionSave: Promise<void> | undefined;
+
+      const persistEarlySessionId = (id: string, startedHere: boolean): Promise<void> => {
+        const trimmed = id.trim();
+        if (!trimmed || !params.onCliSessionId) {
+          return Promise.resolve();
+        }
+        return Promise.resolve()
+          .then(async () => {
+            const persisted = await params.onCliSessionId?.({ sessionId: trimmed, startedHere });
+            if (persisted !== true) {
+              return;
+            }
+            capturedSessionId = trimmed;
+            if (!runDone && !stoppedForOperator && params.sessionKey) {
+              markCliRunSessionSaved(params.runId, trimmed);
+            }
+          })
+          .catch((error: unknown) => {
+            log.warn(
+              `early CLI session id persistence failed: provider=${params.provider} ${error instanceof Error ? error.message : String(error)}`,
+            );
+          });
+      };
 
       try {
         throwIfWithdrawnBeforeStart();
-        const output = await enqueueCliRun(
-          queueKey,
-          async () => {
-            throwIfWithdrawnBeforeStart();
-            const queuedDiskAdmission = checkDiskSafeguardAdmission({
-              config: params.config,
-              sessionKey: params.sessionKey,
-              agentId: workspaceResolution.agentId,
-              background: params.background,
-              trigger: params.trigger,
-            });
-            if (!queuedDiskAdmission.allowed) {
-              return { text: "", blocked: true };
+        const queuedDiskAdmission = checkDiskSafeguardAdmission({
+          config: params.config,
+          sessionKey: params.sessionKey,
+          agentId: workspaceResolution.agentId,
+          background: params.background,
+          trigger: params.trigger,
+        });
+        if (!queuedDiskAdmission.allowed) {
+          return { text: "", blocked: true };
+        }
+        markCliStarted();
+        if (params.sessionKey) {
+          updateCliRunStopHandler(params.runId, () => {
+            if (!supportsResume || runDone || !activeManagedRun) {
+              return false;
             }
-            markCliStarted();
-            log.info(
-              `cli exec: provider=${params.provider} model=${normalizedModel} promptChars=${params.prompt.length}`,
+            stoppedForOperator = true;
+            activeManagedRun.cancel("manual-cancel");
+            return true;
+          });
+          markCliRunStarted(params.runId);
+        }
+        log.info(`cli exec: provider=${params.provider} model=${normalizedModel} promptChars=${params.prompt.length}`);
+        const logOutputText = isTruthyEnvValue(process.env.PLAYER_ONE_CLAUDE_CLI_LOG_OUTPUT);
+        if (logOutputText) {
+          const logArgs: string[] = [];
+          for (let i = 0; i < args.length; i += 1) {
+            const arg = args[i] ?? "";
+            if (arg === backend.systemPromptArg) {
+              const systemPromptValue = args[i + 1] ?? "";
+              logArgs.push(arg, `<systemPrompt:${systemPromptValue.length} chars>`);
+              i += 1;
+              continue;
+            }
+            if (arg === backend.sessionArg) {
+              logArgs.push(arg, args[i + 1] ?? "");
+              i += 1;
+              continue;
+            }
+            if (arg === backend.modelArg) {
+              logArgs.push(arg, args[i + 1] ?? "");
+              i += 1;
+              continue;
+            }
+            if (arg === backend.imageArg) {
+              logArgs.push(arg, "<image>");
+              i += 1;
+              continue;
+            }
+            logArgs.push(arg);
+          }
+          if (argsPrompt) {
+            const promptIndex = logArgs.indexOf(argsPrompt);
+            if (promptIndex >= 0) {
+              logArgs[promptIndex] = `<prompt:${argsPrompt.length} chars>`;
+            }
+          }
+          log.info(`cli argv: ${backend.command} ${logArgs.join(" ")}`);
+        }
+
+        const baseEnv = buildCliBackendEnv(backend.env);
+        for (const key of backend.clearEnv ?? []) {
+          delete baseEnv[key];
+        }
+        // The backend runs as the gateway user, so the merged mcp.json in the
+        // runtime-owned managed temp dir is readable without any grant.
+        const argv = [backend.command, ...args];
+        const noOutputTimeoutMs = resolveCliNoOutputTimeoutMs({
+          backend,
+          timeoutMs: params.timeoutMs,
+          useResume,
+        });
+        const supervisor = getProcessSupervisor();
+        const scopeKey = buildCliSupervisorScopeKey({
+          backend,
+          backendId: backendResolved.id,
+          cliSessionId: useResume ? resolvedSessionId : undefined,
+        });
+
+        // A CLI backend runs a black-box external subprocess without streaming
+        // tool calls or output, so once spawned Arc cannot tell whether it
+        // acted before failing and the queue must not rerun it.
+        noteAgentRunWorkStarted(params.runId, "unobservable");
+        let spawned = false;
+        let pendingWrittenSessionId: string | undefined;
+        writtenSessionWatcher =
+          !useResume && supportsResume && backendResolved.writtenSessionProof
+            ? backendResolved.writtenSessionProof.watch({
+                backend,
+                sessionId: resolvedSessionId,
+                workspaceDir,
+                env: baseEnv,
+                onWritten: (writtenSessionId) => {
+                  if (runDone || stoppedForOperator) {
+                    return;
+                  }
+                  if (!spawned) {
+                    pendingWrittenSessionId = writtenSessionId;
+                    return;
+                  }
+                  earlySessionSave = persistEarlySessionId(writtenSessionId, true);
+                },
+              })
+            : null;
+        const handleStdoutChunk = writtenSessionWatcher?.onStdoutChunk;
+        const managedRun = await supervisor.spawn({
+          sessionId: params.sessionId,
+          backendId: backendResolved.id,
+          scopeKey,
+          replaceExistingScope: Boolean(useResume && scopeKey),
+          mode: "child",
+          argv,
+          timeoutMs: params.timeoutMs,
+          noOutputTimeoutMs,
+          cwd: workspaceDir,
+          env: baseEnv,
+          input: stdinPayload,
+          ...(handleStdoutChunk ? { onStdout: handleStdoutChunk } : {}),
+        });
+        activeManagedRun = managedRun;
+        spawned = true;
+        if (supportsResume && useResume && resolvedSessionId) {
+          capturedSessionId = resolvedSessionId;
+          if (params.sessionKey) {
+            markCliRunSessionSaved(params.runId, resolvedSessionId);
+          }
+        } else if (pendingWrittenSessionId) {
+          const readyId = pendingWrittenSessionId;
+          pendingWrittenSessionId = undefined;
+          earlySessionSave = persistEarlySessionId(readyId, true);
+        }
+        const cancelOnAbort = () => managedRun.cancel("manual-cancel");
+        if (params.abortSignal?.aborted) {
+          cancelOnAbort();
+        } else {
+          params.abortSignal?.addEventListener("abort", cancelOnAbort, { once: true });
+        }
+        let result: Awaited<ReturnType<typeof managedRun.wait>>;
+        try {
+          result = await managedRun.wait();
+          runDone = true;
+          writtenSessionWatcher?.stop();
+          activeManagedRun = undefined;
+          await earlySessionSave;
+          const exitedCleanly = result.reason === "exit" && result.exitCode === 0;
+          if (stoppedForOperator && !exitedCleanly) {
+            return {
+              text: "",
+              stoppedForOperator: true,
+              sessionId: capturedSessionId,
+            };
+          }
+          params.abortSignal?.throwIfAborted();
+        } finally {
+          runDone = true;
+          writtenSessionWatcher?.stop();
+          activeManagedRun = undefined;
+          params.abortSignal?.removeEventListener("abort", cancelOnAbort);
+        }
+
+        const stdout = result.stdout.trim();
+        const stderr = result.stderr.trim();
+        if (logOutputText) {
+          if (stdout) {
+            log.info(`cli stdout:\n${stdout}`);
+          }
+          if (stderr) {
+            log.info(`cli stderr:\n${stderr}`);
+          }
+        }
+        if (shouldLogVerbose()) {
+          if (stdout) {
+            log.debug(`cli stdout:\n${stdout}`);
+          }
+          if (stderr) {
+            log.debug(`cli stderr:\n${stderr}`);
+          }
+        }
+
+        if (result.exitCode !== 0 || result.reason !== "exit") {
+          if (result.reason === "no-output-timeout" || result.noOutputTimedOut) {
+            const timeoutReason = `CLI produced no output for ${Math.round(noOutputTimeoutMs / 1000)}s and was terminated.`;
+            log.warn(
+              `cli watchdog timeout: provider=${params.provider} model=${modelId} session=${resolvedSessionId ?? params.sessionId} noOutputTimeoutMs=${noOutputTimeoutMs} pid=${managedRun.pid ?? "unknown"}`,
             );
-            const logOutputText = isTruthyEnvValue(process.env.PLAYER_ONE_CLAUDE_CLI_LOG_OUTPUT);
-            if (logOutputText) {
-              const logArgs: string[] = [];
-              for (let i = 0; i < args.length; i += 1) {
-                const arg = args[i] ?? "";
-                if (arg === backend.systemPromptArg) {
-                  const systemPromptValue = args[i + 1] ?? "";
-                  logArgs.push(arg, `<systemPrompt:${systemPromptValue.length} chars>`);
-                  i += 1;
-                  continue;
-                }
-                if (arg === backend.sessionArg) {
-                  logArgs.push(arg, args[i + 1] ?? "");
-                  i += 1;
-                  continue;
-                }
-                if (arg === backend.modelArg) {
-                  logArgs.push(arg, args[i + 1] ?? "");
-                  i += 1;
-                  continue;
-                }
-                if (arg === backend.imageArg) {
-                  logArgs.push(arg, "<image>");
-                  i += 1;
-                  continue;
-                }
-                logArgs.push(arg);
-              }
-              if (argsPrompt) {
-                const promptIndex = logArgs.indexOf(argsPrompt);
-                if (promptIndex >= 0) {
-                  logArgs[promptIndex] = `<prompt:${argsPrompt.length} chars>`;
-                }
-              }
-              log.info(`cli argv: ${backend.command} ${logArgs.join(" ")}`);
-            }
-
-            const baseEnv = buildCliBackendEnv(backend.env);
-            for (const key of backend.clearEnv ?? []) {
-              delete baseEnv[key];
-            }
-            // The backend runs as the gateway user, so the merged mcp.json in the
-            // runtime-owned managed temp dir is readable without any grant.
-            const argv = [backend.command, ...args];
-            const noOutputTimeoutMs = resolveCliNoOutputTimeoutMs({
-              backend,
-              timeoutMs: params.timeoutMs,
-              useResume,
-            });
-            const supervisor = getProcessSupervisor();
-            const scopeKey = buildCliSupervisorScopeKey({
-              backend,
-              backendId: backendResolved.id,
-              cliSessionId: useResume ? resolvedSessionId : undefined,
-            });
-
-            // A CLI backend runs a black-box external subprocess without streaming
-            // tool calls or output, so once spawned Arc cannot tell whether it
-            // acted before failing and the queue must not rerun it.
-            noteAgentRunWorkStarted(params.runId, "unobservable");
-            const managedRun = await supervisor.spawn({
-              sessionId: params.sessionId,
-              backendId: backendResolved.id,
-              scopeKey,
-              replaceExistingScope: Boolean(useResume && scopeKey),
-              mode: "child",
-              argv,
-              timeoutMs: params.timeoutMs,
-              noOutputTimeoutMs,
-              cwd: workspaceDir,
-              env: baseEnv,
-              input: stdinPayload,
-            });
-            const cancelOnAbort = () => managedRun.cancel("manual-cancel");
-            if (params.abortSignal?.aborted) {
-              cancelOnAbort();
-            } else {
-              params.abortSignal?.addEventListener("abort", cancelOnAbort, { once: true });
-            }
-            let result: Awaited<ReturnType<typeof managedRun.wait>>;
-            try {
-              result = await managedRun.wait();
-              params.abortSignal?.throwIfAborted();
-            } finally {
-              params.abortSignal?.removeEventListener("abort", cancelOnAbort);
-            }
-
-            const stdout = result.stdout.trim();
-            const stderr = result.stderr.trim();
-            if (logOutputText) {
-              if (stdout) {
-                log.info(`cli stdout:\n${stdout}`);
-              }
-              if (stderr) {
-                log.info(`cli stderr:\n${stderr}`);
-              }
-            }
-            if (shouldLogVerbose()) {
-              if (stdout) {
-                log.debug(`cli stdout:\n${stdout}`);
-              }
-              if (stderr) {
-                log.debug(`cli stderr:\n${stderr}`);
-              }
-            }
-
-            if (result.exitCode !== 0 || result.reason !== "exit") {
-              if (result.reason === "no-output-timeout" || result.noOutputTimedOut) {
-                const timeoutReason = `CLI produced no output for ${Math.round(noOutputTimeoutMs / 1000)}s and was terminated.`;
-                log.warn(
-                  `cli watchdog timeout: provider=${params.provider} model=${modelId} session=${resolvedSessionId ?? params.sessionId} noOutputTimeoutMs=${noOutputTimeoutMs} pid=${managedRun.pid ?? "unknown"}`,
-                );
-                if (params.sessionKey) {
-                  const stallNotice = [
-                    `CLI agent (${params.provider}) produced no output for ${Math.round(noOutputTimeoutMs / 1000)}s and was terminated.`,
-                    "It may have been waiting for interactive input or an approval prompt.",
-                    "For Claude Code, prefer --permission-mode bypassPermissions --print.",
-                  ].join(" ");
-                  void deliverSystemSessionInput({
-                    sessionKey: params.sessionKey,
-                    idempotencyKey: `cli-watchdog:${params.runId ?? managedRun.runId}`,
-                    input: {
-                      kind: "system",
-                      type: "cli-watchdog",
-                      text: stallNotice,
-                      severity: "warn",
-                      rollupKey: `cli-watchdog:${params.provider}:${resolvedSessionId ?? params.sessionId}`,
-                      modelContextLimit: 1,
-                      data: {
-                        source: "cli-watchdog",
-                        event: "no-output-timeout",
-                        provider: params.provider,
-                        model: modelId,
-                        noOutputTimeoutMs,
-                      },
-                    },
-                  }).catch((error) => {
-                    log.warn(`cli watchdog delivery failed: ${error instanceof Error ? error.message : String(error)}`);
-                  });
-                }
-                throw new FailoverError(timeoutReason, {
-                  reason: "timeout",
-                  provider: params.provider,
-                  model: modelId,
-                  status: resolveFailoverStatus("timeout"),
-                });
-              }
-              if (result.reason === "overall-timeout") {
-                const timeoutReason = `CLI exceeded timeout (${Math.round(params.timeoutMs / 1000)}s) and was terminated.`;
-                throw new FailoverError(timeoutReason, {
-                  reason: "timeout",
-                  provider: params.provider,
-                  model: modelId,
-                  status: resolveFailoverStatus("timeout"),
-                });
-              }
-              const err = stderr || stdout || "CLI failed.";
-              const reason = classifyFailoverReason(err) ?? "unknown";
-              const status = resolveFailoverStatus(reason);
-              throw new FailoverError(err, {
-                reason,
-                provider: params.provider,
-                model: modelId,
-                status,
+            if (params.sessionKey) {
+              const stallNotice = [
+                `CLI agent (${params.provider}) produced no output for ${Math.round(noOutputTimeoutMs / 1000)}s and was terminated.`,
+                "It may have been waiting for interactive input or an approval prompt.",
+                "For Claude Code, prefer --permission-mode bypassPermissions --print.",
+              ].join(" ");
+              void deliverSystemSessionInput({
+                sessionKey: params.sessionKey,
+                idempotencyKey: `cli-watchdog:${params.runId ?? managedRun.runId}`,
+                input: {
+                  kind: "system",
+                  type: "cli-watchdog",
+                  text: stallNotice,
+                  severity: "warn",
+                  rollupKey: `cli-watchdog:${params.provider}:${resolvedSessionId ?? params.sessionId}`,
+                  modelContextLimit: 1,
+                  data: {
+                    source: "cli-watchdog",
+                    event: "no-output-timeout",
+                    provider: params.provider,
+                    model: modelId,
+                    noOutputTimeoutMs,
+                  },
+                },
+              }).catch((error) => {
+                log.warn(`cli watchdog delivery failed: ${error instanceof Error ? error.message : String(error)}`);
               });
             }
+            throw new FailoverError(timeoutReason, {
+              reason: "timeout",
+              provider: params.provider,
+              model: modelId,
+              status: resolveFailoverStatus("timeout"),
+            });
+          }
+          if (result.reason === "overall-timeout") {
+            const timeoutReason = `CLI exceeded timeout (${Math.round(params.timeoutMs / 1000)}s) and was terminated.`;
+            throw new FailoverError(timeoutReason, {
+              reason: "timeout",
+              provider: params.provider,
+              model: modelId,
+              status: resolveFailoverStatus("timeout"),
+            });
+          }
+          const err = stderr || stdout || "CLI failed.";
+          const reason = classifyFailoverReason(err) ?? "unknown";
+          const status = resolveFailoverStatus(reason);
+          throw new FailoverError(err, {
+            reason,
+            provider: params.provider,
+            model: modelId,
+            status,
+          });
+        }
 
-            const outputMode = useResume ? (backend.resumeOutput ?? backend.output) : backend.output;
+        const outputMode = useResume ? (backend.resumeOutput ?? backend.output) : backend.output;
 
-            if (outputMode === "text") {
-              return { text: stdout, sessionId: undefined };
-            }
-            if (outputMode === "jsonl") {
-              const parsed = parseCliJsonl(stdout, backend);
-              return parsed ?? { text: stdout };
-            }
+        if (outputMode === "text") {
+          return { text: stdout, sessionId: undefined };
+        }
+        if (outputMode === "jsonl") {
+          const parsed = parseCliJsonl(stdout, backend);
+          return parsed ?? { text: stdout, ...(capturedSessionId ? { sessionId: capturedSessionId } : {}) };
+        }
 
-            const parsed = parseCliJson(stdout, backend);
-            return parsed ?? { text: stdout };
-          },
-          params.abortSignal,
-          !cliStarted ? params.withdrawSignal : undefined,
-        );
-
-        return output;
+        const parsed = parseCliJson(stdout, backend);
+        return parsed ?? { text: stdout };
       } finally {
+        runDone = true;
+        writtenSessionWatcher?.stop();
+        activeManagedRun = undefined;
+        if (params.sessionKey) {
+          updateCliRunStopHandler(params.runId, () => false);
+        }
         if (cleanupImages) {
           await cleanupImages();
         }
       }
+    };
+
+    const buildStoppedResult = (sessionId: string | undefined, startedHere: boolean): EmbeddedPiRunResult => ({
+      payloads: undefined,
+      meta: {
+        durationMs: Date.now() - started,
+        aborted: true,
+        abortReason: "superseded",
+        stopReason: "aborted",
+        systemPromptReport,
+        agentMeta: {
+          sessionId: sessionId ?? "",
+          cliSessionStarted: startedHere,
+          provider: params.provider,
+          model: modelId,
+        },
+      },
+    });
+
+    const finalizeAttemptOutput = async (
+      output: Awaited<ReturnType<typeof executeCliAttempt>>,
+      opts: { usedCliSessionId: string | undefined; startedHere: boolean },
+    ): Promise<EmbeddedPiRunResult> => {
+      if (output.blocked) {
+        return buildDiskSafeguardBlockedRunResult({
+          sessionId: params.sessionId,
+          provider: params.provider,
+          model: params.model,
+          startedAtMs: started,
+        });
+      }
+      if (output.stoppedForOperator) {
+        const stoppedResult = buildStoppedResult(
+          output.sessionId ?? opts.usedCliSessionId,
+          opts.usedCliSessionId === undefined && Boolean(output.sessionId),
+        );
+        try {
+          await params.onBeforeRelease?.(stoppedResult);
+        } catch (error) {
+          log.warn(
+            `CLI stopped-turn aftermath failed: provider=${params.provider} ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        if (params.sessionKey) {
+          recordStoppedCliTurn(params.sessionKey, {
+            sessionId: params.sessionId,
+            promptSummary: summarizeStoppedCliPrompt(params.userRequestText ?? params.prompt),
+            provider: params.provider,
+            stoppedAt: Date.now(),
+          });
+        }
+        return stoppedResult;
+      }
+      const text = output.text?.trim();
+      const payloads = text ? [{ text }] : undefined;
+      const completedResult: EmbeddedPiRunResult = {
+        payloads,
+        meta: {
+          durationMs: Date.now() - started,
+          systemPromptReport,
+          agentMeta: {
+            sessionId: output.sessionId ?? opts.usedCliSessionId ?? params.sessionId ?? "",
+            cliSessionStarted: opts.startedHere,
+            provider: params.provider,
+            model: modelId,
+            usage: output.usage,
+          },
+        },
+      };
+      try {
+        await params.onBeforeRelease?.(completedResult);
+      } catch (error) {
+        log.warn(
+          `CLI completed-turn aftermath failed: provider=${params.provider} ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      return completedResult;
     };
 
     // Try with the provided CLI session ID first, where this chat may resume it (`cliSessionToResume`).
@@ -607,91 +802,70 @@ export async function runCliAgent(params: {
       agentId: refusalAgentId,
       cfg: params.config,
     });
+    throwIfWithdrawnBeforeStart();
+    if (params.sessionKey) {
+      registerPendingCliRun({
+        runId: params.runId,
+        sessionKey: params.sessionKey,
+        provider: params.provider,
+        backendId: backendResolved.id,
+        queueKey,
+        started: false,
+        supportsResume,
+        stopForOperator: () => false,
+      });
+    }
     try {
-      const output = await executeCliWithSession(cliSessionId);
-      if (output.blocked) {
-        return buildDiskSafeguardBlockedRunResult({
-          sessionId: params.sessionId,
-          provider: params.provider,
-          model: params.model,
-          startedAtMs: started,
-        });
-      }
-      const text = output.text?.trim();
-      const payloads = text ? [{ text }] : undefined;
-
-      return {
-        payloads,
-        meta: {
-          durationMs: Date.now() - started,
-          systemPromptReport,
-          agentMeta: {
-            sessionId: output.sessionId ?? cliSessionId ?? params.sessionId ?? "",
-            cliSessionStarted: cliSessionId === undefined,
-            provider: params.provider,
-            model: modelId,
-            usage: output.usage,
-          },
-        },
-      };
-    } catch (err) {
-      params.abortSignal?.throwIfAborted();
-      if (err instanceof CommandLaneWithdrawnError) {
-        throw err;
-      }
-      if (err instanceof FailoverError) {
-        // Check if this is a session expired error and we have a session to clear
-        if (err.reason === "session_expired" && cliSessionId && params.sessionKey) {
-          log.warn(
-            `CLI session expired, clearing session ID and retrying: provider=${params.provider} session=${redactRunIdentifier(cliSessionId)}`,
-          );
-
-          // Clear the expired session ID from the session entry
-          // This requires access to the session store, which we don't have here
-          // We'll need to modify the caller to handle this case
-
-          // For now, retry without the session ID to create a new session
-          const output = await executeCliWithSession(undefined);
-          if (output.blocked) {
-            return buildDiskSafeguardBlockedRunResult({
-              sessionId: params.sessionId,
-              provider: params.provider,
-              model: params.model,
-              startedAtMs: started,
+      return await enqueueCliRun(
+        queueKey,
+        async () => {
+          try {
+            const output = await executeCliAttempt(cliSessionId);
+            return await finalizeAttemptOutput(output, {
+              usedCliSessionId: cliSessionId,
+              startedHere: cliSessionId === undefined,
             });
-          }
-          const text = output.text?.trim();
-          const payloads = text ? [{ text }] : undefined;
-
-          return {
-            payloads,
-            meta: {
-              durationMs: Date.now() - started,
-              systemPromptReport,
-              agentMeta: {
-                sessionId: output.sessionId ?? params.sessionId ?? "",
-                cliSessionStarted: true,
+          } catch (err) {
+            params.abortSignal?.throwIfAborted();
+            if (err instanceof CommandLaneWithdrawnError) {
+              throw err;
+            }
+            if (err instanceof FailoverError) {
+              // Check if this is a session expired error and we have a session to clear
+              if (err.reason === "session_expired" && cliSessionId && params.sessionKey) {
+                log.warn(
+                  `CLI session expired, clearing session ID and retrying: provider=${params.provider} session=${redactRunIdentifier(cliSessionId)}`,
+                );
+                clearCliRunSessionSaved(params.runId);
+                const output = await executeCliAttempt(undefined);
+                return await finalizeAttemptOutput(output, {
+                  usedCliSessionId: undefined,
+                  startedHere: true,
+                });
+              }
+              throw err;
+            }
+            const message = err instanceof Error ? err.message : String(err);
+            if (isFailoverErrorMessage(message)) {
+              const reason = classifyFailoverReason(message) ?? "unknown";
+              const status = resolveFailoverStatus(reason);
+              throw new FailoverError(message, {
+                reason,
                 provider: params.provider,
                 model: modelId,
-                usage: output.usage,
-              },
-            },
-          };
-        }
-        throw err;
+                status,
+              });
+            }
+            throw err;
+          }
+        },
+        params.abortSignal,
+        !cliStarted ? params.withdrawSignal : undefined,
+      );
+    } finally {
+      if (params.sessionKey) {
+        unregisterCliRun(params.runId);
       }
-      const message = err instanceof Error ? err.message : String(err);
-      if (isFailoverErrorMessage(message)) {
-        const reason = classifyFailoverReason(message) ?? "unknown";
-        const status = resolveFailoverStatus(reason);
-        throw new FailoverError(message, {
-          reason,
-          provider: params.provider,
-          model: modelId,
-          status,
-        });
-      }
-      throw err;
     }
   } finally {
     await preparedBackend.cleanup?.();
@@ -717,6 +891,22 @@ export async function runClaudeCliAgent(params: {
   withdrawSignal?: AbortSignal;
   /** Called once the CLI run enters execution (past queue wait, before spawning). */
   onRunStarted?: () => void;
+  /**
+   * Called on a fresh turn only once the backend's written-session proof confirms
+   * the program has written its session on disk so a stopped turn can resume.
+   * Must return `true` only when the session id was durably persisted; callers that
+   * omit it or return `false` count as unresumable.
+   */
+  onCliSessionId?: (info: { sessionId: string; startedHere: boolean }) => boolean | Promise<boolean>;
+  /**
+   * Called before releasing the active CLI run registration and backend queue slot so transcript,
+   * interrupted marker, and session-id writes complete before any replacement turn can wake.
+   */
+  onBeforeRelease?: (result: EmbeddedPiRunResult) => void | Promise<void>;
+  /** Clean user request text for stopped-turn context if the operator interrupts this turn. */
+  userRequestText?: string;
+  /** Opt in to stopping this turn when the operator writes a newer message; defaults to false. */
+  allowOperatorStop?: boolean;
   runId: string;
   extraSystemPrompt?: string;
   ownerNumbers?: string[];
@@ -743,6 +933,10 @@ export async function runClaudeCliAgent(params: {
     abortSignal: params.abortSignal,
     withdrawSignal: params.withdrawSignal,
     onRunStarted: params.onRunStarted,
+    onCliSessionId: params.onCliSessionId,
+    onBeforeRelease: params.onBeforeRelease,
+    userRequestText: params.userRequestText,
+    allowOperatorStop: params.allowOperatorStop,
     runId: params.runId,
     extraSystemPrompt: params.extraSystemPrompt,
     ownerNumbers: params.ownerNumbers,

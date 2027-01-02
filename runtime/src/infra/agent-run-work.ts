@@ -18,9 +18,11 @@ export type AgentRunWorkEvent = {
   kind: AgentRunWorkKind;
 };
 
+type AgentRunRefusal = { reason: string; held: boolean };
 type AgentRunWorkState = {
   listeners: Set<(event: AgentRunWorkEvent) => void>;
   watchedCounts: Map<string, number>;
+  refusals?: Map<string, AgentRunRefusal | "poisoned">;
 };
 
 const AGENT_RUN_WORK_STATE_KEY = Symbol.for("player-one.agentRunWork.state");
@@ -55,6 +57,7 @@ export function markAgentRunWorkWatched(runId: string | undefined): () => void {
     const next = (counts.get(normalized) ?? 0) - 1;
     if (next <= 0) {
       counts.delete(normalized);
+      state.refusals?.delete(normalized);
     } else {
       counts.set(normalized, next);
     }
@@ -81,7 +84,25 @@ export function onAgentRunWorkStarted(listener: (event: AgentRunWorkEvent) => vo
   return registerListener(state.listeners, listener);
 }
 
+export function noteAgentRunRefusedBeforeWork(runId: string | undefined, reason: string | null, held = false): boolean {
+  const id = runId?.trim();
+  if (!id || !isAgentRunWorkWatched(id)) {
+    return false;
+  }
+  const map = (state.refusals ??= new Map());
+  if (reason === null || map.get(id) !== "poisoned") {
+    map.set(id, reason === null ? "poisoned" : { reason, held });
+  }
+  return map.get(id) !== "poisoned";
+}
+
+export function readAgentRunRefusedBeforeWork(runId: string | undefined): AgentRunRefusal | undefined {
+  const entry = runId?.trim() ? state.refusals?.get(runId.trim()) : undefined;
+  return entry && entry !== "poisoned" ? entry : undefined;
+}
+
 export function resetAgentRunWorkListenersForTest(): void {
   state.listeners.clear();
   watchedCountsMap().clear();
+  state.refusals?.clear();
 }

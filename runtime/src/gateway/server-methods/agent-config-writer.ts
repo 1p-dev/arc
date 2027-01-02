@@ -84,10 +84,26 @@ export function isOwnerOperatorCaller(client: GatewayClient | null | undefined):
 }
 
 /**
+ * Direct operator connection excluding every Arc app (even this installation's own),
+ * without requiring `operator.admin` (for operator-only READ RPCs and config-write guards
+ * where `authorizeGatewayMethod` already enforces `ADMIN_SCOPE`).
+ */
+export function isDirectOperatorCaller(client: GatewayClient | null | undefined): boolean {
+  if (!isOperatorCaller(client) || isAppClient(client) || client?.internal?.apiKeyCaller) {
+    return false;
+  }
+  const role = client?.connect?.role;
+  return role === undefined || role === "operator";
+}
+
+/**
  * Owner operator connection excluding every Arc app (even this installation's own).
  * Used for irreversible actions that require the operator's own confirmation in Arc.
  */
 export function isDirectOwnerOperatorCaller(client: GatewayClient | null | undefined): boolean {
+  if (client?.internal?.apiKeyCaller) {
+    return false;
+  }
   return isOwnerOperatorCaller(client) && !isAppClient(client);
 }
 

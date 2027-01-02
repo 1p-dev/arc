@@ -334,9 +334,7 @@ function buildServiceAndBridge(opts?: {
     },
     runFromStoredAuthority: runGatewaySubagentFromSessionInput,
     ...(opts?.prepareAttachments ? { prepareAttachments: opts.prepareAttachments as never } : {}),
-    onInboxRowHeld: (_item, info) => {
-      noteOperatorInboxRowHeld(info);
-    },
+    onInboxRowHeld: (_item, info) => noteOperatorInboxRowHeld(info),
     onInboxRowWaiting: (_item, info) => {
       noteOperatorInboxRowWaiting(info);
     },

@@ -109,4 +109,73 @@ describe("the source run", () => {
     expect(run.buckets).toEqual([{ query: undefined, keywords: "", results: [], errors: [] }]);
     expect(run.strandRan.size).toBe(0);
   });
+
+  it("counts search-indexer 504 and transport timeouts in timedOutSources", async () => {
+    const run = await runPlannedSources(
+      planned(
+        source("fts5", {
+          deadlineMs: 8500,
+          gated: true,
+          search: async () => {
+            throw new Error('search_indexer_http_504:{"ok":false,"error":"search_timeout"}');
+          },
+        }),
+      ),
+      [ANGLES[0]],
+    );
+    expect(run.timedOutSources).toEqual([{ sourceId: "fts5", shownAs: "fts5", reason: "timeout", deadlineMs: 8500 }]);
+    expect(run.buckets[0].errors).toEqual(["[fts5] timed out (8500ms)"]);
+  });
+
+  it("records a single partial notice when one or both angles return partial results", async () => {
+    const bothPartial = await runPlannedSources(
+      planned(
+        source("fts5", {
+          deadlineMs: 8500,
+          gated: true,
+          search: async (query, _limit, report) => {
+            report?.markPartial();
+            return [{ provider: "fts5", path: `fts5:${query.keywords}`, snippet: "hit" }];
+          },
+        }),
+      ),
+      ANGLES,
+    );
+    expect(bothPartial.timedOutSources).toEqual([
+      { sourceId: "fts5", shownAs: "fts5", reason: "partial", deadlineMs: 8500 },
+    ]);
+    expect(bothPartial.buckets.map((bucket) => bucket.results.length)).toEqual([1, 1]);
+  });
+
+  it("marks partialAngle when one of two angles times out or hits capacity while the other answers", async () => {
+    let calls = 0;
+    const oneTimedOut = await runPlannedSources(
+      planned(
+        source("fts5", {
+          deadlineMs: 8500,
+          gated: true,
+          search: async (query, _limit, report) => {
+            calls += 1;
+            if (calls === 1) {
+              report?.markPartial();
+              return [{ provider: "fts5", path: `fts5:${query.keywords}`, snippet: "hit" }];
+            }
+            throw new Error('search_indexer_http_504:{"ok":false,"error":"search_timeout"}');
+          },
+        }),
+      ),
+      ANGLES,
+    );
+    expect(oneTimedOut.timedOutSources).toEqual([
+      {
+        sourceId: "fts5",
+        shownAs: "fts5",
+        reason: "timeout",
+        deadlineMs: 8500,
+        partialAngle: true,
+      },
+    ]);
+    expect(oneTimedOut.strandRan.has("fts5")).toBe(true);
+    expect(oneTimedOut.buckets[1].errors).toEqual(["[fts5] timed out (8500ms)"]);
+  });
 });

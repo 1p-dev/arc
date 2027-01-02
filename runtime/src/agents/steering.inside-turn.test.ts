@@ -7,8 +7,12 @@
  * The two outside cases are the reviewer's stated proofs (review/pr208-proofs @ 48fa62d1a0), ported as written.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { resetOperatorAnswerRunGateForTests } from "../channels/operator/operator-answer-run-gate.js";
+import {
+  recordOperatorAnswerRunStart,
+  resetOperatorAnswerRunGateForTests,
+} from "../channels/operator/operator-answer-run-gate.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import { turnProvenanceStamp } from "../sessions/message-origin.js";
 import { __testing, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { __testingPendingSteers } from "./steering-pending.js";
 import { JOB_STOP_FIXED_TEXT, steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "./steering.js";
@@ -115,6 +119,14 @@ describe("inside input still joins an inside running turn", () => {
       origin: "operator",
       sourceSessionKey: "agent:arc-orch:subagent:lyra",
     };
+    /** A turn whose message was sent from a timer's callback. */
+    const TIMER_TURN = {
+      origin: "operator" as const,
+      passedOn: true,
+      scheduledJobs: ["timer-1"],
+      receivedScheduledJobs: ["timer-1"],
+      scheduledJobMakers: { "timer-1": { timer: true as const } },
+    };
     /** A steer into an owner turn; by default one that a teammate started and that holds its session's stamp. */
     function steerInto(over: {
       source?: "inter_session" | "user";
@@ -151,6 +163,98 @@ describe("inside input still joins an inside running turn", () => {
         "when the turn's message was sent for a scheduled job",
         { turn: { origin: "operator", passedOn: true, scheduledJobs: ["job-1"], receivedScheduledJobs: ["job-1"] } },
       ],
+      [
+        "when the turn carries a scheduled job beside a timer",
+        {
+          turn: {
+            origin: "operator",
+            passedOn: true,
+            scheduledJobs: ["timer-1", "job-1"],
+            receivedScheduledJobs: ["timer-1", "job-1"],
+            scheduledJobMakers: { "timer-1": { timer: true }, "job-1": { writtenBy: "operator" } },
+          },
+        },
+      ],
+      [
+        "for a message sent for a timer the turn does not carry",
+        {
+          message: {
+            ...teammate,
+            scheduledJobs: ["timer-2"],
+            scheduledJobMakers: { "timer-2": { timer: true } },
+          },
+          turn: TIMER_TURN,
+        },
+      ],
+      [
+        "for a message carrying a timer without a matching maker stamp",
+        {
+          message: { ...teammate, scheduledJobs: ["timer-1"] },
+          turn: TIMER_TURN,
+        },
+      ],
+      [
+        "for a message whose maker stamp disagrees with the running turn's",
+        {
+          message: {
+            ...teammate,
+            scheduledJobs: ["timer-1"],
+            scheduledJobMakers: { "timer-1": { writtenBy: "operator" } },
+          },
+          turn: TIMER_TURN,
+        },
+      ],
+      [
+        "for a message whose makerSessionKey disagrees with the running turn's",
+        {
+          message: {
+            ...teammate,
+            scheduledJobs: ["timer-1"],
+            scheduledJobMakers: {
+              "timer-1": { timer: true, makerSessionKey: "agent:main:telegram:bot:direct:999" },
+            },
+          },
+          turn: {
+            ...TIMER_TURN,
+            scheduledJobMakers: { "timer-1": { timer: true, makerSessionKey: "agent:main:main" } },
+          },
+        },
+      ],
+      [
+        "for a message carrying extra scheduledJobMakers keys outside scheduledJobs",
+        {
+          message: {
+            ...teammate,
+            scheduledJobs: ["timer-1"],
+            scheduledJobMakers: { "timer-1": { timer: true }, "job-extra": { writtenBy: "operator" } },
+          },
+          turn: TIMER_TURN,
+        },
+      ],
+      [
+        "for a message carrying a non-record or malformed scheduledJobMakers value",
+        {
+          message: {
+            ...teammate,
+            scheduledJobs: ["timer-1"],
+            scheduledJobMakers: "bad" as unknown as InputProvenance["scheduledJobMakers"],
+          },
+          turn: TIMER_TURN,
+        },
+      ],
+      [
+        "for a message carrying an invalid scheduledJobMakers entry",
+        {
+          message: {
+            ...teammate,
+            scheduledJobs: ["timer-1"],
+            scheduledJobMakers: {
+              "timer-1": { writtenBy: "contact" },
+            } as unknown as InputProvenance["scheduledJobMakers"],
+          },
+          turn: TIMER_TURN,
+        },
+      ],
       ["for a message sent for a scheduled job", { message: { ...teammate, scheduledJobs: ["job-1"] } }],
       ["for a teammate's message from a contact's turn", { message: { ...teammate, origin: "contact" } }],
       ["for a teammate's message with no origin", { message: { ...teammate, origin: undefined } }],
@@ -174,6 +278,126 @@ describe("inside input still joins an inside running turn", () => {
       // Each call registers a new handle under the same run id, as a fallback's next attempt does.
       expect(steerInto({})).toBe(false);
       expect(steerInto(operatorTyped)).toBe(true);
+    });
+
+    it("takes it in a turn that carries a timer, and takes that timer's own message too", () => {
+      expect(steerInto({ turn: TIMER_TURN })).toBe(true);
+      const sent = {
+        ...teammate,
+        scheduledJobs: ["timer-1"],
+        scheduledJobMakers: TIMER_TURN.scheduledJobMakers,
+      };
+      expect(steerInto({ turn: TIMER_TURN, message: sent })).toBe(true);
+    });
+
+    it("takes it in a turn of a session that works for a scheduled job itself", () => {
+      expect(steerInto({ turn: { origin: "operator", passedOn: true, scheduledJobs: ["job-1"] } })).toBe(true);
+    });
+
+    it("takes it in a turn the runtime's own notice started, until the operator joins", () => {
+      const turn = { origin: "operator" as const, passedOn: false };
+      recordOperatorAnswerRunStart(B_RUN, { inputSystemEntry: { type: "session-end" } });
+      expect(steerInto({ turn })).toBe(true);
+      expect(steerInto({ turn, source: "user", message: { kind: "external_user", origin: "operator" } })).toBe(true);
+      expect(steerInto({ turn })).toBe(false);
+    });
+
+    it.each(["granted", "expired", "wait-expired", "passed-over"])(
+      "takes it in a turn a %s lock notice started, until the operator joins",
+      (event) => {
+        const turn = { origin: "operator" as const, passedOn: false };
+        recordOperatorAnswerRunStart(B_RUN, {
+          inputSystemEntry: { type: "lock", data: { source: "lock", event } },
+        });
+        expect(steerInto({ turn })).toBe(true);
+        expect(steerInto({ turn, message: { ...teammate, origin: "contact" } })).toBe(false);
+        expect(steerInto({ turn, source: "user", message: { kind: "external_user", origin: "operator" } })).toBe(true);
+        expect(steerInto({ turn })).toBe(false);
+      },
+    );
+
+    it.each([
+      [
+        "a broken lock notice carrying the operator's reason",
+        { type: "lock", data: { source: "lock", event: "broken" } },
+      ],
+      ["a lock notice missing source", { type: "lock", data: { event: "granted" } }],
+      ["a lock notice missing event", { type: "lock", data: { source: "lock" } }],
+      ["a lock notice with no data", { type: "lock" }],
+    ])("refuses it in a turn started by %s", (_label, entry) => {
+      const turn = { origin: "operator" as const, passedOn: false };
+      recordOperatorAnswerRunStart(B_RUN, { inputSystemEntry: entry });
+      expect(steerInto({ turn })).toBe(false);
+      recordOperatorAnswerRunStart(B_RUN, { inputSystemEntries: [{ type: "session-end" }, entry] });
+      expect(steerInto({ turn })).toBe(false);
+    });
+
+    it.each(["gateway-restart", "share-wake", "operator-request", "permission-request"])(
+      "refuses it in a turn a %s entry started, which may be the operator's",
+      (type) => {
+        recordOperatorAnswerRunStart(B_RUN, { inputSystemEntries: [{ type: "session-end" }, { type }] });
+        expect(steerInto({ turn: { origin: "operator", passedOn: false } })).toBe(false);
+      },
+    );
+
+    it("refuses it in a turn the operator's own answer or typed message started", () => {
+      const turn = { origin: "operator" as const, passedOn: false };
+      recordOperatorAnswerRunStart(B_RUN, {
+        inputSystemEntry: {
+          type: "operator-request",
+          data: { source: "operator-request", event: "reply" },
+        },
+      });
+      expect(steerInto({ turn })).toBe(false);
+      recordOperatorAnswerRunStart(B_RUN, {
+        trigger: "user",
+        inputProvenance: { kind: "external_user" },
+      });
+      expect(steerInto({ turn })).toBe(false);
+      recordOperatorAnswerRunStart(B_RUN, {
+        inputProvenance: { kind: "external_user", origin: "operator" },
+        inputSystemEntry: { type: "session-end" },
+      });
+      expect(steerInto({ turn })).toBe(false);
+      recordOperatorAnswerRunStart(B_RUN, {
+        trigger: "user",
+        inputProvenance: { kind: "external_user", origin: "operator" },
+        inputSystemEntry: { type: "exec-event" },
+      });
+      expect(steerInto({ turn })).toBe(false);
+      recordOperatorAnswerRunStart(B_RUN, {
+        trigger: "user",
+        primaryOperatorTurn: true,
+        inputSystemEntry: { type: "session-end" },
+      });
+      expect(steerInto({ turn })).toBe(false);
+      recordOperatorAnswerRunStart(B_RUN, {
+        trigger: "user",
+        inputProvenance: { kind: "internal_system", origin: "operator" },
+        inputSystemEntry: { type: "session-end" },
+      });
+      expect(steerInto({ turn })).toBe(true);
+    });
+
+    it("marks the turn as holding another agent's words once one has joined", () => {
+      setActiveEmbeddedRun(
+        "sid-builder",
+        { ...runHandle(), runId: B_RUN, ownerBySessionStamp: true },
+        B_SESSION,
+        "builder",
+      );
+      recordOperatorAnswerRunStart(B_RUN, { inputSystemEntry: { type: "timer-callback" } });
+      const release = holdRunTurnOrigin(B_RUN, { origin: "operator", passedOn: false }, B_SESSION);
+      expect(readRunTurnOrigin(B_RUN).fromOtherAgent).toBeUndefined();
+      expect(
+        steerIntoActiveRun("sid-builder", "take the new head", {
+          source: "inter_session",
+          sessionKey: B_SESSION,
+          inputProvenance: teammate,
+        }),
+      ).toBe(true);
+      expect(readRunTurnOrigin(B_RUN).fromOtherAgent).toBe(true);
+      release();
     });
 
     it("still takes it after a contact's message was refused", () => {
@@ -634,5 +858,62 @@ describe("a harness notice and the turns it meets", () => {
     );
     expect(steered).toBe(true);
     release();
+  });
+
+  it("a harness report carrying ownerAuthorityWithheld from turnProvenanceStamp never joins an active embedded owner turn", () => {
+    const reportProvenance: InputProvenance = {
+      kind: "remote_peer",
+      sourceChannel: "mcp",
+      sourceTool: "player-one-mcp",
+      remoteAuthor: {
+        kind: "agent",
+        displayName: "coder",
+        peerId: "mcp:agent:claude:acp:11111111-1111-4111-8111-111111111111",
+      },
+      ...turnProvenanceStamp(NOTICE_TURN),
+    };
+    expect(reportProvenance.ownerAuthorityWithheld).toBe(true);
+
+    const releaseOperatorOwner = running(true, { origin: "operator", passedOn: false });
+    const rejectedOperator: string[] = [];
+    expect(
+      steerIntoActiveRun("sid-notice", "Done after notice.", {
+        source: "remote_peer",
+        sessionKey: B_SESSION,
+        inputProvenance: reportProvenance,
+        onRejected: (reason) => rejectedOperator.push(reason),
+      }),
+    ).toBe(false);
+    expect(rejectedOperator).toEqual(["origin_mismatch"]);
+    releaseOperatorOwner();
+
+    setActiveEmbeddedRun(
+      "sid-notice",
+      { ...runHandle(), ownerTurn: true, ownerBySessionStamp: true, runId: RUN },
+      B_SESSION,
+      "builder",
+    );
+    const releaseAgentOwner = holdRunTurnOrigin(RUN, { origin: "operator", passedOn: true }, B_SESSION);
+    const rejectedAgent: string[] = [];
+    expect(
+      steerIntoActiveRun("sid-notice", "Done after notice.", {
+        source: "remote_peer",
+        sessionKey: B_SESSION,
+        inputProvenance: reportProvenance,
+        onRejected: (reason) => rejectedAgent.push(reason),
+      }),
+    ).toBe(false);
+    expect(rejectedAgent).toEqual(["origin_mismatch"]);
+    releaseAgentOwner();
+
+    const releaseNotice = running(false, NOTICE_TURN);
+    expect(
+      steerIntoActiveRun("sid-notice", "Done after notice.", {
+        source: "remote_peer",
+        sessionKey: B_SESSION,
+        inputProvenance: reportProvenance,
+      }),
+    ).toBe(true);
+    releaseNotice();
   });
 });

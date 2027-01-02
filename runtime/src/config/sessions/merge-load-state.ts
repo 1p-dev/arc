@@ -76,6 +76,8 @@ const LIVE_ROW_OWNS = [
   "harnessChosenBy",
   // The account the harness pool serves the session's key on, written while the harness runs (`harness-pool/session-pin.ts`).
   "harnessAccounts",
+  // The account a turn is on, written as the run starts on it (`pi-embedded-runner/run/keep-account.ts`).
+  "keptAccounts",
   // Kept at the start and taken by the first reply, while the turn holds its own copy of the row (`ignored-rule-model.ts`).
   "ignoredRuleModel",
   // The account pool bound to this session/task and who assigned it, written out of band via partial updates.

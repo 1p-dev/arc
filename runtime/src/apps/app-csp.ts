@@ -11,10 +11,10 @@
  *   away fetch, XHR, WebSocket and EventSource (`connect-src 'none'`), so it reaches the gateway only through the SDK's
  *   port to the page that framed it, on the app's own connection (`app-credential.ts`). `frame-ancestors 'self'`: only
  *   the UI frames it. `base-uri` and `form-action` are not covered by `default-src`, so they are closed by name.
- * - NOT A WALL AGAINST SENDING DATA OUT. The frame can still navigate itself to any address with data in it, use a
- *   meta refresh, or prompt the browser's DNS prefetch, and none of that is closed here. So nothing an app reads is
- *   kept in by this policy, and no later layer may rely on it to: what bounds an app is its credential's scopes and
- *   the method fence (`apps/permissions/`).
+ * - NOT A WALL AGAINST SENDING DATA OUT. The frame can still open direct browser-to-browser connections (WebRTC),
+ *   navigate itself to any address with data in it, use a meta refresh, or prompt the browser's DNS prefetch, and
+ *   none of that is closed here. So nothing an app reads is kept in by this policy, and no later layer may rely on it
+ *   to: what bounds an app is its credential's scopes and the method fence (`apps/permissions/`).
  * - `Access-Control-Allow-Origin: *`: an opaque document's module scripts reach this origin cross-origin. The files
  *   are readable by anyone holding the instance address already, and no credential rides these requests.
  * - `no-referrer`, so the instance id never reaches another site; `no-store`; `nosniff`.

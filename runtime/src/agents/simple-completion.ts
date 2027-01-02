@@ -41,6 +41,7 @@ import { completeSimple } from "./pi-api-registry.js";
 import { isConcurrencyLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
 import { resolveModelAsync } from "./pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
+import { providerOffFailure } from "./provider-off.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
 import type { ResolvedPoolRef } from "./routing/session-pool-rule.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
@@ -194,7 +195,13 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
     logVerbose(`${logLabel}: no model to complete with (no provider connected)`);
     return null;
   }
-  const resolved = await resolveModelAsync(modelRef.provider, modelRef.model, agentDir, cfg);
+  const providerOff = providerOffFailure(modelRef);
+  if (providerOff) {
+    throw providerOff;
+  }
+  const resolved = await resolveModelAsync(modelRef.provider, modelRef.model, agentDir, cfg, {
+    waitForProviderList: {},
+  });
   if (!resolved.model) {
     logVerbose(`${logLabel}: failed to resolve model ${modelRef.provider}/${modelRef.model}`);
     return null;

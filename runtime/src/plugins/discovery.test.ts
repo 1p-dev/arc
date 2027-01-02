@@ -512,6 +512,155 @@ describe("discoverPlayerOnePlugins", () => {
     },
   );
 
+  it.runIf(process.platform !== "win32" && typeof process.getuid === "function")(
+    "warns once about running as root inside a container without calling loaded bundled plugins blocked",
+    () => {
+      const actualUid = process.getuid?.();
+      if (actualUid === undefined || actualUid === 0) {
+        return;
+      }
+
+      const stateDir = makeTempDir();
+      const bundledDir = path.join(stateDir, "bundled");
+      const bundledExtDir = path.join(bundledDir, "demo-bundled");
+      mkdirSafe(bundledExtDir);
+      fs.writeFileSync(path.join(bundledExtDir, "index.js"), "export default function () {}", "utf-8");
+
+      const result = discoverPlayerOnePlugins({
+        extraPaths: [bundledExtDir],
+        ownershipUid: 0,
+        env: {
+          ...buildDiscoveryEnv(stateDir),
+          PLAYER_ONE_BUNDLED_PLUGINS_DIR: bundledDir,
+          PLAYER_ONE_DEPLOY: "compose",
+        },
+      });
+
+      const bundledMatches = result.candidates.filter((candidate) => candidate.idHint === "demo-bundled");
+      expect(bundledMatches).toHaveLength(1);
+      expect(bundledMatches[0]?.origin).toBe("bundled");
+      expect(result.diagnostics).toHaveLength(1);
+      expect(result.diagnostics[0]?.level).toBe("warn");
+      expect(result.diagnostics[0]?.message).toBe(
+        "running as root inside the container; run container commands as node (e.g. -u node) so plugin ownership matches",
+      );
+    },
+  );
+
+  it.runIf(process.platform !== "win32" && typeof process.getuid === "function")(
+    "names truly skipped non-root-owned plugins when running as root inside a container",
+    () => {
+      const actualUid = process.getuid?.();
+      if (actualUid === undefined || actualUid === 0) {
+        return;
+      }
+
+      const stateDir = makeTempDir();
+      const bundledDir = path.join(stateDir, "bundled");
+      const bundledExtDir = path.join(bundledDir, "demo-bundled");
+      mkdirSafe(bundledExtDir);
+      fs.writeFileSync(path.join(bundledExtDir, "index.js"), "export default function () {}", "utf-8");
+
+      const globalExt = path.join(stateDir, "extensions");
+      mkdirSafe(globalExt);
+      const customFile = path.join(globalExt, "custom.ts");
+      fs.writeFileSync(customFile, "export default function () {}", "utf-8");
+
+      const result = discoverPlayerOnePlugins({
+        extraPaths: [bundledExtDir],
+        ownershipUid: 0,
+        env: {
+          ...buildDiscoveryEnv(stateDir),
+          PLAYER_ONE_BUNDLED_PLUGINS_DIR: bundledDir,
+          PLAYER_ONE_DEPLOY: "compose",
+        },
+      });
+
+      const bundledMatches = result.candidates.filter((candidate) => candidate.idHint === "demo-bundled");
+      expect(bundledMatches).toHaveLength(1);
+      expect(bundledMatches[0]?.origin).toBe("bundled");
+      expect(result.candidates.some((candidate) => candidate.idHint === "custom")).toBe(false);
+      expect(result.diagnostics).toHaveLength(1);
+      expect(result.diagnostics[0]?.level).toBe("warn");
+      expect(result.diagnostics[0]?.message).toBe(
+        `running as root inside the container; skipped plugins not owned by root: ${customFile}. Run container commands as node (e.g. -u node).`,
+      );
+      expect(result.diagnostics[0]?.message).not.toContain("demo-bundled");
+    },
+  );
+
+  it.runIf(process.platform !== "win32" && typeof process.getuid === "function")(
+    "still calls candidates blocked for non-root uid mismatch or world-writable paths inside a container",
+    () => {
+      const actualUid = process.getuid?.();
+      if (actualUid === undefined || actualUid === 0) {
+        return;
+      }
+
+      const stateDir = makeTempDir();
+      const globalExt = path.join(stateDir, "extensions");
+      mkdirSafe(globalExt);
+      fs.writeFileSync(path.join(globalExt, "owner-mismatch.ts"), "export default function () {}", "utf-8");
+
+      const mismatch = discoverPlayerOnePlugins({
+        ownershipUid: actualUid + 1,
+        env: {
+          ...buildDiscoveryEnv(stateDir),
+          PLAYER_ONE_DEPLOY: "compose",
+        },
+      });
+      expect(mismatch.candidates).toHaveLength(0);
+      expect(
+        mismatch.diagnostics.some((diag) => diag.message.includes("blocked plugin candidate: suspicious ownership")),
+      ).toBe(true);
+
+      const worldWritableDir = path.join(stateDir, "world-writable-plugin");
+      mkdirSafe(worldWritableDir);
+      fs.writeFileSync(path.join(worldWritableDir, "index.ts"), "export default function () {}", "utf-8");
+      fs.chmodSync(worldWritableDir, 0o777);
+
+      const writable = discoverPlayerOnePlugins({
+        extraPaths: [worldWritableDir],
+        ownershipUid: 0,
+        env: {
+          ...buildDiscoveryEnv(stateDir),
+          PLAYER_ONE_DEPLOY: "compose",
+        },
+      });
+      expect(writable.candidates).toHaveLength(0);
+      expect(
+        writable.diagnostics.some((diag) => diag.message.includes("blocked plugin candidate: world-writable path")),
+      ).toBe(true);
+    },
+  );
+
+  it.runIf(
+    process.platform !== "win32" &&
+      typeof process.getuid === "function" &&
+      !fs.existsSync("/.dockerenv") &&
+      !fs.existsSync("/run/.containerenv"),
+  )("keeps suspicious ownership wording when running as root outside a container", () => {
+    const actualUid = process.getuid?.();
+    if (actualUid === undefined || actualUid === 0) {
+      return;
+    }
+
+    const stateDir = makeTempDir();
+    const globalExt = path.join(stateDir, "extensions");
+    mkdirSafe(globalExt);
+    fs.writeFileSync(path.join(globalExt, "host-plugin.ts"), "export default function () {}", "utf-8");
+
+    const result = discoverPlayerOnePlugins({
+      ownershipUid: 0,
+      env: buildDiscoveryEnv(stateDir),
+    });
+    expect(result.candidates).toHaveLength(0);
+    expect(
+      result.diagnostics.some((diag) => diag.message.includes("blocked plugin candidate: suspicious ownership")),
+    ).toBe(true);
+    expect(result.diagnostics.some((diag) => diag.message.includes("-u node"))).toBe(false);
+  });
+
   it("reuses discovery results from cache until cleared", async () => {
     const stateDir = makeTempDir();
     const globalExt = path.join(stateDir, "extensions");

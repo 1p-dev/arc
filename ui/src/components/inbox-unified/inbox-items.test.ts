@@ -139,7 +139,7 @@ describe("Inbox rows", () => {
     expect(updated[1]).toBe("updated");
   });
 
-  it("carries the entry's tag and a deadline still ahead into the who line, and no deadline gone by", () => {
+  it("carries the entry's tag and deadline into the who line, saying Was due once it has passed", () => {
     // Local times, so the test reads the same in every time zone.
     const now = new Date(2026, 11, 16, 15, 0).getTime();
     const due = new Date(2026, 11, 16, 16, 30).toISOString();
@@ -147,8 +147,58 @@ describe("Inbox rows", () => {
     expect(item.tag).toBe("#release");
     expect(item.due).toBe("Due 16:30");
     const late = itemFromEntry(waitingRowOf(req("t2", { deadline: new Date(now - MIN).toISOString() }), now), now);
-    expect(late.due).toBeUndefined();
+    expect(late.due).toBe("Was due 14:59");
     expect(late.tag).toBeUndefined();
+    const yesterdayLate = itemFromEntry(
+      waitingRowOf(req("t3", { deadline: new Date(2026, 11, 15, 23, 50).toISOString() }), now),
+      now,
+    );
+    expect(yesterdayLate.due).toBe("Was due yesterday 23:50");
+    // A cached row whose deadline was still ahead when built also flips to Was due once the clock passes it.
+    const cachedRow = waitingRowOf(req("t4", { deadline: due }), now);
+    expect(itemFromEntry(cachedRow, new Date(2026, 11, 16, 16, 35).getTime()).due).toBe("Was due 16:30");
+    const noDue = itemFromEntry(waitingRowOf(req("t5"), now), now);
+    expect(noDue.due).toBeUndefined();
+  });
+
+  it("never says Was due on settled entries still in the Waiting list, while keeping a future deadline as on base", () => {
+    const now = new Date(2026, 11, 16, 15, 0).getTime();
+    const pastDue = new Date(now - MIN).toISOString();
+    const futureDue = new Date(2026, 11, 16, 16, 30).toISOString();
+    const later = new Date(2026, 11, 16, 16, 35).getTime();
+    const answeredAt = new Date(now - 2 * MIN).toISOString();
+
+    // 1. Answered with answer not delivered ("Reply not sent").
+    const notDeliveredPast = itemFromEntry(
+      waitingRowOf(
+        req("nd-past", { status: "answered", answer: "Merge", answeredAt, conversationState: "not_delivered", deadline: pastDue }),
+        now,
+      ),
+      now,
+    );
+    expect(notDeliveredPast.kindWord).toBe("Reply not sent");
+    expect(notDeliveredPast.due).toBeUndefined();
+
+    const notDeliveredFutureRow = waitingRowOf(
+      req("nd-future", { status: "answered", answer: "Merge", answeredAt, conversationState: "not_delivered", deadline: futureDue }),
+      now,
+    );
+    expect(itemFromEntry(notDeliveredFutureRow, now).due).toBe("Due 16:30");
+    expect(itemFromEntry(notDeliveredFutureRow, later).due).toBeUndefined();
+
+    // 2. Settled row still listed in Waiting because it is unread (noticeUnread).
+    const unreadSettledPast = itemFromEntry(
+      waitingRowOf(req("nu-past", { status: "answered", answer: "Merge", answeredAt, noticeUnread: 1, deadline: pastDue }), now),
+      now,
+    );
+    expect(unreadSettledPast.due).toBeUndefined();
+
+    const unreadSettledFutureRow = waitingRowOf(
+      req("nu-future", { status: "answered", answer: "Merge", answeredAt, noticeUnread: 1, deadline: futureDue }),
+      now,
+    );
+    expect(itemFromEntry(unreadSettledFutureRow, now).due).toBe("Due 16:30");
+    expect(itemFromEntry(unreadSettledFutureRow, later).due).toBeUndefined();
   });
 
   it("says tomorrow for a deadline past midnight, never a bare clock that reads like one earlier today", () => {

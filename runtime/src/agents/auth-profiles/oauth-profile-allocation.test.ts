@@ -31,7 +31,7 @@ const previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const { chooseOAuthProfileId } = await import("./accounts.js");
-const { upsertOAuthAccountProfileVaultBacked } = await import("./profiles.js");
+const { deleteAuthProfile, upsertOAuthAccountProfileVaultBacked } = await import("./profiles.js");
 const { resolveOutboundTransport } = await import("../providers/outbound-transport.js");
 
 function oauth(provider: string, marker: string): OAuthCredential {
@@ -284,6 +284,75 @@ describe("chooseOAuthProfileId", () => {
     }
   });
 
+  describe("after an account was removed", () => {
+    const removedClaude = { accountId: "person-1", organizationId: "org-1", email: "alex@example.com", removedAt: 10 };
+    const withRemoved = (
+      externalCliRemoved: AuthProfileStore["externalCliRemoved"],
+      profiles: AuthProfileStore["profiles"] = {},
+    ): AuthProfileStore => ({ ...storeWithProfiles(profiles), externalCliRemoved });
+
+    it("gives the same account its old id back, also beside another account", () => {
+      const account = { accountId: "person-1", organizationId: "org-1" };
+      expect(
+        chooseOAuthProfileId({
+          provider: "anthropic",
+          account,
+          preferredProfileId: "anthropic:default",
+          store: withRemoved({ "anthropic:default": removedClaude }),
+        }),
+      ).toBe("anthropic:default");
+      expect(
+        chooseOAuthProfileId({
+          provider: "anthropic",
+          account,
+          preferredProfileId: "anthropic:default",
+          store: withRemoved(
+            { "anthropic:acct-00000001": removedClaude },
+            { "anthropic:other": { type: "oauth", provider: "anthropic", expires: 1 } },
+          ),
+        }),
+      ).toBe("anthropic:acct-00000001");
+    });
+
+    it.each([
+      ["another person", { accountId: "person-2", organizationId: "org-1" }],
+      ["the same person paying through another organization", { accountId: "person-1", organizationId: "org-2" }],
+      ["only the same email", { email: "alex@example.com" }],
+      ["no identity", undefined],
+    ])("gives a new id to a sign-in that shows %s", (_who, account) => {
+      expect(
+        chooseOAuthProfileId({
+          provider: "anthropic",
+          ...(account ? { account } : {}),
+          preferredProfileId: "anthropic:default",
+          store: withRemoved({ "anthropic:default": removedClaude }),
+        }),
+      ).toMatch(/^anthropic:acct-[0-9a-f]{8}$/);
+    });
+
+    it("takes the latest of two removals, and never an id of another provider or of a router", () => {
+      const account = { accountId: "person-1", organizationId: "org-1" };
+      const store = withRemoved({
+        "anthropic:acct-00000001": { ...removedClaude, removedAt: 1 },
+        "anthropic:acct-00000002": { ...removedClaude, removedAt: 2 },
+        "anthropic:via:cliproxy:a5": { ...removedClaude, removedAt: 3 },
+        "xai:default": { ...removedClaude, removedAt: 4 },
+      });
+      expect(chooseOAuthProfileId({ provider: "anthropic", account, store })).toBe("anthropic:acct-00000002");
+    });
+
+    it("leaves the id of a removed key alone too", () => {
+      expect(
+        chooseOAuthProfileId({
+          provider: "anthropic",
+          account: { accountId: "person-1", organizationId: "org-1" },
+          store: storeWithProfiles({}),
+          removedProfileIds: new Set(["anthropic:default"]),
+        }),
+      ).toMatch(/^anthropic:acct-[0-9a-f]{8}$/);
+    });
+  });
+
   it("draws again while the minted id is taken", () => {
     const store = storeWithProfiles({
       "anthropic:default": { type: "oauth", provider: "anthropic", expires: 1 },
@@ -451,6 +520,34 @@ describe("upsertOAuthAccountProfileVaultBacked", () => {
       fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
     ) as AuthProfileStore;
     expect(Object.keys(persisted.profiles)).toEqual(["anthropic:default"]);
+  });
+
+  it("brings a removed Claude account back under its id, and gives another account a new one", async () => {
+    const signIn = (person: string) =>
+      upsertOAuthAccountProfileVaultBacked({
+        preferredProfileId: "anthropic:default",
+        credential: oauth("anthropic", person),
+        account: {
+          provider: "anthropic",
+          profileSource: "oauth",
+          accountId: person,
+          email: "shared@example.com",
+          details: { organizationUuid: "org-1" },
+        },
+        agentDir,
+      });
+    expect((await signIn("person-1")).profileId).toBe("anthropic:default");
+    await deleteAuthProfile({ profileId: "anthropic:default", agentDir });
+
+    const other = await signIn("person-2");
+    expect(other.profileId).toMatch(/^anthropic:acct-[0-9a-f]{8}$/);
+    const back = await signIn("person-1");
+    expect(back).toMatchObject({ profileId: "anthropic:default", created: true });
+    const persisted = JSON.parse(
+      fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
+    ) as AuthProfileStore;
+    expect(Object.keys(persisted.profiles).toSorted()).toEqual([other.profileId, "anthropic:default"].toSorted());
+    expect(persisted.externalCliRemoved?.["anthropic:default"]).toBeUndefined();
   });
 
   it("keeps the same Google email in different projects distinct", async () => {

@@ -35,7 +35,7 @@ const MODES = [["current", "Current"], ["mode_desk", "Desk"], ["mode_travel", "T
 export function chatAnswers(method: string, params: Record<string, unknown>): unknown {
   switch (method) {
     case "sidebar.chats.list":
-      return { sessions: params.cursor || params.folder ? [] : [chatRow(OPEN_CHAT), chatRow(OTHER_CHAT)], nextCursor: null, folderStats: [], folderPages: [] };
+      return { sessions: params.cursor || params.folder || params.pinnedOnly ? [] : [chatRow(OPEN_CHAT), chatRow(OTHER_CHAT)], nextCursor: null, folderStats: [], folderPages: [] };
     case "sessions.messages.open": {
       const page = history(String(params.key));
       return { subscribed: true, history: page, watermark: { ...page, messages: [] }, activity: null };

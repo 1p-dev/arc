@@ -2,13 +2,14 @@ import { Link } from "react-router-dom";
 import { agentVoicePath } from "../voice-page-tabs";
 import { ReadFailed } from "../ReadFailed";
 import { VoiceSettingRow } from "../VoiceSettingRow";
+import { noVoiceAccount } from "./agent-voice-words";
 import { AgentVoiceProblems } from "./AgentVoiceProblems";
 import { ChangeVoiceButton } from "./ChangeVoiceButton";
 import { useAgentVoiceNow, type AgentVoiceNow } from "./useAgentVoiceNow";
 
 /** Its kind of call in two words, only once the runtime has answered for a call. */
-function callWords({ answers, answersFailed, fastCalls }: AgentVoiceNow): string | undefined {
-  if (answers?.call?.refusal) return "Calls can’t start";
+function callWords({ voice, answers, answersFailed, fastCalls }: AgentVoiceNow): string | undefined {
+  if (answers?.call?.refusal || (answers?.call && noVoiceAccount(voice))) return "Calls can’t start";
   if (fastCalls === undefined) return answersFailed ? "Its calls could not be read" : undefined;
   return fastCalls ? "Fast calls" : "Standard calls";
 }

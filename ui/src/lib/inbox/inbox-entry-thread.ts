@@ -6,7 +6,8 @@
 import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import { questionPlain } from "@/lib/question-text";
-import { historyRowOf, isForOthers, isInfoEntry, waitingRowOf, type HistoryRow, type InboxRequest, type WaitingRow } from "./inbox-model";
+import { historyRowOf, isEntrySettled, isForOthers, isInfoEntry, waitingRowOf, type HistoryRow, type InboxRequest, type WaitingRow } from "./inbox-model";
+import { noticeSplitOf } from "./notice-split";
 import { vaultRequestIdOf, vaultRowTitle } from "./vault-request";
 
 /**
@@ -23,6 +24,7 @@ export function entryThreadRows(thread: OperatorInboxThreadResult | null): RawCh
     rows.push({
       role: message.role === "operator" ? "user" : "assistant",
       content: message.parts as unknown as ChatContentBlock[],
+      ...(message.system ? { system: message.system } : {}),
       ...(Number.isNaN(at.getTime()) ? {} : { createdAt: at }),
       messageId: `inbox-thread:${message.id}`,
     });
@@ -32,7 +34,7 @@ export function entryThreadRows(thread: OperatorInboxThreadResult | null): RawCh
 
 /** The runs whose answer the thread carries: an agent's row names the reply run it came from. */
 export function answeredRunIds(thread: OperatorInboxThreadResult | null): string[] {
-  return (thread?.messages ?? []).flatMap((message) => (message?.role === "agent" && message.runId ? [message.runId] : []));
+  return (thread?.messages ?? []).flatMap((message) => (message?.role === "agent" && !message.system && message.runId ? [message.runId] : []));
 }
 
 /** What a settled entry says in place of its reply box, by how it ended. */
@@ -68,6 +70,8 @@ export type EntryCard = {
   oneLiner: string;
   /** The description (stored as `context`), in full, when it says more than the one-liner. */
   description: string;
+  /** True when `description` came from splitting a notice's `question`, keeping HTML literal and remote images as chips. */
+  untrustedDescription?: boolean;
   /** The body's words and its cards. */
   body: { markdown: string; uiIds: string[] };
   /** Current entry revision when known, so controls reset when a revision lands. */
@@ -139,11 +143,14 @@ export function descriptionLinks(description: string, bodyMarkdown: string): str
  */
 export function entryCardOf(thread: OperatorInboxThreadResult | null, request: InboxRequest | null): EntryCard {
   const req = (request ?? {}) as InboxRequest;
-  const rawQuestion = questionPlain(text(req.question)) || text(req.question);
+  const isArcFeedNotice = req.source?.kind === "system" && req.source?.id === "arc-notice";
+  const rawQuestion = isArcFeedNotice ? text(req.question) : questionPlain(text(req.question)) || text(req.question);
   const vault = vaultRequestIdOf(req) !== null;
-  const question = vault ? vaultRowTitle(rawQuestion) : rawQuestion;
+  const split = isArcFeedNotice ? null : noticeSplitOf(req, isInfoEntry(req), vault, thread?.body);
+  const question = vault ? vaultRowTitle(rawQuestion) : split ? split.title : rawQuestion;
   const tagline = text(req.tagline);
-  const oneLiner = tagline && !sameWords(tagline, question) ? tagline : "";
+  const dupTag = split && [question, split.body, rawQuestion].some((s) => sameWords(questionPlain(tagline) || tagline, questionPlain(s) || s));
+  const oneLiner = tagline && !sameWords(tagline, question) && !dupTag ? tagline : "";
   const context = vault ? "" : text(req.context);
   const reqRevision = typeof req.revision === "number" && Number.isFinite(req.revision) ? req.revision : null;
   const threadRevision = typeof thread?.revision === "number" && Number.isFinite(thread.revision) ? thread.revision : null;
@@ -151,8 +158,11 @@ export function entryCardOf(thread: OperatorInboxThreadResult | null, request: I
   const reqBody = req.body && typeof req.body === "object" ? (req.body as { markdown?: unknown; uiIds?: unknown }) : null;
   const bodySource = reqNewerThanThread ? (reqBody ?? thread?.body) : (thread?.body ?? reqBody);
   const markdown = text(bodySource?.markdown);
-  const description =
-    context && !sameWords(context, oneLiner) && !sameWords(context, question) ? descriptionLinks(context, markdown) : "";
+  const description = split
+    ? descriptionLinks(split.body, markdown)
+    : context && !sameWords(context, oneLiner) && !sameWords(context, question)
+      ? isArcFeedNotice ? context : descriptionLinks(context, markdown)
+      : "";
   const uiIds = Array.isArray(bodySource?.uiIds)
     ? (bodySource.uiIds as unknown[]).filter((id): id is string => typeof id === "string" && id.startsWith("ui_"))
     : [];
@@ -168,7 +178,7 @@ export function entryCardOf(thread: OperatorInboxThreadResult | null, request: I
       body: text((latest.body as { markdown?: unknown } | undefined)?.markdown),
     };
     const previous: EntryCardPrevious = {};
-    if (before.question && !sameWords(before.question, question)) previous.question = before.question;
+    if (before.question && !sameWords(before.question, split ? text(req.question) : question)) previous.question = before.question;
     if (before.oneLiner && !sameWords(before.oneLiner, tagline)) previous.oneLiner = before.oneLiner;
     if (before.description && !sameWords(before.description, context)) previous.description = before.description;
     if (before.body !== markdown && (before.body || markdown)) previous.body = before.body;
@@ -184,16 +194,10 @@ export function entryCardOf(thread: OperatorInboxThreadResult | null, request: I
   const ordered = recommendation && labels.includes(recommendation) ? [recommendation, ...labels.filter((l) => l !== recommendation)] : labels;
   const options = ordered.map((label) => ({ label, ...details.get(label) }));
 
-  return { question, oneLiner, description, body: { markdown, uiIds }, revision: reqRevision ?? threadRevision, askedMs: msOf(req.createdAt), updated, options, recommendation };
+  return { question, oneLiner, description, ...((split || isArcFeedNotice) && description ? { untrustedDescription: true } : {}), body: { markdown, uiIds }, revision: reqRevision ?? threadRevision, askedMs: msOf(req.createdAt), updated, options, recommendation };
 }
 
-/** Settled (in History): any status but pending, or an answer or dismissal already stamped. Live arc's own rule. */
-export function isEntrySettled(request: InboxRequest | null | undefined): boolean {
-  if (!request) return false;
-  const status = typeof request.status === "string" ? request.status.toLowerCase() : "";
-  if (status && status !== "pending") return true;
-  return Boolean(request.answeredAt || request.dismissedAt);
-}
+export { isEntrySettled };
 
 /** The entry's options as plain answers, from strings or `{ label }` objects. */
 export function entryOptions(request: InboxRequest | null | undefined): string[] {
@@ -229,7 +233,7 @@ export function entryOfferOf(thread: OperatorInboxThreadResult | null, request: 
   const isInfo = request ? isInfoEntry(request) : false;
   const options = entryOptions(request);
   const hasReplyTarget = Boolean(thread?.replyTarget);
-  const canReply = !settled && !forOthers && hasReplyTarget;
+  const canReply = !settled && !forOthers && hasReplyTarget && !(isInfo && Boolean(request?.action));
   const showBar = !settled && !forOthers && (options.length > 0 || canReply || isInfo);
   const canExplain = canReply && (request?.explainable === true || hasReplyTarget);
   return { settled, forOthers, isInfo, canReply, showBar, canExplain, options };

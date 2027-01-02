@@ -10,6 +10,7 @@ import {
   postIngest,
   postReplace,
 } from "./workspace-fixture.js";
+import { openDatabase } from "../db.js";
 
 // The per-file delta verb (#535). /ingest/replace treats absence from the payload as
 // the deletion signal, so it can never carry a partial scope: one changed file in a
@@ -111,6 +112,30 @@ describe("POST /ingest/patch", () => {
       deletes: [],
     });
     expect(json).toMatchObject({ ok: true, indexed: 1, deleted: 0, scopeCount: 2 });
+  });
+
+  it("indexes the contents of a file saved in a workspace made just before", async () => {
+    const fixture = createWorkspaceFixture();
+    writeWorkspaceFile(fixture.workspaceRoot, "a.md", "first", 1_700_000_000_000);
+    // An earlier save leaves the workspace list read and cached.
+    await postReplace(fixture.server, [pathOnlyDoc(fixture.workspaceRoot, "a.md")]);
+
+    const newRoot = path.join(fixture.root, "workspaces", "just-made");
+    const pluginDb = openDatabase(fixture.config.pluginDbPath);
+    pluginDb
+      .prepare("INSERT INTO workspaces (id, slug, name, description, localPath) VALUES (?, ?, ?, ?, ?)")
+      .run("ws-new", "just-made", "Just Made", "", newRoot);
+    pluginDb.close();
+    writeWorkspaceFile(newRoot, "b.md", "copper-lantern-2718");
+
+    await postIngest<DeltaResponse>(fixture.server, "/ingest/patch", {
+      scopeKey: "workspace_files:ws-new",
+      upserts: [pathOnlyDoc(newRoot, "b.md", "ws-new")],
+      deletes: [],
+    });
+    expect(ftsMatches(fixture.db, "copper lantern 2718")).toEqual([
+      expect.objectContaining({ type: "workspace_file", workspace_path: "b.md" }),
+    ]);
   });
 
   it("forces every upsert into the named scope, whatever the document claims", async () => {

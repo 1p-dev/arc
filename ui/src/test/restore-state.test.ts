@@ -385,6 +385,43 @@ describe("restore-state: after the parts arrive", () => {
     expect(afterStalePoll.server?.checklist[1].done).toBe(false);
   });
 
+  it("keeps Go live's restarting state until Arc drops and clears it once Arc is back, keeping results", () => {
+    const done = run([...arrived, { type: "server/status", status: status({ status: "applied", phase: "done" }) }]);
+    const enabled = [{ kind: "installedCode" as const, store: "plugins" as const, name: "acme" }];
+    const failed = ["webhook w1: store busy"];
+    const restarting = restoreReducer(restoreReducer(done, { type: "golive/start" }), {
+      type: "golive/done",
+      enabled,
+      failed,
+      restarting: true,
+    });
+
+    // A status poll before Arc goes down must leave the restarting banner up.
+    const preDropPoll = restoreReducer(restarting, {
+      type: "server/status",
+      status: status({ status: "applied", phase: "done" }),
+    });
+    expect(preDropPoll.goLive).toEqual({ status: "done", enabled, failed, restarting: true });
+
+    const dropped = restoreReducer(preDropPoll, { type: "server/lost" });
+    expect(dropped.phase).toBe("done");
+    expect(dropped.connectionLost).toBe(true);
+    expect(dropped.goLive).toEqual({ status: "done", enabled, failed, restarting: true });
+
+    const back = restoreReducer(dropped, { type: "server/back" });
+    expect(back.phase).toBe("done");
+    expect(back.connectionLost).toBe(false);
+    expect(back.goLive).toEqual({ status: "done", enabled, failed, restarting: false });
+
+    // If a status poll answers first after the drop, it clears restarting too.
+    const backViaPoll = restoreReducer(dropped, {
+      type: "server/status",
+      status: status({ status: "applied", phase: "done" }),
+    });
+    expect(backViaPoll.connectionLost).toBe(false);
+    expect(backViaPoll.goLive).toEqual({ status: "done", enabled, failed, restarting: false });
+  });
+
   it("offers Go live on a restore that finished with steps to look at, and only then Start over", () => {
     const hold = {
       importId: "imp1",

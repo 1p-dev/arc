@@ -44,7 +44,11 @@ export function currentTurnCarriesOperatorAuthority(owner?: HeldAnswerOwnerConte
   if (owner.senderIsOwner !== true) {
     return false;
   }
-  if (owner.ownerAuthoritySource !== "connection" && owner.ownerAuthoritySource !== "owner-turn") {
+  if (
+    owner.ownerAuthoritySource !== "connection" &&
+    owner.ownerAuthoritySource !== "owner-turn" &&
+    owner.ownerAuthoritySource !== "queued-owner"
+  ) {
     return false;
   }
   if (owner.telephonyTurn === true) {

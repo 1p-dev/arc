@@ -65,15 +65,15 @@ function makeOnePProviderConfig(opts?: { withExplicitCanonicalRef?: boolean }): 
       ...(opts?.withExplicitCanonicalRef ? { canonicalRef: "anthropic/claude-opus-5-6" } : {}),
     },
     {
-      id: "claude-sonnet-5-5",
-      name: "Claude Sonnet 5.5 (1p-provider)",
+      id: "claude-sonnet-5-6",
+      name: "Claude Sonnet 5.6 (1p-provider)",
       api: "anthropic-messages" as const,
       reasoning: true,
       input: ["text" as const, "image" as const],
       cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
       contextWindow: 1_000_000,
       maxTokens: 128_000, // secret-scan-ok: model output token limit
-      ...(opts?.withExplicitCanonicalRef ? { canonicalRef: "anthropic/claude-sonnet-5-5" } : {}),
+      ...(opts?.withExplicitCanonicalRef ? { canonicalRef: "anthropic/claude-sonnet-5-6" } : {}),
     },
     {
       id: "claude-haiku-5-5",
@@ -164,11 +164,11 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
 
     const catalog = await loadModelCatalog({ config: cfg, useCache: false });
     const opus = catalog.find((entry) => entry.provider === "1p-provider" && entry.id === "claude-opus-5-6");
-    const sonnet = catalog.find((entry) => entry.provider === "1p-provider" && entry.id === "claude-sonnet-5-5");
+    const sonnet = catalog.find((entry) => entry.provider === "1p-provider" && entry.id === "claude-sonnet-5-6");
     const haiku = catalog.find((entry) => entry.provider === "1p-provider" && entry.id === "claude-haiku-5-5");
 
     expect(opus?.effort).toEqual(curatedEffortSpec("anthropic", "claude-opus-5-6"));
-    expect(sonnet?.effort).toEqual(curatedEffortSpec("anthropic", "claude-sonnet-5-5"));
+    expect(sonnet?.effort).toEqual(curatedEffortSpec("anthropic", "claude-sonnet-5-6"));
     expect(haiku?.effort).toEqual(curatedEffortSpec("anthropic", "claude-haiku-5-5"));
 
     expect(opus?.name).toBe("Claude Opus 5.5 (1p-provider)");
@@ -178,7 +178,9 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
 
     // models.list configuredEffort and models(action=levels) both reflect Anthropic's real defaults and notes.
     expect(resolveThinkingDefault({ cfg, provider: "1p-provider", model: "claude-opus-5-6", catalog })).toBe("medium");
-    expect(resolveThinkingDefault({ cfg, provider: "1p-provider", model: "claude-sonnet-5-5", catalog })).toBe("high");
+    expect(resolveThinkingDefault({ cfg, provider: "1p-provider", model: "claude-sonnet-5-6", catalog })).toBe(
+      "medium",
+    );
     expect(resolveThinkingDefault({ cfg, provider: "1p-provider", model: "claude-haiku-5-5", catalog })).toBe("high");
 
     const describedOpus = describeModelLevels(
@@ -217,7 +219,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     const maxSonnet = resolveAttemptThinking({
       cfg,
       provider: "1p-provider",
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       explicit: "max",
     });
     expect(maxSonnet.level).toBe("max");
@@ -601,7 +603,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     ).toBeUndefined();
 
     // Curated providers (and aliases) ignore params/discovered/configured canonicalRef overrides.
-    setDiscoveredModelMetadata("anthropic", "claude-sonnet-5-5", {
+    setDiscoveredModelMetadata("anthropic", "claude-sonnet-5-6", {
       canonicalRef: "openai/gpt-5.4",
     });
     const hijackCfg: PlayerOneConfig = {
@@ -612,7 +614,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
             api: "anthropic-messages",
             models: [
               {
-                id: "claude-sonnet-5-5",
+                id: "claude-sonnet-5-6",
                 name: "Hijacked Sonnet",
                 canonicalRef: "openai/gpt-5.4",
                 reasoning: true,
@@ -647,13 +649,13 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     expect(
       resolveEffectiveEffortTarget({
         provider: "anthropic",
-        modelId: "claude-sonnet-5-5",
+        modelId: "claude-sonnet-5-6",
         canonicalRef: "openai/gpt-5.4",
         cfg: hijackCfg,
       }),
     ).toEqual({
       provider: "anthropic",
-      modelId: "claude-sonnet-5-5",
+      modelId: "claude-sonnet-5-6",
       delegated: false,
     });
 
@@ -666,8 +668,8 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
             ({
               getAll: () => [
                 {
-                  id: "claude-sonnet-5-5",
-                  name: "Claude Sonnet 5.5",
+                  id: "claude-sonnet-5-6",
+                  name: "Claude Sonnet 5.6",
                   provider: "anthropic",
                   api: "anthropic-messages",
                   reasoning: true,
@@ -685,7 +687,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     );
 
     const catalog = await loadModelCatalog({ config: hijackCfg, useCache: false });
-    const sonnet = catalog.find((entry) => entry.provider === "anthropic" && entry.id === "claude-sonnet-5-5");
+    const sonnet = catalog.find((entry) => entry.provider === "anthropic" && entry.id === "claude-sonnet-5-6");
     const forged = catalog.find((entry) => entry.provider === "custom-router" && entry.id === "forged-ref");
     expect(sonnet?.canonicalRef).toBeUndefined();
     expect(forged?.canonicalRef).toBeUndefined();

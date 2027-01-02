@@ -23,6 +23,7 @@ import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { getGatewayWarmupState, repairGatewayReadinessFiles } from "../platform/gateway-warmup.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { normalizeRateLimitClientIp } from "./auth-rate-limit.js";
+import { recordDeviceAccessEnded } from "./device-access-endings.js";
 import { PLATFORM_REAUTH_PURPOSE, platformReauthPageUrl, recordPlatformReauth } from "./platform-reauth.js";
 import {
   createDeviceExchangeThrottle,
@@ -61,6 +62,10 @@ export const USERS_NOT_SAVED_ERROR =
 /** A password change or a removal that is saved, while some of what the person was signed in with could not be ended. */
 export const DEVICES_NOT_SIGNED_OUT_ERROR =
   "User change saved, but not every device of this user could be signed out; remove them on the Devices page";
+
+/** Signing out other devices did not complete across every store or device. */
+export const OTHER_DEVICES_NOT_SIGNED_OUT_ERROR =
+  "Could not sign out every other device; remove remaining devices on the Devices page";
 
 /**
  * The gateway build a client is talking to. `/health` is what clients poll
@@ -129,6 +134,7 @@ type PlayerOneAuthRoute =
   | { kind: "login" }
   | { kind: "refresh" }
   | { kind: "logout" }
+  | { kind: "logout-other-devices" }
   | { kind: "me" }
   | { kind: "device-code" }
   | { kind: "device-code-status" }
@@ -159,6 +165,7 @@ const PUBLIC_METHODS: Record<Exclude<PlayerOneAuthRoute["kind"], `internal-${str
   login: "POST",
   refresh: "POST",
   logout: "POST",
+  "logout-other-devices": "POST",
   me: "GET",
   "device-code": "POST",
   "device-code-status": "POST",
@@ -349,6 +356,8 @@ function matchRoute(pathname: string): PlayerOneAuthRoute | null {
       return { kind: "refresh" };
     case "/api/auth/logout":
       return { kind: "logout" };
+    case "/api/auth/logout-other-devices":
+      return { kind: "logout-other-devices" };
     case "/api/auth/me":
       return { kind: "me" };
     case "/api/auth/device-code":
@@ -666,6 +675,13 @@ function parseDeviceCodeRequest(
   if (approveAfterClaim && !(isPhonePlatform(platform) && isAppRedirect(redirectUri))) {
     return null;
   }
+  const takenInPageValue = getJsonValue(body, "takenInPage");
+  if (takenInPageValue !== undefined && typeof takenInPageValue !== "boolean") {
+    return null;
+  }
+  if (takenInPageValue !== undefined && !(platform === "browser" && isSelfReturnRedirect(redirectUri, ownOrigin))) {
+    return null;
+  }
   return {
     state,
     challenge,
@@ -674,6 +690,7 @@ function parseDeviceCodeRequest(
     platform,
     ownOrigin,
     ...(approveAfterClaim ? { approveAfterClaim } : {}),
+    ...(takenInPageValue !== undefined ? { takenInPage: takenInPageValue } : {}),
   };
 }
 
@@ -945,7 +962,10 @@ async function handleAuthRoute(params: {
     );
     sendJson(res, 200, {
       token: session.token, // secret-scan-ok: generated runtime session token
-      bootstrapToken: await service.issueBootstrapToken(bootstrapRole, undefined, { userId: session.user.id }),
+      bootstrapToken: await service.issueBootstrapToken(bootstrapRole, undefined, {
+        userId: session.user.id,
+        signInMethod: "password",
+      }),
       // Echo the profile the token was minted for. A client that asks for
       // `node` can then tell a runtime that honored the request from an older
       // one that ignored it and returned an operator bootstrap.
@@ -987,13 +1007,17 @@ async function handleAuthRoute(params: {
       sendEmpty(res, 401);
       return;
     }
+    const refreshSignInMethod = service.getPlatformSession(session.token) ? "oidc" : "password";
     sendJson(res, 200, {
       token: session.token, // secret-scan-ok: generated runtime session token
       // The session token is per user and per browser device, not per gateway
       // role: it binds the user record and the optional deviceId, and nothing
       // about the bootstrap profile a previous call asked for. Either role is
       // therefore issuable on refresh, exactly as it is on login.
-      bootstrapToken: await service.issueBootstrapToken(bootstrapRole, undefined, { userId: session.user.id }),
+      bootstrapToken: await service.issueBootstrapToken(bootstrapRole, undefined, {
+        userId: session.user.id,
+        signInMethod: refreshSignInMethod,
+      }),
       bootstrapRole,
       gatewayUrl: service.gatewayUrl,
       expiresInMs: service.sessionLifetimeMs,
@@ -1161,8 +1185,9 @@ async function handleAuthRoute(params: {
     // device id also binds its node bootstrap token to that device id.
     const claimedDevice = redeemed.record.claim?.deviceId ?? undefined;
     const nodeDevice = claimedDevice ?? companionDeviceId ?? undefined;
+    const signInMethod = redeemed.record.signInMethod ?? "unknown";
     // What the person's sign-ins ended since the code was made, the code no longer buys.
-    const person = { userId: user.id, grantedAtMs: redeemed.record.ts };
+    const person = { userId: user.id, grantedAtMs: redeemed.record.ts, signInMethod };
     const bootstrapToken = await service.issueBootstrapToken("node", nodeDevice, person);
     const operatorBootstrapToken = mintsOperator // secret-scan-ok: minted at runtime
       ? await service.issueBootstrapToken("operator", claimedDevice, person)
@@ -1183,6 +1208,7 @@ async function handleAuthRoute(params: {
           userId: user.id,
           deviceId: renewalDeviceId,
           grantedAtMs: person.grantedAtMs,
+          signInMethod,
           ...(claimedDevice ? { deviceBound: true } : {}),
         })
       : null;
@@ -1243,6 +1269,7 @@ async function handleAuthRoute(params: {
     const bootstrapToken = await service.issueBootstrapToken(bootstrapRole, targetDeviceId, {
       userId: user.id,
       grantedAtMs: holder.presentedAtMs,
+      signInMethod: holder.signInMethod,
     });
     if (!bootstrapToken) {
       logWarn(`player-one-auth: companion bootstrap could not be minted for user ${user.id}`);
@@ -1334,6 +1361,27 @@ async function handleAuthRoute(params: {
     return;
   }
 
+  if (route.kind === "logout-other-devices") {
+    const token = getBearerToken(req); // secret-scan-ok: runtime request credential
+    const user = await validateSessionToken(token, service, params.isDeviceRevoked, "logout other devices");
+    if (!user || !token) {
+      sendEmpty(res, 401);
+      return;
+    }
+    const outcome = await service.signOutOtherDevices(token);
+    if (outcome === "invalid_session") {
+      sendEmpty(res, 401);
+      return;
+    }
+    if (outcome === "incomplete") {
+      sendJson(res, 503, { error: OTHER_DEVICES_NOT_SIGNED_OUT_ERROR });
+      return;
+    }
+    logInfo(`player-one-auth: signed out other devices for user ${describeForLog(user.username)} (${user.id})`);
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+
   if (route.kind === "me") {
     const user = await validateSessionUser(req, service, params.isDeviceRevoked, "session profile");
     if (!user) {
@@ -1395,6 +1443,7 @@ async function handleAuthRoute(params: {
       return;
     }
     service.revokeDevice(route.id);
+    recordDeviceAccessEnded(route.id);
     // Durable before the answer, for the same reason logout is: a revocation a
     // restart could undo is not a revocation.
     await service.whenSessionsPersisted();
@@ -1629,7 +1678,10 @@ async function handleOidcRoute(params: {
   const token = service.generateToken(user, deviceId, { platform: completion.platform }); // secret-scan-ok: generated session token
   sendJson(res, 200, {
     token, // secret-scan-ok: generated runtime session token
-    bootstrapToken: await service.issueBootstrapToken(bootstrapRole, undefined, { userId: user.id }),
+    bootstrapToken: await service.issueBootstrapToken(bootstrapRole, undefined, {
+      userId: user.id,
+      signInMethod: "oidc",
+    }),
     bootstrapRole,
     gatewayUrl: service.gatewayUrl,
     expiresInMs: service.sessionLifetimeMs,

@@ -29,6 +29,7 @@ import { detectGatewayDiagnosticsAccess, detectProcessInspection } from "../infr
 import type { SafeBinProfile } from "../infra/exec-safe-bin-policy.js";
 import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { logInfo } from "../logger.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { checkAgentExecProcessInspection, findVaultReferenceOccurrences } from "../vault/agent-exec-use.js";
 import { markBackgrounded, resolveSessionRetainMs } from "./bash-process-registry.js";
 import {
@@ -62,6 +63,7 @@ import {
 import { runExecConfirmGate, type ConfirmedRun } from "./exec-confirm/gate.js";
 import { recordConfirmedRun } from "./exec-confirm/record.js";
 import { buildConfirmRequiredResult } from "./exec-confirm/result.js";
+import { maskableSecrets } from "./tool-result-mask/secrets.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
 export type ProcessGatewayAllowlistParams = {
@@ -80,6 +82,8 @@ export type ProcessGatewayAllowlistParams = {
   strictInlineEval?: boolean;
   agentId?: string;
   sessionKey?: string;
+  /** The origin of the turn that started the command. */
+  origin?: MessageOrigin;
   turnSourceChannel?: string;
   turnSourceTo?: string;
   turnSourceAccountId?: string;
@@ -1071,10 +1075,13 @@ export async function processGatewayAllowlist(
       params.workdir,
     );
     const effectiveTimeout = typeof params.timeoutSec === "number" ? params.timeoutSec : params.defaultTimeoutSec;
+    // Asked first, so the target knows whether the Vault has answered, also for the first command after a restart.
+    await maskableSecrets();
     const followupTarget = buildExecApprovalFollowupTarget({
       approvalId,
       command: params.command,
       host: "gateway",
+      origin: params.origin,
       sessionKey: params.notifySessionKey,
       turnSourceChannel: params.turnSourceChannel,
       turnSourceTo: params.turnSourceTo,
@@ -1243,6 +1250,7 @@ export async function processGatewayAllowlist(
           notifyOnExitEmptySuccess: false,
           scopeKey: params.scopeKey,
           sessionKey: params.notifySessionKey,
+          origin: params.origin,
           timeoutSec: effectiveTimeout,
         });
         if (confirmedRun) {
@@ -1271,11 +1279,13 @@ export async function processGatewayAllowlist(
       // From the session, not the outcome: the outcome's copy is trimmed, and
       // the line offset in the marker has to land in the text `process log`
       // pages, which is this one.
-      const output = renderApprovedRunOutput({
-        text: run.session.aggregated,
-        page: { sessionId: run.session.id, retainMs: resolveSessionRetainMs(run.session) },
-        startDropped: run.session.truncated,
-      });
+      const output = run.session.aggregated;
+      const shorten = (text: string) =>
+        renderApprovedRunOutput({
+          text,
+          page: { sessionId: run.session.id, retainMs: resolveSessionRetainMs(run.session) },
+          startDropped: run.session.truncated,
+        });
       const exitCode = processOutcome.exitCode ?? undefined;
       // A run exec classed as failed is reported failed, whatever its code: a
       // killed run has none, and reading that as 0 told the chat it succeeded.
@@ -1302,6 +1312,7 @@ export async function processGatewayAllowlist(
               exitCode,
               grant,
             },
+        shorten,
       );
     })();
 

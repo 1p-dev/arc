@@ -970,6 +970,16 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * cheap no-op rather than a provider round-trip on every status read.
    */
   "onboard.status": async ({ respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may inspect provider onboarding status.", {
+          details: { code: "owner_only" },
+        }),
+      );
+      return;
+    }
     const startedAt = Date.now();
     try {
       // Fire-and-forget discovery nudge so opening Accounts refreshes stale router/custom
@@ -987,6 +997,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
       }
       const restoreFields = resolvePreAccountRestoreFields({
         hasCredentials: result.hasCredentials, // secret-scan-ok: boolean readiness flag
+        providers: result.providers,
         role: typeof client?.connect?.role === "string" ? client.connect.role : "",
         scopes: Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [],
         deviceId: client?.connect?.device?.id,

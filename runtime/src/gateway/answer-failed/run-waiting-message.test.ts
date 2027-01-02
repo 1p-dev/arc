@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { scaleTestTimeout } from "../../../test/helpers/timeout-scale.js";
 import { isCommandLaneCancelled } from "../../process/command-queue.js";
 import { onSessionTranscriptUpdate, type SessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 
@@ -47,8 +48,12 @@ function card(id = "c1", runId = "run-1"): Entry {
   };
 }
 
+const WAIT_MS = scaleTestTimeout(5_000);
+
 let dir: string;
 let file: string;
+let sessionKey: string;
+let testSeq = 0;
 
 function write(...entries: Entry[]): void {
   const lines = entries.map((entry, index) => ({
@@ -70,7 +75,7 @@ function storedPress(): Record<string, unknown> {
 
 function run(choice: "use" | "again" = "use"): void {
   runWaitingMessage({
-    chat: { sessionKey: "agent:main:aa:chat", agentId: "main", sessionId: "s1", cfg: {} },
+    chat: { sessionKey, agentId: "main", sessionId: "s1", cfg: {} },
     transcriptPath: file,
     entryId: "c1",
     choice,
@@ -80,6 +85,29 @@ function run(choice: "use" | "again" = "use"): void {
     client: null,
     context: { chatAbortControllers: new Map(), addChatRun: vi.fn() } as never,
   });
+}
+
+/**
+ * `writeCard` emits the transcript update only after the atomic rename, temp cleanup and session write lock release
+ * have all finished. Waiting for that event keeps the test from unsubscribing or deleting `dir` during that gap.
+ */
+async function waitForTranscriptUpdate(
+  action: () => void,
+  expected: Record<string, unknown> = { messageId: "c1", messageSeq: 2 },
+): Promise<SessionTranscriptUpdate[]> {
+  const updates: SessionTranscriptUpdate[] = [];
+  const stop = onSessionTranscriptUpdate((update) => {
+    if (update.sessionFile === file) {
+      updates.push(update);
+    }
+  });
+  try {
+    action();
+    await vi.waitFor(() => expect(updates).toMatchObject([expected]), { timeout: WAIT_MS });
+    return updates;
+  } finally {
+    stop();
+  }
 }
 
 type Dispatched = {
@@ -97,6 +125,7 @@ beforeEach(() => {
   mocks.persist.mockClear();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "waiting-message-"));
   file = path.join(dir, "s1.jsonl");
+  sessionKey = `agent:main:aa:chat-${++testSeq}`;
   write(MESSAGE, card());
 });
 afterEach(() => {
@@ -122,11 +151,8 @@ describe("runWaitingMessage", () => {
     mocks.dispatch.mockImplementation(() => {
       throw new Error("no");
     });
-    const updates: SessionTranscriptUpdate[] = [];
-    const stop = onSessionTranscriptUpdate((update) => updates.push(update));
-    run();
-    await vi.waitFor(() => expect(storedPress()).toMatchObject({ runId: "run-1", notSent: "open" }));
-    stop();
+    const updates = await waitForTranscriptUpdate(() => run());
+    expect(storedPress()).toMatchObject({ runId: "run-1", notSent: "open" });
     expect(updates).toMatchObject([{ messageId: "c1", messageSeq: 2 }]);
     expect(mocks.persist).not.toHaveBeenCalled();
   });
@@ -134,8 +160,8 @@ describe("runWaitingMessage", () => {
   it("frees the card when the run ended before anything left, its failure's notice behind it", async () => {
     run();
     write(MESSAGE, card(), NOTICE);
-    dispatched().respond();
-    await vi.waitFor(() => expect(storedPress()).toMatchObject({ notSent: "open" }));
+    await waitForTranscriptUpdate(() => dispatched().respond());
+    expect(storedPress()).toMatchObject({ notSent: "open" });
     expect(fs.readFileSync(file, "utf-8")).toContain('"unsentRuns":["run-1"]');
   });
 
@@ -146,8 +172,8 @@ describe("runWaitingMessage", () => {
   ])("keeps the card closed behind %s", async (_name, entry) => {
     run();
     write(MESSAGE, card(), entry);
-    dispatched().respond();
-    await vi.waitFor(() => expect(storedPress()).toMatchObject({ notSent: "closed" }));
+    await waitForTranscriptUpdate(() => dispatched().respond());
+    expect(storedPress()).toMatchObject({ notSent: "closed" });
   });
 
   it("says nothing of the kind once the message may have left", async () => {
@@ -162,7 +188,7 @@ describe("runWaitingMessage", () => {
     write(MESSAGE, card("c1", "run-2"));
     run();
     dispatched().respond();
-    await vi.waitFor(() => expect(mocks.persist).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(mocks.persist).toHaveBeenCalledTimes(1), { timeout: WAIT_MS });
     expect(mocks.persist.mock.calls[0]?.[0]).toMatchObject({
       message: "",
       idempotencyKey: "run-1",

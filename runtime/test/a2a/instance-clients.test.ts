@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GatewayClient } from "../../src/gateway/client.js";
-import { requestOnReusedClient } from "./instance-clients.js";
+import { markModelNewsSeen, requestOnReusedClient } from "./instance-clients.js";
 
 type FakeClient = GatewayClient & { request: ReturnType<typeof vi.fn>; stopAndWait: ReturnType<typeof vi.fn> };
 
@@ -100,5 +100,25 @@ describe("requestOnReusedClient", () => {
     );
     expect(keep.forgotten).toHaveLength(1);
     expect(third.request).not.toHaveBeenCalled();
+  });
+});
+
+describe("markModelNewsSeen", () => {
+  const instance = (news: unknown) => {
+    const rpc = vi.fn(async (method: string) => (method === "models.news" ? news : {}));
+    return { rpc: rpc as unknown as <T>(method: string, params?: Record<string, unknown>) => Promise<T>, calls: rpc };
+  };
+
+  it("records the catalogue's revision as seen, as first-run setup does", async () => {
+    const fake = instance({ revision: 102, items: [{ revision: 102, text: "news" }] });
+    await markModelNewsSeen(fake);
+    expect(fake.calls).toHaveBeenCalledWith("models.news", { since: 0 });
+    expect(fake.calls).toHaveBeenCalledWith("ui.prefs.set", { prefs: { "modelNews.seenRevision": 102 } });
+  });
+
+  it("writes nothing when the catalogue names no revision", async () => {
+    const fake = instance({});
+    await markModelNewsSeen(fake);
+    expect(fake.calls).not.toHaveBeenCalledWith("ui.prefs.set", expect.anything());
   });
 });

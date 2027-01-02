@@ -116,6 +116,20 @@ describe("workspace skill scan (#678)", () => {
     expect(walk.readdirs - afterFirst).toBe(0);
   });
 
+  it("walks the workspace once for searches that ask at the same moment", async () => {
+    const workspaceDir = makeWorkspace();
+    walk.reset(workspaceDir);
+
+    // As the two angles of one context_search do.
+    const found = await Promise.all([
+      searchSkills("alpha workspace-local skill", 5, workspaceDir),
+      searchSkills("the alpha skill", 5, workspaceDir),
+    ]);
+
+    expect(found.map((skills) => skills.map((skill) => skill.name))).toEqual([["alpha"], ["alpha"]]);
+    expect(walk.readdirs).toBe(EXPECTED_READDIRS);
+  });
+
   it("reads sibling directories together, so a cold walk costs rounds not directories", async () => {
     const workspaceDir = makeWorkspace();
     walk.reset(workspaceDir);

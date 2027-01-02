@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  recordOperatorAnswerRunStart,
+  resetOperatorAnswerRunGateForTests,
+} from "../../channels/operator/operator-answer-run-gate.js";
 import { emitAgentEvent } from "../../infra/agent-events.js";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { TURN_GIVEN_BACK } from "../../infra/run-error-code.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { clearCommandLane, enqueueCommandInLane, isLaneClearedForRestart } from "../../process/command-queue.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
-import { fencedSessions, liftHaltFence, onHaltFenceLifted } from "../halt-fence.js";
+import { fenceSessionForHalt, fencedSessions, liftHaltFence, onHaltFenceLifted } from "../halt-fence.js";
 import { resolveSessionLane } from "../pi-embedded-runner/lanes.js";
 import { signalEmbeddedRunSteerabilityChange } from "../pi-embedded-runner/run-steerability-signal.js";
 import {
@@ -19,6 +23,7 @@ import { holdQueueForSteerRestart } from "../steer-restart-hold.js";
 import { ARMED_STEER_MAX_WAIT_MS, __testingArmedSteers, cancelArmedSteer } from "../steering-armed.js";
 import { __testingPendingSteers, notifyMidTurnSteerDrained } from "../steering-pending.js";
 import { steerIntoActiveRun } from "../steering.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 import { SessionInputTurnFailedError } from "./outage-retry.js";
 import { createSessionInputDeliveryService } from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
@@ -41,7 +46,9 @@ function textOf(message: { content?: unknown }): string {
 }
 
 /** `picture`: the message that has one, which no running turn can take. */
-function createChat(options: { failTurnOf?: string; picture?: string } = {}) {
+function createChat(
+  options: { failTurnOf?: string; picture?: string; lockTurnKey?: string; ownerOperatorTurns?: boolean } = {},
+) {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   migratePlayerOneDb(db);
   const store = createSessionInputQueueStore(db);
@@ -61,6 +68,17 @@ function createChat(options: { failTurnOf?: string; picture?: string } = {}) {
         setTimeout(() => notifyMidTurnSteerDrained(message), 0);
         return message;
       };
+      const isLockTurn = options.lockTurnKey === key;
+      const isOwnerOp = options.ownerOperatorTurns === true && operator;
+      let releaseOrigin: (() => void) | undefined;
+      if (isLockTurn) {
+        recordOperatorAnswerRunStart(key, {
+          inputSystemEntry: { type: "lock", data: { source: "lock", event: "granted" } },
+        });
+        releaseOrigin = holdRunTurnOrigin(key, { origin: "operator", passedOn: false }, SESSION_KEY);
+      } else if (isOwnerOp) {
+        releaseOrigin = holdRunTurnOrigin(key, { origin: "operator", passedOn: false }, SESSION_KEY);
+      }
       const handle = {
         queueMessage: async () => {},
         steerCustom: (message: { content?: unknown }) => take({ ...message }),
@@ -68,6 +86,8 @@ function createChat(options: { failTurnOf?: string; picture?: string } = {}) {
         isStreaming: () => turn.takes,
         isCompacting: () => false,
         abort: () => {},
+        ...(isLockTurn ? { runId: key, ownerTurn: true, ownerBySessionStamp: true } : {}),
+        ...(isOwnerOp ? { runId: key, ownerTurn: true } : {}),
       } as unknown as EmbeddedPiQueueHandle;
       setActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY, "main");
       await new Promise<void>((resolve) => {
@@ -77,6 +97,7 @@ function createChat(options: { failTurnOf?: string; picture?: string } = {}) {
         setTimeout(() => emitAgentEvent({ runId: key, stream: "lifecycle", data: { phase: "start" } }), 20);
       });
       clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+      releaseOrigin?.();
     };
     await enqueueCommandInLane(resolveSessionLane(SESSION_KEY), work, { operator });
   };
@@ -238,6 +259,8 @@ afterEach(async () => {
   __testingArmedSteers.reset();
   __testingPendingSteers.reset();
   __testing.resetActiveEmbeddedRuns();
+  resetOperatorAnswerRunGateForTests();
+  resetRunTurnOriginsForTest();
   vi.useRealTimers();
 });
 
@@ -281,6 +304,152 @@ describe("what the operator writes while a reply runs", () => {
 
     expect(chat.turns.map((turn) => turn.key)).toEqual(["written-before", "written-a"]);
     expect(chat.turns[1]?.read).toEqual(["written-b"]);
+  });
+});
+
+describe("a teammate's message during a compaction longer than two minutes", () => {
+  it("keeps its place and order past ARMED_STEER_MAX_WAIT_MS and joins when streaming resumes", async () => {
+    open();
+    chat.setTurnsTake(false);
+    chat.agentWrites("turn-one");
+    await settle();
+
+    chat.agentWrites("teammate-first", "interrupt");
+    await settle(ARMED_STEER_MAX_WAIT_MS + 15_000);
+    chat.agentWrites("teammate-second", "interrupt");
+    await settle(ARMED_STEER_MAX_WAIT_MS);
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one"]);
+    expect(chat.turns[0]?.read).toEqual([]);
+
+    chat.turns[0].takes = true;
+    signalEmbeddedRunSteerabilityChange(SESSION_ID);
+    await settle();
+    chat.agentWrites("teammate-third", "interrupt");
+    await settle();
+    expect(chat.turns[0]?.read).toEqual(["teammate-first", "teammate-second", "teammate-third"]);
+    chat.turns[0]?.end();
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one"]);
+    expect(chat.store.countQueued()).toBe(0);
+  });
+
+  it("takes a turn of its own once the run ends without resuming", async () => {
+    open();
+    chat.setTurnsTake(false);
+    chat.agentWrites("turn-one");
+    await settle();
+
+    chat.agentWrites("teammate-waiting", "interrupt");
+    await settle(ARMED_STEER_MAX_WAIT_MS + 15_000);
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one"]);
+
+    chat.setTurnsTake(true);
+    chat.turns[0]?.end();
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one", "teammate-waiting"]);
+    chat.turns[1]?.end();
+    await settle();
+    expect(chat.store.countQueued()).toBe(0);
+  });
+
+  it("stays withdrawable past two minutes while a later teammate message still joins", async () => {
+    open();
+    chat.setTurnsTake(false);
+    chat.agentWrites("turn-one");
+    await settle();
+
+    chat.agentWrites("teammate-withdrawn", "interrupt");
+    await settle(ARMED_STEER_MAX_WAIT_MS + 15_000);
+    chat.agentWrites("teammate-kept", "interrupt");
+    expect(chat.service.cancel({ sessionKey: SESSION_KEY, idempotencyKey: "teammate-withdrawn" })).toMatchObject({
+      cancelled: true,
+    });
+    await settle(ARMED_STEER_MAX_WAIT_MS);
+
+    chat.turns[0].takes = true;
+    signalEmbeddedRunSteerabilityChange(SESSION_ID);
+    await settle();
+    expect(chat.turns[0]?.read).toEqual(["teammate-kept"]);
+    chat.turns[0]?.end();
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one"]);
+    expect(chat.store.countQueued()).toBe(0);
+  });
+
+  it("enforces origin checks on re-offer: T1 then OP join a lock-started turn, and T2 runs as its own turn", async () => {
+    open({ lockTurnKey: "lock-turn" });
+    chat.setTurnsTake(false);
+    chat.startsElsewhere("lock-turn");
+    await settle();
+
+    chat.agentWrites("T1", "interrupt");
+    await settle(ARMED_STEER_MAX_WAIT_MS + 15_000);
+    chat.operatorWrites("OP");
+    chat.agentWrites("T2", "interrupt");
+    await settle(ARMED_STEER_MAX_WAIT_MS);
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["lock-turn"]);
+    expect(chat.turns[0]?.read).toEqual([]);
+
+    chat.turns[0].takes = true;
+    signalEmbeddedRunSteerabilityChange(SESSION_ID);
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["lock-turn"]);
+    expect(chat.turns[0]?.read).toEqual(["T1", "OP"]);
+
+    chat.turns[0]?.end();
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["lock-turn", "T2"]);
+    chat.turns[1]?.end();
+    await settle();
+    expect(chat.store.countQueued()).toBe(0);
+  });
+
+  it("lets Stop put the operator ahead of a teammate message armed past two minutes", async () => {
+    open({ ownerOperatorTurns: true });
+    chat.setTurnsTake(false);
+    chat.agentWrites("turn-one");
+    await settle();
+
+    chat.agentWrites("teammate-armed", "interrupt");
+    await settle(ARMED_STEER_MAX_WAIT_MS + 15_000);
+    chat.operatorWrites("operator-after-stop");
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one"]);
+
+    chat.setTurnsTake(true);
+    chat.stopReply();
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one", "operator-after-stop"]);
+    expect(chat.turns[1]?.read).toEqual([]);
+
+    chat.turns[1]?.end();
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one", "operator-after-stop", "teammate-armed"]);
+    chat.turns[2]?.end();
+    await settle();
+    expect(chat.store.countQueued()).toBe(0);
+  });
+
+  it("stops re-arming a teammate message on max_wait once a halt fence is raised", async () => {
+    open();
+    chat.setTurnsTake(false);
+    chat.startsElsewhere("turn-one");
+    await settle();
+
+    chat.agentWrites("teammate-fenced", "interrupt");
+    await settle(ARMED_STEER_MAX_WAIT_MS + 15_000);
+    expect(__testingArmedSteers.size()).toBe(1);
+
+    fenceSessionForHalt(SESSION_KEY);
+    await settle(ARMED_STEER_MAX_WAIT_MS - 10_000);
+    expect(__testingArmedSteers.size()).toBe(0);
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one"]);
+    expect(chat.store.countQueued()).toBe(1);
+
+    chat.turns[0].takes = true;
+    signalEmbeddedRunSteerabilityChange(SESSION_ID);
+    await settle();
+    expect(chat.turns[0]?.read).toEqual([]);
   });
 });
 

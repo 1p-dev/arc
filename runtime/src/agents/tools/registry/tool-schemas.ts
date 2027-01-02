@@ -1189,7 +1189,7 @@ export const PanelsInput = {
       type: "string",
       enum: ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card", "app", "page"],
       description:
-        "open only. file: one workspace file (documents, Markdown, PDF, Word, Excel, images, video, code, HTML pages with their own CSS and JS). folder: the workspace file browser. url: a hosted site or any web page (hosting mounts, dev servers, external sites). browser: the managed browser's live view from oc_browser start_login. flow: a flow's FLOW.md file (flows/<name>/FLOW.md) in the flow visualiser. forge: the agent template catalogue. provider-approval: a provider waiting for the person's approval. card: a card you showed in this chat with ui_show, moved into a tab (to show a new card in a tab, give ui_show placement tab instead). app: one of Arc's own apps made for a side panel, live (the live arc app, arc-live, shows the arc). page: a configurable page (such as dashboard or a sidebar page from apps pages list), rendered live in the side panel.",
+        "open only. file: one workspace file (documents, Markdown, PDF, Word, Excel, images, video, code, HTML pages with their own CSS and JS). folder: the workspace file browser. url: a hosted site or any web page (hosting mounts, dev servers, external sites). browser: the managed browser's live view from oc_browser start_login. flow: a flow's FLOW.md file (flows/<name>/FLOW.md) in the flow visualiser. forge: the agent template catalogue. provider-approval: a provider waiting for the person's approval. card: a card you showed in this chat with ui_show, moved into a tab (to show a new card in a tab, give ui_show placement tab instead). app: a project's or Arc's own app made for a side panel, live (the live arc app, arc-live, shows the arc). page: a configurable page (such as dashboard or a sidebar page from apps pages list), rendered live in the side panel.",
     },
     title: {
       type: "string",
@@ -1229,6 +1229,11 @@ export const PanelsInput = {
     providerId: { type: "string", description: "provider-approval: the provider waiting for approval." },
     uiId: { type: "string", description: "card: the uiId ui_show returned for a card in this chat." },
     appName: { type: "string", description: "app: the app's name, such as arc-live." },
+    projectId: {
+      type: "string",
+      description:
+        "app: the project's id, for an app of another project or when this project and Arc both have one of that name.",
+    },
     pageId: { type: "string", description: 'page: the configurable page\'s id, such as "dashboard".' },
     focus: {
       type: "boolean",
@@ -1275,7 +1280,7 @@ export const AppsInput = {
         "rail_move",
       ],
       description:
-        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the ribbon (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's turns. unplace: take it out of one place, or every place. placements: where apps are placed now. prefer: how an app opens in the side panel, the whole app (panel whole) or one of its tabs alone (panel tab, with tab); or, with fullMap, where Open full map opens Live arc; on the operator's word and own turns. pages: list pages. page_create/update/delete: manage sidebar pages. page_reset: reset Dashboard. rail: the ribbon's entries in order. rail_add/remove/move: put an entry on, take it off, or move it in its group.",
+        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the ribbon (page), as a side panel (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's turns. unplace: take it out of one place, or every place. placements: where apps are placed now. prefer: how an app opens in the side panel, the whole app (panel whole) or one of its tabs alone (panel tab, with tab); or, with fullMap, where Open full map opens Live arc; on the operator's word and own turns. pages: list pages. page_create/update/delete: manage sidebar pages. page_reset: reset Dashboard. rail: the ribbon's entries in order. rail_add/remove/move: put an entry on, take it off, or move it within or across the top and bottom zones.",
     },
     source: {
       type: "string",
@@ -1399,16 +1404,23 @@ export const AppsInput = {
       type: "object",
       required: ["kind", "ref"],
       description:
-        "rail_*: the entry. ref: a project, page or agent id, a chat's session key, or for builtin: chats, inbox, dashboard, manage, search, all. Adding or removing a project pins or unpins it; a page goes on or off the ribbon.",
+        "rail_*: the entry. ref: a project, page or agent id, a chat's session key, or for builtin: inbox, chats, dashboard (movable); project, settings, trash, account are fixed. Adding or removing a project pins or unpins it; a page goes on or off the ribbon.",
       properties: {
         kind: { type: "string", enum: ["builtin", "project", "page", "chat", "agent"] },
         ref: { type: "string" },
       },
     },
+    zone: {
+      type: "string",
+      enum: ["top", "bottom"],
+      description:
+        "rail_add/move, optional: top or bottom zone. Without before, lands at the end of top or start of bottom; add uses the entry's default zone (bottom for dashboard, top otherwise), move keeps its zone.",
+    },
     before: {
       type: "object",
       required: ["kind", "ref"],
-      description: "rail_add/move, optional: the entry to stand before. Default the end of its group.",
+      description:
+        "rail_add/move, optional: the entry to stand before (uses its zone; builtin settings is the end of the bottom zone). Without it, end of top or start of bottom.",
       properties: {
         kind: { type: "string", enum: ["builtin", "project", "page", "chat", "agent"] },
         ref: { type: "string" },

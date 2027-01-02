@@ -63,8 +63,11 @@ for (const shot of SHOTS) {
   page.on("console", (message) => message.type() === "error" && errors.push(`${shot.name}: console ${message.text()}`));
   try {
     await page.goto(`${base}/dev-cards/${shot.gallery}?${shot.query}`, { waitUntil: "load", timeout: 60_000 });
-    await page.waitForSelector("[data-shell-bell]", { timeout: 30_000 });
-    if (shot.press) await page.click("[data-shell-bell]");
+    await page.waitForSelector(shot.phone ? "[data-shell-bell]" : "[data-shell-corner-root]", { timeout: 30_000 });
+    if (shot.press) {
+      if (shot.phone) await page.click("[data-shell-bell]");
+      else await page.evaluate(async () => (await import("/src/lib/inbox/inbox-open.ts")).openInbox());
+    }
     await page.waitForSelector('[data-testid="operator-request-context"]', { timeout: 15_000 });
     await page.waitForTimeout(900);
     const facts = await page.evaluate(() => {

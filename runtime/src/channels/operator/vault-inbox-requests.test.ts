@@ -306,7 +306,7 @@ describe("Vault requests in operator.inboxList", () => {
       expect(afterLegacy?.readAt).toBeTruthy();
       expect(events).toContainEqual(expect.objectContaining({ what: "inbox", reason: "question" }));
 
-      // Settled non-Vault info row does NOT emit arc.changed (keeps the opened row under the pointer).
+      // Settled non-Vault info row also emits arc.changed so other open browsers update without a reload.
       const info = await askOperator({
         question: "Daily summary ready",
         source: { kind: "agent", agentId: "worker-a", sessionKey: CHAT_KEY },
@@ -317,9 +317,9 @@ describe("Vault requests in operator.inboxList", () => {
       ).run(info.requestId);
       events.length = 0;
       expect(markOperatorNoticesRead([info.requestId])).toEqual({ marked: 1 });
-      expect(events).toEqual([]);
+      expect(events).toContainEqual(expect.objectContaining({ what: "inbox", reason: "question" }));
 
-      // Non-Vault row with updatedMark = 1 and NULL noticeUnread keeps noticeUnread NULL and readAt NULL.
+      // Non-Vault row with updatedMark = 1 and NULL noticeUnread keeps noticeUnread NULL and readAt NULL, and announces.
       const updated = await askOperator({
         question: "Updated task entry",
         source: { kind: "agent", agentId: "worker-a", sessionKey: CHAT_KEY },
@@ -338,12 +338,12 @@ describe("Vault requests in operator.inboxList", () => {
         updatedMark: number | null;
       };
       expect(updatedRow).toEqual({ noticeUnread: null, readAt: null, updatedMark: 0 });
-      expect(events).toEqual([]);
+      expect(events).toContainEqual(expect.objectContaining({ what: "inbox", reason: "question" }));
 
-      // Non-Vault mark-unread also does NOT emit arc.changed.
+      // Non-Vault mark-unread also emits arc.changed so other open browsers stay in sync.
       events.length = 0;
       expect(markOperatorNoticesRead([updated.requestId], { unread: true })).toEqual({ marked: 1, skipped: [] });
-      expect(events).toEqual([]);
+      expect(events).toContainEqual(expect.objectContaining({ what: "inbox", reason: "question" }));
     } finally {
       off();
     }

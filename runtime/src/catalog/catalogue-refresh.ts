@@ -43,7 +43,7 @@ import {
   verifyCatalogueIndexSignature,
   writeCatalogueCache,
 } from "./catalogue-cache.js";
-import { readPublishedIndex } from "./catalogue-format.js";
+import { readPublishedIndex, sha256Hex } from "./catalogue-format.js";
 import { bundledCatalogue, type CatalogueSnapshot, currentCatalogue, replaceCatalogue } from "./catalogue-holder.js";
 
 /** Where the published index lives. HTTPS only; the signature is what makes it trusted. */
@@ -106,6 +106,10 @@ export interface RefreshDeps {
   publicKey: KeyObject;
   /** This build's catalogue: the revision floor, and the one index trusted unsigned. */
   bundled: CatalogueSnapshot;
+  /** Optional exact SHA-256 hex required for the fetched index (pinned from signed latest.json). */
+  expectedIndexSha256?: string;
+  /** Optional URL validator enforced on the index, signature, provider files, and any HTTP redirect target. */
+  validateUrl?: (url: string) => { ok: true; url: string } | { ok: false; error: string };
   runtimeVersion?: string;
   timeoutMs?: number;
 }
@@ -128,18 +132,103 @@ export type RefreshOutcome =
  */
 export const CATALOGUE_USER_AGENT = `${PLAYER_ONE_PACKAGE_NAME}/${VERSION} (+https://1p.dev)`;
 
+const MAX_CATALOGUE_RESPONSE_BYTES = 8 * 1024 * 1024;
+const MAX_CATALOGUE_SIGNATURE_BYTES = 4 * 1024;
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+  const declared = response.headers.get("content-length");
+  if (declared !== null) {
+    const parsed = Number.parseInt(declared, 10);
+    if (Number.isFinite(parsed) && parsed > maxBytes) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error(`response exceeds maximum allowed size of ${maxBytes} bytes`);
+    }
+  }
+  if (!response.body) {
+    const buf = new Uint8Array(await response.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      throw new Error(`response exceeds maximum allowed size of ${maxBytes} bytes`);
+    }
+    return new TextDecoder("utf-8").decode(buf);
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new Error(`response exceeds maximum allowed size of ${maxBytes} bytes`);
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8").decode(merged);
+}
+
 async function get(
   deps: RefreshDeps,
   url: string,
   headers: Record<string, string> = {},
+  maxBytes = MAX_CATALOGUE_RESPONSE_BYTES,
 ): Promise<{ status: number; text: () => Promise<string>; etag?: string }> {
-  const response = await deps.fetch(url, {
+  let targetUrl = url;
+  if (deps.validateUrl) {
+    const checked = deps.validateUrl(targetUrl);
+    if (!checked.ok) {
+      throw new Error(checked.error);
+    }
+    targetUrl = checked.url;
+  }
+  const response = await deps.fetch(targetUrl, {
     headers: { "User-Agent": CATALOGUE_USER_AGENT, ...headers },
+    ...(deps.validateUrl ? { redirect: "manual" as const } : {}),
     signal: AbortSignal.timeout(deps.timeoutMs ?? FETCH_TIMEOUT_MS),
   });
+  if (deps.validateUrl && response.status >= 300 && response.status < 400 && response.status !== 304) {
+    await response.body?.cancel().catch(() => {});
+    const location = response.headers.get("location");
+    if (!location) {
+      throw new Error(`refused HTTP ${response.status} redirect without a Location header`);
+    }
+    const resolvedRedirect = new URL(location, targetUrl).toString();
+    const checkedRedirect = deps.validateUrl(resolvedRedirect);
+    if (!checkedRedirect.ok) {
+      throw new Error(`refused redirect to disallowed host: ${checkedRedirect.error}`);
+    }
+    const followed = await deps.fetch(checkedRedirect.url, {
+      headers: { "User-Agent": CATALOGUE_USER_AGENT, ...headers },
+      redirect: "manual",
+      signal: AbortSignal.timeout(deps.timeoutMs ?? FETCH_TIMEOUT_MS),
+    });
+    if (followed.status >= 300 && followed.status < 400 && followed.status !== 304) {
+      await followed.body?.cancel().catch(() => {});
+      throw new Error(`refused chained HTTP ${followed.status} redirect`);
+    }
+    return {
+      status: followed.status,
+      text: () => readBoundedText(followed, maxBytes),
+      etag: followed.headers.get("etag") ?? undefined,
+    };
+  }
   return {
     status: response.status,
-    text: () => response.text(),
+    text: () => readBoundedText(response, maxBytes),
     etag: response.headers.get("etag") ?? undefined,
   };
 }
@@ -162,7 +251,7 @@ async function keepPublishedSignature(deps: RefreshDeps, indexBytes: string): Pr
   if (cached !== undefined && verifyCatalogueIndexSignature(indexBytes, cached, deps.publicKey)) {
     return true;
   }
-  const response = await get(deps, `${deps.indexUrl}.sig`);
+  const response = await get(deps, `${deps.indexUrl}.sig`, {}, MAX_CATALOGUE_SIGNATURE_BYTES);
   if (response.status !== 200) {
     return false;
   }
@@ -211,15 +300,27 @@ export async function checkForCatalogueUpdate(deps: RefreshDeps, log: RefreshLog
     // only while a signature beside it verifies, or a 304 would never let the
     // check below fetch one. (A cache seeded before the check kept the
     // signature has an index and an ETag but no signature.)
-    const etag = etagWorthSending(deps, inHand.indexBytes);
+    // When pinned to a specific expectedIndexSha256 from signed latest.json,
+    // skip If-None-Match if our in-hand bytes do not match that hash so a 304
+    // never hides the pinned target.
+    const etag =
+      deps.expectedIndexSha256 && sha256Hex(inHand.indexBytes) !== deps.expectedIndexSha256
+        ? undefined
+        : etagWorthSending(deps, inHand.indexBytes);
     const index = await get(deps, deps.indexUrl, etag ? { "if-none-match": etag } : {});
     if (index.status === 304) {
+      if (!etag) {
+        return { outcome: "failed", reason: "the index answered unexpected HTTP 304 without If-None-Match" };
+      }
       return { outcome: "not-modified" };
     }
     if (index.status !== 200) {
       return { outcome: "failed", reason: `the index answered HTTP ${index.status}` };
     }
     const indexBytes = await index.text();
+    if (deps.expectedIndexSha256 && sha256Hex(indexBytes) !== deps.expectedIndexSha256) {
+      return { outcome: "refused", reason: "the index sha256 does not match the signed updates manifest" };
+    }
     if (indexBytes === inHand.indexBytes) {
       // The catalogue in hand IS the published one. Keep the published
       // signature beside the cached index (a seed from this build has none), so
@@ -234,7 +335,7 @@ export async function checkForCatalogueUpdate(deps: RefreshDeps, log: RefreshLog
       }
       return { outcome: "unchanged", revision: inHand.revision };
     }
-    const signatureResponse = await get(deps, `${deps.indexUrl}.sig`);
+    const signatureResponse = await get(deps, `${deps.indexUrl}.sig`, {}, MAX_CATALOGUE_SIGNATURE_BYTES);
     if (signatureResponse.status !== 200) {
       return { outcome: "failed", reason: `the index signature answered HTTP ${signatureResponse.status}` };
     }

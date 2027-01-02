@@ -54,6 +54,17 @@ vi.mock("../infra/resource-exec-budget.js", async (importOriginal) =>
   (await import("../../test/helpers/exec-admission.js")).admitEveryExec(importOriginal),
 );
 
+// Run commands outside a systemd transient scope so the detached-daemon case
+// exercises process-group cancellation on hosts with systemd user scopes.
+vi.mock("../infra/exec-systemd-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/exec-systemd-scope.js")>()),
+  probeExecSystemdScopeAvailability: () => ({
+    available: false as const,
+    reason: "disabled-in-unit-test",
+    warnOnSkip: false,
+  }),
+}));
+
 /**
  * A manager's halt ends the background commands of the sessions it halts
  * (Frank, 2026-11-10). Real commands, the real registry, supervisor, exit

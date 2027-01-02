@@ -16,7 +16,7 @@ export type EntryPictureSource =
   | { kind: "image"; src: string; fit?: "cover" | "contain" }
   | { kind: "icon"; icon: LucideIcon }
   | { kind: "icon-ref"; value: string }
-  | { kind: "letters" };
+  | { kind: "letters"; value?: string };
 
 const ONLY_LETTERS_AND_DIGITS = /^[\p{L}\p{N}]+$/u;
 const NEITHER_LETTER_DIGIT_NOR_SPACE = /[^\p{L}\p{N}\s]+/gu;
@@ -47,7 +47,7 @@ export function projectPicture(project: Pick<Project, "id" | "avatar">): EntryPi
     case "icon":
       return { kind: "icon-ref", value: avatar.value };
     case "initials":
-      return { kind: "letters" };
+      return avatar.value ? { kind: "letters", value: avatar.value } : { kind: "letters" };
     default:
       return project.id === DEFAULT_PROJECT_ID
         ? { kind: "image", src: PLAYER_ONE_MARK_DATA_URI, fit: "contain" }

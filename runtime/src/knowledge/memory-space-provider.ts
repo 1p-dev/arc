@@ -347,6 +347,7 @@ function pendingInputs(row: MemorySystemRow, pending: PendingWork): MemorySpaceP
       newFiles: [...zone.newFiles],
     })),
     pendingKeys: pendingWorkSnapshot(pending),
+    ...(pending.cleanupHasContent !== undefined ? { cleanupHasContent: pending.cleanupHasContent } : {}),
   };
 }
 

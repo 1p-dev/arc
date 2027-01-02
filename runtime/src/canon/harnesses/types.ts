@@ -30,8 +30,7 @@ export type HarnessTransportMode = (typeof HARNESS_TRANSPORT_MODES)[number];
  * (`agents/claude-cli-provision.ts`), its own login in its own home, or `none`: it has no sign-in of its family. No
  * harness session uses the first three: those harnesses run only through Arc's endpoint, on an account of their own
  * list (Frank, 22 Nov 2026: "we can get rid of harnesses using their own keys method"). They stay a fact for the CLI's
- * own use (the toolbox, the plugin SDK) and the billing rule: a key that bills does not start a harness on its own
- * family's model where a sign-in of that family exists (`gateway/harness-pool/plan-account.ts`).
+ * own use (the toolbox, the plugin SDK).
  *
  * `own-sign-in-on-machine` is the one waiver of that rule (Frank, 26 Nov 2026, Antigravity CLI only): the harness runs
  * on the person's own sign-in, made by hand on one paired computer and kept in the CLI's default home there. Arc never
@@ -430,6 +429,8 @@ export type HarnessDefinition = {
       serverField?: { field: string; value: string };
       seen: string;
     };
+    /** Tool call carrying the harness's own step list (`acp/harness-client/harness-steps.ts`). */
+    stepsToolCall?: { title: string; seen: string };
     /**
      * Declared steering mode for harnesses that steer without `_meta.steering.supported` (`acp/harness-client/steering.ts`).
      * Absent: Arc checks the adapter's `initialize` answer for `_meta.steering.supported: true` and sends `_session/steering`.
@@ -503,6 +504,8 @@ export type HarnessDefinition = {
    * a harness with no provider of its own (OpenCode), which runs on whatever accounts it is given.
    */
   provider?: string;
+  /** Its maker's other provider (`openai`, `moonshot`), used when `provider` has no usable account. */
+  fallbackProvider?: string;
   /**
    * The id of its built-in routing profile (`agents/routing/profiles.ts`): a view of its `harness:<id>` rule, which its
    * harness agents use unless they name another profile. A lowercase slug, unique among harnesses and kept apart from

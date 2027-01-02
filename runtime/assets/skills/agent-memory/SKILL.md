@@ -85,7 +85,7 @@ If the target or existing file is uncertain, create an inbox note instead of gue
 
 `save_memory` has four useful forms:
 
-- `save_memory({})` lists the memory spaces you can write to, most specific first: each with its ref, what it holds, why it is offered and a `Save:` line with the guarded target to write to, so you pick one and write with no second call. A space whose `WRITE.md` has rules of its own says to read its guide once first. When only one is writable, it returns that space's full guide instead.
+- `save_memory({})` lists the memory spaces you can write to, most specific first, under the reason each is offered: each with its slug or ref and what it holds. How to save is said once for each memory system, with the guarded target to write to, so you pick one and write with no second call. A space marked "Own writing rules" has a `WRITE.md` of its own: read its guide once first. When only one is writable, it returns that space's full guide instead.
 - `save_memory({ target_slug: "<ref or slug>" })` checks access and returns that space's full guide: its guarded Workspace target, `READ.md` and `WRITE.md`. It takes a space's ref as well as its slug, and writes nothing.
 - `save_memory({ skill: "<name>", lesson: "<future-facing guidance>" })` writes a skill note immediately. Omit `scope` normally: a resolved project-owned skill uses its project bundle and every other skill uses shared notes. Use `scope: "agent"` only for guidance private to your workspace. Project scope is ownership, not a chat override: only a skill owned by the current project can receive a project note. If the skill itself should become project-specific, create or copy it into that project first, then save the lesson against the project-owned copy.
 - `save_memory({ skill: "<name>", notes: "<replacement text>" })` bulk-edits that skill's notes. Every skill-note save responds with the file's current text (`current_notes`); read it, and when entries are stale, wrong or duplicated, send back exactly the text to keep — omitted entries are deleted and an empty string clears the file. Never bulk-edit from a truncated reveal; read the full file first.
@@ -109,10 +109,10 @@ Don't assume `engram`: that's main's slug; other agents have their own.
 
 ## File through a Memory Space guide
 
-When `save_memory` returns a guide, or a route whose `Save:` line you follow:
+When `save_memory` returns a guide, or a list you save from:
 
 1. Use `READ.md` to confirm that the knowledge belongs in the Space. Use `WRITE.md` for the permitted intake path and note requirements. Neither authorises a third destination for new files.
-2. Use the exact `memorySpace` slug the guide or the `Save:` line gives (no `workspaceId` or `basePath` is needed).
+2. Use the exact `memorySpace` slug the guide or the list gives (no `workspaceId` or `basePath` is needed).
 3. For a new ordinary note, replace only the dated filename in the returned inbox path. For an intact source or reference file, use the corresponding library path.
 4. Use `workspace_write_file` to create the file. Use `workspace_edit_file` only for a small, clear update to an existing durable memory file.
 5. Do not move or delete files, create other routes, edit the contracts or reshape the Space. Leave that work to Engram.

@@ -32,6 +32,7 @@ import { extractAttachmentManifestFromText } from "../sessions/chat-attachment-m
 import { sessionStorePathForAgent } from "../sessions/session-restore.js";
 import { createTranscriptReadStream, openTranscript, openTranscriptSync } from "../sessions/transcript-file.js";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
+import { packChatPicture, type ChatBundlePicture } from "./chat-picture-pack.js";
 import { depId } from "./manifest.js";
 import { leftOutAsSecret } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
@@ -96,6 +97,8 @@ export type ChatBundle = {
     handoffFromSessionKey: string | null;
   };
   attachments: ChatBundleAttachment[];
+  /** The chat's own icon or bundled image; absent when the chat wears its letters. */
+  picture?: ChatBundlePicture;
   transcript: {
     path: string;
     entryLines: number;
@@ -551,6 +554,7 @@ export const chatPacker: EntityPacker = {
 
       const runtime = SessionStore.get(sessionStorePathForAgent(agentId), id);
       const header = readTranscriptHeaderFields(transcriptPath);
+      const picture = await packChatPicture({ sessionKey: id, segment, writer: ctx.writer });
       const bundle: ChatBundle = {
         bundleVersion: CHAT_BUNDLE_VERSION,
         sessionKey: id,
@@ -571,6 +575,7 @@ export const chatPacker: EntityPacker = {
           handoffFromSessionKey: record.handoffFromSessionKey,
         },
         attachments,
+        ...(picture ? { picture } : {}),
         transcript: {
           path: archiveTranscriptPath,
           entryLines: scan.entryLines,

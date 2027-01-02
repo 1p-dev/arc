@@ -172,6 +172,8 @@ describe("extractRepoFromPath", () => {
   it.each([
     ["~/workspace/arc/.worktrees/feature-r2", "arc", "arc"],
     ["/home/dev/git/example-org/arc/.worktrees/feature-r2/runtime/src", "arc", "arc"],
+    ["/home/dev/repos/arc/worktrees/feature-r2/runtime/src", "arc", "arc"],
+    ["/home/dev/.player-one/agents/coder-1/arc/.worktrees/task-1/src", "arc", "arc"],
     ["/home/dev/repos/Acme.Orders.Coop/.git/worktrees/fix-26", "Acme.Orders.Coop", "acme.orders.coop"],
     ["/home/dev/repos/Acme.Local-worktrees/task-1", "Acme.Local", "acme.local"],
     ["/home/dev/repos/Acme.Finder-wt/net11", "Acme.Finder", "acme.finder"],
@@ -212,6 +214,15 @@ describe("extractRepoFromPath", () => {
     "~/projects/arc/extensions/telegram",
     "runtime/src/acp",
     "/home/dev/.player-one/agents/agy-pc/wt-T-1212-r2-unsearched-repo",
+    "/home/dev/.player-one/agents/coder-1/worktrees/task-branch/runtime/src/index.ts",
+    "/home/dev/.player-one/agents/coder-1/.worktrees/task-branch/runtime/src/index.ts",
+    "/home/dev/.player-one/agents/coder-1/worktrees/task-branch/src/repos/user.ts",
+    "C:\\Users\\dev\\.player-one\\agents\\coder-1\\worktrees\\task-branch\\src\\index.ts",
+    "/home/dev/worktrees/task-branch/src/index.ts",
+    "/Users/dev/worktrees/task-branch/src/index.ts",
+    "/home/dev/repos/applast-bo.bundle",
+    "/home/dev/repos/src.bundle",
+    "C:\\Users\\dev\\repos\\SRC.BUNDLE",
     "wt\\Acme.Kit.Libraries-task",
     "$REPO_DIR",
     "/home/dev/work/runtime",
@@ -400,6 +411,11 @@ describe("extractTouchedReposFromCommand", () => {
       "git -C ~/dev/git/widget status",
       "cat ~/dev/git/acme/example-arc/arc-abcdef012345/tasks/sample-task.md",
       "cat /tmp/git/acme/sample-repo/scripts/build.sh",
+      "git clone applast-bo.bundle /tmp/out",
+      "git clone src.bundle /tmp/out",
+      "git clone https://example.com/bundles/src.bundle /tmp/out",
+      "git -C ~/repos/applast-bo.bundle show HEAD",
+      "cat /home/dev/.player-one/agents/coder-1/worktrees/task-branch/runtime/src/index.ts",
     ]) {
       expect(extractTouchedReposFromCommand(metadataCmd)).toEqual([]);
     }

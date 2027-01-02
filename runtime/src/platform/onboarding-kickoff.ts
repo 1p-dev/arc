@@ -22,6 +22,7 @@ import type {
 import { readOperatorCardFacts, type OperatorCardFacts } from "../infra/operator-card-facts.js";
 import { readOperatorLanguageHint } from "../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../infra/operator-time-zone.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
 import { ONBOARDING_KICKOFF_TYPE, ONBOARDING_SESSION_KEY } from "./onboarding-constants.js";
 import {
@@ -31,6 +32,8 @@ import {
 } from "./sign-up-welcome.js";
 
 export { ONBOARDING_KICKOFF_TYPE, ONBOARDING_SESSION_KEY };
+
+const defaultLog = createSubsystemLogger("onboarding-kickoff");
 
 /**
  * Stable idempotency key for the single initial kickoff of an onboarding
@@ -341,6 +344,7 @@ type EnsureOnboardingKickoffDependencies = {
    * session-input deliver (coordinator ruling R3, 2026-08-30).
    */
   deliver?: DeliverSessionInput;
+  log?: { info: (message: string) => void };
 };
 
 export async function ensureOnboardingKickoff(
@@ -380,9 +384,11 @@ export async function ensureOnboardingKickoff(
     attempt += 1;
   }
 
+  const log = dependencies.log ?? defaultLog;
   if (dependencies.ensureRouteReady) {
     const ready = await dependencies.ensureRouteReady();
     if (!ready) {
+      log.info(`evt=onboarding_kickoff.deferred reason=waiting_for_route attempt=${attempt}`);
       return { ensured: false, reason: "waiting_for_route" };
     }
   }
@@ -426,5 +432,8 @@ export async function ensureOnboardingKickoff(
     steerMode: "defer",
   });
 
+  log.info(
+    `evt=onboarding_kickoff.enqueued status=${receipt.status} attempt=${attempt} deliveryId=${receipt.deliveryId}`,
+  );
   return { ensured: true, status: receipt.status };
 }

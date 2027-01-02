@@ -9,6 +9,7 @@ import {
 } from "../../canon/availability.js";
 import { formatApproxDuration } from "../../canon/duration.js";
 import { clearModelAccountRefusalsForProfile } from "../../canon/model-account-refusal.js";
+import { isPlayerOnePlanProvider, PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { parseVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
@@ -602,6 +603,25 @@ export function getSoonestCooldownExpiry(
   return soonest;
 }
 
+const ROUTER_KEY_PAUSE_MS = 60 * 60_000;
+
+/**
+ * Whether a router key whose whole allowance was used up may be asked again: an hour after its last failure, whatever
+ * end the pause has. Nothing reads such a key's usage, so only a request shows that its spend cap was raised. The stored
+ * end stays, for the message that names it. A Player One key's allowance is read, which lifts its pause by itself.
+ */
+function isRouterKeyPauseOver(store: AuthProfileStore, profileId: string, now: number): boolean {
+  const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  const stats = store.usageStats?.[profileId];
+  return (
+    stats?.usageCooldownReason === PLAYER_ONE_PLAN_REST_REASON &&
+    credential?.type === "api_key" &&
+    !isVirtualAccountCredential(credential) &&
+    !isPlayerOnePlanProvider(credential.provider) &&
+    now >= (stats.lastFailureAt ?? 0) + ROUTER_KEY_PAUSE_MS
+  );
+}
+
 /**
  * Clear expired cooldowns from all profiles in the store.
  *
@@ -649,7 +669,7 @@ export function clearExpiredCooldowns(store: AuthProfileStore, now?: number): bo
       typeof stats.usageCooldownUntil === "number" &&
       Number.isFinite(stats.usageCooldownUntil) &&
       stats.usageCooldownUntil > 0 &&
-      ts >= stats.usageCooldownUntil;
+      (ts >= stats.usageCooldownUntil || isRouterKeyPauseOver(store, profileId, ts));
 
     if (cooldownExpired) {
       stats.cooldownUntil = undefined;
@@ -736,7 +756,14 @@ export async function markAuthProfileUsed(params: {
       if (provider && profile.provider === provider && freshStore.lastGood?.[provider] !== profileId) {
         freshStore.lastGood = { ...freshStore.lastGood, [provider]: profileId };
       }
-      updateUsageStatsEntry(freshStore, profileId, (existing) => resetUsageStats(existing, { lastUsed: Date.now() }));
+      const now = Date.now();
+      // Asked after its hour and not refused: the pause leaves the disk too. Within the hour a reply was asked for earlier.
+      const ended = isRouterKeyPauseOver(freshStore, profileId, now)
+        ? { usageCooldownUntil: undefined, usageCooldownReason: undefined, usageCooldownStartedAt: undefined }
+        : {};
+      updateUsageStatsEntry(freshStore, profileId, (existing) =>
+        resetUsageStats(existing, { lastUsed: now, ...ended }),
+      );
       return true;
     },
   });
@@ -1234,6 +1261,7 @@ export async function clearProfileUsageAndRateLimitCooldowns(params: {
   now?: number;
   observedAt?: number;
   clearModelCooldowns?: boolean | ((modelId: string) => boolean);
+  onlyIfStats?: (existing: ProfileUsageStats) => boolean;
   agentDir?: string;
 }): Promise<boolean> {
   const { store, profileId, agentDir, observedAt } = params;
@@ -1245,6 +1273,9 @@ export async function clearProfileUsageAndRateLimitCooldowns(params: {
 
   const canClearStats = (existing: ProfileUsageStats | undefined): boolean => {
     if (!existing) {
+      return false;
+    }
+    if (params.onlyIfStats && !params.onlyIfStats(existing)) {
       return false;
     }
     if (observedAt !== undefined) {

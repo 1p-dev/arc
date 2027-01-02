@@ -5,13 +5,13 @@
  * real `Layout` at `/dev-cards/gallery-header-clearance.html?route=/inbox/top-bar`.
  */
 import { useState } from "react";
-import type { ModeSwitchModel } from "../src/components/inbox-unified/inbox-mode";
+import { SLEEP_MODE_DESCRIPTION, generalModeDescription, type ModeSwitchModel } from "../src/components/inbox-unified/inbox-mode";
 import { InboxControls, InboxTopBar } from "../src/components/inbox-unified/InboxParts";
 
 const BASE_MODE: Omit<ModeSwitchModel, "selected"> = {
-  day: { modeId: "desk", label: "Desk" },
-  sleep: { modeId: "sleep", label: "Sleep" },
-  others: [{ modeId: "focus", label: "Focus" }],
+  day: { modeId: "desk", label: "Desk", description: generalModeDescription("Desk") },
+  sleep: { modeId: "sleep", label: "Sleep", description: SLEEP_MODE_DESCRIPTION },
+  others: [{ modeId: "focus", label: "Focus", description: generalModeDescription("Focus") }],
 };
 
 export default function GalleryInboxTopBar() {
@@ -19,7 +19,7 @@ export default function GalleryInboxTopBar() {
   const [selected, setSelected] = useState<"day" | "sleep">("day");
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    <div className="flex h-full min-h-0 flex-1 flex-col md:pt-14">
       <InboxTopBar
         title="Entry"
         onBack={() => {}}

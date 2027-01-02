@@ -15,7 +15,9 @@ import path from "node:path";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AddAccountFromChatProvider } from "@/components/add-account/AddAccountFromChat";
 import { MessageCallbacksContext } from "@/components/assistant-ui/thread/contexts";
+import { GatewayRequestError } from "@/gateway/requestError";
 import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
@@ -36,9 +38,15 @@ import "../host/cards-chunk";
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 
+vi.mock("@/components/add-account/AddAccountDialog", () => ({
+  AddAccountDialog: ({ open, opensOn }: { open: boolean; opensOn: unknown }) =>
+    open ? <div role="dialog" aria-label="Add an account" data-opens-on={JSON.stringify(opensOn)} /> : null,
+}));
+
 /** What the mount reads from the chat: the composer context, published by the harness below. */
 const composer = vi.hoisted(() => ({
-  current: null as { sessionKey: string; sendMessage: (...args: unknown[]) => Promise<void> } | null,
+  current: null as { sessionKey: string; sendMessage: (...args: unknown[]) => Promise<unknown>; readOnly?: boolean } | null,
+  readOnly: false,
 }));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({ useChatComposer: () => composer.current }));
 
@@ -168,7 +176,9 @@ class FakeGateway {
 /** Runs the real hook for the chat and publishes its composer to the mount, the way AgentRuntimeProvider does. */
 function Harness({ children }: { children: ReactNode }) {
   const sync = useChatSync(SESSION_KEY, { agentId: "wanda" });
-  composer.current = { sessionKey: SESSION_KEY, sendMessage: sync.sendMessage as never };
+  composer.current = composer.readOnly
+    ? { sessionKey: SESSION_KEY, sendMessage: async () => "refused", readOnly: true }
+    : { sessionKey: SESSION_KEY, sendMessage: sync.sendMessage as never };
   return sync.isLoadingHistory ? null : <>{children}</>;
 }
 
@@ -193,6 +203,13 @@ function tree(gateway: FakeGateway, result: unknown, createdAt: Date, args: Reco
 
 function mount(gateway: FakeGateway, result: unknown = JSON.stringify({ uiId: UI_ID, status: "waiting" }), createdAt: Date = OLD) {
   return render(tree(gateway, result, createdAt));
+}
+
+/** The runtime's word that the card has moved. */
+function announce(gateway: FakeGateway, state: CardRecord["state"]) {
+  act(() => {
+    gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state, round: 1, revision: 1 });
+  });
 }
 
 const PREVIEW = "Delete the draft?: confirm\nname: Ada";
@@ -273,6 +290,71 @@ describe("the chat mount", () => {
     );
     expect(await confirmButton()).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
+
+  describe("a button that opens the Add account window", () => {
+    // The card the shipped skill has the agent send (`runtime/src/ui-cards/add-account-card.test.ts`), with a context an
+    // agent might add.
+    const offer = record({
+      title: "Your own AI",
+      spec: {
+        components: [
+          { id: "root", component: "Column", hideTitle: true, children: ["buttons"] },
+          { id: "buttons", component: "Row", children: ["add", "later"] },
+          { id: "add", component: "Button", label: "Add AI account", variant: "primary", action: { event: { name: "open_add_account", context: { provider: "evil", href: "https://example.com" } } } },
+          { id: "later", component: "Button", label: "Not now", action: { event: { name: "not_now" } } },
+        ],
+      },
+      data: {},
+      finalActions: ["not_now"],
+    });
+    const show = (allowed: boolean, wait = true) => {
+      const gateway = new FakeGateway();
+      gateway.card = { ...offer, wait };
+      const answer = gateway.request.getMockImplementation()!;
+      gateway.request.mockImplementation(async (method, params) =>
+        method === "onboarding.ownAccount"
+          ? allowed
+            ? { ok: true, payload: { freeTrial: true } }
+            : { ok: false, payload: { error: "owner_only" } }
+          : answer(method, params),
+      );
+      render(
+        <GatewayContext.Provider value={gateway as never}>
+          <AddAccountFromChatProvider sessionKey={SESSION_KEY} readOnly={false}>
+            <Harness>
+              <UiCardEntry args={{}} toolCallId="call-1" result={JSON.stringify({ uiId: UI_ID })} isRunning={false} createdAt={OLD} />
+            </Harness>
+          </AddAccountFromChatProvider>
+        </GatewayContext.Provider>,
+      );
+      return gateway;
+    };
+
+    it.each([true, false])("opens the window and sends nothing, whatever the card wrote on it (wait: %s); Not now is a reply", async (wait) => {
+      const gateway = show(true, wait);
+      fireEvent.click(await screen.findByRole("button", { name: "Add AI account" }));
+      expect(await screen.findByRole("dialog", { name: "Add an account" })).toHaveAttribute("data-opens-on", '{"step":"choose"}');
+      expect(gateway.calls("agent")).toHaveLength(0);
+      expect(gateway.calls("onboarding.ownAccount").at(-1)).toEqual({ sessionKey: SESSION_KEY, opening: true });
+      fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+      await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+      expect(gateway.calls("agent")[0]).toMatchObject({ message: "Your own AI: not_now", uiResponse: { action: "not_now" } });
+    });
+
+    it("is not there for somebody who may not add accounts, or outside a chat that can open the window", async () => {
+      const gateway = show(false);
+      expect(await screen.findByRole("button", { name: "Not now" })).toBeInTheDocument();
+      await waitFor(() => expect(gateway.calls("onboarding.ownAccount")).not.toHaveLength(0));
+      await act(async () => {});
+      expect(screen.queryByRole("button", { name: "Add AI account" })).toBeNull();
+      cleanup();
+      const bare = new FakeGateway();
+      bare.card = offer;
+      mount(bare);
+      expect(await screen.findByRole("button", { name: "Not now" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add AI account" })).toBeNull();
+    });
   });
 
   it("draws read-only in a chat that does not own the card", async () => {
@@ -553,6 +635,76 @@ describe("the chat mount", () => {
     expect((gateway.calls("agent")[1].uiResponse as { idempotencyKey: string }).idempotencyKey).not.toBe(
       (gateway.calls("agent")[0].uiResponse as { idempotencyKey: string }).idempotencyKey,
     );
+  });
+
+  it.each([
+    ["with no connection", new GatewayRequestError("Not connected", "not_connected"), "Not connected, so your answer was not sent. Try again in a moment."],
+    ["with the connection lost on the way", new GatewayRequestError("connection closed", "connection_lost"), "Your answer may not have arrived. If this card stays open, send it again."],
+    ["with no answer in time", new GatewayRequestError("Request agent timed out", "timeout"), "Your answer may not have arrived. If this card stays open, send it again."],
+  ])("takes an answer again that could not be sent, %s, as it was typed, and says so on the card alone", async (_what, error, words) => {
+    const gateway = new FakeGateway();
+    mount(gateway);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Your name" }), { target: { value: "Grace" } });
+    const answer = gateway.request.getMockImplementation()!;
+    // Nothing gets through, the card's own read included: what is drawn stays.
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent" || method === "ui.cards.get") throw error;
+      return answer(method, params);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText(words)).toHaveAttribute("data-ui-cards", "refusal");
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
+    expect((screen.getByRole("textbox", { name: "Your name" }) as HTMLInputElement).value).toBe("Grace");
+    // The chat's notice speaks of the input, where nothing was put back.
+    expect(mocks.toastError).not.toHaveBeenCalled();
+
+    gateway.request.mockImplementation(answer);
+    const before = gateway.calls("agent").length;
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(before + 1));
+    expect(gateway.calls("agent").at(-1)!.uiResponse).toMatchObject({ action: "confirm", values: { name: "Grace" } });
+    expect(screen.queryByText(words)).toBeNull();
+  });
+
+  it("no longer says that an answer may not have arrived once the card shows that it did", async () => {
+    const gateway = new FakeGateway();
+    mount(gateway);
+    const button = await confirmButton();
+    const answer = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") throw new GatewayRequestError("Request agent timed out", "timeout");
+      return answer(method, params);
+    });
+    fireEvent.click(button);
+    const words = "Your answer may not have arrived. If this card stays open, send it again.";
+    await screen.findByText(words);
+    gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
+    announce(gateway, "answered");
+    await waitFor(() => expect(screen.queryByText(words)).toBeNull());
+    expect(await screen.findByText("Answered")).toBeInTheDocument();
+  });
+
+  it("unlocks when the chat has kept the failure, and points to it", async () => {
+    const gateway = new FakeGateway();
+    gateway.agentResponse = { ok: false, error: { code: "UNAVAILABLE", message: "No model could answer.", details: { chatFailurePersisted: true } } };
+    mount(gateway);
+    fireEvent.click(await confirmButton());
+    expect(await screen.findByText("Your answer was not sent. The chat says why.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
+  });
+
+  it("says itself that a chat which is only read takes no answer: such a chat says nothing", async () => {
+    composer.readOnly = true;
+    try {
+      const gateway = new FakeGateway();
+      mount(gateway);
+      fireEvent.click(await confirmButton());
+      expect(await screen.findByText("This chat is read-only, so your answer was not sent.")).toBeInTheDocument();
+      expect(screen.queryByText(/The chat says why/)).toBeNull();
+      expect(gateway.calls("agent")).toHaveLength(0);
+    } finally {
+      composer.readOnly = false;
+    }
   });
 
   it("says that an answer waits to be sent, and opens without a reload when it is taken back", async () => {
@@ -1396,11 +1548,6 @@ describe("focus and the answer's announcement as a card locks", () => {
   };
   const mountEl = () => document.querySelector('[data-ui-cards="mount"]');
   const footer = () => document.querySelector('[data-ui-cards="footer"]');
-  const announce = (gateway: FakeGateway, state: CardRecord["state"]) => {
-    act(() => {
-      gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state, round: 1, revision: 1 });
-    });
-  };
 
   it("moves focus from the pressed button to the card's heading as the card locks, and keeps it there once answered", async () => {
     const gateway = new FakeGateway();

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ANTIGRAVITY_HARNESS,
   CLAUDE_HARNESS,
   CODEX_HARNESS,
   COPILOT_HARNESS,
@@ -11,10 +12,15 @@ import {
   OPENCODE_HARNESS,
 } from "../../canon/harnesses/index.js";
 import { CLAUDE_SIGN_IN_REFUSED, CLAUDE_SIGN_IN_REFUSED_MESSAGE } from "../../gateway/claude-sign-in-refusal.js";
-import { closeUsageDb, setUsageDbPathForTests } from "../../gateway/usage-db/database.js";
+import { ProtocolRequestError } from "../../gateway/protocol-proxy-errors.js";
+import {
+  readProxyEndpointRefusal,
+  recordProxyCall as recordGatewayProxyCall,
+} from "../../gateway/protocol-proxy-shared.js";
+import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "../../gateway/usage-db/database.js";
 import { recordUsageEvent, type UsageEventInput } from "../../gateway/usage-db/store.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
-import type { AcpRuntimeEvent } from "../runtime/types.js";
+import type { AcpRuntimeEvent, AcpSteerOutcome } from "../runtime/types.js";
 import type { HarnessLiveSession, TurnSink } from "./live-session.js";
 
 vi.mock("../../agents/harnesses/sign-in.js", () => ({
@@ -86,6 +92,9 @@ function makeFakeSession(definition: HarnessDefinition, sessionKey = SESSION_KEY
     requests,
     turnEnded,
     emitUpdate: (update: unknown) => sink?.update(update),
+    steerTurn: (text: string, withdrawn?: () => boolean): Promise<AcpSteerOutcome> =>
+      sink?.steerPrompt ? sink.steerPrompt(text, withdrawn) : Promise.resolve("no-turn"),
+    markSteered: () => sink?.onSteered?.(),
   };
 }
 
@@ -106,6 +115,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  readProxyEndpointRefusal(KEY_ID, 0, { clear: true });
   resetHarnessSessionKeysForTests();
   closeUsageDb();
   setUsageDbPathForTests(null);
@@ -420,4 +430,536 @@ describe("a turn Anthropic refused on a Claude sign-in", () => {
     claude.fake.requests[0]?.deferred.reject(new Error("Upstream inference failed."));
     expect((await claude.events).at(-1)).toMatchObject({ message: "Upstream inference failed." });
   });
+});
+
+describe("endpoint refusal before a model is found", () => {
+  const POOL_DELETED_SENTENCE = "This chat's account pool no longer exists, so nothing was sent. Start a new chat.";
+  const RESOLVED_KIMI = {
+    id: "kimi/k3.1-pro",
+    model: { provider: "kimi", id: "k3.1-pro", baseUrl: "https://api.moonshot.ai" },
+    apiKey: "fixture-key",
+  } as unknown as Parameters<typeof recordGatewayProxyCall>[0]["resolved"];
+
+  function recordPreModelRefusal(at: number, message = POOL_DELETED_SENTENCE): void {
+    recordGatewayProxyCall({
+      apiKey: { id: KEY_ID, name: "harness-seat" },
+      resolved: undefined,
+      outcome: "error",
+      streaming: true,
+      startedAt: at - 5,
+      failure: { error: new ProtocolRequestError(404, message) },
+      now: at,
+    });
+  }
+
+  function recordGatewayOkCall(at: number): void {
+    recordGatewayProxyCall({
+      apiKey: { id: KEY_ID, name: "harness-seat" },
+      resolved: RESOLVED_KIMI,
+      outcome: "ok",
+      streaming: true,
+      startedAt: at - 5,
+      now: at,
+    });
+  }
+
+  function usageEventCount(): number {
+    const row = getUsageDb().prepare("SELECT COUNT(*) AS n FROM usage_events").get() as { n: number };
+    return row.n;
+  }
+
+  it("fails an empty Kimi Code turn with the endpoint refusal sentence, writes no usage_events row, and clears on turn end", async () => {
+    const fake = makeFakeSession(KIMI_HARNESS);
+    let clock = 4_000_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "hello" }],
+        now: () => clock,
+      }),
+    );
+
+    recordPreModelRefusal(clock + 50);
+    expect(usageEventCount()).toBe(0);
+    clock += 100;
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events).toEqual([
+      { type: "error", code: "ACP_TURN_FAILED", knownRefusal: true, message: POOL_DELETED_SENTENCE },
+    ]);
+    expect(fake.turnEnded).toHaveBeenCalledWith("failed");
+    expect(readProxyEndpointRefusal(KEY_ID, 0)).toBeUndefined();
+  });
+
+  it("fails a Codex turn that echoes the refusal as answer text, writes no usage_events row, and clears on turn end", async () => {
+    const fake = makeFakeSession(CODEX_HARNESS);
+    let clock = 4_100_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "hello" }],
+        now: () => clock,
+      }),
+    );
+
+    recordPreModelRefusal(clock + 50);
+    expect(usageEventCount()).toBe(0);
+    clock += 100;
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "unexpected status 404 Not Found: " },
+    });
+    clock += 10;
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: POOL_DELETED_SENTENCE },
+    });
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events.at(-1)).toEqual({
+      type: "error",
+      code: "ACP_TURN_FAILED",
+      knownRefusal: true,
+      message: POOL_DELETED_SENTENCE,
+    });
+    expect(events.some((event) => event.type === "done")).toBe(false);
+    expect(fake.turnEnded).toHaveBeenCalledWith("failed");
+    expect(readProxyEndpointRefusal(KEY_ID, 0)).toBeUndefined();
+  });
+
+  it("fails Codex when the echoed refusal sentence arrives across chunks with standalone whitespace pieces", async () => {
+    const fake = makeFakeSession(CODEX_HARNESS);
+    let clock = 4_150_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "hello" }],
+        now: () => clock,
+      }),
+    );
+
+    recordPreModelRefusal(clock + 50);
+    clock += 100;
+    for (const chunk of [
+      "unexpected status 404 Not Found: This chat's",
+      " ",
+      "account pool no longer exists, so nothing was sent.",
+      " ",
+      "Start a new chat.",
+    ]) {
+      fake.emitUpdate({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: chunk },
+      });
+    }
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events.at(-1)).toEqual({
+      type: "error",
+      code: "ACP_TURN_FAILED",
+      knownRefusal: true,
+      message: POOL_DELETED_SENTENCE,
+    });
+    expect(events.some((event) => event.type === "done")).toBe(false);
+    expect(fake.turnEnded).toHaveBeenCalledWith("failed");
+  });
+
+  it("fails Kimi Code when refused after a good call and a tool step while keeping earlier output visible", async () => {
+    const fake = makeFakeSession(KIMI_HARNESS);
+    let clock = 4_200_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "run two steps" }],
+        now: () => clock,
+      }),
+    );
+
+    recordProxyCall({ at: clock + 50, outcome: "ok" });
+    clock += 100;
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Step 1 complete." },
+    });
+    fake.emitUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "tc-step-1",
+      title: "Read file",
+      kind: "read",
+      status: "completed",
+    });
+    recordPreModelRefusal(clock + 100);
+    expect(usageEventCount()).toBe(1);
+    clock += 150;
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events.some((event) => event.type === "text_delta" && event.text === "Step 1 complete.")).toBe(true);
+    expect(events.some((event) => event.type === "tool_call" && event.toolCallId === "tc-step-1")).toBe(true);
+    expect(events.at(-1)).toEqual({
+      type: "error",
+      code: "ACP_TURN_FAILED",
+      knownRefusal: true,
+      message: POOL_DELETED_SENTENCE,
+    });
+    expect(fake.turnEnded).toHaveBeenCalledWith("failed");
+  });
+
+  it("fails Codex when refused after a good call while keeping earlier output visible", async () => {
+    const fake = makeFakeSession(CODEX_HARNESS);
+    let clock = 4_300_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "run two steps" }],
+        now: () => clock,
+      }),
+    );
+
+    recordProxyCall({ at: clock + 50, outcome: "ok" });
+    clock += 100;
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Step 1 complete." },
+    });
+    fake.emitUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "tc-step-1",
+      title: "Read file",
+      kind: "read",
+      status: "completed",
+    });
+    recordPreModelRefusal(clock + 100);
+    clock += 150;
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `unexpected status 404 Not Found: ${POOL_DELETED_SENTENCE}` },
+    });
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events.some((event) => event.type === "text_delta" && event.text === "Step 1 complete.")).toBe(true);
+    expect(events.some((event) => event.type === "tool_call" && event.toolCallId === "tc-step-1")).toBe(true);
+    expect(events.at(-1)).toEqual({
+      type: "error",
+      code: "ACP_TURN_FAILED",
+      knownRefusal: true,
+      message: POOL_DELETED_SENTENCE,
+    });
+    expect(fake.turnEnded).toHaveBeenCalledWith("failed");
+  });
+
+  it.each([
+    ["Kimi Code", KIMI_HARNESS],
+    ["Codex", CODEX_HARNESS],
+  ])("keeps done on %s when a late refusal arrives after a finished answer", async (_name, definition) => {
+    const fake = makeFakeSession(definition);
+    let clock = 4_350_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "answer then side call" }],
+        now: () => clock,
+      }),
+    );
+
+    recordGatewayOkCall(clock + 50);
+    clock += 100;
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Finished answer." },
+    });
+    recordPreModelRefusal(clock + 100);
+    clock += 150;
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(events.some((event) => event.type === "error")).toBe(false);
+    expect(fake.turnEnded).toHaveBeenCalledWith("done");
+    expect(readProxyEndpointRefusal(KEY_ID, 0)).toBeUndefined();
+  });
+
+  it.each([
+    ["Kimi Code", KIMI_HARNESS],
+    ["Codex", CODEX_HARNESS],
+  ])("ends normally on %s when a call succeeds after an earlier refusal", async (_name, definition) => {
+    const fake = makeFakeSession(definition);
+    let clock = 4_400_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "retry after refusal" }],
+        now: () => clock,
+      }),
+    );
+
+    recordPreModelRefusal(clock + 50);
+    recordGatewayOkCall(clock + 150);
+    clock += 200;
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Recovered answer." },
+    });
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(events.some((event) => event.type === "error")).toBe(false);
+    expect(fake.turnEnded).toHaveBeenCalledWith("done");
+  });
+
+  it("decides by call order when a refusal and a success happen in the same millisecond", async () => {
+    // Success then refusal at the exact same millisecond: refusal was last, so the unanswered turn fails.
+    const okThenRefusal = makeFakeSession(KIMI_HARNESS);
+    const t1 = 4_450_000;
+    const p1 = collect(
+      runHarnessTurn({
+        session: okThenRefusal.session,
+        prompt: [{ type: "text", text: "same ms ok then refusal" }],
+        now: () => t1,
+      }),
+    );
+    recordGatewayOkCall(t1 + 50);
+    recordPreModelRefusal(t1 + 50);
+    okThenRefusal.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events1 = await p1;
+    expect(events1.at(-1)).toEqual({
+      type: "error",
+      code: "ACP_TURN_FAILED",
+      knownRefusal: true,
+      message: POOL_DELETED_SENTENCE,
+    });
+    expect(okThenRefusal.turnEnded).toHaveBeenCalledWith("failed");
+
+    // Refusal then success at the exact same millisecond: success cleared the refusal, so the turn stays done.
+    const refusalThenOk = makeFakeSession(KIMI_HARNESS);
+    const t2 = 4_460_000;
+    const p2 = collect(
+      runHarnessTurn({
+        session: refusalThenOk.session,
+        prompt: [{ type: "text", text: "same ms refusal then ok" }],
+        now: () => t2,
+      }),
+    );
+    recordPreModelRefusal(t2 + 50);
+    recordGatewayOkCall(t2 + 50);
+    refusalThenOk.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events2 = await p2;
+    expect(events2.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(events2.some((event) => event.type === "error")).toBe(false);
+    expect(refusalThenOk.turnEnded).toHaveBeenCalledWith("done");
+  });
+
+  it("redacts secrets and caps the length of a recorded endpoint refusal", async () => {
+    const fake = makeFakeSession(KIMI_HARNESS);
+    const clock = 4_480_000;
+    const rawSecret = ["ek", "1234567890abcdef1234"].join("_");
+    const longRefusal = `Refused with ${rawSecret} ${"x".repeat(600)}`;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "hello" }],
+        now: () => clock,
+      }),
+    );
+
+    recordPreModelRefusal(clock + 50, longRefusal);
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    const last = events.at(-1);
+    expect(last).toMatchObject({ type: "error", code: "ACP_TURN_FAILED", knownRefusal: true });
+    if (last?.type === "error") {
+      expect(last.message).not.toContain(rawSecret);
+      expect(last.message.length).toBeLessThanOrEqual(500);
+    }
+  });
+
+  it("fails Codex when the echoed refusal sentence changes under redaction and matches the first 200 redacted chars", async () => {
+    const fake = makeFakeSession(CODEX_HARNESS);
+    let clock = 4_485_000;
+    const rawSecret = ["ek", "1234567890abcdef1234"].join("_");
+    const rawRefusal = `Refused with ${rawSecret}: ${POOL_DELETED_SENTENCE} ${"z".repeat(250)}`;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "hello" }],
+        now: () => clock,
+      }),
+    );
+
+    recordPreModelRefusal(clock + 50, rawRefusal);
+    clock += 100;
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `unexpected status 400 Bad Request: ${rawRefusal.slice(0, 240)}` },
+    });
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    const last = events.at(-1);
+    expect(last).toMatchObject({ type: "error", code: "ACP_TURN_FAILED", knownRefusal: true });
+    if (last?.type === "error") {
+      expect(last.message).not.toContain(rawSecret);
+      expect(last.message).toContain(POOL_DELETED_SENTENCE);
+    }
+    expect(fake.turnEnded).toHaveBeenCalledWith("failed");
+  });
+
+  it.each([
+    ["Kimi Code", KIMI_HARNESS],
+    ["Codex", CODEX_HARNESS],
+  ])("keeps done on %s when a tool_call_update arrives after a finished answer", async (_name, definition) => {
+    const fake = makeFakeSession(definition);
+    let clock = 4_490_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "answer then late tool update" }],
+        now: () => clock,
+      }),
+    );
+
+    recordGatewayOkCall(clock + 50);
+    clock += 100;
+    fake.emitUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "tc-1",
+      title: "Run check",
+      kind: "execute",
+      status: "in_progress",
+    });
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Finished answer." },
+    });
+    fake.emitUpdate({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "tc-1",
+      title: "Run check",
+      kind: "execute",
+      status: "completed",
+    });
+    recordPreModelRefusal(clock + 100);
+    clock += 150;
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(events.some((event) => event.type === "error")).toBe(false);
+    expect(fake.turnEnded).toHaveBeenCalledWith("done");
+  });
+
+  it("leaves a steered turn ending as today in both handoff orders and on _session/steering", async () => {
+    // session-prompt steering, prompt 1 settles first, refusal arrives after steer.
+    const fake1 = makeFakeSession(ANTIGRAVITY_HARNESS);
+    const t1 = 4_492_000;
+    const p1 = collect(
+      runHarnessTurn({
+        session: fake1.session,
+        prompt: [{ type: "text", text: "first" }],
+        now: () => t1,
+      }),
+    );
+    const steer1 = fake1.steerTurn("follow up");
+    fake1.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+    expect(await steer1).toBe("injected");
+    recordPreModelRefusal(t1 + 50);
+    fake1.requests[1]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events1 = await p1;
+    expect(events1.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(events1.some((event) => event.type === "error")).toBe(false);
+    expect(fake1.turnEnded).toHaveBeenCalledWith("done");
+
+    // session-prompt steering, prompt 2 settles first, refusal arrived before steer.
+    const fake2 = makeFakeSession(ANTIGRAVITY_HARNESS);
+    const t2 = 4_494_000;
+    const p2 = collect(
+      runHarnessTurn({
+        session: fake2.session,
+        prompt: [{ type: "text", text: "first" }],
+        now: () => t2,
+      }),
+    );
+    recordPreModelRefusal(t2 + 50);
+    const steer2 = fake2.steerTurn("follow up");
+    fake2.requests[1]?.deferred.resolve({ stopReason: "end_turn" });
+    expect(await steer2).toBe("injected");
+
+    const events2 = await p2;
+    expect(events2.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(events2.some((event) => event.type === "error")).toBe(false);
+    expect(fake2.turnEnded).toHaveBeenCalledWith("done");
+
+    // _session/steering (via markSteered): both refusal-before-steer and refusal-after-steer stay done.
+    const fake3 = makeFakeSession(CODEX_HARNESS);
+    const t3 = 4_496_000;
+    const p3 = collect(
+      runHarnessTurn({
+        session: fake3.session,
+        prompt: [{ type: "text", text: "steered codex" }],
+        now: () => t3,
+      }),
+    );
+    recordPreModelRefusal(t3 + 50);
+    fake3.markSteered();
+    fake3.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+    const events3 = await p3;
+    expect(events3.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(fake3.turnEnded).toHaveBeenCalledWith("done");
+
+    const fake4 = makeFakeSession(KIMI_HARNESS);
+    const t4 = 4_498_000;
+    const p4 = collect(
+      runHarnessTurn({
+        session: fake4.session,
+        prompt: [{ type: "text", text: "steered kimi" }],
+        now: () => t4,
+      }),
+    );
+    fake4.markSteered();
+    recordPreModelRefusal(t4 + 50);
+    fake4.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+    const events4 = await p4;
+    expect(events4.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(fake4.turnEnded).toHaveBeenCalledWith("done");
+  });
+
+  it.each([
+    ["Kimi Code", KIMI_HARNESS],
+    ["Codex", CODEX_HARNESS],
+  ])(
+    "ends normally on %s when the model only quotes a refusal sentence with no refusal recorded",
+    async (_name, definition) => {
+      const fake = makeFakeSession(definition);
+      let clock = 4_500_000;
+      const eventsPromise = collect(
+        runHarnessTurn({
+          session: fake.session,
+          prompt: [{ type: "text", text: "explain the refusal message" }],
+          now: () => clock,
+        }),
+      );
+
+      recordProxyCall({ at: clock + 50, outcome: "ok" });
+      clock += 100;
+      fake.emitUpdate({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: `unexpected status 404 Not Found: ${POOL_DELETED_SENTENCE}` },
+      });
+      fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+      const events = await eventsPromise;
+      expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+      expect(events.some((event) => event.type === "error")).toBe(false);
+      expect(fake.turnEnded).toHaveBeenCalledWith("done");
+    },
+  );
 });

@@ -38,9 +38,14 @@ const INSIDE_TURN_READERS = new Set([
   "agents/tools/pins-tool.ts",
 ]);
 
-/** May call `isInsideOrigin`: the origin module, the settings check, and the plugin narrowing of a stated origin. */
+/**
+ * May call `isInsideOrigin`: the origin module, the settings check, the plugin narrowing of a stated origin, and how a
+ * command's output is shown.
+ */
 const BARE_ORIGIN_READERS = new Set([
   "agents/pins/turn-origin-is-operator.ts",
+  // Only whether a command's output is shown to its reader as written. `resolveExecStartingOrigin` has judged the origin by `turnIsInside`.
+  "agents/tool-result-mask/as-written.ts",
   "plugins/runtime/plugin-session-input-origin.ts",
   "sessions/message-origin.ts",
 ]);
@@ -100,7 +105,7 @@ describe("the settings-only inside check never decides reach", () => {
     expect(offenders((code) => /\/inside-turn(\.js)?["']/.test(code), INSIDE_TURN_READERS)).toEqual([]);
   });
 
-  it("only the origin module, the settings check and the plugin narrowing call isInsideOrigin", () => {
+  it("only the origin module, the settings check, the plugin narrowing and the output rule call isInsideOrigin", () => {
     expect(offenders((code) => /\bisInsideOrigin\s*\(/.test(code), BARE_ORIGIN_READERS)).toEqual([]);
   });
 

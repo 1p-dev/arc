@@ -214,6 +214,8 @@ export type SubagentWaitResult = {
   cooldownResetAt?: number;
   /** On an error: its code, when a waiter acts on it (`infra/run-error-code.ts`). */
   errorCode?: string;
+  /** On a non-expired timeout from an aborted end: structured abort reason (`agents/abort-reason.ts`). */
+  abortReason?: string;
   /** On a timeout, a run still waiting in a lane to start: where, and behind how many. */
   queued?: QueuedRunState;
 };

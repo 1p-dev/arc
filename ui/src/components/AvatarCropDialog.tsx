@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { AVATAR_CROP_EDGE } from "@/lib/avatar-sizes";
 import { fitImageWithin } from "@/lib/image-output";
+import { useBackCloses } from "@/hooks/useBackCloses";
 
 const OUTPUT_SIZE = AVATAR_CROP_EDGE;
 const WEBP_QUALITY = 0.85;
@@ -45,6 +46,7 @@ interface AvatarCropDialogProps {
   viewportSize?: number;
   mode?: ImageOutputMode;
   allowModeChange?: boolean;
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
 export function AvatarCropDialog({
@@ -59,6 +61,7 @@ export function AvatarCropDialog({
   viewportSize = DEFAULT_VIEWPORT,
   mode = "square",
   allowModeChange = false,
+  onCloseAutoFocus,
 }: AvatarCropDialogProps) {
   const [imgSrc, setImgSrc] = useState<string | null>(null);
   const [naturalW, setNaturalW] = useState(0);
@@ -69,6 +72,7 @@ export function AvatarCropDialog({
   const [modeState, setModeState] = useState(() => ({ file, requested: mode, active: mode }));
   const dragStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
   const viewportRef = useRef<HTMLDivElement>(null);
+  useBackCloses(Boolean(file), onCancel);
 
   if (modeState.file !== file || modeState.requested !== mode) {
     setModeState({ file, requested: mode, active: mode });
@@ -242,6 +246,7 @@ export function AvatarCropDialog({
       <DialogContent
         className={viewportSize > DEFAULT_VIEWPORT ? "max-w-[440px]" : "max-w-sm"}
         onPointerDownOutside={(e) => e.preventDefault()}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

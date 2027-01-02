@@ -7,6 +7,7 @@ import { listLiveActivityRegistrations, registerLiveActivityToken } from "../../
 import {
   listPushRegistrations,
   registerPushToken,
+  registerVoipTokenWithRefKey,
   removePushRegistrationsForDevices,
   setApnsPreviewForDevice,
   unregisterPushToken,
@@ -54,6 +55,7 @@ function handlers() {
     registerLiveActivity: async (params) => await registerLiveActivityToken({ ...params, baseDir }),
     unregister: async (params) => await unregisterPushToken({ ...params, baseDir }),
     registerVoip: async (params) => await registerVoipToken({ ...params, baseDir }),
+    registerVoipWithKey: async (params) => await registerVoipTokenWithRefKey({ ...params, baseDir }),
     unregisterVoip: async (params) => await unregisterVoipToken({ ...params, baseDir }),
     setApnsPreview: async (params) => await setApnsPreviewForDevice({ ...params, baseDir }),
     setVoipPreview: async (params) => await setVoipPreviewForDevice({ ...params, baseDir }),
@@ -541,6 +543,55 @@ describe("push.register with voip", () => {
       "sams-phone",
     );
     expect(answer.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(await listVoipTokens(baseDir)).toEqual([]);
+    expect(await listLiveActivityRegistrations({ baseDir })).toEqual([]);
+  });
+});
+
+describe("push.register with voip and callKey", () => {
+  const voip = "cd".repeat(32); // secret-scan-ok: a made-up value for the test
+  const voipRegistration = { token: voip, kind: "apns", appId: "playerone.sidekick", voip: true };
+  const refKeyOf = (answer: Answer) => (answer.payload as { refKey?: string }).refKey;
+
+  it("answers the phone's key only to an app that asked for it, and keeps it on the call row", async () => {
+    const plain = await call("push.register", voipRegistration, "sams-phone");
+    expect(plain.payload).toEqual({ registered: true });
+    const asked = await call("push.register", { ...voipRegistration, callKey: true }, "sams-phone");
+    expect(asked.ok).toBe(true);
+    expect(refKeyOf(asked)).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect((await listVoipTokens(baseDir))[0]?.refKey).toBe(refKeyOf(asked));
+    // The app stops asking: no key in the answer, none on the row.
+    expect((await call("push.register", voipRegistration, "sams-phone")).payload).toEqual({ registered: true });
+    expect((await listVoipTokens(baseDir))[0]?.refKey).toBeUndefined();
+  });
+
+  it("answers the same key as the phone's own registration, before and after it", async () => {
+    const early = await call("push.register", iosRegistration, "sams-phone");
+    const asked = await call("push.register", { ...voipRegistration, callKey: true }, "sams-phone");
+    expect(refKeyOf(asked)).toBe(refKeyOf(early));
+    expect(refKeyOf(await call("push.register", iosRegistration, "sams-phone"))).toBe(refKeyOf(asked));
+    // A call-only phone that turns notifications on later gets the key it already holds.
+    await call("push.unregister", { token: APNS_TOKEN }, "sams-phone");
+    expect(await listPushRegistrations(baseDir)).toEqual([]);
+    expect(refKeyOf(await call("push.register", iosRegistration, "sams-phone"))).toBe(refKeyOf(asked));
+  });
+
+  it.each([true, false])("both at once, in either order, answer one key (call first: %s)", async (callFirst) => {
+    const ordinary = async () => await call("push.register", iosRegistration, "sams-phone");
+    const asking = async () => await call("push.register", { ...voipRegistration, callKey: true }, "sams-phone");
+    const answers = await Promise.all(callFirst ? [asking(), ordinary()] : [ordinary(), asking()]);
+    expect(refKeyOf(answers[0])).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(refKeyOf(answers[0])).toBe(refKeyOf(answers[1]));
+  });
+
+  it.each([
+    ["an ordinary token", iosRegistration],
+    ["a Live Activity token", { ...iosRegistration, liveActivity: {} }],
+    ["an FCM token", { token: FCM_TOKEN, kind: "fcm", appId: "playerone.sidekick" }],
+  ])("refuses callKey on %s", async (_name, registration) => {
+    const answer = await call("push.register", { ...registration, callKey: true }, "sams-phone");
+    expect(answer.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(await listPushRegistrations(baseDir)).toEqual([]);
     expect(await listVoipTokens(baseDir)).toEqual([]);
     expect(await listLiveActivityRegistrations({ baseDir })).toEqual([]);
   });

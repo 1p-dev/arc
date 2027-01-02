@@ -14,7 +14,7 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import { resolveBindingPath } from "../../canon/a2ui-chat-catalogue.mjs";
+import { INPUT_COMPONENT_NAMES, resolveBindingPath, VAULT_PATH_PATTERN } from "../../canon/a2ui-chat-catalogue.mjs";
 import { isAllowedChoiceIcon, normaliseChoiceColour, type ChoiceColour } from "../../canon/lucide-icons.js";
 import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import type { OperatorOptionMeta } from "./choices.js";
@@ -77,12 +77,131 @@ function extractActionName(actionProp: unknown): string | undefined {
   return typeof event.name === "string" && event.name.trim() ? event.name.trim() : undefined;
 }
 
+const INTERACTIVE_INPUT_COMPONENTS: ReadonlySet<string> = new Set<string>([...INPUT_COMPONENT_NAMES, "Segmented"]);
+
+function hasVaultBindingProp(component: Record<string, unknown>): boolean {
+  for (const value of Object.values(component)) {
+    if (
+      isPlainObject(value) &&
+      typeof value.componentId !== "string" &&
+      typeof value.path === "string" &&
+      VAULT_PATH_PATTERN.test(value.path)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function filePickerOffersFiles(component: Record<string, unknown>, data: Record<string, unknown>): boolean {
+  const raw = component.options ?? component.items;
+  const resolved =
+    isPlainObject(raw) &&
+    typeof raw.componentId !== "string" &&
+    typeof raw.path === "string" &&
+    raw.path.startsWith("/")
+      ? resolveBindingPath(raw.path, data, "")
+      : raw;
+  return Array.isArray(resolved) && resolved.length > 0;
+}
+
+/**
+ * Pure. Plain-word reason an open body card cannot be shown or answered inside
+ * an Inbox entry, or null when the entry can display it (display-only cards,
+ * plain Button choice cards with no inputs, and already-settled cards).
+ */
+export function unsupportedInboxBodyCardReason(card: InboxBodyCardSnapshot): string | null {
+  if (card.state !== "open") {
+    return null;
+  }
+  const components = Array.isArray(card.spec?.components) ? card.spec.components : [];
+  const finalSet = new Set(
+    (card.finalActions ?? []).map((a) => (typeof a === "string" ? a.trim() : "")).filter((a) => a.length > 0),
+  );
+  const hasFinalActions = finalSet.size > 0;
+  let hasVault = false;
+  let hasFormFlow = false;
+  let hasInteractiveInput = false;
+  let hasNonButtonFinalAction = false;
+  let hasNotesButton = false;
+
+  for (const comp of components) {
+    if (!isPlainObject(comp)) {
+      continue;
+    }
+    const kind = typeof comp.component === "string" ? comp.component : "";
+    if (kind === "VaultField" || hasVaultBindingProp(comp)) {
+      hasVault = true;
+    }
+    if (kind === "FormFlow") {
+      hasFormFlow = true;
+    }
+    if (!hasFinalActions) {
+      continue;
+    }
+    if (kind === "ChoicePicker" && comp.displayStyle === "files") {
+      if (filePickerOffersFiles(comp, card.data)) {
+        hasInteractiveInput = true;
+      }
+    } else if (kind === "SortableList") {
+      if (comp.readOnly !== true) {
+        hasInteractiveInput = true;
+      }
+    } else if (INTERACTIVE_INPUT_COMPONENTS.has(kind)) {
+      hasInteractiveInput = true;
+    } else if (kind === "ChoiceCards") {
+      if (comp.readOnly !== true) {
+        hasInteractiveInput = true;
+      }
+    } else if (kind === "CardStack") {
+      if (
+        comp.action !== undefined ||
+        (comp.choose !== undefined && comp.choose !== false) ||
+        comp.back !== undefined ||
+        comp.value !== undefined
+      ) {
+        hasInteractiveInput = true;
+      }
+    }
+    const actionName = extractActionName(comp.action);
+    if (actionName && finalSet.has(actionName)) {
+      if (kind !== "Button") {
+        hasNonButtonFinalAction = true;
+      } else if (typeof comp.notes === "string" && comp.notes.trim().length > 0) {
+        hasNotesButton = true;
+      }
+    }
+  }
+
+  if (hasVault) {
+    return `body.uiIds card "${card.uiId}" holds a form with a secret field, which an Inbox entry cannot show or submit. Show the card in your chat instead and link the operator there.`;
+  }
+  if (hasFormFlow) {
+    return `body.uiIds card "${card.uiId}" holds a form, which an Inbox entry cannot show or submit. Show the card in your chat instead, or put plain choices in options.`;
+  }
+  if (hasInteractiveInput) {
+    return `body.uiIds card "${card.uiId}" has interactive input fields that an Inbox entry cannot submit. Show the card in your chat instead, or put plain choices in options.`;
+  }
+  if (hasNonButtonFinalAction) {
+    return `body.uiIds card "${card.uiId}" has interactive card choices that an Inbox entry cannot show or submit. Show the card in your chat instead, or put plain choices in options.`;
+  }
+  if (hasNotesButton) {
+    return `body.uiIds card "${card.uiId}" has an action that requires notes, which an Inbox entry cannot submit. Show the card in your chat instead, or put plain choices in options.`;
+  }
+  return null;
+}
+
 /**
  * Pure. Extract liftable choice actions from one `ui_show` card's A2UI spec + data.
  * Only actions listed in `card.finalActions` are lifted; non-final UI controls
- * (tabs, disclosure, inspection toggles) stay inside the card.
+ * (tabs, disclosure, inspection toggles) stay inside the card. Cards carrying
+ * forms or interactive inputs cannot be answered through lifted buttons and
+ * return no lifted choices.
  */
 export function extractLiftedChoicesFromCard(card: InboxBodyCardSnapshot): LiftedCardChoice[] {
+  if (unsupportedInboxBodyCardReason(card) !== null) {
+    return [];
+  }
   const finalSet = new Set(
     (card.finalActions ?? []).map((a) => (typeof a === "string" ? a.trim() : "")).filter((a) => a.length > 0),
   );
@@ -325,6 +444,14 @@ export function resolveAndLiftBodyCards(params: {
         ok: false,
         error: "body_card_wrong_session",
         message: `body.uiIds card "${uiId}" does not belong to this chat.`,
+      };
+    }
+    const unsupportedReason = unsupportedInboxBodyCardReason(card);
+    if (unsupportedReason) {
+      return {
+        ok: false,
+        error: "body_card_form_not_supported",
+        message: unsupportedReason,
       };
     }
     cardRevisions[uiId] = card.revision;

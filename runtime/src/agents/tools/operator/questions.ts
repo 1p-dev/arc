@@ -265,6 +265,8 @@ const MESSAGES: Record<string, string> = {
   body_card_not_found: "referenced body card was not found.",
   body_card_not_owned: "referenced body card does not belong to this chat or replyTo.",
   body_card_not_open: "referenced body card is not open.",
+  body_card_form_not_supported:
+    "referenced body card holds a form, secret field, or interactive input that an Inbox entry cannot show or submit. Show it in chat instead.",
   inline_html_not_allowed: "body must be a chat message ({ markdown?, uiIds? }), never inline HTML.",
   invalid_option_effect: "option effect must be a one-line string.",
   option_effect_too_long: "option effect is too long.",

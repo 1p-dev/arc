@@ -1,6 +1,8 @@
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate, useSearchParams, type To } from "react-router-dom";
 import { useHarnessChatChoosesPool } from "@/components/pools/harness-chat-pool";
+import { supportsChatInitials } from "@/components/sidebar/recent-chats/chat-picture";
+import { useFeatures } from "@/gateway/hooks";
 import { useIsHarnessChat } from "@/lib/harness-chat";
 import { applicableAreas, requestedItem, resolvePage } from "./chat-settings-address";
 import { CHAT_SETTINGS_PARAM, OPENED_HERE, OPENED_HERE_STATE, searchOf } from "./chat-settings-link";
@@ -39,12 +41,13 @@ export function useChatSettingsRoute(
   const location = useLocation();
   const navigate = useNavigate();
   const { sessionKey, readOnly } = chat;
+  const chatInitialsSupported = supportsChatInitials(useFeatures());
   // A harness chat's pages are decided by what the runtime says the chat is, never by its key's spelling.
   const harnessChat = useIsHarnessChat(sessionKey);
   const choosesPool = useHarnessChatChoosesPool(sessionKey);
   const areas = useMemo(
-    () => applicableAreas(allAreas, { sessionKey, readOnly, harnessChat, choosesPool }),
-    [allAreas, sessionKey, readOnly, harnessChat, choosesPool],
+    () => applicableAreas(allAreas, { sessionKey, readOnly, harnessChat, choosesPool, chatInitialsSupported }),
+    [allAreas, sessionKey, readOnly, harnessChat, choosesPool, chatInitialsSupported],
   );
   const requested = params.get(CHAT_SETTINGS_PARAM);
   const isOpen = requested !== null && areas.length > 0;

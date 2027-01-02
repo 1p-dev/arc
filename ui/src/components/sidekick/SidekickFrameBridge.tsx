@@ -33,7 +33,10 @@ import {
  * form). Asking again on every status flap would have the host minting a
  * token per flap.
  */
-export function SidekickFrameBridge({ parentWindow }: { parentWindow?: Window } = {}) {
+export function SidekickFrameBridge({
+  parentWindow,
+  reloadPage = () => window.location.reload(),
+}: { parentWindow?: Window; reloadPage?: () => void } = {}) {
   const presentation = usePresentation();
   const gateway = useGateway();
   const { status } = useGatewayStatus();
@@ -80,7 +83,7 @@ export function SidekickFrameBridge({ parentWindow }: { parentWindow?: Window } 
       const message = readHostMessage(event, parent);
       if (!message) return;
       if (message.type === SIDEKICK_FRAME_SIGN_IN) {
-        void acceptSeed(message);
+        void acceptSeed(message, reloadPage);
         return;
       }
       if (message.type === SIDEKICK_FRAME_FRONT_TAB) {
@@ -100,7 +103,7 @@ export function SidekickFrameBridge({ parentWindow }: { parentWindow?: Window } 
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [framed, gateway, parent]);
+  }, [framed, gateway, parent, reloadPage]);
 
   return null;
 }
@@ -113,16 +116,19 @@ export function SidekickFrameBridge({ parentWindow }: { parentWindow?: Window } 
  * isOwnGateway); the page stays as it is, and the host sees no reload and
  * shows its own form in time.
  */
-async function acceptSeed(seed: SidekickFrameSeed): Promise<void> {
+async function acceptSeed(seed: SidekickFrameSeed, reloadPage: () => void): Promise<void> {
   const ownHosts = [window.location.host];
   const published = gatewayHostOf((await createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => "").gatewayStatus()).gatewayUrl);
   if (published) ownHosts.push(published);
   const seeded = seededGatewayConfig(loadConfig(), seed, ownHosts);
   if (!seeded) return;
+  if (seed.refresh) {
+    clearAllDeviceTokens();
+  }
   saveConfig(seeded);
   // A new document reads the seed the way it reads any stored settings
   // (store.ts, tryInitialConnect); the companion reloads for the same reason.
-  window.location.reload();
+  reloadPage();
 }
 
 /**

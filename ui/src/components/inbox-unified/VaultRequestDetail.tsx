@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, ExternalLink, KeyRound, X } from "lucide-react";
+import { AlertTriangle, Check, ExternalLink, KeyRound, X } from "lucide-react";
+import { parseFlowPrincipalId } from "@/components/settings/vault/vault-names";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import { createVaultApi, type VaultAccessRequest, type VaultActorRef } from "@/gateway/vaultApi";
 import { canDecideVaultInline } from "@/lib/vault-inline-decide";
+import { VAULT_FLOW_CONNECTION_NOTE, vaultFlowConnectionAccessLabel } from "@/lib/vaultBillNote";
+import { useAgentList } from "@/monitors/hooks";
 
 type Phase = "loading" | "ready" | "missing" | "failed" | "deciding" | "error";
 
@@ -42,8 +46,11 @@ export function VaultRequestDetail({
   onOpenVault: (path: string) => void;
 }) {
   const gateway = useGateway();
+  const agents = useAgentList();
+  const projectCtx = useProjectOptional();
   const [request, setRequest] = useState<VaultAccessRequest | null>(null);
   const [itemKind, setItemKind] = useState<string | null>(null);
+  const [itemProjectId, setItemProjectId] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>("loading");
   const [now, setNow] = useState(() => Date.now());
 
@@ -55,6 +62,8 @@ export function VaultRequestDetail({
       setRequest(found);
       setNow(Date.now());
       if (!found) {
+        setItemKind(null);
+        setItemProjectId(null);
         setPhase("missing");
         return;
       }
@@ -62,8 +71,10 @@ export function VaultRequestDetail({
       try {
         const item = await api.item({ source: "vault", provider: "player-one", id: found.itemId });
         setItemKind(item?.metadata?.kind ?? null);
+        setItemProjectId(item?.projectId?.trim() || null);
       } catch {
         setItemKind(null);
+        setItemProjectId(null);
       }
       setPhase("ready");
     } catch {
@@ -94,8 +105,22 @@ export function VaultRequestDetail({
     try {
       const returned = await createVaultApi(gateway).decideAccessRequest(requestId, decision);
       // The Vault's answer, not the press: a request decided elsewhere or expired comes back as it is.
-      if (returned && returned.id === requestId) setRequest(returned);
-      else await load();
+      // Preserve enriched display fields (`flowConnection`, `itemTitle`) that the decide RPC does not echo.
+      if (returned && returned.id === requestId) {
+        setRequest((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...returned,
+                flowConnection: returned.flowConnection ?? prev.flowConnection,
+                itemTitle: returned.itemTitle ?? prev.itemTitle,
+                itemProjectId: returned.itemProjectId ?? prev.itemProjectId,
+              }
+            : returned,
+        );
+      } else {
+        await load();
+      }
       setNow(Date.now());
       setPhase("ready");
       onDecided();
@@ -133,29 +158,179 @@ export function VaultRequestDetail({
   const expiredByClock = r.status === "pending" && typeof r.expiresAt === "number" && r.expiresAt <= now;
   const status = expiredByClock ? "expired" : r.status;
   const waiting = status === "pending";
+  const flowConnection = r.flowConnection;
+  const requesterFlow = parseFlowPrincipalId(r.requester.principalId);
+  const requesterName = requesterFlow
+    ? requesterFlow.flowName
+    : (r.requester.principalId && agents.find((agent) => agent.id === r.requester.principalId)?.name?.trim()) ||
+      r.requester.principalId ||
+      "An agent";
+  // A request can come back with nobody named as its recipient; it then has no project either.
+  const targetProjectId = r.target?.projectId;
+  const targetProjectName = targetProjectId
+    ? (projectCtx?.projects.find((project) => project.id === targetProjectId)?.name ?? targetProjectId)
+    : undefined;
+  const sourceProjectId = itemProjectId ?? r.itemProjectId?.trim() ?? undefined;
+  const sourceProjectName = sourceProjectId
+    ? (projectCtx?.projects.find((project) => project.id === sourceProjectId)?.name ?? sourceProjectId)
+    : undefined;
+  const crossProject = Boolean(sourceProjectId && targetProjectId && sourceProjectId !== targetProjectId);
   const inline =
     waiting &&
     r.canBill !== true &&
-    samePrincipal(r.requester, r.target) &&
+    !crossProject &&
+    (Boolean(flowConnection) || samePrincipal(r.requester, r.target)) &&
     itemKind !== null &&
     canDecideVaultInline({ waiting, effect: r.effect, itemKind });
+  const accountLabel = r.itemTitle || "connected account";
   const title = r.itemTitle ? `Use “${r.itemTitle}” from the Vault?` : "Use an item from the Vault?";
+  const flowChip = flowConnection ? (
+    <code
+      dir="ltr"
+      className="break-all rounded bg-muted px-1 py-0.5 font-mono text-[0.92em] font-medium [unicode-bidi:isolate]"
+    >
+      {flowConnection.flow}
+    </code>
+  ) : null;
+  const flowProjectSpan = targetProjectName ? (
+    <>
+      {" "}
+      in project <span className="font-semibold">{targetProjectName}</span>
+    </>
+  ) : null;
   return (
     <div className="mx-auto w-full max-w-[795px] px-4 py-4" data-inbox-vault-request={requestId}>
       <div className="flex items-start gap-2">
         <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <p className="text-sm font-semibold text-foreground">{title}</p>
+        {flowConnection ? (
+          <p className="text-sm leading-snug text-foreground">
+            {status === "approved" ? (
+              <>
+                <span className="font-semibold">Approved:</span> the flow {flowChip}
+                {flowProjectSpan} can use <span className="font-semibold">{accountLabel}</span>
+              </>
+            ) : status === "denied" ? (
+              <>
+                <span className="font-semibold">Denied:</span> the flow {flowChip}
+                {flowProjectSpan} cannot use <span className="font-semibold">{accountLabel}</span>
+              </>
+            ) : status === "expired" ? (
+              <>
+                <span className="font-semibold">Expired:</span> the flow {flowChip}
+                {flowProjectSpan} was not given <span className="font-semibold">{accountLabel}</span>
+              </>
+            ) : requesterFlow ? (
+              <>
+                The flow {flowChip}
+                {flowProjectSpan} asks to use <span className="font-semibold">{accountLabel}</span>
+              </>
+            ) : (
+              <>
+                <span className="font-semibold">{requesterName}</span> asks to let the flow {flowChip}
+                {flowProjectSpan} use <span className="font-semibold">{accountLabel}</span>
+              </>
+            )}
+          </p>
+        ) : (
+          <p className="text-sm font-semibold text-foreground">{title}</p>
+        )}
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {r.actions.join(", ")}
-        {r.requester.principalId ? ` · asked by ${r.requester.principalId}` : ""}
-      </p>
-      {r.reason ? (
-        // The agent's words, as text only.
-        <p className="mt-3 whitespace-pre-wrap break-words text-sm text-foreground" data-inbox-vault-reason>
-          {r.reason}
-        </p>
-      ) : null}
+      {flowConnection ? (
+        <>
+          {waiting ? (
+            <p className="mt-1.5 text-sm text-muted-foreground" data-inbox-vault-flow-note>
+              {VAULT_FLOW_CONNECTION_NOTE}
+            </p>
+          ) : null}
+          {crossProject && sourceProjectName && targetProjectName ? (
+            <Notice tone="warning" accent className="mt-3" data-inbox-vault-cross-project>
+              <AlertTriangle aria-hidden="true" />
+              <NoticeText>
+                Cross-project access: this connected account belongs to project{" "}
+                <span className="font-semibold">{sourceProjectName}</span> and this request grants access in project{" "}
+                <span className="font-semibold">{targetProjectName}</span>. Review it in the Vault before approving.
+              </NoticeText>
+            </Notice>
+          ) : null}
+          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-border pt-3 text-xs text-foreground/75">
+            <dt className="text-muted-foreground">Account</dt>
+            <dd className="min-w-0 break-words">{accountLabel}</dd>
+            <dt className="text-muted-foreground">Requested by</dt>
+            <dd className="min-w-0 break-words">
+              {requesterFlow ? (
+                <>
+                  The flow{" "}
+                  <code
+                    dir="ltr"
+                    className="break-all rounded bg-muted px-1 py-0.5 font-mono text-[0.92em] font-medium [unicode-bidi:isolate]"
+                  >
+                    {requesterFlow.flowName}
+                  </code>
+                </>
+              ) : (
+                requesterName
+              )}
+            </dd>
+            <dt className="text-muted-foreground">Access for</dt>
+            <dd className="min-w-0 break-words">
+              The flow{" "}
+              <code
+                dir="ltr"
+                className="break-all rounded bg-muted px-1 py-0.5 font-mono text-[0.92em] font-medium [unicode-bidi:isolate]"
+              >
+                {flowConnection.flow}
+              </code>
+            </dd>
+            {crossProject && sourceProjectName ? (
+              <>
+                <dt className="text-muted-foreground">Account project</dt>
+                <dd className="min-w-0 break-words">{sourceProjectName}</dd>
+              </>
+            ) : null}
+            {targetProjectName ? (
+              <>
+                <dt className="text-muted-foreground">{crossProject ? "Flow project" : "Project"}</dt>
+                <dd className="min-w-0 break-words">{targetProjectName}</dd>
+              </>
+            ) : null}
+            <dt className="text-muted-foreground">Permissions</dt>
+            <dd className="min-w-0 break-words" data-inbox-vault-permissions>
+              {vaultFlowConnectionAccessLabel(flowConnection.access)}
+            </dd>
+            {r.reason ? (
+              <>
+                <dt className="text-muted-foreground">Reason</dt>
+                <dd className="min-w-0 break-words" data-inbox-vault-reason>
+                  {r.reason}
+                </dd>
+              </>
+            ) : null}
+          </dl>
+        </>
+      ) : (
+        <>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {r.actions.join(", ")}
+            {r.requester.principalId ? ` · asked by ${requesterName}` : ""}
+          </p>
+          {crossProject && sourceProjectName && targetProjectName ? (
+            <Notice tone="warning" accent className="mt-3" data-inbox-vault-cross-project>
+              <AlertTriangle aria-hidden="true" />
+              <NoticeText>
+                Cross-project access: this item belongs to project{" "}
+                <span className="font-semibold">{sourceProjectName}</span> and this request grants access in project{" "}
+                <span className="font-semibold">{targetProjectName}</span>. Review it in the Vault before approving.
+              </NoticeText>
+            </Notice>
+          ) : null}
+          {r.reason ? (
+            // The agent's words, as text only.
+            <p className="mt-3 whitespace-pre-wrap break-words text-sm text-foreground" data-inbox-vault-reason>
+              {r.reason}
+            </p>
+          ) : null}
+        </>
+      )}
       {!waiting ? (
         <p className="mt-3 text-sm text-muted-foreground" role="status" data-inbox-vault-status={status}>
           {SETTLED_TEXT[status] ?? "This request is no longer waiting."}

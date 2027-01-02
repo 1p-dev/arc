@@ -31,7 +31,13 @@ import type { WakesTakenOver } from "./session-wake-jobs.js";
  */
 export type SessionStopper = {
   /** Abort the session's gateway runs; the run ids stopped. */
-  stopRuns: (params: { sessionKey: string; stopReason: string; abortReason: AbortReason }) => string[];
+  stopRuns: (params: {
+    sessionKey: string;
+    stopReason: string;
+    abortReason: AbortReason;
+    /** Leave runs still waiting in a lane untouched so a steer restart gives them back to the queue. */
+    skipQueuedRuns?: boolean;
+  }) => string[];
   /**
    * Cut a coding harness's running turn, wherever it was started from; the
    * harness keeps its session (`AcpSessionManager.cancelTurnForStop`). True
@@ -90,6 +96,7 @@ export function stopGatewaySessionRuns(params: {
   sessionKey: string;
   stopReason: string;
   abortReason: AbortReason;
+  skipQueuedRuns?: boolean;
 }): string[] {
   return state.stopper?.stopRuns(params) ?? [];
 }

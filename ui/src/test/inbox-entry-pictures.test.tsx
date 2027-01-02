@@ -36,7 +36,7 @@ const gateway = vi.hoisted(() => ({
   on: vi.fn(() => () => {}),
 }));
 
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway, useFeatures: () => null }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => state.phone }));
 vi.mock("@/contexts/ChatModelContext", () => ({ ChatModelProvider: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({

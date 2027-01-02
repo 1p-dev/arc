@@ -1,4 +1,4 @@
-import type { CommandInteraction, CommandWithSubcommands } from "@buape/carbon";
+import { ChannelType, type CommandInteraction, type CommandWithSubcommands } from "@buape/carbon";
 import { describe, expect, it, vi } from "vitest";
 import { createDiscordVoiceCommand } from "./command.js";
 import type { DiscordVoiceManager } from "./manager.js";
@@ -73,6 +73,30 @@ describe("createDiscordVoiceCommand", () => {
       content: "Voice manager is not available yet.",
       ephemeral: true,
     });
+  });
+
+  it("vc join works for an owner who is only on the direct-message allow list", async () => {
+    const join = vi.fn(async () => ({ ok: true, message: "Joined." }));
+    const command = createDiscordVoiceCommand({
+      cfg: {},
+      discordConfig: { allowFrom: ["discord:u1"] },
+      accountId: "default",
+      groupPolicy: "open",
+      useAccessGroups: true,
+      getManager: () => ({ join }) as unknown as DiscordVoiceManager,
+      ephemeralDefault: true,
+    });
+    const channel = { id: "vc-allow-list-owner", name: "Lounge", type: ChannelType.GuildVoice };
+    const { interaction, reply } = createInteraction({
+      guild: { id: "g1", name: "Guild" } as CommandInteraction["guild"],
+      client: { fetchChannel: vi.fn(async () => channel) } as unknown as CommandInteraction["client"],
+      options: { getChannel: vi.fn(async () => channel) } as unknown as CommandInteraction["options"],
+    });
+
+    await findVoiceSubcommand(command, "join").run(interaction);
+
+    expect(join).toHaveBeenCalledWith({ guildId: "g1", channelId: "vc-allow-list-owner" });
+    expect(reply).toHaveBeenCalledWith({ content: "Joined.", ephemeral: true });
   });
 
   it("vc status reports no active sessions when manager has none", async () => {

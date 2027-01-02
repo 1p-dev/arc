@@ -30,6 +30,11 @@
  *     (`contactCardWrittenAtCreation`) and it stays: `agent_create`, when the
  *     card it made before registering was not already there, and the backup
  *     applier, whose card is the archive's.
+ *     Then clears the account pool set for an earlier agent of the id
+ *     (routing.db `agent_pools`): the new agent pays as its project says until
+ *     somebody sets a pool for it. No creation path sets one before this call.
+ *     One that could not be cleared is said to the creator, since it decides
+ *     who pays.
  *  2. Stores the tool override of a profile the creator chose.
  *  2b. Writes the agent's row of `agent_harness` when it is a harness agent
  *     (`agent-harness/store.ts`), before its profile row: a harness profile
@@ -154,6 +159,17 @@ export async function settleNewAgentRecord(agentId: string, given: NewAgentRecor
       }
     }
   }
+  if (!given.keepsStoredRecord) {
+    try {
+      await clearPredecessorAccountPool(agentId);
+    } catch (error) {
+      const reason = formatErrorMessage(error);
+      log.warn(`the account pool an earlier agent ${agentId} may have left could not be cleared: ${reason}`);
+      notes.push(
+        `An account pool set for an earlier agent of this id could not be cleared (${reason}). If there is one, this agent may pay from it; check the account pool in the agent's Models settings.`,
+      );
+    }
+  }
   if (chosen?.toolOverride) {
     try {
       const { setAgentToolConfig } = await import("../tools/registry/agent-tool-config.js");
@@ -276,6 +292,17 @@ async function removePredecessorContactCard(agentId: string): Promise<void> {
   if (deleteAgentCard(agentId)) {
     log.info(`new agent ${agentId}: removed the contact card an earlier agent of the id left`);
   }
+}
+
+/** Step 1, the account pool: a new agent does not pay from the pool set for an earlier agent of its id. */
+async function clearPredecessorAccountPool(agentId: string): Promise<void> {
+  const { clearAgentPool } = await import("../routing/pools-store.js");
+  if (!clearAgentPool(agentId)) {
+    return;
+  }
+  const { emitRouteEvent } = await import("../routing/events.js");
+  emitRouteEvent({ type: "route.table_updated" });
+  log.info(`new agent ${agentId}: cleared the account pool set for an earlier agent of the id`);
 }
 
 /**

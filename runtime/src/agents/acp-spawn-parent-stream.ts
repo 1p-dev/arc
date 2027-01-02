@@ -15,6 +15,7 @@ import { harnessSecretValues } from "./tool-result-mask/harness-secrets.js";
 import { scrubHarnessText } from "./tool-result-mask/harness-text.js";
 
 const DEFAULT_MAX_RELAY_LIFETIME_MS = 6 * 60 * 60 * 1000;
+export const RESTART_BEFORE_SESSION_LEAD = "This coding app had not opened a session before the restart";
 // The harness's final answer is relayed verbatim into the parent turn on
 // completion; cap it so a runaway transcript cannot flood the parent context.
 
@@ -103,6 +104,8 @@ export function startAcpSpawnParentStreamRelay(params: {
   maxRelayLifetimeMs?: number;
   /** The run is the turn a boot resumed after a gateway restart cut it short: its end and its failure say so. */
   afterGatewayRestart?: boolean;
+  /** Root run id of the restart recovery chain, so a no-session alert deduplicates across repeated restarts. */
+  restartRootRunId?: string;
   /**
    * The teammate chain the harness's start continued: what the relay brings wakes the starter one hop further on it,
    * so the turn it wakes counts (security review of lane J, M2).
@@ -353,7 +356,7 @@ export function startAcpSpawnParentStreamRelay(params: {
     // own stop needs no word). Roll 121 on mai: a harness chat moved to the
     // Trash mid-turn sent its manager the closed line and then an empty
     // "claude run completed.".
-    if (isCutShortLifecycleEnd(event)) {
+    if (isCutShortLifecycleEnd(event) || (phase === "error" && event.data.aborted === true)) {
       dispose();
       return;
     }
@@ -369,6 +372,15 @@ export function startAcpSpawnParentStreamRelay(params: {
       const errorText = toTrimmedString((event.data as { error?: unknown } | undefined)?.error);
       // Harness error text stays out of the notice itself: the full error is persisted in the harness's chat
       // transcript (`persistChatRequestFailureInSessionLane`) and session metadata (`acp.lastError`).
+      if (params.afterGatewayRestart && errorText?.startsWith(RESTART_BEFORE_SESSION_LEAD)) {
+        emit(
+          `A gateway restart cut ${relayLabel} short before its coding app opened a session, and it was not told to carry on. Its task may stand in its chat (${params.childSessionKey}) although the coding app never got it. If the chat shows no work on it, send the whole task again.`,
+          params.restartRootRunId ? `acp-restart-no-session:${params.restartRootRunId}` : `${contextPrefix}:error`,
+          "error",
+        );
+        dispose();
+        return;
+      }
       if (params.afterGatewayRestart) {
         const held = errorText?.startsWith(RESUME_HELD_LEAD) === true;
         emit(

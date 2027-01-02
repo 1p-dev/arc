@@ -509,4 +509,67 @@ describe("Admin > Harnesses real gateway wire contract (PRs #1377, #1381, #1383,
       params: { sessionKey: "agent:coder-shared:acp:s9", harness: "claude" },
     });
   });
+
+  it("marks a coder's pool unavailable on the fallback Coders path when harnesses.pool.get sets poolUnreadable", async () => {
+    makeWireFixtures();
+    const base = state.request.getMockImplementation()!;
+    state.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
+      if (method === "harnesses.overview.get") {
+        return { ok: false, error: { code: "unknown_method", message: "unknown method: harnesses.overview.get" } };
+      }
+      if (method === "agents.list") {
+        return {
+          ok: true,
+          payload: {
+            agents: [
+              {
+                id: "coder-fallback",
+                name: "Fallback Coder",
+                harness: {
+                  id: "claude",
+                  displayName: "Claude Code",
+                  machine: "workstation-linux",
+                  mayChange: "anything",
+                  reach: "computer",
+                  readOnly: false,
+                },
+              },
+            ],
+          },
+        };
+      }
+      if (method === "agent.harness.get") {
+        return { ok: true, payload: { choices: { machines: ["workstation-linux"] } } };
+      }
+      if (method === "harnesses.pool.get" && params.harness === "claude") {
+        return {
+          ok: true,
+          payload: {
+            harness: "claude",
+            scope: "harness:claude",
+            storedSettings: { state: "ok" },
+            transportMode: "endpoint-routed",
+            poolUnreadable: true,
+            rule: null,
+            onLimit: "fallover",
+            list: [],
+            pools: [],
+            sessions: [],
+            now: NOW,
+          },
+        };
+      }
+      return base(method, params);
+    });
+
+    renderAdminHarnesses("/admin/harnesses");
+
+    expect(await screen.findByText("Fallback Coder")).toBeTruthy();
+    await waitFor(() => {
+      expect(document.querySelector('[data-coder-warning-chip="coder-fallback"]')?.textContent).toContain("Pool unavailable");
+      expect(document.querySelector('[data-coder-pays-with="coder-fallback"]')?.textContent).toBe("Pool unavailable");
+    });
+    const row = document.querySelector('[data-coder-row="coder-fallback"]') ?? document.body;
+    expect(row.textContent).not.toContain("Default Pool");
+  });
 });

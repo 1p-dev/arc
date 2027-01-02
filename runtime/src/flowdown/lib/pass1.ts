@@ -2308,7 +2308,7 @@ function flowDirExistsRecursive(flowsRoot: string, flowName: string): boolean {
           found = true;
           return;
         }
-        if (!e.name.startsWith(".") && e.name !== "scripts") {
+        if (!e.name.startsWith(".") && e.name !== "scripts" && e.name !== "node_modules") {
           visit(full);
         }
       }

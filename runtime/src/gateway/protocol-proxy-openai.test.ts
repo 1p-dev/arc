@@ -733,6 +733,19 @@ describe("raw OpenAI protocol translation", () => {
     expect(inference.run).not.toHaveBeenCalled();
   });
 
+  it("says to switch Chat on when the only account that could serve is used only when picked", async () => {
+    inference.resolve.mockImplementationOnce(async (params: { onKeptForPick?: () => void }) => {
+      params.onKeptForPick?.();
+      return undefined;
+    });
+    const { res } = await runChat({ model: "openai/gpt-test", messages: [{ role: "user", content: "hi" }] });
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.bodyText()).error.message).toBe(
+      "The account that could serve this request is used only when picked, so nothing was sent. Switch Chat on for that account in its Used for panel (Admin, Accounts & Pools). Arc's own chats can then use it by themselves too.",
+    );
+    expect(inference.run).not.toHaveBeenCalled();
+  });
+
   it("sanitizes model and provider failures", async () => {
     inference.resolve.mockResolvedValueOnce(undefined);
     const unavailable = await runChat({

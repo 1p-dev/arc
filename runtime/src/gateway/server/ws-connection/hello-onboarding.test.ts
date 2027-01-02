@@ -232,6 +232,76 @@ describe("resolveHelloOnboardingSnapshot", () => {
     }
   });
 
+  it("omits canRestoreBeforeAccount with only an empty linked router when no restore is waiting, keeps both fields when a restore is waiting, and twin without a router still offers restore", async () => {
+    const adminParams = {
+      role: "operator",
+      scopes: [ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE],
+      deviceId: "dev-owner-1",
+      isAppSession: false,
+      isLocalRuntimeCapability: false,
+    };
+    const emptyRouterStatus: OnboardStatus = {
+      hasCredentials: false,
+      sources: [],
+      providers: [
+        {
+          id: "cliproxy:default",
+          provider: "cliproxy",
+          source: "profile",
+          type: "api_key",
+          providerSwitchedOff: false,
+          routerKeyLinked: true,
+        },
+      ],
+    };
+
+    // Empty linked router, no waiting restore -> omit both fields.
+    expect(
+      await resolveHelloOnboardingSnapshot(adminParams, {
+        isOnboarded: () => false,
+        isAdminDevice: (id) => id === "dev-owner-1",
+        findPendingRestoreImportId: () => undefined,
+        stateDir: () => "/tmp/test-state-empty-router-no-restore",
+        readOnboardStatus: () => emptyRouterStatus,
+      }),
+    ).toEqual({ hasCredentials: false, onboarded: false });
+
+    // Twin: same empty linked router with a waiting restore -> return both fields so Go live stays reachable.
+    expect(
+      await resolveHelloOnboardingSnapshot(adminParams, {
+        isOnboarded: () => false,
+        isAdminDevice: (id) => id === "dev-owner-1",
+        findPendingRestoreImportId: () => "imp-held-1",
+        stateDir: () => "/tmp/test-state-empty-router-waiting-restore",
+        readOnboardStatus: () => emptyRouterStatus,
+      }),
+    ).toEqual({
+      hasCredentials: false,
+      onboarded: false,
+      canRestoreBeforeAccount: true,
+      pendingRestoreImportId: "imp-held-1",
+    });
+
+    // Twin: same admin and no waiting restore, differing only in having no linked router -> offers restore as today.
+    expect(
+      await resolveHelloOnboardingSnapshot(adminParams, {
+        isOnboarded: () => false,
+        isAdminDevice: (id) => id === "dev-owner-1",
+        findPendingRestoreImportId: () => undefined,
+        stateDir: () => "/tmp/test-state-no-router",
+        readOnboardStatus: () => ({
+          hasCredentials: false,
+          sources: [],
+          providers: [],
+        }),
+      }),
+    ).toEqual({
+      hasCredentials: false,
+      onboarded: false,
+      canRestoreBeforeAccount: true,
+    });
+  });
+
   it("finds a pending pre-account restore only while awaiting restart or holding unreleased items", () => {
     const tmp = mkdtempSync(join(tmpdir(), "hello-onboarding-restore-"));
     try {

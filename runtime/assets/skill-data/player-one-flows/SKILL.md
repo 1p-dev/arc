@@ -81,12 +81,12 @@ the bindings. Do not run by reading `FLOW.md` and improvising steps in chat.
 
 ## The Flows pages
 
-Flows live under `/manage/flows` (Dashboard > Flows):
+Flows live under `/manage/flows` (Settings > Flows):
 
-- **Project scope** for Library and Runs comes from the global project dropdown. Choosing **All projects** there broadens both views and persists through tabs and page changes; a legacy `?scope=all` link seeds that global selection once. Providers and Configs are shared instance-level surfaces and remain scope-free whatever the dropdown says.
+- **Project scope** for Library and Runs comes from the selected project. Choosing **All projects** broadens both views and persists through tabs and page changes; a legacy `?scope=all` link seeds that global selection once. Providers and Configs are shared instance-level surfaces and remain scope-free whatever is selected.
 - **Library** (`/manage/flows`) lists every flow grouped by what needs the operator: **Needs attention** (the last run failed, a run is waiting for a reply, it can't be read, or a trigger has an error), **Running now**, **Ready**, **Not accepted yet** (no accepted build, so nothing can start it) and **Off** (it has triggers and none is on). Each row says what starts the flow in words ("Every day at 09:00", "On email.received", "Started by hand") and shows its recent runs as a bar with one segment per run, red where one failed. Status and Trigger dropdowns filter it and live in the URL. Each row has Run, Edit and a menu (open, runs, turn triggers on or off, show in Files, projects). **Disable all triggers** is in the list's ... menu, with a confirmation that names its scope.
 - **Runs** (`/manage/flows/runs`) lists every run, live ones first, with a Status dropdown and Show more. A live run's stop button asks before cancelling; cancelling cannot be undone and cancels the runs it started.
-- **Flows** in Dashboard's ribbon menu carries the count of flow runs in progress.
+- **Flows** in Settings carries the count of flow runs in progress.
 
 A flow's own page is `/manage/flows/flow/<workspaceId>/<flowName>` (the name URL-encoded); the old `/manage/flows/library?flow=<name>&ws=<workspaceId>` link redirects there:
 

@@ -5,7 +5,7 @@
  * same thing give the same picture whenever they are shot.
  *
  * - `shell-*` (gallery-shell.html), 1600 and 1280 wide: the column `pinned`, `hidden`, and `float` (a real rest on the
- *   icon), with `manage` open, the project `picker` open, the `account` panel open and the "Empty Trash" question
+ *   icon), with `settings` open, the project `picker` open, the `account` panel open and the "Empty Trash" question
  *   (`trash`); with the list 320 wide at 1280 (`wide-list`); and beside a chat, `chat-pinned`, `chat-hidden` and
  *   `chat-float`;
  * - `tabs-*` (gallery-panels-side.html), 1600 and 1280: tabs beside the chat, the sidebar away and floating; and at 1280
@@ -16,7 +16,7 @@
  *   (`list`), an `entry` open, and beside it the list `hidden` and floating (`float`); 1280 with `three-tabs`; 1700 with
  *   the `side-chat` open; and 1100 wide, where it is one column (`narrow`);
  * - `phone-*` (gallery-shell-frame.html), 390 and 430 wide: the Dashboard and a chat, closed and with the drawer open,
- *   the drawer with `manage` open, and the Inbox.
+ *   the drawer with `settings` open (where Manage's pages live now), and the Inbox.
  *
  * All of them light and dark. Beside each shot, `<name>.drawn.json` lists every text, control and icon on screen with
  * its box. Compare two folders with gallery-shell.shoot.mjs, which reads both files; shoot the first tree twice to see
@@ -56,10 +56,13 @@ async function float(page) {
   await page.locator(`${SIDEBAR}[data-sidebar-state="peek"]`).waitFor();
   await page.mouse.move(200, 24);
 }
-const manage = (page) => page.locator('[data-app-rail-entry="builtin:manage"] button').click();
+async function settings(page) {
+  await page.locator('[data-app-rail-entry="builtin:settings"] button').click();
+  await page.getByRole("dialog", { name: "Settings" }).waitFor();
+}
 async function picker(page) {
-  await page.locator(`${SIDEBAR} [aria-label^="Choose project"]`).click();
-  await page.locator('[data-testid="project-picker-inline"]').waitFor();
+  await page.locator("[data-app-rail-project] button").click();
+  await page.locator('[data-sidebar-panel="projects"]').waitFor();
 }
 async function account(page) {
   await page.locator('[data-app-rail-card] [aria-haspopup="dialog"]').click();
@@ -110,12 +113,11 @@ async function drawTheChat(page, snap) {
 }
 async function drawer(page) {
   await page.locator("[data-sidebar-toggle]").click();
-  // The drawer itself: on the Dashboard it lists pages, and the chat list in it is hidden.
   await page.locator("[data-mobile-sidebar-drawer]").waitFor();
 }
-async function drawerManage(page) {
+async function drawerSettings(page) {
   await drawer(page);
-  await manage(page);
+  await settings(page);
 }
 
 const shell = (query) => ({ url: `gallery-shell.html?controls=0&${query}`, ready: CHAT_LIST, sizes: DESKTOP });
@@ -129,7 +131,7 @@ const SHOTS = {
   "shell-wide-list": { ...shell("state=pinned&list=320"), sizes: [[1280, 800]] },
   "shell-hidden": shell("state=hidden"),
   "shell-float": { ...shell("state=hidden"), act: float, pointerStays: true },
-  "shell-manage": { ...shell("state=pinned"), act: manage },
+  "shell-settings": { ...shell("state=pinned"), act: settings },
   "shell-picker": { ...shell("state=pinned"), act: picker },
   "shell-account": { ...shell("state=pinned"), act: account },
   "shell-trash": { ...shell("state=pinned"), act: trash },
@@ -157,7 +159,7 @@ const SHOTS = {
   "phone-inbox": inbox("inbox", PHONE, "[data-inbox-page=single] [data-inbox-row]"),
   "phone-dashboard": frame("home", PHONE),
   "phone-dashboard-drawer": { ...frame("home", PHONE), act: drawer },
-  "phone-dashboard-drawer-manage": { ...frame("home", PHONE), act: drawerManage },
+  "phone-dashboard-drawer-settings": { ...frame("home", PHONE), act: drawerSettings },
   "phone-chat": frame("chat", PHONE),
   "phone-chat-drawer": { ...frame("chat", PHONE), act: drawer },
 };

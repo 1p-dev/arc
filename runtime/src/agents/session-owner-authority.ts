@@ -114,7 +114,13 @@ import { isA2aSessionKeyShape } from "../sessions/session-key-utils.js";
  * `owner-turn` is the owner's own queued message in a chat another instance
  * opened, for its one turn.
  */
-export type SessionOwnerAuthoritySource = "connection" | "session-stamp" | "delegated" | "owner-turn" | "none";
+export type SessionOwnerAuthoritySource =
+  | "connection"
+  | "session-stamp"
+  | "delegated"
+  | "owner-turn"
+  | "queued-owner"
+  | "none";
 
 export type SessionOwnerAuthority = {
   isOwner: boolean;
@@ -216,6 +222,8 @@ export function resolveSessionOwnerAuthority(params: {
    * off the dispatch; never a caller's declaration.
    */
   ownerTurnAuthorized?: boolean;
+  /** Durable queue dispatch of a primary-owner message (`primaryOperatorQueued`); never stamps the session. */
+  queuedOwnerAuthorized?: boolean;
   /**
    * Owner authority is withheld for this turn (e.g. a waking `acp-progress`
    * harness notice, or a timer/scheduled job created from one): the turn stays
@@ -260,6 +268,9 @@ export function resolveSessionOwnerAuthority(params: {
     return { isOwner: true, source: "connection" };
   }
   const isHostedChat = params.hostedChat === true || isA2aSessionKeyShape(params.sessionKey);
+  if (!isHostedChat && params.queuedOwnerAuthorized === true && params.senderIsExternalUser !== true) {
+    return { isOwner: true, source: "queued-owner" };
+  }
   if (!isHostedChat && params.sessionOwnerAuthority === true && params.senderIsExternalUser !== true) {
     return { isOwner: true, source: "session-stamp" };
   }

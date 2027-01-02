@@ -18,7 +18,6 @@ import {
   Folder,
   Globe,
   HardDrive,
-  Home,
   KeyRound,
   LayoutDashboard,
   LayoutGrid,
@@ -139,7 +138,7 @@ export const MAIN_NAV: NavNode[] = [
     key: "dashboard",
     to: "/dashboard",
     label: "Dashboard",
-    icon: Home,
+    icon: LayoutDashboard,
     badge: "activeFlowRuns",
     children: [
       { key: "flows", to: "/manage/flows", label: "Flows", icon: Workflow },

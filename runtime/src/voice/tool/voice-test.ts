@@ -116,7 +116,8 @@ export async function testCall(agentId: string): Promise<TestResult> {
     },
   };
   if (route.refusal) {
-    return { status: "error", function: "call", error: route.refusal.code, message: route.refusal.message, plan };
+    const { code, message, agentMessage } = route.refusal;
+    return { status: "error", function: "call", error: code, message: agentMessage ?? message, plan };
   }
   if (!hasVoiceBotUrl() || !getVoiceTunnelClient()?.isConnected()) {
     return {

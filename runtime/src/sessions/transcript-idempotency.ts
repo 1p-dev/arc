@@ -143,6 +143,20 @@ export async function findIdempotentEntryInTranscriptTail(
   return await scanTail(transcriptPath, carriesIdempotencyKey(idempotencyKey));
 }
 
+export function isPersistedSystemEntryMessage(message: unknown, key: string | undefined): boolean {
+  if (typeof key !== "string" || !key.trim() || !message || typeof message !== "object") {
+    return false;
+  }
+  const rec = message as { role?: unknown; idempotencyKey?: unknown; provenance?: { kind?: unknown } };
+  return rec.role === "user" && rec.idempotencyKey === key && rec.provenance?.kind === "internal_system";
+}
+
+export async function findSystemEntryInTranscriptTail(transcriptPath: string, key: string | undefined) {
+  return typeof key === "string" && key.trim()
+    ? await scanTail(transcriptPath, (e) => e.type === "message" && isPersistedSystemEntryMessage(e.message, key))
+    : undefined;
+}
+
 /**
  * "Is this client's message in the transcript yet?", from the same window.
  *

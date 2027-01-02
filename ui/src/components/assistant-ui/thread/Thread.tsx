@@ -19,7 +19,6 @@ import { CompactionDivider } from "@/components/chat/CompactionDivider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { usePresentation } from "@/contexts/PresentationContext";
-import { useSidebarLayoutValue } from "@/hooks/useSidebarLayoutValue";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurface } from "@/hooks/use-surface";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
@@ -65,6 +64,9 @@ import { TeamChatFold, TeamChatRunsProvider } from "@/components/chat/TeamChatRu
 import { InlineSystemTimeline, SystemMessage } from "./SystemMessage";
 import { ThreadMessageList, type ThreadRowComponents } from "./ThreadMessageList";
 import { WaitingApprovalCards } from "@/components/chat/WaitingApprovalCards";
+import { PinnedPermissionsContext } from "@/components/permissions/PermissionRequestCard";
+import { WaitingPermissionCards } from "@/components/permissions/WaitingPermissionCards";
+import { usePendingPermissionRequests } from "@/gateway/permissionRequests";
 import {
   attachThreadNavigationGestureForwarding,
   captureThreadReaderAnchor,
@@ -407,9 +409,6 @@ interface ThreadProps {
   hideQuickActions?: boolean;
   /** Drawn at the top of the transcript, above the first message, and scrolled with it (an Inbox entry's header). */
   leading?: ReactNode;
-  /** Open at the top instead of the newest message (an Inbox entry: its card leads, and is what is read first). The
-   *  newest rows are followed only once the reader is at the end. */
-  openAtTop?: boolean;
   /** An Inbox entry (its content in `emptyNotice` and `leading`): the reply box takes the entry's column as a plain
    *  field (ComposerSheetContext); the avatars stay in their rows, inside the entry's column. Absent, every chat's
    *  composer and avatars are as they were. */
@@ -758,12 +757,10 @@ const Thread = ({
   hideModelControls,
   hideQuickActions,
   leading,
-  openAtTop = false,
   entrySheet = false,
   entryAlign = "center",
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
-  const sidebarLayout = useSidebarLayoutValue();
   const isMobile = useIsMobile();
   const { sidekickPanel } = useSurface();
   // This is the same focus signal Layout uses to slide the mobile tab bar out.
@@ -891,7 +888,9 @@ const Thread = ({
     (entryNavigation.state === "found" || entryNavigation.state === "summarised") &&
     completedNavigationKey !== entryNavigation.key,
   );
-  const suppressAutoScroll = openAtTop || entryNavigation.state === "loading" || navigationScrollPending;
+  const suppressAutoScroll = entryNavigation.state === "loading" || navigationScrollPending;
+  // An Inbox entry without replies keeps its card inside contentRef so initial reveal and resize follow pin its end.
+  const entryHasEmptyCard = entrySheet && emptyNotice != null;
 
   const viewportRef = useRef<HTMLDivElement>(null);
   // Whether the viewport is wide enough for the avatars outside the reading
@@ -946,6 +945,7 @@ const Thread = ({
   const prefillHeldAtCountRef = useRef(0);
   const threadRevealed = useThreadReveal({
     messageCount,
+    hasContent: entryHasEmptyCard && !historyPending,
     suppressAutoScroll,
     seededFromRevisitCache,
     viewportRef,
@@ -998,7 +998,7 @@ const Thread = ({
     entryNavigation.state === "idle" &&
     !centered &&
     !threadRevealed &&
-    (historyPending || messageCount > 0);
+    (historyPending || messageCount > 0 || entryHasEmptyCard);
   const emptyStatePending = historyPending || threadIsRunning;
 
   // Report scrolled-away-from-top to the host (see `onScrolledChange`). A scroll
@@ -1033,8 +1033,10 @@ const Thread = ({
   // Kept once a wait has shown, so its line can close.
   const [hadCooldownWait, setHadCooldownWait] = useState(hasCooldownWait);
   if (hasCooldownWait && !hadCooldownWait) setHadCooldownWait(true);
+  const { waiting: waitingPermissionRequests, pinned: pinnedPermissions, markResolved: markPermissionRequestResolved } =
+    usePendingPermissionRequests(!readOnly ? runtimeSessionKey : undefined);
   const hasAboveComposerSlot = !readOnly
-    ? aboveComposer != null || hasCooldownWait || hadCooldownWait
+    ? aboveComposer != null || hasCooldownWait || hadCooldownWait || waitingPermissionRequests.length > 0
     : inboxEntry === true && (hasCooldownWait || hadCooldownWait);
   const aboveComposerRef = useRef<HTMLDivElement>(null);
   // The scroll lock: true while there are <= SCROLL_LOCK_PX of content hidden
@@ -1042,11 +1044,7 @@ const Thread = ({
   // bottom). Read off scroll position only (a resize fires no scroll event), so
   // on a resize it still reflects the pre-change state -- a growing composer or
   // slider never spuriously releases the lock.
-  const stickToBottomRef = useRef(!openAtTop);
-  // Opening at the top holds there: nothing sticks to the end (not the mount's first look, taken while the rows are
-  // still short, nor the growth as cards and pictures draw) until the reader scrolls or sends. Once at the end by
-  // their own hand, new rows are followed as anywhere else.
-  const topHoldRef = useRef(openAtTop);
+  const stickToBottomRef = useRef(true);
   // A deliberate scroll-UP releases the lock at once, even inside the band:
   // otherwise the next streamed chunk re-pins and drags the operator back down
   // while they're trying to read up. The 300px band keeps a fast reply followed,
@@ -1063,12 +1061,7 @@ const Thread = ({
   // after the reveal is followed to the bottom instead of holding the view
   // where its reply starts (thread-landing.ts). Thread remounts per session,
   // so every open lands afresh.
-  // A thread opening at its top has no landing: it follows new rows only once the reader is at the end.
-  const [landing] = useState(() => {
-    const opening = createThreadLanding(threadIsRunning);
-    if (openAtTop) opening.end();
-    return opening;
-  });
+  const [landing] = useState(() => createThreadLanding(threadIsRunning));
   useLayoutEffect(() => {
     landing.observeRun(threadIsRunning, threadRevealed);
   }, [landing, threadIsRunning, threadRevealed]);
@@ -1253,7 +1246,7 @@ const Thread = ({
     const rangeNow = () => glideRef.current?.scrollHeight() ?? el.scrollHeight;
     const dist = () => rangeNow() - el.scrollTop - el.clientHeight;
     const recompute = () => {
-      stickToBottomRef.current = !lockReleasedRef.current && !topHoldRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
+      stickToBottomRef.current = !lockReleasedRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
       if (stickToBottomRef.current) readerAnchorRef.current = null;
     };
     // The release must only fire for scrolls the OPERATOR made. The browser
@@ -1269,7 +1262,7 @@ const Thread = ({
     let lastInputAt = 0;
     let scrollbarDrag = false;
     // Scroll input is the person acting on the transcript: the landing is over.
-    const markInput = () => { lastInputAt = Date.now(); landing.end(); topHoldRef.current = false; };
+    const markInput = () => { lastInputAt = Date.now(); landing.end(); };
     const userIntent = () => scrollbarDrag || Date.now() - lastInputAt < 1500;
     const releaseFollow = () => {
       glideRef.current?.rest();
@@ -1396,8 +1389,7 @@ const Thread = ({
   // fresh deliberate scroll-up.
   const scrollToBottom = useCallback(() => {
     // A send follows the end from here: set now, not on the scroll event the jump fires a frame later, so rows that
-    // grow in between are followed too (an open-at-top thread is not stuck until this point).
-    topHoldRef.current = false;
+    // grow in between are followed too.
     stickToBottomRef.current = true;
     lockReleasedRef.current = false;
     readerAnchorRef.current = null;
@@ -1456,7 +1448,6 @@ const Thread = ({
       const el = viewportRef.current;
       if (!el || !el.contains(target)) return;
       landing.end();
-      topHoldRef.current = false;
       glideRef.current?.rest();
       const viewportRect = el.getBoundingClientRect();
       const targetRect = target.getBoundingClientRect();
@@ -1783,7 +1774,7 @@ const Thread = ({
   const squeezedBand = !!squeezed && !isMobile && !sidekickPanel && !centered && (topLeft != null || topRight != null);
   const desktopWindow = Boolean(usePresentation().desktop);
   const floatingCorners = !isMobile && !sidekickPanel && !centered && !squeezedBand && (topLeft != null || topRight != null);
-  const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && sidebarLayout === "compact" && (sidebarOff || sidebarHidden);
+  const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && (sidebarOff || sidebarHidden);
   // The composer's column, by composer.tsx's own rule: edge to edge (flat) on a phone, beside tabs, in the sidebar-
   // hidden embed and in the side panel once its chat has started; otherwise the centred 795px column. An Inbox entry
   // stays in its own column on desktop even when preview tabs hide the sidebar behind the Inbox modal.
@@ -1826,6 +1817,7 @@ const Thread = ({
       })}
     >
     <WaitingCardContext.Provider value={waitingCard}>
+    <PinnedPermissionsContext.Provider value={pinnedPermissions}>
     <NowProvider>
     <TeamChatRunsProvider sessionKey={runtimeSessionKey} agentId={composerAgentId || agentName}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
@@ -1892,11 +1884,12 @@ const Thread = ({
             // button inside (pointer-events-auto) is clickable.
             <div
               data-thread-top-left
+              data-clears-sidebar-icon={topLeftClearsSidebarIcon ? "" : undefined}
               data-sidekick-no-drag={desktopWindow ? "" : undefined}
               className={cn(
                 "pointer-events-none absolute top-2.5",
                 // Beside tabs the chat is a narrow column: its controls sit at the column's centre, clear of the
-                // sidebar icon. In Compact Sidebar with the sidebar hidden, move right of the top-left toggle icon.
+                // sidebar icon. With the sidebar hidden (ribbon or Compact Sidebar), move right of the top-left toggle icon.
                 squeezed ? "left-1/2 -translate-x-1/2" : topLeftClearsSidebarIcon ? "left-[50px]" : "left-4",
                 "z-[60] flex items-center gap-2",
               )}
@@ -2043,7 +2036,7 @@ const Thread = ({
             <div className="mx-auto w-full max-w-[720px]">
               <DamagedChatCard damagedChat={damagedChat} sessionKey={runtimeSessionKey} />
             </div>
-          ) : emptyNotice !== undefined ? (
+          ) : entryHasEmptyCard ? null : emptyNotice !== undefined ? (
             emptyNotice
           ) : navigationOwnsEmptyState ? null : sessionNotFound && !centered ? (
             missingSessionHint
@@ -2072,8 +2065,8 @@ const Thread = ({
         <div ref={topRoomRef} data-thread-top-room aria-hidden className={cn("shrink-0", endAligned && "mt-auto")} />
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : entrySheet && entryAlign === "left" ? "max-w-[720px]" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
-        {/* Only above rows: an empty thread draws its empty content instead, so nothing shows twice. */}
-        {messageCount > 0 ? leading : null}
+        {/* Above rows, or an Inbox entry's card before any reply: inside contentRef so reveal and resize follow it too. */}
+        {messageCount > 0 ? leading : entryHasEmptyCard && !damagedChat ? emptyNotice : null}
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} eager={sentinelEager} />
         <ThreadMessageList components={THREAD_ROWS} />
         {/* After the list, so the rows' own layout effects have run when the hold measures. */}
@@ -2098,7 +2091,7 @@ const Thread = ({
             The live signal it used to read still exists and still matters -- it
             is what stands the agent's progress line down while a compaction
             runs -- it just no longer draws anything of its own. */}
-        {!compact && !sidebarHidden && <div {...{ [GLIDE_IGNORE]: "" }} className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
+        {!compact && !sidebarHidden && <div {...{ [GLIDE_IGNORE]: "" }} className={cn("shrink-0", messageCount === 0 && entryHasEmptyCard && "!mt-0")} style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
         {/* Room under the last message that a tab switch asked for; empty otherwise (reply-start-hold.ts). */}
         <div ref={spacerElRef} data-thread-spacer aria-hidden className="shrink-0" />
@@ -2157,6 +2150,13 @@ const Thread = ({
             aria-hidden={openedChatPending}
           >
             {!readOnly ? aboveComposer : null}
+            {!readOnly && runtimeSessionKey ? (
+              <WaitingPermissionCards
+                waiting={waitingPermissionRequests}
+                onResolved={markPermissionRequestResolved}
+                flat={composerFlat}
+              />
+            ) : null}
             <ChatWaitingForResetLine />
           </div>
         )}
@@ -2267,6 +2267,7 @@ const Thread = ({
     </ThreadPrimitive.Root>
     </TeamChatRunsProvider>
     </NowProvider>
+    </PinnedPermissionsContext.Provider>
     </WaitingCardContext.Provider>
     </CardActionSessionContext.Provider>
     </HiddenSystemNoticesContext.Provider>

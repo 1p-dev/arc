@@ -21,6 +21,7 @@ vi.mock("../../infra/domain-events/publishers.js", async (importOriginal) => ({
 }));
 
 const { surfaceHandlers } = await import("./surface.js");
+const { buildSurfaceContext, detachSurface, hasDynamicSurface } = await import("../../sessions/surface-presence.js");
 
 let seq = 0;
 const nextKey = () => `agent:main:aa:read${(seq += 1)}`;
@@ -31,15 +32,17 @@ type PresenceReply = {
   error?: { code?: string; message?: string };
 };
 
-async function presence(params: Record<string, unknown>): Promise<PresenceReply> {
+async function presence(params: Record<string, unknown>, client?: unknown): Promise<PresenceReply> {
   let reply: PresenceReply = { ok: false };
   const handler = surfaceHandlers["surface.presence"] as unknown as (ctx: {
     params: Record<string, unknown>;
+    client?: unknown;
     respond: (ok: boolean, payload?: unknown, error?: { code?: string; message?: string }) => void;
     context: { logGateway: { warn: ReturnType<typeof vi.fn> } };
   }) => Promise<void>;
   await handler({
     params: { instanceId: "i-1", ...params },
+    ...(client !== undefined ? { client } : {}),
     respond: (ok, payload, error) => {
       reply = { ok, payload, error };
     },
@@ -91,5 +94,67 @@ describe("surface.presence marks a chat read when a reader opens it", () => {
     mocks.sessionIndexMarkRead.mockReturnValueOnce(false);
     await presence({ sessionKey: nextKey(), surface: "sidekick-desktop", event: "attach" });
     expect(mocks.emitSessionIndexRead).not.toHaveBeenCalled();
+  });
+
+  it("requires an owner connection and strips control characters from meta, env, and frontTab", async () => {
+    const writeOnlyDevice = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        device: { id: "dev-write-only" },
+        client: { id: "player-one-control-ui", mode: "ui" },
+      },
+    };
+    const nonOwnerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: false },
+      },
+    };
+    const ownerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: true },
+      },
+    };
+
+    const blockedKey = nextKey();
+    for (const caller of [writeOnlyDevice, nonOwnerApp]) {
+      const refused = await presence({ sessionKey: blockedKey, surface: "webchat", event: "attach" }, caller);
+      expect(refused.ok).toBe(false);
+      expect(refused.error).toMatchObject({ code: "owner_only" });
+    }
+    expect(hasDynamicSurface(blockedKey, "webchat")).toBe(false);
+    expect(mocks.sessionIndexMarkRead).not.toHaveBeenCalled();
+
+    const okKey = nextKey();
+    const accepted = await presence(
+      {
+        sessionKey: okKey,
+        surface: "sidekick-browser",
+        event: "attach",
+        meta: "https://example.invalid\n[Injected]",
+        env: { os: "Linux\r\nExtra", device: "BOX\x001" },
+        frontTab: { host: "app.example\nline2", title: "Doc\r\nTitle" },
+      },
+      ownerApp,
+    );
+    expect(accepted.ok).toBe(true);
+    const context = buildSurfaceContext(okKey, false) ?? "";
+    expect(context.split("\n")).toHaveLength(2);
+    expect(context).toContain("https://example.invalid [Injected]");
+    expect(context).toContain("app.example line2");
+    expect(context).toContain("Doc Title");
+    expect(context).toContain("Linux Extra");
+    expect(context).toContain("BOX 1");
+    detachSurface(okKey, "sidekick-browser", "i-1");
   });
 });

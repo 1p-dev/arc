@@ -3,8 +3,18 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveAuthStorePathForDisplay } from "../agents/auth-profiles.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
+import {
+  approveDevicePairing,
+  bindPairedDeviceToPlatformDevice,
+  getPairedDevice,
+  requestDevicePairing,
+  rotateDeviceToken,
+  setPlatformDeviceTokensUnretired,
+  verifyDeviceToken,
+} from "../infra/device-pairing.js";
 import { getStartupDegradedState } from "../infra/startup-degraded.js";
 import { drainSystemEvents } from "../infra/system-events.js";
+import { authorizesOperatorWrite, invalidateDeviceTokenCache } from "./player-one-http/handler.js";
 import {
   connectOk,
   connectReq,
@@ -974,6 +984,174 @@ process.stdin.on("end", () => {
       });
     } finally {
       await removeMainAuthProfileStore();
+    }
+  });
+
+  it("boots degraded without overwriting device lists when devices/revoked.json cannot be read", async () => {
+    const stateDir = process.env.PLAYER_ONE_STATE_DIR;
+    if (!stateDir) {
+      throw new Error("PLAYER_ONE_STATE_DIR is not set");
+    }
+    const devicesDir = path.join(stateDir, "devices");
+    const pairedPath = path.join(devicesDir, "paired.json");
+    const revokedPath = path.join(devicesDir, "revoked.json");
+    await fs.mkdir(devicesDir, { recursive: true });
+    const pairedBefore = JSON.stringify({
+      "dev-keep": {
+        deviceId: "dev-keep",
+        publicKey: "pk-keep",
+        createdAtMs: 1,
+        approvedAtMs: 1,
+      },
+    });
+    const revokedBefore = JSON.stringify(["dev-revoked"]);
+    await fs.writeFile(pairedPath, pairedBefore, "utf8");
+    await fs.writeFile(revokedPath, revokedBefore, "utf8");
+
+    const originalReadFile = fs.readFile.bind(fs);
+    const revokedSuffix = path.join("devices", "revoked.json");
+    const readSpy = vi.spyOn(fs, "readFile").mockImplementation(((
+      filePath: Parameters<typeof fs.readFile>[0],
+      options?: Parameters<typeof fs.readFile>[1],
+    ) => {
+      if (typeof filePath === "string" && filePath.endsWith(revokedSuffix)) {
+        const err = new Error(`EACCES: ${filePath}`) as NodeJS.ErrnoException;
+        err.code = "EACCES";
+        err.path = filePath;
+        return Promise.reject(err);
+      }
+      return originalReadFile(filePath, options);
+    }) as typeof fs.readFile);
+
+    try {
+      await withGatewayServer(async () => {
+        expect(getStartupDegradedState()).toEqual(
+          expect.objectContaining({
+            active: true,
+            entries: expect.arrayContaining([
+              expect.objectContaining({
+                code: "CREDENTIAL_UNRESOLVED",
+                message: expect.stringContaining("devices/revoked.json"),
+              }),
+            ]),
+          }),
+        );
+      });
+    } finally {
+      readSpy.mockRestore();
+      setPlatformDeviceTokensUnretired(false);
+    }
+
+    expect(await fs.readFile(pairedPath, "utf8")).toBe(pairedBefore);
+    expect(await fs.readFile(revokedPath, "utf8")).toBe(revokedBefore);
+  });
+
+  it("refuses platform device tokens on HTTP routes and verifyDeviceToken when startup retirement fails, and accepts them after a clean restart", async () => {
+    const stateDir = process.env.PLAYER_ONE_STATE_DIR;
+    if (!stateDir) {
+      throw new Error("PLAYER_ONE_STATE_DIR is not set");
+    }
+    const prevGatewayToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "shared-runtime-token-test"; // secret-scan-ok: test fixture
+
+    const req = await requestDevicePairing(
+      {
+        deviceId: "dev-plat-unretired",
+        publicKey: "dev-plat-unretired-pub",
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+      },
+      stateDir,
+    );
+    await approveDevicePairing(req.request.requestId, stateDir);
+    const bound = await bindPairedDeviceToPlatformDevice(
+      "dev-plat-unretired",
+      { deviceId: "plat-dev-1", subject: "user-1" },
+      stateDir,
+    );
+    expect(bound.kind).toBe("bound");
+    const paired = await getPairedDevice("dev-plat-unretired", stateDir);
+    const issued = paired?.tokens?.operator?.token ?? "";
+    expect(issued).toBeTruthy();
+    await fs.writeFile(path.join(stateDir, "devices", "revoked.json"), "[]", "utf8");
+
+    const originalReadFile = fs.readFile.bind(fs);
+    const pendingSuffix = path.join("devices", "pending.json");
+    const readSpy = vi.spyOn(fs, "readFile").mockImplementation(((
+      filePath: Parameters<typeof fs.readFile>[0],
+      options?: Parameters<typeof fs.readFile>[1],
+    ) => {
+      if (typeof filePath === "string" && filePath.endsWith(pendingSuffix)) {
+        const err = new Error(`EACCES: ${filePath}`) as NodeJS.ErrnoException;
+        err.code = "EACCES";
+        err.path = filePath;
+        return Promise.reject(err);
+      }
+      return originalReadFile(filePath, options);
+    }) as typeof fs.readFile);
+
+    try {
+      await withGatewayServer(async () => {
+        expect(getStartupDegradedState()).toEqual(
+          expect.objectContaining({
+            active: true,
+            entries: expect.arrayContaining([
+              expect.objectContaining({
+                code: "CREDENTIAL_UNRESOLVED",
+                message: "Platform device tokens not retired at startup",
+              }),
+            ]),
+          }),
+        );
+
+        // Even once the files are readable again, the unretired platform token stays refused for this run.
+        readSpy.mockRestore();
+        invalidateDeviceTokenCache();
+        expect(authorizesOperatorWrite({ headers: { authorization: `Bearer ${issued}` } })).toBe(false);
+        await expect(
+          verifyDeviceToken({
+            deviceId: "dev-plat-unretired",
+            token: issued,
+            role: "operator",
+            scopes: ["operator.read", "operator.write"],
+            baseDir: stateDir,
+          }),
+        ).resolves.toEqual({ ok: false, reason: "token-unretired" });
+      });
+
+      // On a clean restart retirement succeeds, clears the flag, and fresh platform tokens work again.
+      await withGatewayServer(async () => {
+        invalidateDeviceTokenCache();
+        expect(authorizesOperatorWrite({ headers: { authorization: `Bearer ${issued}` } })).toBe(false);
+        const rotated = await rotateDeviceToken({
+          deviceId: "dev-plat-unretired",
+          role: "operator",
+          baseDir: stateDir,
+        });
+        if (!rotated.ok) {
+          throw new Error(`expected fresh platform device token, got ${rotated.reason}`);
+        }
+        const fresh = rotated.entry.token;
+        expect(authorizesOperatorWrite({ headers: { authorization: `Bearer ${fresh}` } })).toBe(true);
+        await expect(
+          verifyDeviceToken({
+            deviceId: "dev-plat-unretired",
+            token: fresh,
+            role: "operator",
+            scopes: ["operator.read", "operator.write"],
+            baseDir: stateDir,
+          }),
+        ).resolves.toEqual({ ok: true });
+      });
+    } finally {
+      readSpy.mockRestore();
+      setPlatformDeviceTokensUnretired(false);
+      invalidateDeviceTokenCache();
+      if (prevGatewayToken === undefined) {
+        delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
+      } else {
+        process.env.PLAYER_ONE_GATEWAY_TOKEN = prevGatewayToken;
+      }
     }
   });
 

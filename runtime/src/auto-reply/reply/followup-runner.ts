@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
-import { resolveNextRecommendedModel, resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
+import {
+  isRegisteredAgentId,
+  resolveNextRecommendedModel,
+  resolveRunModelFallbacksOverride,
+} from "../../agents/agent-scope.js";
 import {
   parsePinnedModelOverride,
   resolveStoredSessionPinProfileId,
@@ -28,8 +32,10 @@ import {
   resolveSessionActiveModelCandidate,
   runWithModelFallback,
 } from "../../agents/model-fallback.js";
+import { ownersFailureOf, poolRefusalCard, withRefusalCard } from "../../agents/no-answer/refusal-card.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
+import { readChatAccountAt } from "../../agents/pi-embedded-runner/run/keep-account.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import {
   resolveActivePoolForContext,
@@ -43,6 +49,7 @@ import { payingPoolIdOf } from "../../agents/routing/session-pool-rule.js";
 import { sessionSandboxedOrUnknown } from "../../agents/sandbox/runtime-status.js";
 import { readTurnUseContextOfRun, runAnswersOwnersMessage } from "../../agents/turn-use-context-of-run.js";
 import { clearOperatorAnswerRunGate } from "../../channels/operator/operator-answer-run-gate.js";
+import { loadConfig } from "../../config/config.js";
 import { SessionStore, type SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
 import { logVerbose } from "../../globals.js";
@@ -55,6 +62,7 @@ import {
 import { CANCELLED_TURN_MESSAGE, isCommandLaneCancelled } from "../../process/command-queue.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { defaultRuntime } from "../../runtime.js";
+import { settleAutoWayRound, toldWayRound } from "../../sessions/provider-off-notice.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { stripSentryToken } from "../sentry.js";
 import type { OriginatingChannelType } from "../templating.js";
@@ -70,10 +78,11 @@ import {
   resolveRunAuthProfile,
   resolveRunNamedAccount,
   resolveRunPriorTrace,
+  runProviderIsOff,
 } from "./agent-runner-utils.js";
 import { CONTACT_FAILURE_TEXT, failureReplyText, recordContactFailure, withContactReplies } from "./failure-reply.js";
 import { resolveOriginAccountId, resolveOriginMessageProvider, resolveOriginMessageTo } from "./origin-routing.js";
-import { refreshQueuedFollowupSession, type FollowupRun } from "./queue.js";
+import { QueuedFollowupCancelledError, refreshQueuedFollowupSession, type FollowupRun } from "./queue.js";
 import {
   applyReplyThreading,
   filterMessagingToolDuplicates,
@@ -90,6 +99,11 @@ import {
 } from "./session-run-accounting.js";
 import { createTypingSignaler } from "./typing-mode.js";
 import type { TypingController } from "./typing.js";
+
+/** Whether the message's agent was deleted while it waited: registered when it was queued, and no longer. */
+function agentWasDeleted({ run }: FollowupRun): boolean {
+  return isRegisteredAgentId(run.config, run.agentId) && !isRegisteredAgentId(loadConfig(), run.agentId);
+}
 
 export function createFollowupRunner(params: {
   opts?: GetReplyOptions;
@@ -223,6 +237,12 @@ export function createFollowupRunner(params: {
       lifecycleEnded = true;
     };
     try {
+      // A deleted agent's queued message does not run: its own account pool went with it, and no other pays for it.
+      if (agentWasDeleted(queued)) {
+        logVerbose(`followup queue: agent ${queued.run.agentId} was deleted; its queued message does not run`);
+        deferredError = new QueuedFollowupCancelledError(runId, "cancelled");
+        return;
+      }
       const shouldSurfaceToControlUi = isInternalMessageChannel(
         resolveOriginMessageProvider({
           originatingChannel: queued.originatingChannel,
@@ -346,7 +366,22 @@ export function createFollowupRunner(params: {
           throw new Error(audienceRefusal);
         }
         if (contact) {
-          recordContactFailure({ sessionKey: queued.run.sessionKey, runId, error: undefined, message: poolRefusal });
+          recordContactFailure({
+            sessionKey: queued.run.sessionKey,
+            runId,
+            error: withRefusalCard(
+              new Error(poolRefusal),
+              poolRefusalCard(
+                {
+                  poolId: poolForRefusalCheck?.poolId,
+                  poolName: poolForRefusalCheck?.pool?.name,
+                  poolExists: poolForRefusalCheck?.exists,
+                },
+                poolRefusal,
+              ),
+            ),
+            message: poolRefusal,
+          });
         }
         await sendFollowupPayloads([{ text: audienceRefusal, isError: true }], queued);
         return;
@@ -465,8 +500,10 @@ export function createFollowupRunner(params: {
             ...(queued.run.pickedByAuto ? { pickedByAuto: queued.run.pickedByAuto } : {}),
             ...(queued.run.routedAs ? { routedAs: routedAsNow(queued.run) } : {}),
             ...(runResolvedPool ? { resolvedPool: runResolvedPool } : runPoolId ? { poolId: runPoolId } : {}),
+            ...(runProviderIsOff(queued.run) ? { primaryRefusedForTurn: true } : {}),
           });
         const fallbackResult = await runWithModelFallback({
+          ...(queued.run.pickedByAuto ? { autoPick: { told: toldWayRound(activeSessionEntry) } } : {}),
           cfg: queued.run.config,
           // A sandboxed session's walk names resting accounts by their stand-ins; a check that cannot tell reads as sandboxed.
           ...(sessionSandboxedOrUnknown({
@@ -479,7 +516,9 @@ export function createFollowupRunner(params: {
           provider: queued.run.provider,
           model: queued.run.model,
           ...(queued.run.pickedModel ? { pickedModel: true } : {}),
-          ...(queued.run.operatorPickedModel ? { operatorPickedModel: true } : {}),
+          ...(queued.run.operatorPickedModel
+            ? { operatorPickedModel: true, chatAccountOf: readChatAccountAt(queued.run) }
+            : {}),
           ...allowed,
           ruleId: ruleOfRun(queued.run),
           ...(runPoolId ? { poolId: runPoolId } : {}),
@@ -647,6 +686,16 @@ export function createFollowupRunner(params: {
         autoCompactionCount += fallbackCompaction.compactionsBeforeCandidates();
         fallbackProvider = fallbackResult.provider;
         fallbackModel = fallbackResult.model;
+        if (queued.run.pickedByAuto) {
+          await settleAutoWayRound({
+            entry: activeSessionEntry,
+            ...(storePath ? { storePath } : {}),
+            ...(sessionKey ? { sessionKey } : {}),
+            asked: `${queued.run.provider}/${queued.run.model}`,
+            served: `${fallbackResult.provider}/${fallbackResult.model}`,
+            attempts: fallbackResult.attempts,
+          });
+        }
         const answered = didAgentRunAnswerSuccessfully(runResult);
         if (answered) {
           terminalError.cancel();
@@ -664,7 +713,7 @@ export function createFollowupRunner(params: {
               recordContactFailure({
                 sessionKey: queued.run.sessionKey,
                 runId,
-                error: runResult.meta.error,
+                error: ownersFailureOf(runResult.meta, failureText),
                 message: failureText,
               });
             }

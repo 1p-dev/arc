@@ -38,7 +38,9 @@ import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
 import { optionalStringEnum } from "./schema/typebox.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
+import { keepsOutputAsWritten } from "./tool-result-mask/as-written.js";
 import { maskStoredSecretsInOutput } from "./tool-result-mask/output.js";
+import { maskableSecrets } from "./tool-result-mask/secrets.js";
 export { applyPathPrepend, findPathKey, normalizePathPrepend } from "../infra/path-prepend.js";
 export { normalizeExecAsk, normalizeExecHost, normalizeExecSecurity } from "../infra/exec-approvals.js";
 import { logWarn } from "../logger.js";
@@ -53,6 +55,7 @@ import {
   createSessionSlug,
   flushPendingOutput,
   markExited,
+  shownTail,
   tail,
 } from "./bash-process-registry.js";
 import {
@@ -373,10 +376,12 @@ export function normalizeNotifyOutput(value: string) {
 /**
  * Background exec completions put their tail output straight into the
  * transcript with no approval anywhere in the path, so they are the same
- * defect as #682's completion message and get the same masking.
+ * defect as #682's completion message and get the same masking, unless the
+ * output is kept as it was written (`tool-result-mask/as-written.ts`).
  */
-function compactNotifyOutput(value: string, maxChars = DEFAULT_NOTIFY_SNIPPET_CHARS) {
-  const normalized = maskSecretShapes(normalizeNotifyOutput(value));
+function compactNotifyOutput(value: string, asWritten: boolean, maxChars = DEFAULT_NOTIFY_SNIPPET_CHARS) {
+  const oneLine = normalizeNotifyOutput(value);
+  const normalized = asWritten ? oneLine : maskSecretShapes(oneLine);
   if (!normalized) {
     return "";
   }
@@ -445,14 +450,23 @@ export function registerExecCompletionCallback(opts: {
           : outcome.exitCode === null
             ? "no exit code"
             : `code ${outcome.exitCode}`;
-      const reason = outcome.status === "failed" && outcome.reason?.trim() ? `: ${outcome.reason.trim()}` : "";
       // The wake hands the model the output itself, outside a tool result, so
-      // the tool-result mask is applied here (tool-result-mask/output.ts).
+      // the tool-result mask is applied here (tool-result-mask/output.ts). A
+      // failure's reason carries the output too.
+      const reasonText = outcome.status === "failed" ? (outcome.reason?.trim() ?? "") : "";
+      const shownReason = await maskStoredSecretsInOutput({
+        text: reasonText,
+        sessionKey,
+        holdId: `exec-wake:${session.id}:reason`,
+        source: "exec",
+      });
+      const reason = shownReason ? `: ${shownReason}` : "";
       const output = await maskStoredSecretsInOutput({
-        text: compactNotifyOutput(tail(outcome.aggregated || session.tail || "", DEFAULT_NOTIFY_TAIL_CHARS)),
+        text: outcome.aggregated || session.tail || "",
         sessionKey,
         holdId: `exec-wake:${session.id}`,
         source: "exec",
+        shorten: (text) => compactNotifyOutput(tail(text, DEFAULT_NOTIFY_TAIL_CHARS), session.asWritten === true),
       });
       // Named for what it is. Read as an auto-message this event was answered
       // NO_REPLY, and a scheduled callback's report died with it (#725): the
@@ -460,9 +474,8 @@ export function registerExecCompletionCallback(opts: {
       // is still owed when its command comes back.
       const summary =
         (output
-          ? `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason}) :: ${output}`
-          : `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason})`) +
-        `\n${EXEC_COMPLETION_OWN_WORK_NOTE}`;
+          ? `Exec ${outcome.status} (${session.id}, ${exitLabel}${reason}) :: ${output}`
+          : `Exec ${outcome.status} (${session.id}, ${exitLabel}${reason})`) + `\n${EXEC_COMPLETION_OWN_WORK_NOTE}`;
       // Through the ledger, which charges one attempt on disk before the
       // delivery is attempted: a crash between the two has already paid for it
       // and the record cannot replay for ever. Over budget, the send defers
@@ -480,7 +493,7 @@ export function registerExecCompletionCallback(opts: {
           text: summary,
           ...(session.origin ? { origin: session.origin } : {}),
           severity: outcome.status === "completed" ? "info" : "warn",
-          summaryLine: `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason})`,
+          summaryLine: `Exec ${outcome.status} (${session.id}, ${exitLabel}${reason})`,
           rollupKey: `exec:${session.id}`,
           modelContextLimit: 1,
           data: {
@@ -490,14 +503,14 @@ export function registerExecCompletionCallback(opts: {
             exitCode: outcome.exitCode,
             exitSignal: outcome.exitSignal,
             timedOut: outcome.timedOut,
-            ...(outcome.status === "failed" ? { reason: outcome.reason } : {}),
+            ...(outcome.status === "failed" ? { reason: shownReason } : {}),
             result: {
               status: outcome.status,
               exitCode: outcome.exitCode,
               exitSignal: outcome.exitSignal,
               durationMs: outcome.durationMs,
               output,
-              ...(outcome.status === "failed" ? { failureKind: outcome.failureKind, reason: outcome.reason } : {}),
+              ...(outcome.status === "failed" ? { failureKind: outcome.failureKind, reason: shownReason } : {}),
             },
           },
         },
@@ -808,13 +821,17 @@ export async function runExecProcess(opts: {
   /** Optional admission envelope override for unit tests (null: unknown host size). */
   scopeEnvelope?: ExecScopeAdmissionEnvelope | null;
   onUpdate?: (partialResult: AgentToolResult<ExecToolDetails>) => void;
+  onCancel?: () => void;
 }): Promise<ExecProcessHandle> {
   if (opts.outputFile && opts.usePty) {
     throw new Error("outputFile cannot be used with pty: a terminal mixes stderr into stdout.");
   }
+  const storedValues = (await maskableSecrets()).map((secret) => secret.value);
   // Opened before anything runs, so a file that cannot be written refuses the
   // command instead of losing its output.
-  const outputSink: ExecOutputFileSink | null = opts.outputFile ? openExecOutputFile(opts.outputFile) : null;
+  const outputSink: ExecOutputFileSink | null = opts.outputFile
+    ? openExecOutputFile(opts.outputFile, storedValues)
+    : null;
   const startedAt = Date.now();
   const sessionId = createSessionSlug(isExecWakeIdTaken);
   const execCommand = opts.execCommand ?? opts.command;
@@ -851,6 +868,8 @@ export async function runExecProcess(opts: {
     pid: undefined,
     startedAt,
     cwd: opts.workdir,
+    storedValues,
+    asWritten: !opts.sandbox && keepsOutputAsWritten(opts.sessionKey, opts.origin),
     maxOutputChars: opts.maxOutput,
     pendingMaxOutputChars: opts.pendingMaxOutput,
     totalOutputChars: 0,
@@ -872,7 +891,7 @@ export async function runExecProcess(opts: {
     if (!opts.onUpdate) {
       return;
     }
-    const tailText = session.tail || session.aggregated;
+    const tailText = shownTail(session);
     const warningText = opts.warnings.length ? `${opts.warnings.join("\n")}\n\n` : "";
     opts.onUpdate({
       content: [{ type: "text", text: warningText + (tailText || "") }],
@@ -882,7 +901,7 @@ export async function runExecProcess(opts: {
         pid: session.pid ?? undefined,
         startedAt,
         cwd: session.cwd,
-        tail: session.tail,
+        tail: tailText,
       },
     });
   };
@@ -1099,6 +1118,7 @@ export async function runExecProcess(opts: {
     onStdout: onSupervisorStdout,
     ...(onSupervisorStdoutBytes ? { onStdoutBytes: onSupervisorStdoutBytes } : {}),
     onStderr: onSupervisorStderr,
+    ...(opts.onCancel ? { onCancel: opts.onCancel } : {}),
   });
 
   const spawnUnwrapped = async (mode: "child" | "pty"): Promise<ManagedRun> => {

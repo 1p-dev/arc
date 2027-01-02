@@ -8,6 +8,7 @@ import {
   analyzePcm16Silence,
   encodePcm16Wav,
   prepareAudioForTranscription,
+  splitDictationPcm16,
   tryDecodePcm16WavBuffer,
 } from "./audio-silence.js";
 
@@ -240,5 +241,103 @@ describe("prepareAudioForTranscription (T-1212)", () => {
       expect(longWithTail.trimmedMs).toBeGreaterThanOrEqual(1_600);
       expect(longWithTail.trimEndMs).toBeGreaterThanOrEqual(repeats * speechMs - 200);
     }
+  });
+});
+
+describe("splitDictationPcm16", () => {
+  const bytesPerMs = (AUDIO_SILENCE_SAMPLE_RATE * 2) / 1_000;
+  const silenceMs = (ms: number) => Buffer.alloc(Math.round(ms * bytesPerMs));
+
+  async function loadRealLibriSpeechPcm16(): Promise<Buffer> {
+    const wavPath = path.resolve(import.meta.dirname, "./test-fixtures/librispeech-6930-76324-0013.wav");
+    const parsed = tryDecodePcm16WavBuffer(await fs.readFile(wavPath));
+    expect(parsed).not.toBeNull();
+    expect(parsed!.sampleRate).toBe(AUDIO_SILENCE_SAMPLE_RATE);
+    return parsed!.pcm16;
+  }
+
+  it("splits A, 1 s pause, A, 1 s pause, B at every earliest pause and preserves every sample byte-for-byte", async () => {
+    const speechA = await loadRealLibriSpeechPcm16(); // 4.04 s real speech (> 2.5 s)
+    const speechB = speechA.subarray(0, Math.round(2_000 * bytesPerMs)); // 2.0 s (>= 1 s speech)
+    const joined = Buffer.concat([speechA, silenceMs(1_000), speechA, silenceMs(1_000), speechB]);
+
+    const { parts, rest } = splitDictationPcm16(joined);
+    expect(parts).toHaveLength(2);
+    expect(Buffer.concat([...parts, rest]).equals(joined)).toBe(true);
+    // Each settled part holds one uncut copy of A (~4.04 s + half pause ~= 4.5 s) and never exceeds 20 s.
+    for (const part of parts) {
+      expect(part.byteLength).toBeGreaterThanOrEqual(Math.round(3_800 * bytesPerMs));
+      expect(part.byteLength).toBeLessThanOrEqual(Math.round(5_200 * bytesPerMs));
+    }
+    expect(rest.byteLength).toBeGreaterThanOrEqual(Math.round(1_800 * bytesPerMs));
+
+    // Odd trailing bytes (not aligned to a 20 ms frame) remain in rest with zero bytes dropped.
+    const withOddTail = Buffer.concat([joined, Buffer.from([1, 2, 3, 4, 5, 6])]);
+    const oddRes = splitDictationPcm16(withOddTail);
+    expect(Buffer.concat([...oddRes.parts, oddRes.rest]).equals(withOddTail)).toBe(true);
+  });
+
+  it("keeps a short (< 1 s) voiced rest open after a pause, while splitting when the rest is pure silence", async () => {
+    const speechA = await loadRealLibriSpeechPcm16();
+    const shortRest = makeSinePcm16(400, 0.14);
+    const withShortRest = Buffer.concat([speechA, silenceMs(800), shortRest]);
+    const held = splitDictationPcm16(withShortRest);
+    expect(held.parts).toHaveLength(0);
+    expect(held.rest.equals(withShortRest)).toBe(true);
+
+    const withSilentRest = Buffer.concat([speechA, silenceMs(1_000)]);
+    const splitSilent = splitDictationPcm16(withSilentRest);
+    expect(splitSilent.parts).toHaveLength(1);
+    expect(Buffer.concat([...splitSilent.parts, splitSilent.rest]).equals(withSilentRest)).toBe(true);
+    expect(analyzePcm16Silence(splitSilent.rest).kind).toBe("silence");
+  });
+
+  it("respects the 500 ms pause minimum and 2.5 s minimum part length", () => {
+    const tone = makeSinePcm16(3_000, 0.14);
+    const briefPause = Buffer.concat([tone, silenceMs(300), tone]);
+    expect(splitDictationPcm16(briefPause).parts).toHaveLength(0);
+
+    const qualifyingPause = Buffer.concat([tone, silenceMs(600), tone]);
+    const split = splitDictationPcm16(qualifyingPause);
+    expect(split.parts).toHaveLength(1);
+    expect(Buffer.concat([...split.parts, split.rest]).equals(qualifyingPause)).toBe(true);
+
+    const shortFirst = makeSinePcm16(1_500, 0.14);
+    const second = makeSinePcm16(2_000, 0.14);
+    // Midpoint of [1.5 s, 2.5 s] is 2.0 s (< 2.5 s minimum).
+    expect(splitDictationPcm16(Buffer.concat([shortFirst, silenceMs(1_000), second])).parts).toHaveLength(0);
+  });
+
+  it("holds noisy speech (< 12 dB over room floor) together under 20 s and splits at the quietest window past 20 s", async () => {
+    const speechA = await loadRealLibriSpeechPcm16();
+    const cleanPair = Buffer.concat([speechA, silenceMs(1_000), speechA]);
+    const noisyPair = mixPcm16(cleanPair, makeNoisePcm16(cleanPair.byteLength / bytesPerMs, 0.025, 99));
+    // Under 20 s in loud room noise: never splits early inside soft syllables.
+    const underCap = splitDictationPcm16(noisyPair);
+    expect(underCap.parts).toHaveLength(0);
+    expect(underCap.rest.equals(noisyPair)).toBe(true);
+
+    // Past 20 s in loud room noise with a real pause at ~15 s: splits in [12 s, 20 s] near the quietest spot.
+    const longClean = Buffer.concat([makeSinePcm16(15_000, 0.08), silenceMs(800), makeSinePcm16(6_200, 0.08)]);
+    const longNoisy = mixPcm16(longClean, makeNoisePcm16(longClean.byteLength / bytesPerMs, 0.025, 101));
+    const capped = splitDictationPcm16(longNoisy);
+    expect(capped.parts).toHaveLength(1);
+    expect(Buffer.concat([...capped.parts, capped.rest]).equals(longNoisy)).toBe(true);
+    const splitMs = capped.parts[0].byteLength / bytesPerMs;
+    expect(splitMs).toBeGreaterThanOrEqual(14_800);
+    expect(splitMs).toBeLessThanOrEqual(16_000);
+    expect(capped.parts[0].byteLength).toBeLessThanOrEqual(20_000 * bytesPerMs);
+  });
+
+  it("cuts inside a pause at 19.2 s when 20 s passes without a 500 ms early pause", () => {
+    // 19.0 s continuous speech + 400 ms pause (19.0..19.4 s, under the 500 ms early-pause threshold) + 1.6 s speech.
+    const longSpeech = Buffer.concat([makeSinePcm16(19_000, 0.14), silenceMs(400), makeSinePcm16(1_600, 0.14)]);
+    const { parts, rest } = splitDictationPcm16(longSpeech);
+    expect(parts).toHaveLength(1);
+    expect(Buffer.concat([...parts, rest]).equals(longSpeech)).toBe(true);
+    const splitMs = parts[0].byteLength / bytesPerMs;
+    expect(splitMs).toBeGreaterThanOrEqual(19_000);
+    expect(splitMs).toBeLessThanOrEqual(19_400);
+    expect(parts[0].byteLength).toBeLessThanOrEqual(20_000 * bytesPerMs);
   });
 });

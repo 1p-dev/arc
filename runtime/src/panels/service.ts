@@ -21,7 +21,14 @@ import {
   type PanelResult,
 } from "./state.js";
 import { readPanels, writePanels } from "./store.js";
-import { PANEL_TAB_KINDS, type PanelChange, type PanelsState, type PanelTabKind } from "./types.js";
+import { resolveTodoTab } from "./todo-source.js";
+import {
+  PANEL_TAB_KINDS,
+  type PanelChange,
+  type PanelsState,
+  type PanelTabKind,
+  type PanelTodoSource,
+} from "./types.js";
 
 /**
  * The one writer of a chat's tabs (private-repo/1p/plans/panels/ B1). The agent's `panels`
@@ -117,6 +124,7 @@ export function createPanelsService(
     raw: Record<string, unknown>,
     opener: PanelOpener,
     sessionKey: string,
+    extraDeps?: Partial<PanelSourceDeps>,
   ): Promise<ParsedPanelSource> => {
     const parsed = parsePanelSource(kind, raw);
     if (!parsed.ok) {
@@ -129,7 +137,11 @@ export function createPanelsService(
         "No card with that uiId was shown in this chat. Use the uiId ui_show returned here.",
       );
     }
-    return resolvePanelSource(kind, parsed.source, opener, deps.sources);
+    if (kind === "todo") {
+      return resolveTodoTab(parsed.source as PanelTodoSource, sessionKey, opener.actor);
+    }
+    const sourceDeps = extraDeps ? { ...deps.sources, ...extraDeps } : deps.sources;
+    return resolvePanelSource(kind, parsed.source, opener, sourceDeps);
   };
 
   return {
@@ -145,7 +157,8 @@ export function createPanelsService(
       const asApp = askedKind === "url" ? appTabForUrl(askedSource.url) : null;
       const kind: PanelTabKind = asApp ? "app" : askedKind;
       const source = asApp ? { ...asApp } : askedSource;
-      const checked = await checkedSource(kind, source, opener, sessionKey);
+      const exactApp = asApp ? { chatProjectId: null } : undefined;
+      const checked = await checkedSource(kind, source, opener, sessionKey, exactApp);
       if (!checked.ok) {
         return checked;
       }

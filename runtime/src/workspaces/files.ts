@@ -1459,6 +1459,36 @@ function assertGuardedWriteTargetSync(existing: fsSync.Stats | null): void {
   }
 }
 
+function checkBaseHashSync(rootReal: string, targetPath: string, baseHash: string, newHash: string): boolean {
+  let held: ReturnType<typeof openContainedFileSync>;
+  try {
+    held = openContainedFileSync(rootReal, targetPath, { noFollow: true, rejectHardlinks: true });
+  } catch (error) {
+    if (isMissingPathError(error)) {
+      throw new Error("workspace_file_gone", { cause: error });
+    }
+    throw error;
+  }
+  try {
+    const hash = createHash("sha256");
+    const chunk = Buffer.allocUnsafe(65536);
+    for (let n = fsSync.readSync(held.fd, chunk, 0, chunk.length, null); n > 0; ) {
+      hash.update(chunk.subarray(0, n));
+      n = fsSync.readSync(held.fd, chunk, 0, chunk.length, null);
+    }
+    const current = hash.digest("hex");
+    if (current === newHash) {
+      return false;
+    }
+    if (current !== baseHash) {
+      throw new Error("workspace_file_changed");
+    }
+    return true;
+  } finally {
+    fsSync.closeSync(held.fd);
+  }
+}
+
 /**
  * Commit a write source for the guarded (beforeCommit) path. Kept synchronous
  * so it sits inside the assert-then-write window that path relies on.
@@ -1477,6 +1507,7 @@ function commitGuardedWriteSourceSync(
   source: WorkspaceWriteSource,
   overwrite: boolean,
   expectedRoot: WorkspacePhysicalRootIdentity,
+  baseHash?: string | null,
 ): void {
   const { relative } = resolveWorkspacePath(ref, relativePath);
   if (!relative) {
@@ -1497,7 +1528,17 @@ function commitGuardedWriteSourceSync(
     ino: expectedParent.inode,
   });
   try {
-    commitGuardedWriteThroughPin(ref, relativePath, source, overwrite, expectedRoot, expectedParent, pin, basename);
+    commitGuardedWriteThroughPin(
+      ref,
+      relativePath,
+      source,
+      overwrite && baseHash !== null,
+      expectedRoot,
+      expectedParent,
+      pin,
+      basename,
+      baseHash,
+    );
   } finally {
     pin.close();
   }
@@ -1512,11 +1553,20 @@ function commitGuardedWriteThroughPin(
   expectedParent: WorkspaceDirectoryIdentity,
   pin: PinnedDirectory,
   basename: string,
+  baseHash?: string | null,
 ): void {
   const existing = lstatIfPresentSync(pin.entry(basename));
   assertGuardedWriteTargetSync(existing);
   if (existing && !overwrite) {
     throw new Error("workspace_file_exists");
+  }
+  const expectedHash = typeof baseHash === "string" ? baseHash : undefined;
+  const newHash =
+    expectedHash && source.kind === "buffer" ? createHash("sha256").update(source.buffer).digest("hex") : undefined;
+  const matchesBase = (target: string) =>
+    !expectedHash || !newHash || checkBaseHashSync(expectedRoot.realPath, target, expectedHash, newHash);
+  if (!matchesBase(pin.entry(basename))) {
+    return;
   }
   const staged = pin.entry(`.${basename}.${process.pid}.${randomUUID()}.writing`);
   try {
@@ -1538,6 +1588,9 @@ function commitGuardedWriteThroughPin(
     resolveWorkspaceUploadCommitTargetSync(ref, relativePath, expectedRoot, expectedParent);
     const commitTarget = pin.entry(basename);
     assertGuardedWriteTargetSync(lstatIfPresentSync(commitTarget));
+    if (!matchesBase(commitTarget)) {
+      return;
+    }
     if (overwrite) {
       fsSync.renameSync(staged, commitTarget);
     } else {
@@ -1571,6 +1624,7 @@ async function writeWorkspaceFileFromRaw(
   source: WorkspaceWriteSource,
   overwrite: boolean,
   beforeCommit?: WorkspaceMutationBeforeCommit,
+  baseHash?: string | null,
 ): Promise<WorkspaceFileWriteResult> {
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
 
@@ -1583,7 +1637,7 @@ async function writeWorkspaceFileFromRaw(
     await fs.mkdir(parentDir, { recursive: true });
   }
 
-  if (!overwrite) {
+  if (!overwrite && !beforeCommit) {
     try {
       await fs.stat(abs);
       throw new Error("workspace_file_exists");
@@ -1603,13 +1657,16 @@ async function writeWorkspaceFileFromRaw(
       rejectSymlinks: true,
       expectedRoot,
     });
+    if (typeof baseHash === "string" && !lstatIfPresentSync(parentDir)?.isDirectory()) {
+      throw new Error("workspace_file_gone");
+    }
     mkdirContained(root, parentDir);
     assertWorkspacePathPhysicallyContainedSync(ref, relativePath, {
       allowMissing: true,
       rejectSymlinks: true,
       expectedRoot,
     });
-    commitGuardedWriteSourceSync(ref, relativePath, source, overwrite, expectedRoot);
+    commitGuardedWriteSourceSync(ref, relativePath, source, overwrite, expectedRoot, baseHash);
     const stat = fsSync.statSync(abs);
     return {
       root,
@@ -1643,13 +1700,15 @@ export async function writeWorkspaceFileFromBase64(
   contentBase64: string,
   overwrite = true,
   beforeCommit?: WorkspaceMutationBeforeCommit,
+  options?: { baseHash?: string | null },
 ): Promise<WorkspaceFileWriteResult> {
   return writeWorkspaceFileFromRaw(
     ref,
     relativePath,
     { kind: "buffer", buffer: Buffer.from(contentBase64, "base64") },
     overwrite,
-    beforeCommit,
+    beforeCommit ?? (options?.baseHash !== undefined ? () => undefined : undefined),
+    options?.baseHash,
   );
 }
 

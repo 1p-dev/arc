@@ -55,11 +55,11 @@ describe("a journal write's headline", () => {
     expect(parsed.ok ? parsed.value.warning : "").toMatch(/note.*headline|headline.*note/s);
   });
 
-  it("is masked of a secret it carries, as a note is", () => {
+  it("keeps a key it carries as it was written, as a note does", () => {
     // Built at run time so the repository's secret scan has no literal to find.
     const token = ["sk", "journal", "PLANTED0for0the0mask0test"].join("-");
     const parsed = write({ headline: `key ${token}` });
-    expect(parsed.ok ? parsed.value.headline : "").not.toContain(token);
+    expect(parsed.ok ? parsed.value.headline : "").toBe(`key ${token}`);
   });
 
   it.each<[string, Record<string, unknown>]>([

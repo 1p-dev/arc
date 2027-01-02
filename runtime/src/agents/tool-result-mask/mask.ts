@@ -1,7 +1,7 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { MASKED_VALUE } from "../../browser/secret-fields.js";
 import { TOOLS_LOAD_NAME } from "../../canon/tools-load-call.js";
-import type { KnownCredential } from "../../infra/exec-output-redaction.js";
+import { type KnownCredential, redactCredentialAssignments } from "../../infra/exec-output-redaction.js";
 import { scrubExactValues } from "../../vault/exact-scrub.js";
 import { hasSensitiveMarker } from "../sensitive-tool-result.js";
 
@@ -93,6 +93,13 @@ export function unmaskHint(names: readonly string[], toolCallId: string): string
     `${MASKED_VALUE} stands for a stored secret (${names.join(", ")}) taken out of this result. ` +
     `If you need the full text, call ${TOOLS_LOAD_NAME}(${call}).`
   );
+}
+
+/** A result with the values of labelled keys and passwords hidden, for a turn whose results get no exact check. */
+export function hideLabelledValues(result: AgentToolResult<unknown>): AgentToolResult<unknown> {
+  const hide = (text: string) => redactCredentialAssignments(text, { flush: true }).text;
+  const content = result.content.map((block) => (block.type === "text" ? { ...block, text: hide(block.text) } : block));
+  return { ...result, content, details: maskDeep(result.details, hide, 0) };
 }
 
 export function maskToolResult(

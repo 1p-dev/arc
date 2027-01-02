@@ -84,7 +84,7 @@ import { classifyToolError } from "./tools/tool-error-context.js";
 
 const SIDEKICK: NodeListNode = {
   nodeId: "sidekick-1",
-  displayName: "Frank's PC",
+  displayName: "Workstation",
   platform: "windows",
   connected: true,
   commands: ["shell.run", "shell.close"],
@@ -119,7 +119,7 @@ function finished(runId: string, overrides: Record<string, unknown> = {}) {
     stderr: "",
     truncated: { stdout: false, stderr: false },
     totalBytes: { stdout: 26, stderr: 0 },
-    computer: { name: "Frank's PC", platform: "windows", osVersion: "10.0.22621" },
+    computer: { name: "Workstation", platform: "windows", osVersion: "10.0.22621" },
     shell: { name: "pwsh", version: "7.6.9" },
     session: { state: "new", idleTimeoutMs: 1_800_000, cwd: "C:\\work" },
     substitutedRefs: [],
@@ -132,7 +132,7 @@ function busyError(holder: string) {
   return {
     code: "SIDEKICK_SHELL_BUSY",
     message:
-      `the shell for this conversation on Frank's PC is busy: run ${holder} has been running in the background for ` +
+      `the shell for this conversation on Workstation is busy: run ${holder} has been running in the background for ` +
       `12 minutes, and a shell runs one command at a time, so this command was not run. Wait for run ${holder} to ` +
       `finish, poll it with the process tool, or kill it there (sessionId ${holder}) to close that shell, then send ` +
       "this command again.",
@@ -140,7 +140,14 @@ function busyError(holder: string) {
   };
 }
 
-type Call = { method: string; command: string; params: Record<string, unknown> };
+type Call = {
+  method: string;
+  command: string;
+  params: Record<string, unknown>;
+  /** What the call tells the computer's registry to wait, and what the call itself waits (`node.invoke`). */
+  timeoutMs?: number;
+  callWaitMs?: number;
+};
 
 /**
  * A computer that answers `shell.run` through `answer` and `shell.close` with
@@ -148,9 +155,19 @@ type Call = { method: string; command: string; params: Record<string, unknown> }
  */
 function computer(answer: (call: Call) => unknown, closeAnswer?: (call: Call) => unknown) {
   const calls: Call[] = [];
-  mocks.callGatewayTool.mockImplementation(async (method: string, _opts: unknown, args: unknown) => {
-    const { command, params: callParams } = args as { command: string; params: Record<string, unknown> };
-    const call = { method, command, params: callParams };
+  mocks.callGatewayTool.mockImplementation(async (method: string, opts: unknown, args: unknown) => {
+    const {
+      command,
+      params: callParams,
+      timeoutMs,
+    } = args as { command: string; params: Record<string, unknown>; timeoutMs?: number };
+    const call = {
+      method,
+      command,
+      params: callParams,
+      timeoutMs,
+      callWaitMs: (opts as { timeoutMs?: number }).timeoutMs,
+    };
     calls.push(call);
     if (command === "shell.close") {
       return closeAnswer?.(call) ?? { payload: { shellSessionKey: callParams.shellSessionKey, closed: true } };
@@ -240,12 +257,15 @@ describe("a command while this chat's background command holds its shell", () =>
     expect(second.details?.status).toBe("completed");
     const text = textOf(second);
     expect(text).toContain(
-      `Ran in a one-off shell: this chat's shell on Frank's PC is still running session ${holder}`,
+      `Ran in a one-off shell: this chat's shell on Workstation is still running session ${holder}`,
     );
     expect(text).toContain("Start-Sleep 600");
     expect(text).toContain("a shell of its own starting in C:\\work, closed when it ends");
     expect(text).not.toContain("default directory");
     expect(text).toContain("does not carry into the chat's shell");
+    expect(text).toContain(
+      "Anything this command left running in the background ends with this shell; start it again in the chat's own shell when that is free.",
+    );
     expect(text).toContain(`process poll sessionId=${holder}`);
     expect(text).toContain("stdout:\nThursday 12 November 2026");
 
@@ -326,9 +346,14 @@ describe("a command while this chat's background command holds its shell", () =>
     const first = executeNodeShellCommand(params({ command: "Get-ChildItem -Recurse" }));
     const second = await executeNodeShellCommand(params({ command: "Get-Date" }));
     expect(node.runs().map((call) => call.params.shellSessionKey)).toEqual([CHAT_KEY, `${CHAT_KEY}#${idOf(second)}`]);
-    // A waiting run has no session to poll yet, so the note does not offer one.
-    expect(textOf(second)).toContain("is still busy with an earlier command (run ");
+    // A waiting run has no session in the registry, so the note gives no run id to poll or stop.
+    expect(textOf(second)).toContain("is still busy with an earlier command");
+    expect(textOf(second)).toContain("Get-ChildItem -Recurse");
+    expect(textOf(second)).not.toContain("(run ");
     expect(textOf(second)).not.toContain("process poll");
+    expect(textOf(second)).toContain("cannot be polled or stopped from here");
+    expect(textOf(second)).toContain("later commands also run in one-off shells meanwhile");
+    expect(textOf(second)).toContain("once it finishes or its time limit passes");
     answer?.({ payload: finished("first") });
     await first;
   });
@@ -370,7 +395,11 @@ describe("a chat shell this gateway does not know is busy", () => {
     // A fresh run id: a late exit for the refused one must not land on it.
     expect(rerun.params.runId).not.toBe(refused.params.runId);
     expect(result.details?.status).toBe("completed");
-    expect(textOf(result)).toContain("is still busy with an earlier command (run pre-restart), started 12m ago");
+    expect(textOf(result)).toContain("is still busy with an earlier command, started 12m ago");
+    expect(textOf(result)).not.toContain("pre-restart");
+    expect(textOf(result)).toContain("cannot be polled or stopped from here");
+    expect(textOf(result)).toContain("later commands also run in one-off shells meanwhile");
+    expect(textOf(result)).toContain("once it finishes or its time limit passes");
     await settle();
     expect(node.closes()).toEqual([`${CHAT_KEY}#${idOf(result)}`]);
   });
@@ -419,7 +448,7 @@ describe("a chat shell this gateway does not know is busy", () => {
       (error: Error) => error,
     );
     const message = (failure as Error).message;
-    expect(message).toContain("Frank's PC did not answer within 10s");
+    expect(message).toContain("Workstation did not answer within 10s");
     expect(message).toContain("Do not send it again as it is");
     expect(message).not.toMatch(/timeout|timed out|try again/i);
     expect(classifyToolError(message)).toBeUndefined();
@@ -434,6 +463,51 @@ describe("a chat shell this gateway does not know is busy", () => {
     });
     const next = await executeNodeShellCommand(params());
     expect(node.runs()[0].params.shellSessionKey).toBe(`${CHAT_KEY}#${idOf(next)}`);
+    // The busy note omits the unreachable run id instead of pointing at a name `process` cannot stop.
+    expect(textOf(next)).toContain("is still busy with an earlier command");
+    expect(textOf(next)).toContain("Get-Date");
+    expect(textOf(next)).not.toContain("(run ");
+    expect(textOf(next)).toContain("cannot be polled or stopped from here");
+    expect(textOf(next)).toContain("later commands also run in one-off shells meanwhile");
+  });
+
+  it("names the computer on an unanswered one-off shell too, instead of blaming the gateway", async () => {
+    const node = computer(() => {
+      throw new Error(
+        "gateway timeout after 10000ms\nGateway target: ws://127.0.0.1:18789\nSource: local loopback\nBind: loopback",
+      );
+    });
+    // First call claims the chat's shell and goes unanswered.
+    await expect(executeNodeShellCommand(params({ startRequested: true, yieldWindowMs: 10_000 }))).rejects.toThrow(
+      "Workstation did not answer within 10s",
+    );
+
+    // Follow-up call routes to a one-off shell while the computer is still asleep.
+    const secondFailure = await executeNodeShellCommand(params({ startRequested: true, yieldWindowMs: 10_000 })).catch(
+      (error: Error) => error,
+    );
+    const secondMessage = (secondFailure as Error).message;
+    expect(secondMessage).toContain("exec host=node: Workstation did not answer within 10s");
+    expect(secondMessage).toContain("asleep, offline, or slow to answer");
+    expect(secondMessage).toContain("may still have reached it");
+    expect(secondMessage).not.toContain("gateway timeout");
+    expect(secondMessage).not.toContain("Gateway target");
+    expect(secondMessage).not.toContain("earlier command");
+    expect(classifyToolError(secondMessage)).toBeUndefined();
+
+    // NodeRegistry's own TIMEOUT error on a one-off shell is rewritten the same way.
+    mocks.callGatewayTool.mockRejectedValueOnce(
+      new Error("TIMEOUT: Workstation did not answer within 10s. It may be asleep, offline, or busy."),
+    );
+    const thirdFailure = await executeNodeShellCommand(params({ startRequested: true, yieldWindowMs: 10_000 })).catch(
+      (error: Error) => error,
+    );
+    const thirdMessage = (thirdFailure as Error).message;
+    expect(thirdMessage).toContain("exec host=node: Workstation did not answer within 10s");
+    expect(thirdMessage).not.toMatch(/timeout|timed out|try again/i);
+    expect(classifyToolError(thirdMessage)).toBeUndefined();
+    await settle();
+    expect(node.closes()).toEqual([]);
   });
 
   it("leaves any other failure of the call as it was", async () => {
@@ -648,5 +722,292 @@ describe("a throw on the way through a command does not leave its shell claimed"
     mocks.fault.createStreamScrubber = undefined;
     const next = await executeNodeShellCommand(params());
     expect(node.runs().at(-1)?.params.shellSessionKey).toBe(`${CHAT_KEY}#${idOf(next)}`);
+  });
+});
+
+describe("asking for another shell on a paired computer", () => {
+  function mismatchError(running: string, wanted: string) {
+    return {
+      code: "SIDEKICK_SHELL_MISMATCH",
+      message: `session is running ${running}; close it with shell.close before asking for ${wanted}`,
+    };
+  }
+
+  it("runs directly in a one-off shell when the asked shell differs from the chat's open shell, and keeps the chat shell as it was", async () => {
+    const node = computer((call) => ({
+      payload: finished(String(call.params.runId), {
+        shell: { name: typeof call.params.shell === "string" ? call.params.shell : "pwsh", version: "5.1" },
+        session: {
+          state: "new",
+          cwd: typeof call.params.cwd === "string" ? call.params.cwd : "C:\\work",
+        },
+      }),
+    }));
+    await executeNodeShellCommand(params({ command: "Set-Location C:\\work" }));
+    expect(node.runs()[0].params.shellSessionKey).toBe(CHAT_KEY);
+
+    const other = await executeNodeShellCommand(
+      params({ command: "$PSVersionTable.PSVersion", requestedShell: "powershell" }),
+    );
+    expect(node.runs()).toHaveLength(2);
+    const sent = node.runs()[1];
+    expect(sent.params).toMatchObject({
+      shellSessionKey: `${CHAT_KEY}#${idOf(other)}`,
+      shell: "powershell",
+      cwd: "C:\\work",
+      mode: "run",
+    });
+    expect(other.details?.status).toBe("completed");
+    const text = textOf(other);
+    expect(text).toContain("Ran in a one-off powershell shell");
+    expect(text).toContain("this chat's shell on Workstation is running pwsh");
+    expect(text).toContain("starting in C:\\work, closed when it ends");
+    expect(text).toContain("does not carry into the chat's shell");
+    expect(text).toContain(
+      "Anything this command left running in the background ends with this shell; start it again in the chat's own shell when that is free.",
+    );
+    expect(text).toContain("The chat's shell is as it was.");
+    await settle();
+    expect(node.closes()).toEqual([`${CHAT_KEY}#${idOf(other)}`]);
+
+    // The next plain command still uses the chat's own shell, untouched.
+    const next = await executeNodeShellCommand(params({ command: "Get-Date" }));
+    expect(node.runs()[2].params.shellSessionKey).toBe(CHAT_KEY);
+    expect(textOf(next)).not.toContain("one-off");
+  });
+
+  it("reuses the chat's own shell when the asked shell matches the open one", async () => {
+    const node = computer((call) => ({ payload: finished(String(call.params.runId)) }));
+    await executeNodeShellCommand(params({ command: "Get-Date" }));
+    const same = await executeNodeShellCommand(params({ command: "Get-Date", requestedShell: "pwsh" }));
+    expect(node.runs()[1].params.shellSessionKey).toBe(CHAT_KEY);
+    expect(textOf(same)).not.toContain("one-off");
+    await settle();
+    expect(node.closes()).toEqual([]);
+  });
+
+  it("reruns a waiting command in a one-off shell when the computer answers SIDEKICK_SHELL_MISMATCH after a restart", async () => {
+    const node = computer((call) =>
+      call.params.shellSessionKey === CHAT_KEY
+        ? {
+            payload: {
+              ...finished(String(call.params.runId)),
+              ok: false,
+              exitCode: null,
+              shell: { name: "pwsh", version: "7.6.9" },
+              session: { state: "reused", idleTimeoutMs: 1_800_000, cwd: "C:\\work" },
+              error: mismatchError("pwsh", "powershell"),
+            },
+          }
+        : {
+            payload: finished(String(call.params.runId), {
+              shell: { name: "powershell", version: "5.1" },
+            }),
+          },
+    );
+
+    const result = await executeNodeShellCommand(
+      params({ command: "$PSVersionTable.PSVersion", requestedShell: "powershell" }),
+    );
+    const [refused, rerun] = node.runs();
+    expect(refused.params.shellSessionKey).toBe(CHAT_KEY);
+    expect(rerun.params).toMatchObject({
+      shellSessionKey: `${CHAT_KEY}#${idOf(result)}`,
+      shell: "powershell",
+      cwd: "C:\\work",
+    });
+    expect(rerun.params.runId).not.toBe(refused.params.runId);
+    expect(result.details?.status).toBe("completed");
+    expect(textOf(result)).toContain("Ran in a one-off powershell shell");
+    expect(textOf(result)).toContain("is running pwsh");
+    expect(textOf(result)).toContain("starting in C:\\work");
+    await settle();
+    expect(node.closes()).toEqual([`${CHAT_KEY}#${idOf(result)}`]);
+
+    // Remembered from the mismatch: the next call for powershell goes straight to a one-off shell.
+    const again = await executeNodeShellCommand(params({ command: "Get-Host", requestedShell: "powershell" }));
+    expect(node.runs()).toHaveLength(3);
+    expect(node.runs()[2].params.shellSessionKey).toBe(`${CHAT_KEY}#${idOf(again)}`);
+  });
+
+  it("does the same for a streaming command whose SIDEKICK_SHELL_MISMATCH arrives in the start ack", async () => {
+    const node = computer((call) =>
+      call.params.shellSessionKey === CHAT_KEY
+        ? {
+            payload: {
+              ...finished(String(call.params.runId)),
+              ok: false,
+              exitCode: null,
+              started: false,
+              shell: { name: "zsh", version: "5.9" },
+              session: { state: "reused", idleTimeoutMs: 1_800_000, cwd: "/Users/operator/proj" },
+              error: mismatchError("zsh", "bash"),
+            },
+          }
+        : {
+            payload: {
+              runId: call.params.runId,
+              started: true,
+              shell: { name: "bash", version: "5.2" },
+              session: { state: "new", idleTimeoutMs: 1_800_000, cwd: "/Users/operator/proj" },
+            },
+          },
+    );
+
+    const result = await executeNodeShellCommand(
+      params({
+        node: { ...SIDEKICK, displayName: "Studio", platform: "darwin" },
+        command: "bash-script.sh",
+        requestedShell: "bash",
+        startRequested: true,
+        yieldWindowMs: 0,
+      }),
+    );
+    expect(result.details?.status).toBe("running");
+    const sideKey = `${CHAT_KEY}#${idOf(result)}`;
+    expect(node.runs().map((call) => call.params.shellSessionKey)).toEqual([CHAT_KEY, sideKey]);
+    expect(textOf(result)).toContain("Ran in a one-off bash shell");
+    expect(textOf(result)).toContain("is running zsh");
+    await settle();
+    expect(node.closes()).toEqual([]);
+
+    deliverNodeShellExit(idOf(result), finished(idOf(result), { shell: { name: "bash", version: "5.2" } }));
+    await settle();
+    expect(node.closes()).toEqual([sideKey]);
+  });
+
+  it("honors requestedWorkdir and says default directory when the chat shell cwd is unknown", async () => {
+    const node = computer((call) =>
+      call.params.shellSessionKey === CHAT_KEY
+        ? {
+            payload: {
+              ...finished(String(call.params.runId)),
+              ok: false,
+              exitCode: null,
+              shell: { name: "pwsh", version: "7.6.9" },
+              session: { state: "reused", idleTimeoutMs: 1_800_000 },
+              error: mismatchError("pwsh", "cmd"),
+            },
+          }
+        : { payload: finished(String(call.params.runId), { shell: { name: "cmd" } }) },
+    );
+
+    const noDir = await executeNodeShellCommand(params({ command: "dir", requestedShell: "cmd" }));
+    expect(node.runs()[1].params.cwd).toBeUndefined();
+    expect(textOf(noDir)).toContain("starting in the computer's default directory");
+
+    const withDir = await executeNodeShellCommand(
+      params({ command: "dir", requestedShell: "cmd", requestedWorkdir: "D:\\temp" }),
+    );
+    expect(node.runs()[2].params.cwd).toBe("D:\\temp");
+    expect(textOf(withDir)).toContain("starting in D:\\temp, closed when it ends");
+  });
+});
+
+describe("the wait for a command's start on a paired computer", () => {
+  /** A computer whose command ends before its acknowledgement is read, so a yield window never has to run out. */
+  function computerThatEndsAtOnce() {
+    return computer((call) => {
+      deliverNodeShellExit(String(call.params.runId), finished(String(call.params.runId)));
+      return startedAck(call);
+    });
+  }
+
+  it.each([
+    ["no window is given", undefined, 20_000],
+    ["the default window of 10s is given", 10_000, 20_000],
+    ["a window of 25s is given", 25_000, 25_000],
+    ["a window of 45s is given", 45_000, 30_000],
+    ["the command is a background one", 0, 20_000],
+  ])("waits as long as the window allows, between 20s and 30s, when %s", async (_case, yieldWindowMs, waited) => {
+    const node = computerThatEndsAtOnce();
+    await executeNodeShellCommand(params({ startRequested: true, yieldWindowMs }));
+    const [start] = node.runs();
+    expect(start.params.mode).toBe("start");
+    expect(start.timeoutMs).toBe(waited);
+    expect(start.callWaitMs).toBe(waited);
+  });
+
+  it("keeps a waiting run's own time, which has no start to wait for", async () => {
+    const node = computer((call) => ({ payload: finished(String(call.params.runId)) }));
+    await executeNodeShellCommand(params({ timeoutSec: 60 }));
+    await executeNodeShellCommand(params({ timeoutSec: 2 }));
+    await executeNodeShellCommand(params());
+    expect(node.runs().map((call) => call.params.mode)).toEqual(["run", "run", "run"]);
+    expect(node.runs().map((call) => call.timeoutMs)).toEqual([65_000, 10_000, 65_000]);
+  });
+
+  it("still fails at once for a computer that is not connected, and sends nothing a second time", async () => {
+    const node = computer(() => {
+      throw new Error("node not connected");
+    });
+    await expect(executeNodeShellCommand(params({ startRequested: true, yieldWindowMs: 45_000 }))).rejects.toThrow(
+      "node not connected",
+    );
+    expect(node.runs()).toHaveLength(1);
+  });
+
+  it("ends the call when the turn is stopped during the longer wait", async () => {
+    let answerRun: ((value: unknown) => void) | undefined;
+    mocks.callGatewayTool.mockImplementation((_method: string, _opts: unknown, call: { command: string }) => {
+      if (call.command === "shell.close") {
+        answerRun?.({ payload: {} });
+        return Promise.resolve({ payload: { closed: true } });
+      }
+      return new Promise((resolve) => {
+        answerRun = resolve;
+      });
+    });
+    const stop = new AbortController();
+    const running = executeNodeShellCommand(
+      params({ startRequested: true, yieldWindowMs: 45_000, signal: stop.signal }),
+    );
+    await vi.waitFor(() => expect(answerRun).toBeDefined());
+    expect(mocks.callGatewayTool.mock.calls[0][1]).toEqual({ timeoutMs: 30_000 });
+
+    stop.abort(new Error("stopped by the user"));
+    await expect(running).rejects.toThrow("stopped by the user");
+  });
+
+  it("names the time it really waited when the computer does not answer", async () => {
+    computer(() => {
+      throw new Error("Workstation did not answer within 20s. It may be asleep, offline, or busy; check it first.");
+    });
+    await expect(executeNodeShellCommand(params({ startRequested: true, yieldWindowMs: 10_000 }))).rejects.toThrow(
+      "Workstation did not answer within 20s",
+    );
+  });
+
+  it.each([
+    [10_000, "20s"],
+    [45_000, "30s"],
+  ])("names the wait of its own when the gateway's answer has no time (window %i)", async (yieldWindowMs, waited) => {
+    computer(() => {
+      throw new Error("node invoke timed out");
+    });
+    const failure = await executeNodeShellCommand(params({ startRequested: true, yieldWindowMs })).catch(
+      (error: Error) => error,
+    );
+    expect((failure as Error).message).toContain(`Workstation did not answer within ${waited}`);
+  });
+
+  it("keeps ten seconds for closing a shell, after a command and for a stop", async () => {
+    const node = computer((call) =>
+      call.params.mode === "start" ? startedAck(call) : { payload: finished(String(call.params.runId)) },
+    );
+    const background = await executeNodeShellCommand(
+      params({ command: "Start-Sleep 600", startRequested: true, yieldWindowMs: 0 }),
+    );
+    // The one-off shell of a second command is closed when that command ends.
+    await executeNodeShellCommand(params({ command: "Get-Date" }));
+    await settle();
+    // And `process kill` closes the chat's own shell.
+    await getSession(idOf(background))?.remoteKill?.();
+    const closes = node.calls.filter((call) => call.command === "shell.close");
+    expect(closes).toHaveLength(2);
+    expect(closes.map((call) => [call.timeoutMs, call.callWaitMs])).toEqual([
+      [10_000, 10_000],
+      [10_000, 10_000],
+    ]);
   });
 });

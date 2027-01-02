@@ -14,6 +14,7 @@ import {
   validateTalkSpeakParams,
 } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -355,6 +356,16 @@ export const talkHandlers: GatewayRequestHandlers = {
     }
   },
   "talk.mode": ({ params, respond, context, client, isWebchatConnect }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may change talk mode.", {
+          details: { code: "owner_only" },
+        }),
+      );
+      return;
+    }
     if (client && isWebchatConnect(client.connect) && !context.hasConnectedMobileNode()) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "talk disabled: no connected iOS/Android nodes"));
       return;

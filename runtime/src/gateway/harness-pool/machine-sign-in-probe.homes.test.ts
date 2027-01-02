@@ -183,7 +183,7 @@ describe("sign-in probe per sign-in home", () => {
       { harness: "antigravity", machineName: "dev-wsl", nodeId: "node-wsl", home: HOME_DIR },
       { now: () => NOW, placeFor: posixPlaceFor(calls), recordProbedHome },
     );
-    expect(probed).toEqual({ signedIn: true, email: "home-coder@example.test" }); // pii-ok
+    expect(probed).toEqual({ signedIn: true, email: "home-coder@example.test", readAt: NOW }); // pii-ok
     expect(calls).toHaveLength(1);
     expect(calls[0]?.argv.slice(1)).toEqual(["login", "--status"]);
     expect(calls[0]?.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: "true", ...HOME_ENV });
@@ -305,7 +305,10 @@ describe("a start's identity recheck after a restore", () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]?.env).toMatchObject(HOME_ENV);
     expect(recordProbedHome).toHaveBeenCalledWith(
-      expect.objectContaining({ home: HOME_DIR, change: { kind: "probed", email: "home-coder@example.test" } }), // pii-ok
+      expect.objectContaining({
+        home: HOME_DIR,
+        change: { kind: "probed", begunAt: NOW, email: "home-coder@example.test" }, // pii-ok
+      }),
     );
   });
 

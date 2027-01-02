@@ -42,6 +42,8 @@ jobs:
       publish: ${{ steps.gate.outputs.publish }}
       version: ${{ steps.gate.outputs.version }}
       stable: ${{ steps.gate.outputs.stable }}
+      move_latest: ${{ steps.gate.outputs.move_latest }}
+      release_tag_sha: ${{ steps.gate.outputs.release_tag_sha }}
       image_name: ${{ steps.gate.outputs.image_name }}
       arm64: ${{ steps.gate.outputs.arm64 }}
     steps:
@@ -80,6 +82,10 @@ jobs:
             STABLE=true
           else
             STABLE=false
+          fi
+          MOVE_LATEST=false
+          if [[ "$TAG" == search-v* && "$STABLE" == "true" ]]; then
+            MOVE_LATEST=true
           fi
           # On a private repository, a tag push publishes to the namespace named
           # by PRIVATE_REPO_TAG_IMAGE_NAMESPACE (an unset or malformed value fails
@@ -138,11 +144,17 @@ jobs:
             fi
           fi
 
+          RELEASE_TAG_SHA=""
+          if [[ "$MOVE_LATEST" == "true" ]]; then
+            RELEASE_TAG_SHA="$(GIT_NO_LAZY_FETCH=1 git -C "$WORKDIR" rev-parse --verify --quiet "refs/tags/v${VERSION}^{commit}" 2>/dev/null || true)"
+          fi
           {
             echo "sha=${TARGET_SHA}"
             echo "publish=${PUBLISH}"
             echo "version=${VERSION:-0.0.0}"
             echo "stable=${STABLE}"
+            echo "move_latest=${MOVE_LATEST}"
+            echo "release_tag_sha=${RELEASE_TAG_SHA}"
             echo "image_name=${IMAGE_NAME}"
             echo "arm64=${ARM64}"
           } >> "$GITHUB_OUTPUT"
@@ -157,6 +169,7 @@ jobs:
     outputs:
       tree: ${{ steps.reuse.outputs.tree }}
       source: ${{ steps.reuse.outputs.source }}
+      promote_only: ${{ steps.reuse.outputs.promote_only }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -178,10 +191,38 @@ jobs:
         id: reuse
         env:
           IMAGE_NAME: ${{ needs.release_on_main.outputs.image_name }}
+          VERSION: ${{ needs.release_on_main.outputs.version }}
+          MOVE_LATEST: ${{ needs.release_on_main.outputs.move_latest }}
+          SHA: ${{ needs.release_on_main.outputs.sha }}
+          RELEASE_TAG_SHA: ${{ needs.release_on_main.outputs.release_tag_sha }}
         run: |
+          set -euo pipefail
           TREE=$(git rev-parse HEAD:services/search-indexer)
           SRC="${REGISTRY}/${IMAGE_NAME}:tree-${TREE}"
           echo "tree=${TREE}" >> "$GITHUB_OUTPUT"
+          if [[ "${MOVE_LATEST:-false}" == "true" ]]; then
+            VER_REF="${REGISTRY}/${IMAGE_NAME}:${VERSION}"
+            if [[ -n "${RELEASE_TAG_SHA:-}" ]]; then
+              if [[ "$RELEASE_TAG_SHA" != "$SHA" ]]; then
+                echo "::error::cannot promote ${VER_REF}: release tag v${VERSION} points to ${RELEASE_TAG_SHA}, not ${SHA}" >&2
+                exit 1
+              fi
+              if ! VER_MANIFEST="$(docker buildx imagetools inspect "$VER_REF" 2>/dev/null)" \
+                || ! grep -q 'linux/amd64' <<< "$VER_MANIFEST"; then
+                echo "::error::cannot promote ${VER_REF}: release tag v${VERSION} exists, but image ${VER_REF} was not found" >&2
+                exit 1
+              fi
+              VER_DIGEST="$(docker buildx imagetools inspect "$VER_REF" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+              echo "source=${REGISTRY}/${IMAGE_NAME}@${VER_DIGEST}" >> "$GITHUB_OUTPUT"
+              echo "promote_only=true" >> "$GITHUB_OUTPUT"
+              echo "Promoting existing ${VER_REF} (${VER_DIGEST}) to latest without rebuilding."
+              exit 0
+            elif VER_MANIFEST="$(docker buildx imagetools inspect "$VER_REF" 2>/dev/null)" \
+              && grep -q 'linux/amd64' <<< "$VER_MANIFEST"; then
+              echo "::error::cannot promote ${VER_REF}: image exists but release tag v${VERSION} does not exist" >&2
+              exit 1
+            fi
+          fi
           if MANIFEST="$(docker buildx imagetools inspect "$SRC" 2>/dev/null)" \
             && grep -q 'linux/amd64' <<< "$MANIFEST" \
             && grep -q 'linux/arm64' <<< "$MANIFEST"; then
@@ -298,11 +339,13 @@ jobs:
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }}
+          flavor: |
+            latest=false
           tags: |
             type=semver,pattern={{version}},value=v${{ needs.release_on_main.outputs.version }}
             type=semver,pattern={{major}}.{{minor}},value=v${{ needs.release_on_main.outputs.version }}
             type=semver,pattern={{major}},value=v${{ needs.release_on_main.outputs.version }}
-            type=raw,value=latest,enable=${{ needs.release_on_main.outputs.stable == 'true' }}
+            type=raw,value=latest,enable=${{ needs.release_on_main.outputs.move_latest == 'true' }}
 
       - name: Publish multi-arch manifest list
         env:
@@ -310,11 +353,17 @@ jobs:
           TAGS: ${{ steps.meta.outputs.tags }}
           TREE: ${{ needs.check-reuse.outputs.tree }}
           SOURCE: ${{ needs.check-reuse.outputs.source }}
+          PROMOTE_ONLY: ${{ needs.check-reuse.outputs.promote_only }}
           AMD64_DIGEST: ${{ needs.build-amd64.outputs.digest }}
           ARM64_DIGEST: ${{ needs.build-arm64.outputs.digest }}
           ARM64: ${{ needs.release_on_main.outputs.arm64 }}
         run: |
           set -euo pipefail
+          if [ "${PROMOTE_ONLY:-false}" = "true" ]; then
+            docker buildx imagetools create -t "${IMAGE}:latest" "$SOURCE"
+            docker buildx imagetools inspect "${IMAGE}:latest"
+            exit 0
+          fi
           tag_args=()
           first_tag=""
           while IFS= read -r t; do

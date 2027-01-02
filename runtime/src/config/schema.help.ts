@@ -59,7 +59,13 @@ export const FIELD_HELP: Record<string, string> = {
   "cli.banner.taglineMode":
     'Controls tagline style in the CLI startup banner: "random" (default) picks from the rotating tagline pool, "default" always shows the neutral default tagline, and "off" hides tagline text while keeping the banner version line.',
   update:
-    "Update-channel and startup-check behavior for keeping Arc runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
+    "Controls owner preferences for checking the signed updates.1p.dev/latest.json feed for new Arc versions and model lists. By default, model lists update automatically unless turned off by PLAYER_ONE_MODEL_CATALOGUE_REFRESH=off, while new Arc versions and notices wait until the owner chooses.",
+  "update.arc":
+    'How a self-hosted installation handles new signed Arc releases: "notify" tells the owner before upgrading, "off" disables Arc version checks, and "auto" uses the host updater helper when installed (degrading safely to "notify" without it). Unset until the owner chooses.',
+  "update.models":
+    'How a self-hosted installation handles new signed model lists: "auto" (default) updates automatically without restarting, "notify" asks the owner to review before applying, and "off" disables automatic model list checks. Unset until the owner chooses.',
+  "update.choiceSetAt":
+    "ISO-8601 timestamp recorded when the owner first saved their update choices in Admin > Installation > Runtime > Updates. Absent until the owner explicitly chooses.",
   "update.channel": 'Update channel for git + npm installs ("stable", "beta", or "dev").',
   "update.checkOnStart":
     "Has no effect: Arc updates by image tag, and asks the npm registry for no versions, at start or in status (NPM_REGISTRY_CHECK_DISABLED in infra/npm-registry-check.ts).",
@@ -784,9 +790,9 @@ export const FIELD_HELP: Record<string, string> = {
   "auth.placement":
     "How a new session's account is chosen among a provider's accounts. It is chosen once, when the session starts, and kept for the session's life; it moves only when that account hits a limit.",
   "auth.placement.strategy":
-    'Placement strategy: "spread" (default) takes the account with the most room left in its 5-hour window, weighted by its plan; "fill" takes the first account in the order; "reserve" is spread, keeping the account named in auth.placement.reserve for managers and the operator\'s chats while the others have room.',
+    'Placement strategy: "spread" (default) takes the account with the most room left in its 5-hour window, weighted by its plan; "fill" takes the first account in the order; "reserve" is spread, keeping the account named in auth.placement.reserve for managers\' sessions while the others have room.',
   "auth.placement.reserve":
-    "Auth profile ID kept back under the \"reserve\" strategy for managers' sessions and the operator's chats, while the other accounts have room.",
+    'Auth profile ID kept back under the "reserve" strategy for managers\' sessions, while the other accounts have room.',
   "auth.placement.stopPercentLeft":
     "Percent left (0-50, default 3) at which an account takes no new session while another has room, unless its provider stops that plan earlier (a Claude Pro stops at 75% used). 0 uses each account to its limit. An account whose weekly window resets within a day, with more room left than it would use before then, is used first, so that room is not lost. Only the operator sets it; an agent's config write that changes it is refused.",
   "auth.cooldowns":

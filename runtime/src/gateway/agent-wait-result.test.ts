@@ -40,6 +40,15 @@ describe("an agent.wait answer for the plugin runtime", () => {
     expect(toSubagentWaitResult({ status: "ok", errorCode })).toEqual({ status: "ok" });
   });
 
+  it("keeps the structured abort reason on a timeout only", () => {
+    expect(toSubagentWaitResult({ status: "timeout", waitExpired: false, abortReason: "manager_stop" })).toEqual({
+      status: "timeout",
+      waitExpired: false,
+      abortReason: "manager_stop",
+    });
+    expect(toSubagentWaitResult({ status: "ok", abortReason: "manager_stop" })).toEqual({ status: "ok" });
+  });
+
   it("drops a queued value that is not the runtime's shape", () => {
     expect(toSubagentWaitResult({ status: "timeout", queued: { lane: "main" } })).toEqual({ status: "timeout" });
   });

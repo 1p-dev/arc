@@ -59,6 +59,10 @@ export const QUIET_ASK_DEFAULT_REMIND_MS = 10 * 60_000;
 /** The shortest wait: a reminder sooner than this is an ordinary ask. */
 export const QUIET_ASK_MIN_REMIND_MS = 60_000;
 
+export const WITHDRAWN_BY_ASKING_CHAT_REASON = "withdrawn by the asking chat";
+export const isWithdrawnByAskingChatReason = (reason: string): boolean =>
+  reason === WITHDRAWN_BY_ASKING_CHAT_REASON || reason.startsWith(`${WITHDRAWN_BY_ASKING_CHAT_REASON}:`);
+
 /** How long a quiet question waits before it is pushed: what was asked, within the bounds above. */
 export function quietReminderDelayMs(requestedMs: number | undefined, timeoutMs: number | undefined): number {
   const asked =

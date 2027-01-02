@@ -3,6 +3,7 @@ import type { RoutableKind } from "../canon/account-routability.js";
 import {
   type DisplacementError,
   explainDisplacement,
+  formatDisplacementDetail,
   formatSelectedModelDisplacementReason,
   type TraceStep,
 } from "../canon/displacement.js";
@@ -60,6 +61,7 @@ import {
   mayCredentialExtensionServe,
 } from "./auth-profiles/extension-ready.js";
 import { asksHeldAccountAtRest, type HeldAccount } from "./auth-profiles/held-account.js";
+import { keepChatOnItsAccount } from "./auth-profiles/kept-account.js";
 import { storedProfileBill } from "./auth-profiles/may-bill.js";
 import {
   getActiveModelCooldown,
@@ -67,7 +69,7 @@ import {
   isProfileModelInCooldown,
   normalizeModelCooldownKey,
 } from "./auth-profiles/model-cooldowns.js";
-import { accountOffMessage, namedAccountOff } from "./auth-profiles/named-account-off.js";
+import { accountOffMessage, isOverrideInActivePool, namedAccountOff } from "./auth-profiles/named-account-off.js";
 import { isProfileUnavailableForModel, isVirtualConnectionUnreachable } from "./auth-profiles/order.js";
 import {
   parsePinnedModelOverride,
@@ -79,7 +81,9 @@ import {
   pickedAccountUnableToServe,
 } from "./auth-profiles/picked-account-extension-failure.js";
 import { AccountKeptOutError, type OnlyWhenPickedRefusal, onlyWhenPickedMessage } from "./auth-profiles/routability.js";
+import { providerKeepsOneAccount } from "./auth-profiles/stays-on-account.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
+import { withTurnAccounts } from "./auth-profiles/turn-accounts.js";
 import type { AuthProfileStore, ProfileModelCooldown } from "./auth-profiles/types.js";
 import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
 import {
@@ -88,7 +92,7 @@ import {
   restoreProfileModelCooldown,
   usageAccountLabel,
 } from "./auth-profiles/usage.js";
-import { isVirtualAccountCredential } from "./auth-profiles/virtual-account-fields.js";
+import { isVirtualAccountCredential, virtualAccountServesModel } from "./auth-profiles/virtual-account-fields.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -113,6 +117,7 @@ import {
 import {
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
+  notOfferedCardWords,
   resolveCooldownWaitResetAt,
   sanitizeAttemptsForSandboxedDetails,
   serializeTerminalModelFailure,
@@ -124,6 +129,7 @@ import {
   CLI_BACKEND_WITH_POOLS_CODE,
   type FallbackAttempt,
   type ModelCandidate,
+  PROVIDER_SWITCHED_OFF_CODE,
   type RouteNamedAccount,
   ROUTER_MODEL_NOT_PICKED_CODE,
 } from "./model-fallback.types.js";
@@ -142,11 +148,18 @@ import {
 import { modelCarriesTurn } from "./no-answer/carries.js";
 import { describeNoAnswer } from "./no-answer/index.js";
 import { forgetTurnActed, noteTurnActed, turnMayHaveActed } from "./no-answer/turn-acted.js";
+import { isTrialNoAnswerCause } from "./no-answer/types.js";
 import { noModelToRunOnFailure } from "./no-model-failure.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { didAgentRunAnswerSuccessfully, isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
+import {
+  chatProviderOffFailure,
+  isProviderOffFailure,
+  providerOffFailure,
+  switchedOffProviderOf,
+} from "./provider-off.js";
 import { describeProviderNotInPool } from "./providers/provider-access-message.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import { ensureVirtualAccountAdapterLoaded, getVirtualAccountAdapter } from "./providers/virtual-account-adapter.js";
@@ -1015,6 +1028,8 @@ function resolveFallbackCandidates(params: {
   pickedModel?: boolean;
   /** Optional agentDir for resolving virtual account router connections when merging adjacent siblings. */
   agentDir?: string;
+  /** `RunWithModelFallbackParams.ownMessage`, for a turn with no model to run on. */
+  ownMessage?: boolean;
 }): ModelCandidate[] {
   // The router's default fills a half the caller left empty. With no route
   // either (no provider connected) there is no model to try, and the walk
@@ -1026,7 +1041,7 @@ function resolveFallbackCandidates(params: {
   const providerRaw = (params.provider ?? "").trim() || primary?.provider;
   const modelRaw = parsedPrimaryInput.model || primary?.model;
   if (!providerRaw || !modelRaw) {
-    throw noModelToRunOnFailure(params.cfg);
+    throw noModelToRunOnFailure(params.cfg, undefined, params.ownMessage);
   }
   const normalizedPrimary = normalizeModelRef(providerRaw, modelRaw);
   const primaryAllowed = [
@@ -1708,6 +1723,12 @@ export type RunWithModelFallbackParams<T> = {
    * Auto's or an agent's pin there is refused plainly, never switched to another model.
    */
   operatorPickedModel?: boolean;
+  /**
+   * The chat's account at a provider, read when asked (`readChatAccountAt`). For the operator's `<router>/<model>`
+   * alone: such a turn is given no account, and stays on this one where the provider allows no move
+   * (`auth-profiles/kept-account.ts`). Its fallbacks take the pool's order.
+   */
+  chatAccountOf?: (provider: string) => string | undefined;
   runId?: string;
   /** The run's agent, named to the operator when a model is refused in a turn nobody watches. */
   agentId?: string;
@@ -1801,6 +1822,11 @@ export type RunWithModelFallbackParams<T> = {
   primaryAllowedInOrder?: boolean;
   /** The account the route names for the primary candidate: once it is removed in Arc, only the chat's own answers. */
   primaryRouteProfileId?: string;
+  /**
+   * The chat's model is Auto's choice: that its provider is switched off is said once, not on every turn, and never as
+   * the reader's pin. `told` is what the chat's row says it was told (`from` and `to` as `provider/model`).
+   */
+  autoPick?: { told?: { from?: string; to?: string } };
   /** The routing rule that chose the run's model, named to the owner when every model fails. */
   ruleId?: string;
   /** Active account pool id for pool-ordered same-model failover (D-1203). */
@@ -1856,7 +1882,7 @@ export async function runWithModelFallback<T>(
     noteTurnActed(params.runId);
   }
   try {
-    return await holdLaneForTurn(() => walkModelFallback(params));
+    return await withTurnAccounts(() => holdLaneForTurn(() => walkModelFallback(params)));
   } finally {
     forgetTurnActed(params.runId);
   }
@@ -1885,6 +1911,7 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
         ...(params.primaryRouteProfileId ? { primaryRouteProfileId: params.primaryRouteProfileId } : {}),
         fallbacksOverride: params.fallbacksOverride,
         judge,
+        ...(params.ownMessage ? { ownMessage: true } : {}),
         ...(params.pickedModel ? { pickedModel: true } : {}),
         ...(params.agentDir ? { agentDir: params.agentDir } : {}),
       }),
@@ -2103,6 +2130,23 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
         fallbackConfigured: hasFallbackCandidates,
       });
     };
+
+    // Its provider is switched off, or the router every account this turn may use is behind: it is passed over, the
+    // model asked for too, and the chat's own order goes on. The chat keeps its pick.
+    const providerOff = chatProviderOffFailure({
+      cfg: params.cfg,
+      store: authStore,
+      provider: candidate.provider,
+      model: candidate.model,
+      ...(activePoolId ? { poolId: activePoolId } : {}),
+      ...(candidate.allowedProfileIds ? { allowedProfileIds: candidate.allowedProfileIds } : {}),
+      ...(isPrimary && activeNamedProfileId ? { named: activeNamedProfileId } : {}),
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+    });
+    if (providerOff) {
+      recordTerminalCandidateFailure(providerOff);
+      continue;
+    }
 
     // A chat pinned to a removed account stops here before any tool, image,
     // context-window fit deferral, pool fence, or cooldown check can skip to a fallback.
@@ -2371,6 +2415,8 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
 
     let runOptions: ModelFallbackRunOptions | undefined;
     let dispatchProvider = candidate.provider;
+    /** The operator's `<router>/<model>`, served by synced accounts, with none named: the chat's own is kept. */
+    let keepsChatAccount = false;
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
     let activeTrialProbe:
@@ -2488,6 +2534,7 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
               store: authStore,
               profileId: namedProfile?.[0] ?? candidateAllowedProfiles?.[0],
               provider: candidate.provider,
+              modelId: candidate.model,
               ...(activePoolId ? { poolId: activePoolId } : {}),
               ...(params.turnContext ? { turnContext: params.turnContext } : {}),
             })
@@ -2653,8 +2700,23 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
         const turnRefusal = offForTurn
           ? firstTurnRefusalOf(authStore, listProfilesForProvider(authStore, candidate.provider), params.turnContext)
           : undefined;
-        const error = turnRefusal
-          ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal, refusalReader)
+        // The pool's accounts for this model are all off in Arc: told by the switch, as when every account of the
+        // provider is. The attempt's reason stays, since it decides whether the model that answers stays the chat's.
+        const poolAccounts = listProfilesForProvider(authStore, candidate.provider).filter(
+          (id) =>
+            isOverrideInActivePool(id, activePoolId) &&
+            (candidateAllowedProfiles === undefined || candidateAllowedProfiles.includes(id)) &&
+            !isRouterConnectionAccount(authStore, id) &&
+            virtualAccountServesModel(authStore.profiles[id], candidate.model),
+        );
+        const offInPool =
+          !turnRefusal && activePoolId !== UNREADABLE_ACCOUNT_POOL_ID && everyAccountOffInArc(authStore, poolAccounts)
+            ? poolAccounts[0]
+            : undefined;
+        const refused =
+          turnRefusal ?? (offInPool ? { profileId: offInPool, refusal: "not_used_in_arc" as const } : undefined);
+        const error = refused
+          ? accountUseRefusalMessage(authStore, refused.profileId, refused.refusal, refusalReader)
           : activePoolId === UNREADABLE_ACCOUNT_POOL_ID
             ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
             : hasHardPoolFence || poolFenced
@@ -2671,7 +2733,7 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
           model: candidate.model,
           error,
           reason: skipReason,
-          ...(turnRefusal ? { code: turnRefusal.refusal } : {}),
+          ...(refused ? { code: refused.refusal } : {}),
         });
         logModelFallbackDecision({
           decision: "skip_candidate",
@@ -2690,6 +2752,23 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
           profileCount: 0,
         });
         continue;
+      }
+      // An account named for the chat or by the entry is a choice of its own.
+      const firstAccount = authStore.profiles?.[profileIds[0] ?? ""];
+      keepsChatAccount =
+        explicitModelUse !== undefined &&
+        !activeNamedProfileId &&
+        !candidateAllowedProfiles &&
+        firstAccount !== undefined &&
+        isVirtualAccountCredential(firstAccount) &&
+        normalizeProviderIdForAuth(firstAccount.provider) !== normalizeProviderIdForAuth(candidate.provider);
+      if (keepsChatAccount && params.chatAccountOf) {
+        profileIds = keepChatOnItsAccount({
+          store: authStore,
+          profileIds,
+          modelId: candidate.model,
+          chatAccountOf: params.chatAccountOf,
+        });
       }
       activeCandidateProfileIds = [...profileIds];
       if (explicitModelUse && profileIds.length > 0) {
@@ -2959,8 +3038,14 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
         await params.beforeCandidateDispatch?.(candidate);
         try {
           // A router model its synced accounts serve is compacted on those, as its turn is.
+          const turnAccounts = runOptions?.allowedProfileIds;
+          // Where the provider allows no move, it is the account the turn starts on, and no other.
+          const onTurnAccount =
+            keepsChatAccount && turnAccounts?.length && providerKeepsOneAccount(dispatchProvider)
+              ? turnAccounts.slice(0, 1)
+              : undefined;
           const allowedProfileIds =
-            dispatchProvider === candidate.provider ? candidate.allowedProfileIds : runOptions?.allowedProfileIds;
+            onTurnAccount ?? (dispatchProvider === candidate.provider ? candidate.allowedProfileIds : turnAccounts);
           const operatorPickedModel = runOptions?.operatorPickedModel === true;
           const runBeforeUndersized = () =>
             beforeUndersized({
@@ -3069,10 +3154,24 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
       }, candidateTimeoutMs);
       runOptions = { ...runOptions, signal: controller.signal };
     }
+    // The model asked for was passed over because its provider is off, and nothing else was asked since.
+    const offAttempt =
+      lastDispatchedCandidate === undefined
+        ? attempts.find(
+            (attempt) =>
+              attempt.code === PROVIDER_SWITCHED_OFF_CODE &&
+              sameModelCandidate(attempt, requestedRef ?? { provider: params.provider, model: params.model }),
+          )
+        : undefined;
+    const autoToldAlready =
+      offAttempt !== undefined &&
+      params.autoPick?.told?.from === `${params.provider}/${params.model}` &&
+      params.autoPick.told.to === `${candidate.provider}/${candidate.model}`;
     if (
       params.includeFallbackTransition &&
       (!isPrimary || lastDispatchedCandidate !== undefined) &&
-      candidate !== switchTarget
+      candidate !== switchTarget &&
+      !autoToldAlready
     ) {
       fallbackTransitionAttempt += 1;
       // The explainer rides the hop: the walk so far -- candidates deferred
@@ -3088,11 +3187,20 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
         ? attempts.findLast((a) => a.provider === switchedFrom.provider && a.model === switchedFrom.model)
         : undefined;
       const explained = explainDisplacement({
-        selection: "runtime",
+        selection: offAttempt && params.pickedModel && !params.autoPick ? "pinned" : "runtime",
         chosenRef,
         steps: trace,
         now,
       });
+      // The operator's own switch: a calm line that names it, on every turn while the pick is passed over.
+      // A sandboxed chat isn't told which router is off.
+      const offShown =
+        offAttempt && params.sandboxed ? sanitizeAttemptsForSandboxedDetails([offAttempt])[0] : offAttempt;
+      const offDetail = !offShown
+        ? undefined
+        : switchedOffProviderOf({ provider: offShown.provider })
+          ? formatDisplacementDetail({ reason: "provider_switched_off", from: chosenRef })
+          : offShown.error.replace(/\.$/u, "");
       runOptions = {
         ...runOptions,
         fallbackTransition: {
@@ -3115,6 +3223,7 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
             : lastDispatchedCandidate === undefined
               ? formatSelectedModelDisplacementReason({ steps: trace, chosenRef, now })
               : formatFallbackAttemptReason(lastDispatchedAttempt),
+          ...(offDetail ? { cause: "operator_intent" as const, detail: offDetail } : {}),
           trace,
           why: explained.why,
           errors: explained.errors,
@@ -3123,7 +3232,7 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
         },
       };
     }
-    if (standIns.has(candidate)) {
+    if (standIns.has(candidate) || autoToldAlready) {
       runOptions = { ...runOptions, standIn: true };
     }
     // A turn held to its picked account walks to no other model, whatever is queued. The entry that ends a turn held to
@@ -3398,6 +3507,11 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
         recordTerminalCandidateFailure(err);
         break;
       }
+      // Switched off since the walk asked: passed over all the same.
+      if (isProviderOffFailure(err)) {
+        recordTerminalCandidateFailure(err);
+        continue;
+      }
       // The run found that the picked account can't run: the turn ends there, whether it can again by now or not.
       if (isFailoverError(err) && endsOnPickedAccount(err, pickedAccountId)) {
         recordTerminalCandidateFailure(err);
@@ -3658,8 +3772,6 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
   // are attempt-level, so this shared exhausted boundary emits the one run-level
   // error. Command/auto-reply boundaries may defer its delivery while they
   // persist the input or retry a complete fallback cycle.
-  const formatModelAttempt = (attempt: FallbackAttempt) =>
-    `${attempt.provider}/${attempt.model}: ${attempt.error}${attempt.reason ? ` (${attempt.reason})` : ""}`;
   const isExplicitlyOutside = params.turnContext?.outside === true || currentTurnUseScope()?.outside === true;
   const hideOperatorPoolContext = isExplicitlyOutside || params.sandboxed === true;
   const turnUse = effectiveTurnUseContext(params.turnContext);
@@ -3667,12 +3779,6 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
   // In a sandboxed turn, raw provider error strings can name accounts or emails,
   // so Details and stored rawError keep generic provider-level text only.
   const sanitizeSandboxedAttemptErrors = params.sandboxed === true;
-  const rawError = buildFallbackFailureSummaryText({
-    attempts: sanitizeSandboxedAttemptErrors ? sanitizeAttemptsForSandboxedDetails(attempts) : attempts,
-    candidates,
-    label: "models",
-    formatAttempt: formatModelAttempt,
-  });
   // Said to the owner alone. On a turn from outside, for the card only the owner sees; its error keeps the neutral words.
   const described = describeNoAnswer({
     cfg: params.cfg,
@@ -3703,11 +3809,24 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
     ),
     ownMessage: params.ownMessage === true && !turnUse.outside,
   });
+  const notOfferedWords = notOfferedCardWords(described?.card);
+  const formatModelAttempt = (attempt: FallbackAttempt) =>
+    notOfferedWords && attempt.provider === params.provider && attempt.model === params.model
+      ? `${attempt.provider}/${attempt.model}: ${notOfferedWords.sentence}`
+      : `${attempt.provider}/${attempt.model}: ${attempt.error}${attempt.reason ? ` (${attempt.reason})` : ""}`;
+  const rawError = buildFallbackFailureSummaryText({
+    attempts: sanitizeSandboxedAttemptErrors ? sanitizeAttemptsForSandboxedDetails(attempts) : attempts,
+    candidates,
+    label: "models",
+    formatAttempt: formatModelAttempt,
+  });
   // Nobody watches a scheduled job or a heartbeat, and its words can be delivered to a contact: names stay in the card.
   // Trial busy/unknown words already omit account names, route names, and Accounts links when unattended.
-  const isTrialCard =
-    described?.card.cause?.reason === "trial_busy" || described?.card.cause?.reason === "trial_unknown";
-  const noAnswer = described && turnUse.unattended && !isTrialCard ? { card: described.card } : described;
+  const isTrialCard = isTrialNoAnswerCause(described?.card.cause);
+  const noAnswer =
+    described && turnUse.unattended && !isTrialCard
+      ? { card: described.card, ...(notOfferedWords ? { words: notOfferedWords.words } : {}) }
+      : described;
   const terminalFailure = createModelFallbackFailureError({
     message: rawError,
     ...(noAnswer ? (turnUse.outside ? { ownersNoAnswer: noAnswer } : { noAnswer }) : {}),
@@ -3874,6 +3993,15 @@ export async function runWithImageModelFallback<T>(params: {
 
   for (let i = 0; i < candidates.length; i += 1) {
     const candidate = candidates[i];
+    const providerOff = providerOffFailure({ ...candidate, store: authStore });
+    if (providerOff) {
+      attempts.push({ provider: candidate.provider, model: candidate.model, error: providerOff.message });
+      lastError = providerOff;
+      if (i === 0 && params.modelOverride?.trim()) {
+        break;
+      }
+      continue;
+    }
     // A model the operator turned off for the kind serves nothing there, the one the call names included.
     if (isTurnedOffForKind(params.kind, modelKey(candidate.provider, candidate.model))) {
       const error = turnedOffRefusal(params.kind, modelKey(candidate.provider, candidate.model));

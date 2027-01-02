@@ -1,5 +1,9 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AccountKind } from "@/lib/accountKind";
 import type { GatewayClient } from "./client";
+import { useGateway } from "./hooks";
+
+export const PERMISSION_REQUEST_CHANGED_EVENT = "permission.request.changed";
 
 /**
  * Permission requests: an agent asks the operator for more access, for itself
@@ -116,16 +120,19 @@ export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
 
 export type PermissionRequestSummary = {
   id: string;
-  status: "pending" | "approved" | "denied" | "expired";
+  status: "pending" | "approved" | "denied" | "expired" | "withdrawn";
   requesterId: string;
+  requesterName?: string;
   targetId: string;
+  targetName?: string;
   question: string;
   asked: string;
-  change: PermissionRequestChange;
+  change: PermissionRequestChange | Record<string, unknown>;
   reason?: string;
   sessionKey?: string;
   createdAtMs: number;
   expiresAtMs: number;
+  promptedBy?: { shareId: string; participantId: string; name: string };
 };
 
 /** The runtime's `details.reason` when a card no longer matches what it would change (registry.ts). */
@@ -180,10 +187,122 @@ export async function resolvePermissionRequest(
   return (response.payload as { request: PermissionRequestSummary }).request;
 }
 
-export async function listPermissionRequests(gateway: GatewayClient): Promise<PermissionRequestSummary[]> {
-  const response = await gateway.request("permission.request.list", {});
+export async function listPermissionRequests(
+  gateway: GatewayClient,
+  opts?: { status?: PermissionRequestSummary["status"] },
+): Promise<PermissionRequestSummary[]> {
+  const response = await gateway.request("permission.request.list", opts?.status ? { status: opts.status } : {});
   if (!response.ok) {
     throw new Error(response.error?.message ?? "Could not read the requests.");
   }
   return (response.payload as { requests?: PermissionRequestSummary[] }).requests ?? [];
+}
+
+export type PermissionRequestResolvedStatus = "approved" | "denied" | "expired" | "withdrawn";
+export type PinnedPermissionsState = { ids: ReadonlySet<string>; resolved: ReadonlyMap<string, PermissionRequestResolvedStatus> };
+
+export function permissionRequestCardData(r: PermissionRequestSummary): Record<string, unknown> {
+  return {
+    source: "permission-request",
+    event: "requested",
+    requestId: r.id,
+    question: r.question,
+    asked: r.asked,
+    requesterId: r.requesterId,
+    ...(r.requesterName ? { requesterName: r.requesterName } : {}),
+    targetId: r.targetId,
+    ...(r.targetName ? { targetName: r.targetName } : {}),
+    change: r.change,
+    ...(r.reason ? { reason: r.reason } : {}),
+    expiresAtMs: r.expiresAtMs,
+    ...(r.promptedBy ? { promptedBy: r.promptedBy } : {}),
+  };
+}
+
+const LONGEST_TIMER_MS = 2_147_483_647;
+const EMPTY_REQUESTS: readonly PermissionRequestSummary[] = Object.freeze([]);
+const EMPTY_PINNED: PinnedPermissionsState = { ids: new Set(), resolved: new Map() };
+const sameSessionKey = (a: string | undefined, b: string) => typeof a === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+function readPendingSummary(v: unknown): PermissionRequestSummary | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const r = v as Record<string, unknown>;
+  if (typeof r.id !== "string" || !r.id || r.status !== "pending" || typeof r.question !== "string") return undefined;
+  return typeof r.createdAtMs === "number" && typeof r.expiresAtMs === "number" ? (r as unknown as PermissionRequestSummary) : undefined;
+}
+
+/** Live pending permission requests for one chat, oldest first. `undefined` makes no RPC. */
+export function usePendingPermissionRequests(sessionKey: string | undefined) {
+  const gateway = useGateway();
+  const [trackedSession, setTrackedSession] = useState(sessionKey);
+  const [records, setRecords] = useState<PermissionRequestSummary[]>([]);
+  const [resolved, setResolved] = useState<ReadonlyMap<string, PermissionRequestResolvedStatus>>(EMPTY_PINNED.resolved);
+  if (trackedSession !== sessionKey) {
+    setTrackedSession(sessionKey);
+    if (records.length > 0) setRecords([]);
+    if (resolved.size > 0) setResolved(EMPTY_PINNED.resolved);
+  }
+
+  const markResolved = useCallback((id: string, status: PermissionRequestResolvedStatus) => {
+    setRecords((prev) => (prev.some((r) => r.id === id) ? prev.filter((r) => r.id !== id) : prev));
+    setResolved((prev) => (prev.get(id) === status ? prev : new Map(prev).set(id, status)));
+  }, []);
+
+  useEffect(() => {
+    if (!sessionKey || !gateway) return;
+    let alive = true;
+    const refresh = async () => {
+      if (gateway.status !== "connected" || typeof gateway.request !== "function") return;
+      try {
+        const listed = await listPermissionRequests(gateway, { status: "pending" });
+        if (!alive) return;
+        const now = Date.now();
+        setRecords(
+          listed
+            .map(readPendingSummary)
+            .filter((r): r is PermissionRequestSummary => !!r && r.expiresAtMs > now && sameSessionKey(r.sessionKey, sessionKey))
+            .sort((a, b) => a.createdAtMs - b.createdAtMs),
+        );
+      } catch {
+        // Non-admin or disconnected viewers see no waiting permission requests.
+      }
+    };
+    const offEvent =
+      typeof gateway.on === "function"
+        ? gateway.on(PERMISSION_REQUEST_CHANGED_EVENT, (payload) => {
+            const p = payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : null;
+            if (!p) return;
+            if (p.event === "requested") {
+              const parsed = readPendingSummary(p.request);
+              if (!parsed || parsed.expiresAtMs <= Date.now() || !sameSessionKey(parsed.sessionKey, sessionKey)) return;
+              setRecords((prev) => [...prev.filter((r) => r.id !== parsed.id), parsed].sort((a, b) => a.createdAtMs - b.createdAtMs));
+            } else if ((p.event === "approved" || p.event === "denied" || p.event === "expired" || p.event === "withdrawn") && typeof p.id === "string") {
+              markResolved(p.id, p.event);
+            }
+          })
+        : () => {};
+    const offStatus = typeof gateway.onStatus === "function" ? gateway.onStatus((s) => { if (s === "connected") void refresh(); }) : () => {};
+    void refresh();
+    return () => { alive = false; offEvent(); offStatus(); };
+  }, [gateway, sessionKey, markResolved]);
+
+  useEffect(() => {
+    if (records.length === 0) return;
+    const next = records.reduce((min, r) => Math.min(min, r.expiresAtMs), Number.POSITIVE_INFINITY);
+    const timer = window.setTimeout(() => {
+      const tick = Date.now();
+      const expiredIds = records.filter((r) => r.expiresAtMs <= tick).map((r) => r.id);
+      if (expiredIds.length === 0) return;
+      setRecords((prev) => prev.filter((r) => r.expiresAtMs > tick));
+      setResolved((prev) => { const m = new Map(prev); for (const id of expiredIds) m.set(id, "expired"); return m; });
+    }, Math.max(0, Math.min(next - Date.now(), LONGEST_TIMER_MS)));
+    return () => window.clearTimeout(timer);
+  }, [records]);
+
+  const waiting = sessionKey ? records : EMPTY_REQUESTS;
+  const pinned = useMemo<PinnedPermissionsState>(
+    () => (waiting.length === 0 && resolved.size === 0 ? EMPTY_PINNED : { ids: new Set(waiting.map((r) => r.id)), resolved }),
+    [waiting, resolved],
+  );
+  return { waiting, pinned, markResolved };
 }

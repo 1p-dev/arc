@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { Info, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Notice as NoticeSurface, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { appFrameSrc } from "@/lib/app-routes";
 import { cn } from "@/lib/utils";
 import { AppFrame, type AppFrameFault } from "./AppFrame";
@@ -109,6 +111,9 @@ export type AppViewProps = AppSessionOptions & {
   menuInCorner?: boolean;
   /** The preview pane's view of the app and how to change it, for the app menu (`AppPlaceMenu`'s `pane`). */
   pane?: AppPlaceMenuProps["pane"];
+  /** Shown in the bar when a project app's files changed; Reload reopens at the current view. */
+  newerVersion?: boolean;
+  onDismissNewerVersion?: () => void;
 };
 
 
@@ -144,6 +149,8 @@ export function AppView({
   onLeave,
   menuInCorner = false,
   pane,
+  newerVersion = false,
+  onDismissNewerVersion,
   ...options
 }: AppViewProps) {
   const root = useRef<HTMLDivElement | null>(null);
@@ -205,11 +212,12 @@ export function AppView({
     onState?.(state);
   }, [onState, state]);
   const [query, setQuery] = useState(initialQuery);
-  // Only a place with no frame showing (a notice) opens it again, so this never moves a frame that is on screen.
+  // Only a place with no frame showing (a notice) opens it again, or Reload on a newer version, so nothing moves a frame on its own.
   const reopen = useCallback(() => {
+    onDismissNewerVersion?.();
     if (lastView.current !== null) setQuery(lastView.current);
     reopenSession();
-  }, [reopenSession]);
+  }, [onDismissNewerVersion, reopenSession]);
   const onSiteWideNotConfirmedRef = useRef(onSiteWideNotConfirmed);
   onSiteWideNotConfirmedRef.current = onSiteWideNotConfirmed;
   const notifiedNotConfirmedRef = useRef<AppSessionState | null>(null);
@@ -340,12 +348,25 @@ export function AppView({
           data-app-bar
           data-app-bar-shown={barShown ? "" : undefined}
           className={cn(
-            "flex h-9 shrink-0 items-center justify-end gap-1 px-1.5 transition-transform duration-150 ease-out",
+            "flex min-h-9 shrink-0 items-center justify-end gap-1.5 px-1.5 transition-transform duration-150 ease-out",
+            newerVersion && "justify-between py-1.5 pl-2.5",
             hidesBar && "absolute inset-x-0 top-0 z-10 bg-background shadow-[var(--shadow-floating)]",
             hidesBar && !barShown && "-translate-y-full",
           )}
           onPointerLeave={hidesBar ? () => setBarShown(false) : undefined}
         >
+          {newerVersion ? (
+            <NoticeSurface role="status" tone="info" accent compact data-app-newer-version className="items-center py-1 pl-3 pr-1.5 [&>svg:first-child]:my-0">
+              <Info aria-hidden="true" />
+              <NoticeText>A newer version is ready. Save your work before you reload.</NoticeText>
+              <NoticeEnd className="ml-2.5 flex items-center gap-1">
+                <Button type="button" variant="outline" size="sm" className="h-7 px-3 text-xs" onClick={reopen}>Reload</Button>
+                <button type="button" onClick={onDismissNewerVersion} aria-label="Dismiss" title="Dismiss" className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full [corner-shape:round] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </NoticeEnd>
+            </NoticeSurface>
+          ) : null}
           {menu}
         </div>
       )}

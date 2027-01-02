@@ -21,7 +21,12 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import { OPERATOR_REQUEST_CARDS_BY_UI_ID_SQL, type InboxBodyCardSnapshot } from "./card-lifting.js";
+import {
+  extractLiftedChoicesFromCard,
+  OPERATOR_REQUEST_CARDS_BY_UI_ID_SQL,
+  unsupportedInboxBodyCardReason,
+  type InboxBodyCardSnapshot,
+} from "./card-lifting.js";
 import {
   MAX_TRACKED_OPEN_REPLY_TURNS,
   OPEN_REPLY_TURNS_SQL,
@@ -455,6 +460,394 @@ describe("unified inbox step 2b: body as chat message & body-card choice lifting
     const closedCardRow = getOperatorRequest(String(withClosedCard.requestId))!;
     expect(closedCardRow.optionFromCard).toBeUndefined();
     expect(closedCardRow.options).toBeUndefined();
+  });
+
+  it("refuses open body cards with forms, secret fields, required inputs, or non-button final actions across ask/inform/update/replace and refuses lifted presses on them", async () => {
+    const SECRET_FORM_CARD_ID = "ui_22222222222222222222";
+    const PLAIN_FORM_CARD_ID = "ui_33333333333333333333";
+    const REQUIRED_FIELD_CARD_ID = "ui_44444444444444444444";
+    const CHOICE_CARDS_ACTION_ID = "ui_55555555555555555555";
+    const ANSWERED_FORM_CARD_ID = "ui_66666666666666666666";
+
+    cardsById.set(SECRET_FORM_CARD_ID, {
+      uiId: SECRET_FORM_CARD_ID,
+      sessionKey: ALPHA_CHILD,
+      state: "open",
+      round: 1,
+      revision: 1,
+      finalActions: ["submit"],
+      spec: {
+        components: [
+          { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["secret"] },
+          {
+            id: "secret",
+            component: "VaultField",
+            label: "API key",
+            required: true,
+            value: { path: "/__vault/api_key" },
+          },
+        ],
+      },
+      data: {},
+    });
+
+    cardsById.set(PLAIN_FORM_CARD_ID, {
+      uiId: PLAIN_FORM_CARD_ID,
+      sessionKey: ALPHA_CHILD,
+      state: "open",
+      round: 1,
+      revision: 1,
+      finalActions: ["submit"],
+      spec: {
+        components: [
+          { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["note"] },
+          { id: "note", component: "TextField", label: "Note", value: { path: "/answers/note" } },
+        ],
+      },
+      data: { answers: { note: "" } },
+    });
+
+    cardsById.set(REQUIRED_FIELD_CARD_ID, {
+      uiId: REQUIRED_FIELD_CARD_ID,
+      sessionKey: ALPHA_CHILD,
+      state: "open",
+      round: 1,
+      revision: 1,
+      finalActions: ["send"],
+      spec: {
+        components: [
+          { id: "root", component: "Column", children: ["reason", "send"] },
+          { id: "reason", component: "TextField", label: "Reason", required: true, value: { path: "/reason" } },
+          { id: "send", component: "Button", label: "Send", action: { event: { name: "send" } } },
+        ],
+      },
+      data: { reason: "" },
+    });
+
+    cardsById.set(CHOICE_CARDS_ACTION_ID, {
+      uiId: CHOICE_CARDS_ACTION_ID,
+      sessionKey: ALPHA_CHILD,
+      state: "open",
+      round: 1,
+      revision: 1,
+      finalActions: ["choose"],
+      spec: {
+        components: [
+          { id: "root", component: "Column", children: ["pick"] },
+          {
+            id: "pick",
+            component: "ChoiceCards",
+            options: [
+              { value: "a", title: "Option A" },
+              { value: "b", title: "Option B" },
+            ],
+            value: { path: "/pick" },
+            action: { event: { name: "choose" } },
+          },
+        ],
+      },
+      data: { pick: "" },
+    });
+
+    cardsById.set(ANSWERED_FORM_CARD_ID, {
+      uiId: ANSWERED_FORM_CARD_ID,
+      sessionKey: ALPHA_CHILD,
+      state: "answered",
+      round: 1,
+      revision: 1,
+      finalActions: ["submit"],
+      spec: {
+        components: [
+          { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["secret"] },
+          {
+            id: "secret",
+            component: "VaultField",
+            label: "API key",
+            required: true,
+            value: { path: "/__vault/api_key" },
+          },
+        ],
+      },
+      data: {},
+    });
+
+    // ask refuses a secret form card with a plain reason and creates no entry
+    const askSecret = await callQuestions({
+      action: "ask",
+      question: "Enter the API key",
+      body: { uiIds: [SECRET_FORM_CARD_ID] },
+    });
+    expect(askSecret).toMatchObject({ ok: false, error: "body_card_form_not_supported" });
+    expect(String(askSecret.message)).toMatch(/secret|form/i);
+    expect(listOperatorRequests({ status: "pending" })).toHaveLength(0);
+
+    // ask also refuses a plain FormFlow, a required-field card, and a ChoiceCards final-action card
+    for (const badId of [PLAIN_FORM_CARD_ID, REQUIRED_FIELD_CARD_ID, CHOICE_CARDS_ACTION_ID]) {
+      const refused = await callQuestions({
+        action: "ask",
+        question: "Needs input",
+        body: { uiIds: [badId] },
+      });
+      expect(refused, badId).toMatchObject({ ok: false, error: "body_card_form_not_supported" });
+    }
+
+    // inform refuses an open form card too
+    const informSecret = await callQuestions({
+      action: "inform",
+      question: "API key form attached",
+      body: { uiIds: [SECRET_FORM_CARD_ID] },
+    });
+    expect(informSecret).toMatchObject({ ok: false, error: "body_card_form_not_supported" });
+
+    // An already-answered form card displays read-only without lifting and is allowed
+    const askAnsweredForm = await callQuestions({
+      action: "ask",
+      question: "Confirm receipt?",
+      body: { uiIds: [ANSWERED_FORM_CARD_ID] },
+    });
+    expect(askAnsweredForm.ok).toBe(true);
+    const entryId = String(askAnsweredForm.requestId);
+
+    // update and replace refuse adding an open form card to an existing entry
+    const updated = updateOwnQuestion({
+      requestId: entryId,
+      sessionKey: ALPHA_CHILD,
+      body: { uiIds: [SECRET_FORM_CARD_ID] },
+    });
+    expect(updated).toMatchObject({ ok: false, error: "body_card_form_not_supported" });
+
+    const replaced = await callQuestions({
+      action: "replace",
+      requestId: entryId,
+      question: "Enter the API key instead",
+      body: { uiIds: [SECRET_FORM_CARD_ID] },
+    });
+    expect(replaced).toMatchObject({ ok: false, error: "body_card_form_not_supported" });
+
+    // Even if an older entry already holds a lifted choice pointing at a secret/form card,
+    // pressing that option must be refused rather than counting an empty press as the answer.
+    const legacy = await askOperator({
+      question: "Legacy secret form entry",
+      source: { kind: "agent", agentId: "alpha", sessionKey: ALPHA_CHILD },
+      body: { uiIds: [SECRET_FORM_CARD_ID] },
+      options: ["submit"],
+      optionFromCard: { submit: { uiId: SECRET_FORM_CARD_ID, action: "submit", cardRevision: 1 } },
+    });
+    const emptyPress = await respondToOperatorRequest({
+      requestId: legacy.requestId,
+      answer: "submit",
+      revision: 1,
+      via: "in-app",
+    });
+    expect(emptyPress).toMatchObject({ ok: false, error: "card_requires_form" });
+    expect(getOperatorRequest(legacy.requestId)?.status).toBe("pending");
+    expect(recordedCardResponses).toHaveLength(0);
+
+    // Cards with optional inputs (yes-or-no preview TextField) or interactive ChoiceCards + Button
+    // (shipped checklist recipe) must also be refused and never lifted as plain options.
+    const CHECKLIST_CARD_ID = "ui_77777777777777777777";
+    const OPTIONAL_INPUT_CARD_ID = "ui_ffffffffffffffffffff";
+    const READONLY_CHOICES_CARD_ID = "ui_gggggggggggggggggggg";
+
+    const checklistCard: InboxBodyCardSnapshot = {
+      uiId: CHECKLIST_CARD_ID,
+      sessionKey: ALPHA_CHILD,
+      state: "open",
+      round: 1,
+      revision: 1,
+      finalActions: ["submit"],
+      spec: {
+        components: [
+          { id: "root", component: "Column", children: ["steps", "submit"] },
+          {
+            id: "steps",
+            component: "ChoiceCards",
+            options: [
+              { value: "1", title: "Read the old site" },
+              { value: "2", title: "Copy photos" },
+            ],
+            value: { path: "/done" },
+            variant: "multipleSelection",
+          },
+          { id: "submit", component: "Button", label: "Done", action: { event: { name: "submit" } } },
+        ],
+      },
+      data: { done: [] },
+    };
+    const optionalInputCard: InboxBodyCardSnapshot = {
+      uiId: OPTIONAL_INPUT_CARD_ID,
+      sessionKey: ALPHA_CHILD,
+      state: "open",
+      round: 1,
+      revision: 1,
+      finalActions: ["confirm", "cancel"],
+      spec: {
+        components: [
+          { id: "root", component: "Column", children: ["message", "actions"] },
+          { id: "message", component: "TextField", label: "Preview line", value: { path: "/message" } },
+          { id: "actions", component: "Row", children: ["cancel", "confirm"] },
+          { id: "cancel", component: "Button", label: "Not yet", action: { event: { name: "cancel" } } },
+          { id: "confirm", component: "Button", label: "Send now", action: { event: { name: "confirm" } } },
+        ],
+      },
+      data: { message: "Draft text" },
+    };
+    const readonlyChoicesCard: InboxBodyCardSnapshot = {
+      uiId: READONLY_CHOICES_CARD_ID,
+      sessionKey: ALPHA_CHILD,
+      state: "open",
+      round: 1,
+      revision: 1,
+      finalActions: ["approve"],
+      spec: {
+        components: [
+          { id: "root", component: "Column", children: ["summary", "approve"] },
+          {
+            id: "summary",
+            component: "ChoiceCards",
+            readOnly: true,
+            options: [{ value: "a", title: "Option A" }],
+          },
+          { id: "approve", component: "Button", label: "Approve", action: { event: { name: "approve" } } },
+        ],
+      },
+      data: {},
+    };
+    cardsById.set(CHECKLIST_CARD_ID, checklistCard);
+    cardsById.set(OPTIONAL_INPUT_CARD_ID, optionalInputCard);
+    cardsById.set(READONLY_CHOICES_CARD_ID, readonlyChoicesCard);
+
+    expect(extractLiftedChoicesFromCard(checklistCard)).toEqual([]);
+    expect(extractLiftedChoicesFromCard(optionalInputCard)).toEqual([]);
+
+    for (const badId of [CHECKLIST_CARD_ID, OPTIONAL_INPUT_CARD_ID]) {
+      expect(
+        await callQuestions({ action: "ask", question: "Interactive card", body: { uiIds: [badId] } }),
+        badId,
+      ).toMatchObject({ ok: false, error: "body_card_form_not_supported" });
+    }
+
+    const legacyChecklist = await askOperator({
+      question: "Legacy checklist entry",
+      source: { kind: "agent", agentId: "alpha", sessionKey: ALPHA_CHILD },
+      body: { uiIds: [CHECKLIST_CARD_ID] },
+      options: ["Done"],
+      optionFromCard: { Done: { uiId: CHECKLIST_CARD_ID, action: "submit", cardRevision: 1 } },
+    });
+    expect(
+      await respondToOperatorRequest({
+        requestId: legacyChecklist.requestId,
+        answer: "Done",
+        revision: 1,
+        via: "in-app",
+      }),
+    ).toMatchObject({ ok: false, error: "card_requires_form" });
+    expect(getOperatorRequest(legacyChecklist.requestId)?.status).toBe("pending");
+    expect(recordedCardResponses).toHaveLength(0);
+
+    // Read-only ChoiceCards + plain Button still works and lifts its Button option
+    const askReadonly = await callQuestions({
+      action: "ask",
+      question: "Approve readonly summary?",
+      body: { uiIds: [READONLY_CHOICES_CARD_ID] },
+    });
+    expect(askReadonly.ok).toBe(true);
+    expect(getOperatorRequest(String(askReadonly.requestId))?.options).toEqual(["Approve"]);
+
+    // Display-only cards (finalActions: []) using ChoiceCards without readOnly (e.g. picture-tiles,
+    // route-rows, rows-that-open, spec-table shown to look over) stay allowed and lift no choices.
+    const DISPLAY_CHOICE_CARDS_ID = "ui_hhhhhhhhhhhhhhhhhhhh";
+    const DISPLAY_VAULT_CARD_ID = "ui_iiiiiiiiiiiiiiiiiiii";
+    const DISPLAY_FORMFLOW_CARD_ID = "ui_jjjjjjjjjjjjjjjjjjjj";
+
+    const displayChoiceCards: InboxBodyCardSnapshot = {
+      uiId: DISPLAY_CHOICE_CARDS_ID,
+      sessionKey: ALPHA_CHILD,
+      state: "open",
+      round: 1,
+      revision: 1,
+      finalActions: [],
+      spec: {
+        components: [
+          { id: "root", component: "Column", children: ["stays"] },
+          {
+            id: "stays",
+            component: "ChoiceCards",
+            options: { path: "/stays" },
+            value: { path: "/selection" },
+            variant: "mutuallyExclusive",
+            action: { event: { name: "choose" } },
+          },
+        ],
+      },
+      data: {
+        stays: [
+          { value: "hotel-a", title: "Hotel A" },
+          { value: "hotel-b", title: "Hotel B" },
+        ],
+      },
+    };
+    const displayVaultCard: InboxBodyCardSnapshot = {
+      uiId: DISPLAY_VAULT_CARD_ID,
+      sessionKey: ALPHA_CHILD,
+      state: "open",
+      round: 1,
+      revision: 1,
+      finalActions: [],
+      spec: {
+        components: [
+          { id: "root", component: "Column", children: ["secret"] },
+          { id: "secret", component: "VaultField", label: "API key", value: { path: "/__vault/api_key" } },
+        ],
+      },
+      data: {},
+    };
+    const displayFormFlowCard: InboxBodyCardSnapshot = {
+      uiId: DISPLAY_FORMFLOW_CARD_ID,
+      sessionKey: ALPHA_CHILD,
+      state: "open",
+      round: 1,
+      revision: 1,
+      finalActions: [],
+      spec: {
+        components: [
+          { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["note"] },
+          { id: "note", component: "TextField", label: "Note", value: { path: "/answers/note" } },
+        ],
+      },
+      data: { answers: { note: "" } },
+    };
+    cardsById.set(DISPLAY_CHOICE_CARDS_ID, displayChoiceCards);
+    cardsById.set(DISPLAY_VAULT_CARD_ID, displayVaultCard);
+    cardsById.set(DISPLAY_FORMFLOW_CARD_ID, displayFormFlowCard);
+
+    expect(unsupportedInboxBodyCardReason(displayChoiceCards)).toBeNull();
+    expect(extractLiftedChoicesFromCard(displayChoiceCards)).toEqual([]);
+
+    const askDisplayCard = await callQuestions({
+      action: "ask",
+      question: "Look over these options?",
+      options: ["Book later", "Skip"],
+      body: { uiIds: [DISPLAY_CHOICE_CARDS_ID] },
+    });
+    expect(askDisplayCard.ok).toBe(true);
+    expect(getOperatorRequest(String(askDisplayCard.requestId))?.optionFromCard).toBeUndefined();
+
+    const informDisplayCard = await callQuestions({
+      action: "inform",
+      question: "Shortlist ready to browse",
+      body: { uiIds: [DISPLAY_CHOICE_CARDS_ID] },
+    });
+    expect(informDisplayCard.ok).toBe(true);
+
+    // Open VaultField and FormFlow cards remain refused even when finalActions is empty
+    for (const badDisplayId of [DISPLAY_VAULT_CARD_ID, DISPLAY_FORMFLOW_CARD_ID]) {
+      expect(unsupportedInboxBodyCardReason(cardsById.get(badDisplayId)!)).toBeTruthy();
+      expect(
+        await callQuestions({ action: "ask", question: "Empty finalActions form", body: { uiIds: [badDisplayId] } }),
+        badDisplayId,
+      ).toMatchObject({ ok: false, error: "body_card_form_not_supported" });
+    }
   });
 
   it("reads legacy step-1 {kind} body rows cleanly on hydration and inboxThread while refusing new {kind} writes", async () => {

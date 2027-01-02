@@ -29,7 +29,7 @@ export {
 export const DEFAULT_POOL_ID = "default";
 export const DEFAULT_POOL_NAME = "Default Pool";
 
-export const ACCOUNT_POOL_PLACEMENTS = ["spread", "fill", "reserve"] as const;
+export const ACCOUNT_POOL_PLACEMENTS = ["spread", "fill", "reserve", "soonest-refill"] as const;
 export type AccountPoolPlacement = (typeof ACCOUNT_POOL_PLACEMENTS)[number];
 
 export {

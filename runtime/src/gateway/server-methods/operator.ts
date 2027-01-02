@@ -1,5 +1,5 @@
 import { resolveOwnAgentName } from "../../agents/agent-name.js";
-import { appAnswerer } from "../../apps/permissions/index.js";
+import { appAnswerer, appIsTheOperator } from "../../apps/permissions/index.js";
 import { isPretendProject } from "../../arc-live/pretend.js";
 import { computeOperatorConversationState } from "../../channels/operator/conversation-state.js";
 import {
@@ -75,6 +75,7 @@ import {
 } from "../../notifications/index.js";
 import { isInstallationWideSource, projectIdForOperatorRequest } from "../../projects/notification-projects.js";
 import { DEFAULT_PROJECT_ID, getProject, getProjectLink } from "../../projects/store.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { liftAttachmentManifest } from "../../sessions/chat-attachment-manifest-codec.js";
 import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 /**
@@ -111,6 +112,7 @@ import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
  * restates the rule.
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { shouldRecordQueuedPersonParticipation } from "../../sidebar/operator-participation.js";
 import { getUiCardById, getUiCardsRuntime, type CardRecord } from "../../ui-cards/index.js";
 import { resolveCardsForReader } from "../../ui-cards/media.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
@@ -126,6 +128,7 @@ import {
   isInternalLoopbackToolCaller,
   isOwnerOperatorCaller,
 } from "./agent-config-writer.js";
+import { recordChatGeneration } from "./chat-generation.js";
 import { isOperatorDismissCaller, operatorAnswerOrigin, operatorDismissOrigin } from "./operator-answer-origin.js";
 import { resolveRespondToRequestAnswerer } from "./operator-answerer.js";
 import { readRequestParams } from "./request-params.js";
@@ -990,6 +993,14 @@ export const operatorHandlers: GatewayRequestHandlers = {
         ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(origin.dismissedAsOperator ? { repliedAsOperator: true as const } : {}),
       });
+      if (
+        result.ok &&
+        result.sessionKey &&
+        shouldRecordQueuedPersonParticipation({ client, appIsOwner: appIsTheOperator(client) })
+      ) {
+        const replyAgentId = resolveAgentIdFromSessionKey(result.sessionKey);
+        recordChatGeneration({ sessionKey: result.sessionKey, agentId: replyAgentId, warn: () => {} });
+      }
       respond(
         result.ok,
         result.ok && result.request

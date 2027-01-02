@@ -7,7 +7,9 @@ import {
   type JobCancellationTurnResult,
   type SessionInputDeliver,
 } from "../orchestrator/completion-turn.js";
+import { withdrawJobInboxEntrySafely } from "../orchestrator/job-inbox-entry.js";
 import { appendActivity, buildActivity } from "../store/activities.js";
+import { readJobOwnerAuthorityWithheldIfStoreOpen } from "../store/job-owner-authority.js";
 import { getJob, saveJob } from "../store/jobs.js";
 import { listMessages, saveMessages } from "../store/mailbox.js";
 import { listRuns, saveRuns } from "../store/runs.js";
@@ -244,6 +246,14 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
   // Absent both, "unknown session" stays: it is honest about a caller that
   // identified itself with nothing.
   const cancelledBy = callerLabel?.trim() || (callerSessionKey ?? "unknown session");
+  let ownerAuthorityWithheld = job.ownerAuthorityWithheld === true;
+  if (!ownerAuthorityWithheld) {
+    try {
+      ownerAuthorityWithheld = readJobOwnerAuthorityWithheldIfStoreOpen(jobId);
+    } catch {
+      ownerAuthorityWithheld = true;
+    }
+  }
 
   const stopMessages: JobCancelStopMessage[] = [];
   for (const worker of workers) {
@@ -272,7 +282,14 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
             text: stopText,
             severity: "info",
             ...(stopOrigin ? { origin: stopOrigin } : {}),
-            data: { jobId, jobTitle: job.title, reason, role: "worker" },
+            ...(ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
+            data: {
+              jobId,
+              jobTitle: job.title,
+              reason,
+              role: "worker",
+              ...(ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
+            },
           },
         });
         stopMessages.push({
@@ -310,11 +327,10 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
         deliver: false,
         idempotencyKey: `job-cancel:${jobId}:${worker.workerSessionKey}:${Date.now()}`,
         message: `[[oc:job-cancelled]]\n${stopText}`,
-        inputProvenance: runtimeNoticeInputProvenance(
-          "job_cancel",
-          undefined,
-          noticeOriginFor(worker.workerSessionKey),
-        ),
+        inputProvenance: {
+          ...runtimeNoticeInputProvenance("job_cancel", undefined, noticeOriginFor(worker.workerSessionKey)),
+          ...(ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
+        },
       });
       stopMessages.push({ workerSessionKey: worker.workerSessionKey, runId: result.runId });
     } catch (err) {
@@ -371,7 +387,14 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
             ].join("\n"),
             severity: "info",
             ...(stopOrigin ? { origin: stopOrigin } : {}),
-            data: { jobId, jobTitle: job.title, reason, role: "coordinator" },
+            ...(ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
+            data: {
+              jobId,
+              jobTitle: job.title,
+              reason,
+              role: "coordinator",
+              ...(ownerAuthorityWithheld ? { ownerAuthorityWithheld: true } : {}),
+            },
           },
         });
         coordinatorStops.push({ sessionKey, status: receipt.status });
@@ -414,6 +437,7 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
     readBy: [],
   });
   await saveMessages(jobId, messages);
+  await withdrawJobInboxEntrySafely(jobId, "job_cancelled");
 
   let cancellationTurn: JobCancellationTurnResult = "skipped";
   if (cancellationDeliver) {

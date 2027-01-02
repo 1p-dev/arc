@@ -253,6 +253,25 @@ describe("providers.setAccountPlace: who may move an account up", () => {
     expect(place.placeAccountForKind).toHaveBeenCalledTimes(3);
   });
 
+  it("leaves it to the operator to switch on an account whose models set to Pay per use start with it", async () => {
+    const by = { by: "operator" as const, at: "2026-12-01T00:00:00.000Z" };
+    state.store = {
+      version: 1,
+      profiles: { "my-router:default": { type: "api_key", provider: "my-router", key: "fixture-router" } }, // secret-scan-ok: inert fixture
+      accountPlace: { "my-router:default": "not_routable" },
+      ownerBilling: {
+        "my-router:default": {
+          default: { mode: "flat_rate", ...by },
+          models: { paid: { mode: "pay_per_use", ...by } },
+        },
+      },
+    } as AuthProfileStore;
+    const router = { profileId: "my-router:default" };
+    expect((await setPlace(agentTool, "routable", "chat", router))[0]).toBe(false);
+    expect(place.placeAccountForKind).not.toHaveBeenCalled();
+    expect((await setPlace(operatorUi, "routable", "chat", router))[0]).toBe(true);
+  });
+
   it("never refuses a switch-off regardless of shown", async () => {
     for (const shown of [undefined, "not_asked", "in_your_plan", "plan_can_cost_extra"] as const) {
       expect((await setPlace(operatorUi, "not_routable", "chat", { shown }))[0]).toBe(true);

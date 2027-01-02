@@ -28,7 +28,9 @@ describe("the delegate skill and the hop bound agree", () => {
     // Every number the section states must BE the bound. A section that names
     // some other figure is the drift this file exists to catch, and matching
     // one occurrence while ignoring a second would miss exactly that.
-    const stated = section.slice(0, section.indexOf("## Keep it shallow")).match(/\d+/g) ?? [];
+    // The 30 quiet minutes are the window after which a count begins again, not a bound: those words are left out.
+    const stated =
+      section.slice(0, section.indexOf("## Keep it shallow")).replaceAll("30 quiet minutes", "").match(/\d+/g) ?? [];
     expect(stated.length, "the section states no number at all").toBeGreaterThan(0);
     for (const value of stated) {
       expect(Number(value), `the skill says ${value} where the guard enforces ${TEAM_CHAT_MAX_CAUSAL_HOPS}`).toBe(

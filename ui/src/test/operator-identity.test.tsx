@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -141,14 +141,23 @@ describe("the operator's identity comes from their contact card", () => {
     expect(screen.getByTestId("picture")).toHaveTextContent("");
   });
 
-  it("the person's entry on the app rail shows their first name and picture, and opens the panel with the rest", async () => {
+  it("the person's entry on the app rail shows their name on hover on desktop, keeps first name in the drawer, and opens the panel", async () => {
     const client = gateway([{ contactId: "contact_card", displayName: "Ada Example", description: "Head of AI", avatarRef: CARD_PICTURE }]);
-    render(<Tree client={client}><nav data-app-rail="desktop"><SidebarRailCard presentation="desktop" onNavigate={() => undefined} /></nav></Tree>);
-    const entry = await screen.findByRole("button", { name: "Ada, account and Admin" });
-    expect(entry.querySelector("[data-app-rail-name]")).toHaveTextContent(/^Ada$/);
-    expect(entry).toHaveAttribute("title", "Account and Admin");
+    const view = render(<Tree client={client}><nav data-app-rail="desktop"><SidebarRailCard presentation="desktop" /></nav></Tree>);
+    const entry = await screen.findByRole("button", { name: "Ada, account" });
+    expect(entry.querySelector("[data-app-rail-name]")).toBeNull();
+    expect(entry).not.toHaveAttribute("title");
     expect(entry).toHaveAttribute("aria-haspopup", "dialog");
     expect(entry.querySelector("img")?.getAttribute("src")).toContain(CARD_PICTURE);
+    fireEvent.keyDown(document, { key: "Tab" });
+    act(() => entry.focus());
+    expect(document.querySelector("[data-app-rail-label-text]")).toHaveTextContent(/^Ada Example$/);
+
+    view.rerender(<Tree client={client}><nav data-app-rail="drawer"><SidebarRailCard presentation="drawer" /></nav></Tree>);
+    const drawerEntry = await screen.findByRole("button", { name: "Ada, account" });
+    expect(drawerEntry.querySelector("[data-app-rail-name]")).toHaveTextContent(/^Ada$/);
+    expect(drawerEntry).not.toHaveAttribute("title");
+    expect(drawerEntry).toHaveAttribute("aria-haspopup", "dialog");
   });
 });
 

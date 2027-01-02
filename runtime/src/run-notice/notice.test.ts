@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { systemInputProvenance } from "../agents/session-input/system-input-provenance.js";
+import { toInputSystemEntry } from "../agents/session-input/types.js";
+import { isOwnerAuthorityWithheldSystemInput } from "../sessions/message-origin.js";
 import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
 import { RUN_RESULT_SYSTEM_ENTRY_TYPE, runNoticeExpiredDelivery, runResultDelivery } from "./notice.js";
 import { readRunResult } from "./payload.js";
@@ -122,5 +125,67 @@ describe("a posted label with spaces", () => {
     expect(text).toContain("it failed (tsgo-check, exit code 2)");
     expect(text).not.toContain("tsgo check");
     expect(posted.input.kind === "system" ? posted.input.data?.uiMessage : undefined).toBe("Run fail: tsgo-check");
+  });
+});
+
+describe("ownerAuthorityWithheld propagation on run-notice deliveries", () => {
+  it("preserves ownerAuthorityWithheld on result and expiry deliveries through systemInputProvenance", () => {
+    const resultDelivery = runResultDelivery({
+      endpointId: "whk_withheld",
+      sessionKey: "agent:main:main",
+      result: { status: "pass", rc: 0 },
+      originRecorded: true,
+      origin: "operator",
+      ownerAuthorityWithheld: true,
+    });
+    expect(resultDelivery.input.kind).toBe("system");
+    if (resultDelivery.input.kind !== "system") {
+      throw new Error("expected system input");
+    }
+    expect(resultDelivery.input.ownerAuthorityWithheld).toBe(true);
+    expect(resultDelivery.input.data?.ownerAuthorityWithheld).toBe(true);
+    const resultProv = systemInputProvenance(resultDelivery.input);
+    expect(resultProv.inputProvenance?.ownerAuthorityWithheld).toBe(true);
+    expect(
+      isOwnerAuthorityWithheldSystemInput({
+        ...resultProv,
+        inputSystemEntry: toInputSystemEntry(resultDelivery.input, resultDelivery.idempotencyKey),
+      }),
+    ).toBe(true);
+
+    const expiredDelivery = runNoticeExpiredDelivery({
+      endpointId: "whk_withheld_exp",
+      sessionKey: "agent:main:main",
+      expiresAt: Date.parse("2026-11-24T18:00:00.000Z"),
+      originRecorded: true,
+      origin: "operator",
+      ownerAuthorityWithheld: true,
+    });
+    expect(expiredDelivery.input.kind).toBe("system");
+    if (expiredDelivery.input.kind !== "system") {
+      throw new Error("expected system input");
+    }
+    expect(expiredDelivery.input.ownerAuthorityWithheld).toBe(true);
+    expect(expiredDelivery.input.data?.ownerAuthorityWithheld).toBe(true);
+    const expiredProv = systemInputProvenance(expiredDelivery.input);
+    expect(expiredProv.inputProvenance?.ownerAuthorityWithheld).toBe(true);
+    expect(
+      isOwnerAuthorityWithheldSystemInput({
+        ...expiredProv,
+        inputSystemEntry: toInputSystemEntry(expiredDelivery.input, expiredDelivery.idempotencyKey),
+      }),
+    ).toBe(true);
+
+    const plainDelivery = runResultDelivery({
+      endpointId: "whk_plain",
+      sessionKey: "agent:main:main",
+      result: { status: "pass", rc: 0 },
+      originRecorded: true,
+      origin: "operator",
+    });
+    expect(
+      plainDelivery.input.kind === "system" ? plainDelivery.input.ownerAuthorityWithheld : undefined,
+    ).toBeUndefined();
+    expect(isOwnerAuthorityWithheldSystemInput(systemInputProvenance(plainDelivery.input))).toBe(false);
   });
 });

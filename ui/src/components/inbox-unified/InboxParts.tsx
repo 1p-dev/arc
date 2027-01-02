@@ -11,7 +11,8 @@
  * - `InboxEmpty`: the empty state.
  * - `InboxPickOne`: the wide page's right side with nothing open: the counts and Open the oldest.
  */
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import {
   Briefcase,
   ChevronDown,
@@ -33,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agoLabel } from "./inbox-ago";
 import { oldestAsk, pickOneSummary, type PickOneItem } from "./inbox-items";
-import type { ModeSwitchModel, ModeSwitchSelection } from "./inbox-mode";
+import type { ModeSegment, ModeSwitchModel, ModeSwitchSelection } from "./inbox-mode";
 
 export type InboxAvatar = { id?: string; name?: string; identity?: { avatarUrl?: string } | null; person?: boolean };
 
@@ -54,7 +55,7 @@ export type InboxItem = {
   stateMark?: InboxStateMark;
   /** The entry's display tag ("#release"), in the who line. */
   tag?: string;
-  /** The entry's deadline while it is still ahead ("Due 22:46", "Due Mon"), in the who line. */
+  /** The entry's deadline ("Due 22:46", "Due Mon", or "Was due 22:46" once passed), in the who line. */
   due?: string;
   /** Who asked or reported: an agent, or a person for a share request. */
   from: string;
@@ -70,6 +71,8 @@ export type InboxItem = {
   /** Minutes ago. */
   ago: number;
   unread?: boolean;
+  /** True on Updates notices that offer the row's Dismiss cross. */
+  dismissible?: boolean;
 };
 
 /** One word per kind, in a fixed slot at the row's end (the entry design's "one state word"). */
@@ -206,10 +209,14 @@ function RowWho({ item, className }: { item: InboxItem; className?: string }) {
 export function InboxRow({
   item,
   onOpen,
+  onDismiss,
+  phone = false,
   marked = false,
 }: {
   item: InboxItem;
   onOpen?: (id: string) => void;
+  onDismiss?: (id: string) => void;
+  phone?: boolean;
   /** The row `openInbox(id)` was asked to show: shown selected, and scrolled into view. */
   marked?: boolean;
 }) {
@@ -224,6 +231,7 @@ export function InboxRow({
         ref={marked ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
         className={cn(
           "flex w-full items-start gap-2 rounded-[10px] py-2.5 pl-1 pr-3 text-left transition-colors duration-150 hover:bg-accent focus-visible:outline-offset-[-2px]",
+          onDismiss && phone && "pr-11",
           marked && "bg-accent",
         )}
       >
@@ -245,7 +253,7 @@ export function InboxRow({
             item={item}
             className="col-[2/3] row-[1] [@container(max-width:30rem)]:col-[2/4] [@container(max-width:30rem)]:row-[3] [@container(max-width:30rem)]:mt-0.5 [@container(max-width:30rem)]:justify-self-end"
           />
-          <span className="col-[3/4] row-[1] w-8 text-right text-xs leading-5 tabular-nums text-muted-foreground">{agoLabel(item.ago)}</span>
+          <span className={cn("col-[3/4] row-[1] w-8 text-right text-xs leading-5 tabular-nums text-muted-foreground", onDismiss && !phone && "group-hover:invisible group-focus-within:invisible")}>{agoLabel(item.ago)}</span>
           {item.preview ? (
             <span data-inbox-line="" className="col-[1/4] row-[2] mt-0.5 truncate text-sm leading-5 text-muted-foreground">
               {item.preview}
@@ -254,6 +262,24 @@ export function InboxRow({
           <RowWho item={item} className="col-[1/4] row-[3] mt-0.5 [@container(max-width:30rem)]:col-[1/2]" />
         </span>
       </button>
+      {onDismiss ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          title="Dismiss"
+          aria-label={`Dismiss ${item.title}`}
+          onClick={() => onDismiss(item.id)}
+          className={cn(
+            "absolute right-1 top-1/2 -translate-y-1/2 rounded-full text-muted-foreground hover:bg-background/80 hover:text-foreground",
+            phone
+              ? "h-11 w-11 opacity-100"
+              : "pointer-events-none right-3.5 top-1.5 h-7 w-7 translate-y-0 bg-accent/95 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100",
+          )}
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
+      ) : null}
       {/* The divider between rows: one step under the hairline, from the text's edge (ui-surfaces). */}
       <span aria-hidden="true" className="pointer-events-none absolute bottom-0 left-[3.75rem] right-3 border-b border-border group-last:hidden" />
     </li>
@@ -296,6 +322,8 @@ export function InboxList({
   needsYou,
   updates,
   onOpen,
+  onDismiss,
+  phone = false,
   markedId,
   className,
   failed = false,
@@ -305,6 +333,8 @@ export function InboxList({
   needsYou: readonly InboxItem[];
   updates: readonly InboxItem[];
   onOpen?: (id: string) => void;
+  onDismiss?: (id: string) => void;
+  phone?: boolean;
   markedId?: string | null;
   className?: string;
   failed?: boolean;
@@ -338,7 +368,7 @@ export function InboxList({
         <InboxSectionHeader title="Updates" count={updates.length} />
         <ul>
           {shownUpdates.map((item) => (
-            <InboxRow key={item.id} item={item} onOpen={onOpen} marked={item.id === markedId} />
+            <InboxRow key={item.id} item={item} onOpen={onOpen} onDismiss={item.dismissible ? onDismiss : undefined} phone={phone} marked={item.id === markedId} />
           ))}
         </ul>
         {more > 0 ? <MoreRows count={more} onShow={() => setShowAll(true)} /> : null}
@@ -434,30 +464,46 @@ export function InboxModeSwitch({
   sound,
 }: {
   mode: ModeSwitchModel;
-  onMode: (modeId: string) => void;
+  onMode: (modeId: string) => void | boolean | Promise<void | boolean>;
   onOpenAlertSettings?: () => void;
   /** False on the phone, where the strip's one overflow menu is the only one: no second ⋯ for modes. */
   menu?: boolean;
   /** The sound, when its switch has no room beside this: the menu holds it. */
   sound?: { on: boolean; onChange: (on: boolean) => void };
 }) {
+  const lastTouchRef = useRef(false);
+  const onPointerDownCapture = (event: { pointerType: string }) => {
+    lastTouchRef.current = event.pointerType === "touch";
+  };
+  const onKeyDownCapture = () => {
+    lastTouchRef.current = false;
+  };
+  const choose = (segment: ModeSegment) => {
+    const byTouch = lastTouchRef.current;
+    lastTouchRef.current = false;
+    const res = onMode(segment.modeId);
+    if (!byTouch) return;
+    if (res && typeof (res as PromiseLike<unknown>).then === "function") {
+      void (res as PromiseLike<unknown>).then((ok) => ok !== false && toast(segment.description));
+    } else if (res !== false) {
+      toast(segment.description);
+    }
+  };
   const options: SegmentedFilterOption<ModeSwitchSelection>[] = mode.away
     ? [
-        { value: "day", label: mode.day.label, truncate: true, title: mode.day.label, className: "max-w-[6.5rem]" },
-        { value: "away", label: mode.away.label, className: "shrink-0 whitespace-nowrap" },
-        { value: "sleep", label: mode.sleep.label, className: "shrink-0 whitespace-nowrap" },
+        { value: "day", label: mode.day.label, truncate: true, tooltip: mode.day.description, className: "max-w-[6.5rem]" },
+        { value: "away", label: mode.away.label, tooltip: mode.away.description, className: "shrink-0 whitespace-nowrap" },
+        { value: "sleep", label: mode.sleep.label, tooltip: mode.sleep.description, className: "shrink-0 whitespace-nowrap" },
       ]
     : [
-        { value: "day", label: mode.day.label, truncate: true, title: mode.day.label, className: "max-w-[9rem]" },
-        { value: "sleep", label: mode.sleep.label, className: "shrink-0 whitespace-nowrap" },
+        { value: "day", label: mode.day.label, truncate: true, tooltip: mode.day.description, className: "max-w-[9rem]" },
+        { value: "sleep", label: mode.sleep.label, tooltip: mode.sleep.description, className: "shrink-0 whitespace-nowrap" },
       ];
   return (
-    <div className="flex min-w-0 max-w-full items-center gap-1.5">
+    <div className="flex min-w-0 max-w-full items-center gap-1.5" onPointerDownCapture={onPointerDownCapture} onKeyDownCapture={onKeyDownCapture}>
       <SegmentedFilter<ModeSwitchSelection>
         value={mode.selected}
-        onChange={(next) =>
-          onMode(next === "sleep" ? mode.sleep.modeId : next === "away" && mode.away ? mode.away.modeId : mode.day.modeId)
-        }
+        onChange={(next) => choose(next === "sleep" ? mode.sleep : next === "away" && mode.away ? mode.away : mode.day)}
         label="Notification mode"
         options={options}
         className="min-w-0 max-w-full"
@@ -471,7 +517,7 @@ export function InboxModeSwitch({
               <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" onPointerDownCapture={onPointerDownCapture} onKeyDownCapture={onKeyDownCapture}>
             {sound ? (
               <>
                 <DropdownMenuCheckboxItem checked={sound.on} onCheckedChange={(on) => sound.onChange(Boolean(on))}>
@@ -481,7 +527,7 @@ export function InboxModeSwitch({
               </>
             ) : null}
             {mode.others.map((other) => (
-              <DropdownMenuItem key={other.modeId} onSelect={() => onMode(other.modeId)}>
+              <DropdownMenuItem key={other.modeId} onSelect={() => choose(other)}>
                 {other.label}
               </DropdownMenuItem>
             ))}
@@ -510,7 +556,7 @@ export function InboxControls({
   sound: boolean;
   onSound: (on: boolean) => void;
   mode: ModeSwitchModel | null;
-  onMode: (modeId: string) => void;
+  onMode: (modeId: string) => void | boolean | Promise<void | boolean>;
   onOpenAlertSettings?: () => void;
   compact?: boolean;
 }) {
@@ -535,6 +581,7 @@ export function InboxTopBar({
   onBack,
   controls,
   wrapControls = false,
+  clearsSidebarIcon = false,
   onOpenPage,
   onClose,
 }: {
@@ -544,17 +591,19 @@ export function InboxTopBar({
   controls?: ReactNode;
   /** On the phone page, let the controls wrap under the title so the title keeps its own row. */
   wrapControls?: boolean;
+  /** True when the list sits in the desktop page frame's list place beside the app rail, clearing the top-left sidebar icon. */
+  clearsSidebarIcon?: boolean;
   onOpenPage?: () => void;
   onClose?: () => void;
 }) {
   return (
     <div
       data-inbox-top-bar-row={wrapControls ? "wrap" : "single"}
+      data-clears-sidebar-icon={clearsSidebarIcon ? "" : undefined}
       className={cn(
-        "flex shrink-0 items-center gap-2 px-3",
-        wrapControls
-          ? "min-h-14 flex-wrap py-2 sm:h-14 sm:flex-nowrap sm:py-0 sm:pr-[calc(var(--shell-corner-w,0px)+0.75rem)]"
-          : "h-14",
+        "flex shrink-0 items-center gap-2",
+        clearsSidebarIcon ? "h-[52px] pl-12 pr-3" : "px-3",
+        !clearsSidebarIcon && (wrapControls ? "min-h-14 flex-wrap py-2 sm:h-14 sm:flex-nowrap sm:py-0" : "h-14"),
       )}
     >
       {onBack ? (

@@ -397,14 +397,25 @@ export function jobDeletedAt(jobId: string): string | undefined {
   return row?.deletedAt;
 }
 
+export type SaveJobOptions = {
+  /** Permit reopening a terminal (`cancelled`, `completed`, `archived`) job to `active`; set only by callers that intentionally reactivate a job. */
+  allowReactivate?: boolean;
+};
+
 /** Persist a Job row without publishing an update event. Transactional callers
  * use this so the event is emitted only after their wider commit succeeds.
  *
  * REFUSES a deleted job by code (`job_deleted`). The statement below is an
  * upsert, so without this a save from a snapshot taken before the delete does
  * not fail -- it re-creates the job, which is a delete that quietly comes back
- * and is far harder to diagnose than the stale announcement it travels with. */
-export function persistJobRecord(job: Job): void {
+ * and is far harder to diagnose than the stale announcement it travels with.
+ *
+ * Atomically drops an `active` write over a `cancelled`, `completed`, or
+ * `archived` row unless `options.allowReactivate` is true, so a stale unlocked
+ * snapshot cannot resurrect an ended job and keep spending turns. Returns
+ * `false` when dropped: nothing was written, no `job.updated` event was
+ * emitted, and callers must stop rather than report success or dispatch work. */
+export function persistJobRecord(job: Job, options?: SaveJobOptions): boolean {
   const db = getOrchestrationDb();
   // Read both halves in one statement: a tombstone WITHOUT a row is the
   // resurrection, because the upsert would INSERT it. A tombstone WITH a row is
@@ -424,9 +435,9 @@ export function persistJobRecord(job: Job): void {
   // `runs` is insert-only here. Existing-job membership is owned by the
   // narrow appendJobRunId/deleteRun operations, so a full save from an older
   // Job snapshot cannot erase a run appended in the meantime.
-  db.prepare(
-    `INSERT INTO jobs (id, slug, title, shortDescription, description, status, createdAt, updatedAt, workspaces, team, orchestrator, runs, createdByAgent, createdBySession, operatorSession, plan, planUpdatedAt, operatorDeviceDenial, origin, scheduledJobs, scheduledJobMakers)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  const upsert = db.prepare(
+    `INSERT INTO jobs (id, slug, title, shortDescription, description, status, createdAt, updatedAt, workspaces, team, orchestrator, runs, createdByAgent, createdBySession, operatorSession, plan, planUpdatedAt, operatorDeviceDenial, origin, scheduledJobs, scheduledJobMakers, ownerAuthorityWithheld)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        slug = excluded.slug,
        title = excluded.title,
@@ -448,8 +459,11 @@ export function persistJobRecord(job: Job): void {
        origin = COALESCE(jobs.origin, excluded.origin),
        scheduledJobs = COALESCE(jobs.scheduledJobs, excluded.scheduledJobs),
        -- And their maker stamps, written with them: a row whose jobs an older build wrote keeps none.
-       scheduledJobMakers = CASE WHEN jobs.scheduledJobs IS NULL THEN excluded.scheduledJobMakers ELSE jobs.scheduledJobMakers END`,
-  ).run(
+       scheduledJobMakers = CASE WHEN jobs.scheduledJobs IS NULL THEN excluded.scheduledJobMakers ELSE jobs.scheduledJobMakers END,
+       ownerAuthorityWithheld = COALESCE(jobs.ownerAuthorityWithheld, excluded.ownerAuthorityWithheld)
+     WHERE ? = 1 OR excluded.status != 'active' OR jobs.status NOT IN ('cancelled', 'completed', 'archived')`,
+  );
+  const result = upsert.run(
     sql(job.id),
     sql(job.slug),
     sql(job.title),
@@ -471,17 +485,28 @@ export function persistJobRecord(job: Job): void {
     sql(job.origin),
     job.scheduledJobs?.length ? JSON.stringify(job.scheduledJobs) : null,
     job.scheduledJobs?.length && job.scheduledJobMakers ? JSON.stringify(job.scheduledJobMakers) : null,
+    job.ownerAuthorityWithheld === true ? 1 : null,
+    options?.allowReactivate === true ? 1 : 0,
   );
+  if (Number(result.changes) === 0) {
+    logWarn(`jobs: dropped stale active save for terminal job ${job.id} (pass allowReactivate to reopen)`);
+    return false;
+  }
   noteJobsTableMutated();
+  return true;
 }
 
 export function publishJobSaved(jobId: string): void {
   emitJobUpdated(jobId);
 }
 
-export async function saveJob(job: Job, _base?: string): Promise<void> {
-  persistJobRecord(job);
-  emitJobUpdated(job.id);
+export async function saveJob(job: Job, options?: string | SaveJobOptions): Promise<boolean> {
+  const saveOptions = typeof options === "object" && options !== null ? options : undefined;
+  const saved = persistJobRecord(job, saveOptions);
+  if (saved) {
+    emitJobUpdated(job.id);
+  }
+  return saved;
 }
 
 /**

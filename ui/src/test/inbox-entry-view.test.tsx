@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ const state = vi.hoisted(() => ({
   threadProps: null as null | Record<string, unknown>,
   hiddenCardActions: null as null | Record<string, readonly string[]>,
   runAction: vi.fn(async () => undefined),
+  lastActionRunnerOpts: undefined as { onOpened?: () => void } | undefined,
   respond: { ok: true, payload: { ok: true } } as Record<string, unknown>,
   active: { ts: 0, runs: [] as unknown[], queue: {}, resources: null } as Record<string, unknown>,
 }));
@@ -37,7 +39,7 @@ const gateway = vi.hoisted(() => ({
   on: vi.fn(() => () => {}),
 }));
 
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway, useFeatures: () => null }));
 vi.mock("@/contexts/ChatModelContext", () => ({ ChatModelProvider: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   AgentRuntimeProvider: ({ inboxEntry, children }: { inboxEntry: { requestId: string }; children: ReactNode }) => {
@@ -65,7 +67,10 @@ vi.mock("@/components/assistant-ui/thread", async () => {
 });
 vi.mock("@/hooks/useOperatorActionRunner", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useOperatorActionRunner")>()),
-  useOperatorActionRunner: () => ({ runAction: state.runAction, openingRequestId: null, canRun: () => true }),
+  useOperatorActionRunner: (opts?: { onOpened?: () => void }) => {
+    state.lastActionRunnerOpts = opts;
+    return { runAction: state.runAction, openingRequestId: null, canRun: () => true };
+  },
 }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [{ id: "planner", name: "Lumi", identity: { avatarUrl: "https://example.test/lumi.png" } }] }));
 vi.mock("@/components/ui-cards/chat/UiCardEntry", () => ({ UiCardEntry: ({ args }: { args: { uiId: string } }) => <div data-testid={`body-card-${args.uiId}`} /> }));
@@ -75,8 +80,13 @@ import { toast } from "sonner";
 import { InboxEntryView } from "@/components/inbox-unified/InboxEntryView";
 import { InboxSourcesContext, type InboxSourcesValue } from "@/components/inbox-unified/inbox-sources-context";
 import { getAgentAvatarFallback } from "@/lib/agentAvatar";
-import { entryTimeLabel } from "@/lib/inbox/inbox-entry-thread";
-import type { InboxRequest } from "@/lib/inbox/inbox-model";
+import { entryClockLabel, entryTimeLabel } from "@/lib/inbox/inbox-entry-thread";
+import { waitingRowOf, type InboxRequest } from "@/lib/inbox/inbox-model";
+import { openInbox, resetInboxPanelForTests, useInboxPanelState } from "@/lib/inbox/inbox-open";
+
+function PanelOpenProbe() {
+  return <span data-testid="panel-open">{String(useInboxPanelState().open)}</span>;
+}
 
 const VAULT_FIXTURES = JSON.parse(
   readFileSync(path.resolve(__dirname, "../../../runtime/test/fixtures/operator-inbox-vault-requests.json"), "utf8"),
@@ -119,17 +129,23 @@ function mount(from: "waiting" | "others" | "history" = "waiting") {
     onChanged: vi.fn(),
     onTitle: vi.fn(),
   };
-  render(<InboxEntryView {...props} />);
+  render(
+    <MemoryRouter>
+      <InboxEntryView {...props} />
+    </MemoryRouter>,
+  );
   return props;
 }
 
 const sent = (method: string) => state.calls.filter((c) => c.method === method);
 
 beforeEach(() => {
+  resetInboxPanelForTests();
   state.calls = [];
   state.inboxEntry = undefined;
   state.threadProps = null;
   state.runAction.mockClear();
+  state.lastActionRunnerOpts = undefined;
   state.respond = { ok: true, payload: { ok: true } };
   state.active = { ts: 0, runs: [], queue: {}, resources: null };
   vi.mocked(toast).mockClear();
@@ -180,11 +196,11 @@ describe("the Inbox entry view", () => {
     expect(screen.getByTestId("composer")).toBeTruthy();
   });
 
-  it("opens on the card, not scrolled down to the last reply, and lets the card's top line wrap", async () => {
+  it("opens at its end like a chat and lets the card's top line wrap", async () => {
     state.thread = threadOf(OPEN);
     mount();
     await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
-    expect(state.threadProps?.openAtTop).toBe(true);
+    expect(state.threadProps?.openAtTop).toBeUndefined();
     // On a phone the project and due date go to a second line, never behind an ellipsis.
     expect(screen.getByTestId("inbox-entry-who").className).not.toMatch(/\btruncate\b/);
     expect(screen.getByTestId("inbox-entry-card").querySelector("header")?.className).toMatch(/\bflex-wrap\b/);
@@ -445,6 +461,151 @@ describe("the Inbox entry view", () => {
     await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
   });
 
+  it("runs open_chat only when its button is pressed, closes the pop-up or phone sheet without calling onBack, and does not pop history on the page", async () => {
+    const openChatAction = {
+      kind: "open_chat",
+      agentId: "main",
+      prompt: "Help me move my router accounts.",
+      label: "Help me move them",
+    };
+    const notice = {
+      status: "pending",
+      question: "Move router accounts to Accounts & Pools when you are ready.",
+      source: { kind: "agent", agentId: "system" },
+      expectReply: false,
+      inboxKind: "notice",
+      createdAt: "2026-12-29T06:00:00.000Z",
+      action: openChatAction,
+    };
+
+    for (const form of ["panel", "phone", "page"] as const) {
+      cleanup();
+      resetInboxPanelForTests();
+      state.runAction.mockClear();
+      state.thread = threadOf(notice, { body: null, messages: [], replyTarget: undefined });
+      if (form !== "page") openInbox("req-1");
+      const onBack = vi.fn();
+      const onChanged = vi.fn();
+      render(
+        <>
+          <PanelOpenProbe />
+          <InboxEntryView
+            entryId="req-1"
+            allProjects={false}
+            from="waiting"
+            row={null}
+            form={form}
+            onBack={onBack}
+            onChanged={onChanged}
+            onTitle={vi.fn()}
+          />
+        </>,
+      );
+
+      const button = await screen.findByRole("button", { name: "Help me move them" });
+      expect(screen.getByTestId("inbox-entry-title").textContent).toBe(notice.question);
+      expect(state.runAction).not.toHaveBeenCalled();
+
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      expect(state.runAction).toHaveBeenCalledWith(expect.objectContaining({ id: "req-1", action: openChatAction }));
+      await waitFor(() => expect(onChanged).toHaveBeenCalled());
+
+      act(() => {
+        state.lastActionRunnerOpts?.onOpened?.();
+      });
+      expect(onBack).not.toHaveBeenCalled();
+      expect(screen.getByTestId("panel-open").textContent).toBe("false");
+    }
+  });
+
+  it("closes the pop-up or phone sheet without calling onBack when site_assist opens Help, stays put on settle, and moves on after restore_settings succeeds", async () => {
+    const siteAssistAction = { kind: "site_assist", prompt: "Fix routing.", label: "Fix with Arc" };
+    for (const form of ["panel", "phone", "page"] as const) {
+      cleanup();
+      resetInboxPanelForTests();
+      state.runAction.mockClear();
+      state.thread = threadOf(
+        { ...OPEN, options: [], expectReply: false, action: siteAssistAction },
+        { body: null, messages: [], replyTarget: undefined },
+      );
+      if (form !== "page") openInbox("req-1");
+      const onBack = vi.fn();
+      const onSettled = vi.fn();
+      render(
+        <>
+          <PanelOpenProbe />
+          <InboxEntryView
+            entryId="req-1"
+            allProjects={false}
+            from="waiting"
+            row={null}
+            form={form}
+            onBack={onBack}
+            onChanged={vi.fn()}
+            onTitle={vi.fn()}
+            onSettled={onSettled}
+          />
+        </>,
+      );
+      await screen.findByRole("button", { name: "Fix with Arc" });
+      expect(state.runAction).not.toHaveBeenCalled();
+      act(() => {
+        state.lastActionRunnerOpts?.onOpened?.();
+      });
+      expect(onBack).not.toHaveBeenCalled();
+      expect(onSettled).not.toHaveBeenCalled();
+      expect(screen.getByTestId("panel-open").textContent).toBe("false");
+    }
+
+    cleanup();
+    state.calls = [];
+    state.runAction.mockClear();
+    const restoreAction = { kind: "restore_settings", label: "Restore my settings" };
+    state.thread = threadOf(
+      { ...OPEN, options: [], expectReply: false, action: restoreAction },
+      { body: null, messages: [], replyTarget: undefined },
+    );
+    const onSettled = vi.fn();
+    const onChanged = vi.fn();
+    render(
+      <InboxEntryView
+        entryId="req-1"
+        allProjects={false}
+        from="waiting"
+        row={null}
+        form="page"
+        onBack={vi.fn()}
+        onChanged={onChanged}
+        onTitle={vi.fn()}
+        onSettled={onSettled}
+      />,
+    );
+    const restoreBtn = await screen.findByRole("button", { name: "Restore my settings" });
+    expect(state.runAction).not.toHaveBeenCalled();
+    const readsBefore = sent("operator.inboxThread").length;
+    state.thread = threadOf(
+      {
+        ...OPEN,
+        options: [],
+        expectReply: false,
+        action: restoreAction,
+        status: "cancelled",
+        cancelReason: "action_opened",
+        cancelledAt: "2026-12-29T06:05:00.000Z",
+      },
+      { body: null, messages: [], replyTarget: undefined },
+    );
+    await act(async () => {
+      fireEvent.click(restoreBtn);
+    });
+    expect(state.runAction).toHaveBeenCalledWith(expect.objectContaining({ id: "req-1", action: restoreAction }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    await waitFor(() => expect(sent("operator.inboxThread").length).toBeGreaterThan(readsBefore));
+    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+  });
+
   it("marks a Vault entry opened directly read, honours Mark unread, and marks read on its action button", async () => {
     const markEntryRead = vi.fn(async () => undefined);
     const vaultReq = {
@@ -660,7 +821,11 @@ describe("settling an entry while it is open moves the Inbox on (Frank, 17 Dec 2
       onTitle: vi.fn(),
       onSettled: vi.fn(),
     };
-    render(<InboxEntryView {...props} />);
+    render(
+    <MemoryRouter>
+      <InboxEntryView {...props} />
+    </MemoryRouter>,
+  );
     return props;
   }
 
@@ -948,6 +1113,44 @@ describe("sender mark, flow conversation label and settled level on the card", (
     expect(card().querySelector("[data-inbox-priority]")?.getAttribute("data-inbox-priority")).toBe("normal");
     expect(screen.getByTestId("inbox-entry-who").textContent).not.toContain("Due");
   });
+
+  it("says Was due for an open entry whose deadline has passed and Due when it is still ahead", async () => {
+    const now = new Date(2026, 11, 17, 15, 0, 0).getTime();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    try {
+      const pastMs = new Date(2026, 11, 17, 14, 0, 0).getTime();
+      const futureMs = new Date(2026, 11, 17, 16, 0, 0).getTime();
+
+      state.thread = threadOf({ ...OPEN, deadline: new Date(pastMs).toISOString() });
+      mount();
+      await waitFor(() => expect(screen.getByTestId("inbox-entry-who")).toBeTruthy());
+      expect(screen.getByTestId("inbox-entry-who").textContent).toContain("Was due 14:00");
+      expect(screen.getByTestId("inbox-entry-who").textContent).not.toContain("· Due ");
+
+      cleanup();
+      state.thread = threadOf({ ...OPEN, deadline: new Date(futureMs).toISOString() });
+      mount();
+      await waitFor(() => expect(screen.getByTestId("inbox-entry-who")).toBeTruthy());
+      expect(screen.getByTestId("inbox-entry-who").textContent).toContain("Due 16:00");
+      expect(screen.getByTestId("inbox-entry-who").textContent).not.toContain("Was due");
+
+      cleanup();
+      state.thread = threadOf({
+        ...OPEN,
+        status: "answered",
+        answer: "Merge",
+        answeredAt: new Date(now - 60_000).toISOString(),
+        deadline: new Date(pastMs).toISOString(),
+      });
+      mount("history");
+      await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+      expect(screen.getByTestId("inbox-entry-who").textContent).not.toContain("Was due");
+      expect(screen.getByTestId("inbox-entry-who").textContent).not.toContain("Due");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("answered entries with an outcome sentence and answer refusals", () => {
@@ -989,7 +1192,11 @@ describe("answered entries with an outcome sentence and answer refusals", () => 
       onTitle: vi.fn(),
       onSettled: vi.fn(),
     };
-    render(<InboxEntryView {...props} />);
+    render(
+    <MemoryRouter>
+      <InboxEntryView {...props} />
+    </MemoryRouter>,
+  );
     return props;
   }
 
@@ -1302,5 +1509,540 @@ describe("notices sent by Arc itself", () => {
       fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     });
     await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("Dismissed · Lumi will be told in 10s", expect.any(Object)));
+  });
+
+  it("handles both real update notices from Arc (version and models, open and dismissed) while keeping choices, actions, reply targets, and agent words", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-28T10:30:00.000Z"));
+    try {
+      const nowMs = Date.now();
+      const sentMs = nowMs - 60_000;
+      const sentAt = new Date(sentMs).toISOString();
+      const time = entryTimeLabel(sentMs, nowMs);
+
+      // Real runtime shapes from runtime/src/updates/inbox-entries.ts.
+      const arcVersionNotice: InboxRequest = {
+        id: "req-1",
+        status: "pending",
+        question: "Arc 4.1.2 is out",
+        context:
+          "You're running 4.1.1. Signed updates and faster startup. The command to update is under [Admin, Runtime, Updates](/admin/gateway#updates).",
+        source: { kind: "system", id: "arc-update-version", label: "Arc", installationWide: true },
+        expectReply: false,
+        channels: ["web_ui"],
+        tags: ["source:system", "kind:notice", "recipient:operator", "scope:installation"],
+        unread: true,
+        createdAt: sentAt,
+      };
+      const arcModelsNotice: InboxRequest = {
+        id: "req-1",
+        status: "pending",
+        question: "A new model list is ready",
+        context:
+          "4 models added, 1 retired. Nothing changes until you apply it. Review it under [Admin, Runtime, Updates](/admin/gateway#updates).",
+        source: { kind: "system", id: "arc-update-models", label: "Arc", installationWide: true },
+        expectReply: false,
+        channels: ["web_ui"],
+        tags: ["source:system", "kind:notice", "recipient:operator", "scope:installation"],
+        unread: true,
+        createdAt: sentAt,
+      };
+
+      for (const notice of [arcVersionNotice, arcModelsNotice]) {
+        // Open: "Sent <time>", link to /admin/gateway#updates, Arc notice footer, plain "Dismissed" toast with Undo.
+        cleanup();
+        vi.mocked(toast).mockClear();
+        state.thread = threadOf(notice, { body: null, messages: [], replyTarget: undefined, unread: true });
+        mount();
+        await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+        expect(card().textContent).toContain(`Sent ${time}`);
+        expect(card().textContent).not.toContain("Asked ");
+        const updatesLink = card().querySelector('a[href="/admin/gateway#updates"]');
+        expect(updatesLink?.textContent).toBe("Admin, Runtime, Updates");
+        expect(state.threadProps?.readOnly).toBe(true);
+        expect(state.threadProps?.readOnlyNotice).toBe("This is a notice from Arc, so there's nothing to reply to.");
+
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+        });
+        await waitFor(() =>
+          expect(vi.mocked(toast)).toHaveBeenCalledWith(
+            "Dismissed",
+            expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+          ),
+        );
+        expect(String(vi.mocked(toast).mock.calls[0]?.[0] ?? "")).not.toContain("will be told");
+
+        // Dismissed (from History): keeps "Sent <time>", shows Dismissed outcome, keeps empty footer.
+        cleanup();
+        const dismissedNotice: InboxRequest = {
+          ...notice,
+          status: "dismissed",
+          unread: false,
+          dismissedAt: new Date(nowMs - 10_000).toISOString(),
+        };
+        state.thread = threadOf(dismissedNotice, { body: null, messages: [], replyTarget: undefined, unread: false });
+        mount("history");
+        await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+        expect(card().textContent).toContain(`Sent ${time}`);
+        expect(card().textContent).not.toContain("Asked ");
+        expect(card().textContent).toContain("Dismissed");
+        expect(card().querySelector('a[href="/admin/gateway#updates"]')?.textContent).toBe("Admin, Runtime, Updates");
+        expect(state.threadProps?.readOnly).toBe(true);
+        expect(state.threadProps?.readOnlyNotice).toBeNull();
+      }
+
+      // An Arc-sent offer with choices keeps Asked and the choice line, while Dismiss still tells nobody.
+      cleanup();
+      vi.mocked(toast).mockClear();
+      const arcOffer: InboxRequest = {
+        id: "req-1",
+        status: "pending",
+        question: "Switch your default model?",
+        options: ["Switch", "Keep"],
+        source: { kind: "system", id: "default-model-move", label: "Arc" },
+        createdAt: sentAt,
+      };
+      state.thread = threadOf(arcOffer, { body: null, messages: [], replyTarget: undefined });
+      mount();
+      await waitFor(() => expect(screen.getByTestId("inbox-entry-choices")).toBeTruthy());
+      expect(card().textContent).toContain(`Asked ${time}`);
+      expect(state.threadProps?.readOnlyNotice).toBe("This entry takes a choice, not a reply.");
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      });
+      await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("Dismissed", expect.any(Object)));
+
+      // An Arc entry with expectReply: false PLUS an action button still takes a choice (keeps Asked and choice footer).
+      cleanup();
+      vi.mocked(toast).mockClear();
+      const arcActionNotice: InboxRequest = {
+        ...arcModelsNotice,
+        action: { kind: "open_path", path: "/admin/gateway#updates", label: "Open Updates" },
+      };
+      state.thread = threadOf(arcActionNotice, { body: null, messages: [], replyTarget: undefined });
+      mount();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Open Updates" })).toBeTruthy());
+      expect(card().textContent).toContain(`Asked ${time}`);
+      expect(card().textContent).not.toContain("Sent ");
+      expect(state.threadProps?.readOnlyNotice).toBe("This entry takes a choice, not a reply.");
+
+      // A system entry with an explicit replyTarget (an agent to tell) does not masquerade as a no-reply Arc notice.
+      cleanup();
+      vi.mocked(toast).mockClear();
+      state.thread = threadOf(arcModelsNotice, {
+        body: null,
+        messages: [],
+        replyTarget: { agentId: "planner", agentName: "Lumi", sessionKey: "agent:planner:main" },
+      });
+      mount();
+      await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+      expect(card().textContent).toContain(`Asked ${time}`);
+      expect(card().textContent).not.toContain("Sent ");
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      });
+      await waitFor(() =>
+        expect(vi.mocked(toast)).toHaveBeenCalledWith("Dismissed · Lumi will be told in 10s", expect.any(Object)),
+      );
+
+      // Agent entries keep Asked, the choice line when read-only, and "<agent> will be told in 10s" on Dismiss.
+      cleanup();
+      vi.mocked(toast).mockClear();
+      state.thread = threadOf({ ...OPEN, createdAt: sentAt }, { replyTarget: undefined });
+      mount();
+      await waitFor(() => expect(screen.getByTestId("inbox-entry-choices")).toBeTruthy());
+      expect(card().textContent).toContain(`Asked ${time}`);
+      expect(card().textContent).not.toContain("Sent ");
+      expect(state.threadProps?.readOnlyNotice).toBe("This entry takes a choice, not a reply.");
+
+      cleanup();
+      vi.mocked(toast).mockClear();
+      state.thread = threadOf({ ...OPEN, createdAt: sentAt });
+      mount();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy());
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      });
+      await waitFor(() =>
+        expect(vi.mocked(toast)).toHaveBeenCalledWith("Dismissed · Lumi will be told in 10s", expect.any(Object)),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("renders a long notice as a short title with formatted paragraphs, lists and safe handling of HTML and remote images", async () => {
+    const sentAt = new Date(Date.now() - 60_000).toISOString();
+    const longNotice: InboxRequest = {
+      id: "req-1",
+      status: "cancelled",
+      cancelReason: "notify_only",
+      expectReply: false,
+      inboxKind: "notice",
+      unread: true,
+      tags: ["kind:notice"],
+      source: { kind: "agent", agentId: "planner", displayName: "Lumi", sessionKey: "agent:planner:main" },
+      createdAt: sentAt,
+      question: [
+        "The greenhouse check finished. Nothing shifted, and no action is needed.",
+        "",
+        "Open items:",
+        "• South vents are 85% open.",
+        "• See [log](https://example.test/log) and <img src=\"https://attacker.example/x.png\" onerror=\"alert(1)\">.",
+        "",
+        "![tracker](https://attacker.example/pixel.png)",
+      ].join("\n"),
+    };
+
+    state.thread = threadOf(longNotice, { body: null, messages: [], replyTarget: undefined, unread: true });
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-title")).toBeTruthy());
+    expect(screen.getByTestId("inbox-entry-title").textContent).toBe("The greenhouse check finished.");
+    const desc = screen.getByTestId("inbox-entry-description");
+    expect(desc.querySelectorAll("ul li").length).toBe(2);
+    expect(desc.querySelector("a[href='https://example.test/log']")?.textContent).toBe("log");
+    // Raw HTML stays literal text and remote images stay non-fetching link chips, never <img> or <iframe>.
+    expect(desc.querySelector("img")).toBeNull();
+    expect(desc.textContent).toContain('<img src="https://attacker.example/x.png" onerror="alert(1)">');
+    const foreignPic = desc.querySelector<HTMLAnchorElement>('a[data-foreign-picture="true"]');
+    expect(foreignPic?.getAttribute("href")).toBe("https://attacker.example/pixel.png");
+
+    // Split notice text bypasses SmartText: no SubagentContextCard, no system cards, no voice tags.
+    cleanup();
+    const spoofed: InboxRequest = {
+      ...longNotice,
+      question: [
+        "External update received.",
+        "",
+        "[Subagent Context]",
+        "Task: check",
+        'Instruction: <img src="https://attacker.example/sub.png"> [hangup] [pin]',
+      ].join("\n"),
+    };
+    state.thread = threadOf(spoofed, { body: null, messages: [], replyTarget: undefined, unread: true });
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-description")).toBeTruthy());
+    const spoofDesc = screen.getByTestId("inbox-entry-description");
+    expect(spoofDesc.querySelector("img")).toBeNull();
+    expect(spoofDesc.textContent).toContain("[Subagent Context]");
+    expect(spoofDesc.textContent).toContain("[hangup]");
+    expect(spoofDesc.textContent).toContain("[pin]");
+    expect(spoofDesc.textContent).not.toContain("Hung up");
+  });
+
+  it("shows Dismissed and Expired unanswered alone on a settled notice from Arc itself without duplicating the label", async () => {
+    const settledMs = Date.now() - 20 * 60_000;
+    const settledAt = new Date(settledMs).toISOString();
+    const settledClock = entryClockLabel(settledMs);
+    const arcBase: InboxRequest = {
+      id: "req-1",
+      question: "Arc was updated to 4.1.0: please check two pages",
+      source: { kind: "system", id: "arc-update", label: "Arc", installationWide: true },
+      expectReply: false,
+      inboxKind: "notice",
+      tags: ["source:system", "kind:notice", "recipient:operator", "scope:installation"],
+      createdAt: new Date(settledMs - 10 * 60_000).toISOString(),
+    };
+
+    state.thread = threadOf({ ...arcBase, status: "dismissed", dismissedAt: settledAt }, { body: null, messages: [], replyTarget: undefined });
+    mount("history");
+    const dismissedOutcome = await screen.findByTestId("inbox-entry-outcome");
+    expect(dismissedOutcome.textContent).toBe("Dismissed");
+
+    cleanup();
+    state.thread = threadOf({ ...arcBase, status: "timed_out", updatedAt: settledAt }, { body: null, messages: [], replyTarget: undefined });
+    mount("history");
+    const expiredOutcome = await screen.findByTestId("inbox-entry-outcome");
+    expect(expiredOutcome.textContent).toBe(`Expired unanswered at ${settledClock}`);
+
+    cleanup();
+    state.thread = threadOf({ ...OPEN, status: "dismissed", dismissedAt: settledAt }, { body: null, messages: [], replyTarget: undefined });
+    mount("history");
+    const agentOutcome = await screen.findByTestId("inbox-entry-outcome");
+    expect(agentOutcome.textContent).toBe("Dismissed· Lumi was told");
+  });
+
+  it("renders signed system notices as plain text with explicit links only, without smart cards or workspace links", async () => {
+    const sentAt = new Date(Date.now() - 60_000).toISOString();
+    const cases = [
+      "\\[Response interrupted\\] Note about workspace\\://ws/doc\\.md and &lt;script&gt;alert\\(1\\)&lt;/script&gt;\n\n[Status page](https://1p.dev/status)\n[Updates](/admin/gateway#updates)",
+      "A scheduled reminder has been triggered in your calendar\\.\n\n[Status page](https://1p.dev/status)",
+      "An async command you ran earlier has completed on your server\\.\n\n[Status page](https://1p.dev/status)",
+    ];
+    for (const context of cases) {
+      cleanup();
+      const notice: InboxRequest = {
+        id: "req-1",
+        status: "pending",
+        question: "Service update `v4`",
+        tagline: "Short summary line",
+        context,
+        source: { kind: "system", id: "arc-notice", label: "Arc", installationWide: true },
+        expectReply: false,
+        channels: ["web_ui"],
+        tags: ["source:system", "kind:notice", "recipient:operator", "scope:installation"],
+        unread: true,
+        createdAt: sentAt,
+      };
+      state.thread = threadOf(notice, { body: null, messages: [], replyTarget: undefined, unread: true });
+      mount();
+      const desc = await screen.findByTestId("inbox-entry-description");
+      expect(screen.getByTestId("inbox-entry-title").textContent).toBe("Service update `v4`");
+      expect(desc.querySelector('a[href="https://1p.dev/status"]')?.textContent).toBe("Status page");
+      expect(desc.querySelector('a[href^="workspace://"]')).toBeNull();
+      expect(desc.querySelector("script")).toBeNull();
+      expect(desc.textContent).not.toContain("Scheduled reminder");
+      expect(desc.textContent).not.toContain("Background task finished");
+    }
+    // Check explicit words and internal link on the first case.
+    cleanup();
+    const fullNotice: InboxRequest = {
+      id: "req-1",
+      status: "pending",
+      question: "Service update",
+      context:
+        "\\[Response interrupted\\] workspace://ws/doc.md\n\n[Status page](https://1p.dev/status)\n[Updates](/admin/gateway#updates)",
+      source: { kind: "system", id: "arc-notice", label: "Arc", installationWide: true },
+      expectReply: false,
+      channels: ["web_ui"],
+      tags: ["source:system", "kind:notice", "recipient:operator", "scope:installation"],
+      unread: true,
+      createdAt: sentAt,
+    };
+    state.thread = threadOf(fullNotice, { body: null, messages: [], replyTarget: undefined, unread: true });
+    mount();
+    const desc = await screen.findByTestId("inbox-entry-description");
+    expect(desc.textContent).toContain("[Response interrupted]");
+    expect(desc.textContent).toContain("workspace://ws/doc.md");
+    expect(desc.querySelector('a[href^="workspace://"]')).toBeNull();
+    expect(desc.querySelector('a[href="/admin/gateway#updates"]')?.textContent).toBe("Updates");
+  });
+});
+
+describe("a notice shows once in the entry view", () => {
+  const SENT_AT = "2026-12-30T20:00:00.000Z";
+  const NOTICE_BASE: InboxRequest = {
+    id: "req-1",
+    status: "pending",
+    question: "Arc 4.1.2 is out",
+    context: "Review under updates.",
+    source: { kind: "system", id: "arc-update-version", label: "Arc", installationWide: true },
+    expectReply: false,
+    channels: ["web_ui"],
+    tags: ["source:system", "kind:notice", "recipient:operator", "scope:installation"],
+    unread: true,
+    createdAt: SENT_AT,
+  };
+
+  it("lets Dismiss on an open Kind A notice move on without calling dismissRequest or telling any agent", async () => {
+    const kindA: InboxRequest = {
+      ...NOTICE_BASE,
+      status: "cancelled",
+      cancelReason: "notify_only",
+      cancelledAt: SENT_AT,
+      source: { kind: "agent", agentId: "planner", displayName: "Lumi", sessionKey: "agent:planner:main" },
+      unread: false,
+    };
+    state.thread = threadOf(kindA, { body: null, messages: [], replyTarget: REPLY_TARGET, unread: false });
+    const onBack = vi.fn();
+    const onChanged = vi.fn();
+    const onSettled = vi.fn();
+    render(
+      <MemoryRouter>
+        <InboxEntryView
+          entryId="req-1"
+          allProjects={false}
+          from="waiting"
+          row={waitingRowOf({ ...kindA, unread: true }, Date.now())}
+          form="panel"
+          onBack={onBack}
+          onChanged={onChanged}
+          onTitle={vi.fn()}
+          onSettled={onSettled}
+        />
+      </MemoryRouter>,
+    );
+
+    const dismissBtn = await screen.findByRole("button", { name: "Dismiss" });
+    await act(async () => {
+      fireEvent.click(dismissBtn);
+    });
+    expect(sent("operator.dismissRequest")).toHaveLength(0);
+    expect(vi.mocked(toast)).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalled();
+    expect(onSettled).toHaveBeenCalled();
+  });
+
+  it("keeps a Kind B notice open without jumping or auto-closing when read settles it to notice_read, and keeps Mark unread", async () => {
+    const settledOnRead: InboxRequest = {
+      ...NOTICE_BASE,
+      status: "cancelled",
+      cancelReason: "notice_read",
+      cancelledAt: SENT_AT,
+      unread: false,
+      readAt: SENT_AT,
+    };
+    state.thread = threadOf(settledOnRead, { body: null, messages: [], replyTarget: undefined, unread: false });
+    const onBack = vi.fn();
+    const onChanged = vi.fn();
+    const onSettled = vi.fn();
+    render(
+      <MemoryRouter>
+        <InboxEntryView
+          entryId="req-1"
+          allProjects={false}
+          from="waiting"
+          row={waitingRowOf(NOTICE_BASE, Date.now())}
+          form="panel"
+          onBack={onBack}
+          onChanged={onChanged}
+          onTitle={vi.fn()}
+          onSettled={onSettled}
+        />
+      </MemoryRouter>,
+    );
+
+    await screen.findByTestId("inbox-entry-card");
+    expect(screen.queryByTestId("inbox-entry-outcome")).toBeNull();
+    expect(onSettled).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "More for this entry" })).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    });
+    expect(sent("operator.dismissRequest")).toHaveLength(0);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an unused action button runnable from History on notice_read and hides it once action_opened or dismissed", async () => {
+    const action = { kind: "open_chat", label: "Help me move them", agentId: "main", prompt: "Move them" };
+    const readAction: InboxRequest = {
+      ...NOTICE_BASE,
+      status: "cancelled",
+      cancelReason: "notice_read",
+      cancelledAt: SENT_AT,
+      unread: false,
+      action,
+    };
+    state.thread = threadOf(readAction, { body: null, messages: [], replyTarget: undefined, unread: false });
+    mount("history");
+    await screen.findByTestId("inbox-entry-outcome");
+    const btn = await screen.findByRole("button", { name: "Help me move them" });
+    await act(async () => {
+      fireEvent.click(btn);
+    });
+    expect(state.runAction).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    state.thread = threadOf(
+      { ...readAction, cancelReason: "action_opened" },
+      { body: null, messages: [], replyTarget: undefined, unread: false },
+    );
+    mount("history");
+    await screen.findByTestId("inbox-entry-outcome");
+    expect(screen.queryByRole("button", { name: "Help me move them" })).toBeNull();
+
+    cleanup();
+    state.thread = threadOf(
+      { ...readAction, status: "dismissed", dismissedAt: SENT_AT },
+      { body: null, messages: [], replyTarget: undefined, unread: false },
+    );
+    mount("history");
+    await screen.findByTestId("inbox-entry-outcome");
+    expect(screen.queryByRole("button", { name: "Help me move them" })).toBeNull();
+  });
+
+  it("does not treat a notice with an undelivered reply as a silent readNotice dismiss", async () => {
+    const held = [
+      {
+        deliveryId: "del-1",
+        idempotencyKey: "inbox-reply:req-1:1",
+        sessionKey: "agent:planner:main",
+        kind: "reply",
+        state: "held",
+        words: "Please wait",
+        fileNames: [],
+        deliveryIssue: "Provider unavailable",
+        createdAt: SENT_AT,
+        updatedAt: SENT_AT,
+      },
+    ];
+    state.thread = threadOf(
+      {
+        ...NOTICE_BASE,
+        status: "cancelled",
+        cancelReason: "notify_only",
+        cancelledAt: SENT_AT,
+        conversationState: "not_delivered",
+      },
+      { body: null, messages: [], replyTarget: REPLY_TARGET, conversationState: "not_delivered", heldReplies: held },
+    );
+    mount("waiting");
+    await screen.findByTestId("inbox-entry-outcome");
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+
+  it("omits the message box from the start on a notice with a button while keeping it on a notice waiting on a chat card", async () => {
+    const actionNotice: InboxRequest = {
+      ...NOTICE_BASE,
+      source: { kind: "agent", agentId: "planner", displayName: "Lumi", sessionKey: "agent:planner:main" },
+      action: { kind: "open_chat", label: "Open review", agentId: "main", prompt: "Review it" },
+    };
+    state.thread = threadOf(actionNotice, { body: null, messages: [], replyTarget: REPLY_TARGET, unread: true });
+    mount("waiting");
+    await screen.findByRole("button", { name: "Open review" });
+    expect(screen.queryByTestId("composer")).toBeNull();
+    expect(state.threadProps?.readOnly).toBe(true);
+    expect(state.threadProps?.readOnlyNotice).toBe("This entry takes a choice, not a reply.");
+
+    cleanup();
+    const cardNotice: InboxRequest = {
+      ...NOTICE_BASE,
+      question: "Allow shell tool?",
+      context: "Answer it on the card in the chat that asked.",
+      source: { kind: "agent", agentId: "planner", displayName: "Lumi", sessionKey: "agent:planner:main" },
+    };
+    state.thread = threadOf(cardNotice, { body: null, messages: [], replyTarget: REPLY_TARGET, unread: true });
+    mount("waiting");
+    await screen.findByTestId("inbox-entry-card");
+    expect(screen.getByTestId("composer")).toBeTruthy();
+    expect(state.threadProps?.readOnly).toBe(false);
+  });
+
+  it("keeps the Urgent reason line while an urgent notice settled to notice_read stays open", async () => {
+    const urgentPending: InboxRequest = {
+      ...NOTICE_BASE,
+      urgency: "urgent",
+      reason: "Disk is 96% full",
+      action: { kind: "open_chat", label: "Free disk space", agentId: "main", prompt: "Free disk space." },
+    };
+    const urgentRead: InboxRequest = {
+      ...urgentPending,
+      status: "cancelled",
+      cancelReason: "notice_read",
+      cancelledAt: SENT_AT,
+      unread: false,
+      readAt: SENT_AT,
+    };
+    state.thread = threadOf(urgentRead, { body: null, messages: [], replyTarget: undefined, unread: false });
+    render(
+      <MemoryRouter>
+        <InboxEntryView
+          entryId="req-1"
+          allProjects={false}
+          from="waiting"
+          row={waitingRowOf(urgentPending, Date.now())}
+          form="panel"
+          onBack={vi.fn()}
+          onChanged={vi.fn()}
+          onTitle={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole("button", { name: "Free disk space" });
+    expect(screen.queryByTestId("inbox-entry-outcome")).toBeNull();
+    expect(card().textContent).toContain("Disk is 96% full");
   });
 });

@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import { SessionInputTurnFailedError } from "./outage-retry.js";
 import { createSessionInputDeliveryService } from "./service.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
 import type { QueuedSessionInput, QueueSnapshot } from "./types.js";
@@ -197,7 +198,9 @@ describe("the queue marks a message that goes as a turn of its own", () => {
     turns[0]?.markOwnTurnStarted();
     expect(snapshots.length).toBe(snapsBefore + 1);
 
-    // If the turn fails before the user message is written, ownTurnStarted clears with the live state.
+    // If the turn fails before the user message is written, ownTurnStarted clears with the live state
+    // and a fresh snapshot is pushed so already-open clients do not stay stuck on "delivering".
+    const snapsBeforeFail = snapshots.length;
     turns[0]?.fail(new Error("temporary provider failure"));
     await service.waitForIdle();
     expect(service.getComposerQueueSnapshot(SESSION).items[0]).toMatchObject({
@@ -206,6 +209,37 @@ describe("the queue marks a message that goes as a turn of its own", () => {
       ownTurn: true,
     });
     expect(service.getComposerQueueSnapshot(SESSION).items[0]?.ownTurnStarted).toBeUndefined();
+    expect(snapshots.length).toBeGreaterThan(snapsBeforeFail);
+    expect(snapshots.at(-1)?.items[0]).toMatchObject({
+      idempotencyKey: "pic-1",
+      state: "queued",
+      ownTurn: true,
+    });
+    expect(snapshots.at(-1)?.items[0]?.ownTurnStarted).toBeUndefined();
+  });
+
+  it("publishes state back to queued after an outage or cooldown retry failure", async () => {
+    const { service, snapshots, turns, nextTurn } = startQueue({ writeRowOnStart: false });
+    queuePicture(service, "pic-outage", "wait out outage");
+    const started = nextTurn();
+    service.start();
+    await started;
+
+    expect(snapshots.at(-1)?.items[0]).toMatchObject({
+      idempotencyKey: "pic-outage",
+      state: "delivering",
+      ownTurn: true,
+    });
+
+    const snapsBeforeFail = snapshots.length;
+    turns[0]?.fail(new SessionInputTurnFailedError("provider overloaded", "overloaded"));
+    await service.waitForIdle();
+    expect(snapshots.length).toBeGreaterThan(snapsBeforeFail);
+    expect(snapshots.at(-1)?.items[0]).toMatchObject({
+      idempotencyKey: "pic-outage",
+      state: "queued",
+      ownTurn: true,
+    });
   });
 
   it("does not resurrect a row already retired on entry when onOwnTurnStarted fires late", async () => {

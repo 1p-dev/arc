@@ -19,6 +19,7 @@ import { readSessionProjectId } from "../projects/pool-read.js";
 import { autoPinOrigin } from "../sessions/auto-model-pin.js";
 import {
   isNonSandboxedAccountFailoverEntry,
+  isOutsideTurnHiddenSystemEntry,
   redactFailedRestartResumeMessageForNonOwner,
 } from "../sessions/owner-failure-redaction.js";
 import { originOfSessionRow } from "../sessions/session-origin.js";
@@ -40,22 +41,24 @@ import {
   resolvePayerAffinityProfiles,
   resolveStoredSessionPinProfileId,
 } from "./auth-profiles/payer-affinity.js";
-import { pickedAccountOffAlone, pickedAccountToHold } from "./auth-profiles/picked-account-hold.js";
+import { accountsPickMayAsk, pickedAccountOffAlone, pickedAccountToHold } from "./auth-profiles/picked-account-hold.js";
 import { placeMovingSession } from "./auth-profiles/place-moving-session.js";
 import { sessionAccountSource } from "./auth-profiles/place-session-account.js";
 import { planOwnStopMatcher } from "./auth-profiles/plan-own-stop.js";
 import { selectAuthProfile } from "./auth-profiles/select.js";
 import { resolveSessionAuthProfileOverride } from "./auth-profiles/session-override.js";
+import { staysOnItsAccount } from "./auth-profiles/stays-on-account.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
-import { sideQuestionBillingRefusal } from "./btw-billing-refusal.js";
 import {
   classifyProviderAccountFailure,
   createDirectProviderAccountFailureReporter,
   isAbortLikeError,
   toDirectProviderError,
 } from "./cooldown/provider-account-failure.js";
+import { FailoverError } from "./failover-error.js";
 import { accountsWithoutSignIn, getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
 import { recordModelRefusal } from "./model-refusal.js";
+import { resolveModelRefFromString } from "./model-selection.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
 import { streamSimple } from "./pi-api-registry.js";
 import { EmbeddedBlockChunker, type BlockReplyChunking } from "./pi-embedded-block-chunker.js";
@@ -64,8 +67,10 @@ import { getActiveEmbeddedRunSnapshot } from "./pi-embedded-runner/runs.js";
 import { annotateIncomingTeamChatMessagesForModel } from "./pi-embedded-runner/team-chat-model-context.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "./pi-model-discovery.js";
-import { withholdsMemoryNotes, withholdsOperatorFacts } from "./prompt/operator-section.js";
+import { isOutsideOwnerViewTurn, withholdsMemoryNotes, withholdsOperatorFacts } from "./prompt/operator-section.js";
+import { chatProviderOffFailure } from "./provider-off.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
+import { switchedOffRouterOf } from "./providers/switched-off.js";
 import { resolveActivePoolForContext, sessionRowPoolInput } from "./routing/active-pool.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
 import {
@@ -73,6 +78,7 @@ import {
   formatRemovedPinnedAccountRefusal,
   removedDirectAccountRecordIfSingleStore,
   removedDirectSessionPin,
+  namedUserAccountPinOf,
 } from "./routing/removed-account-refusal.js";
 import { routeAccounts } from "./routing/route-accounts.js";
 import { type ResolvedRoute, resolveRoute } from "./routing/router.js";
@@ -153,16 +159,23 @@ function buildBtwQuestionPrompt(question: string, inFlightPrompt?: string): stri
 function toSimpleContextMessages(
   messages: unknown[],
   sessionKey: string | undefined,
-  opts?: { redactRestartResumeFailures?: boolean; dropNonSandboxedAccountFailovers?: boolean },
+  opts?: {
+    redactRestartResumeFailures?: boolean;
+    dropNonSandboxedAccountFailovers?: boolean;
+    omitOutsideTurnNotices?: boolean;
+  },
 ): Message[] {
   const redactRestartResumeFailures = opts?.redactRestartResumeFailures === true;
   const dropNonSandboxedAccountFailovers = opts?.dropNonSandboxedAccountFailovers === true;
+  const omitOutsideTurnNotices = opts?.omitOutsideTurnNotices === true;
   const contextMessages = messages.flatMap((message): AgentMessage[] => {
     const row = message as { role?: unknown; customType?: unknown } | null | undefined;
     // A card for the owner alone is not for a model.
     if (
       row &&
-      (isCardOnlySystemEntry(row) || (dropNonSandboxedAccountFailovers && isNonSandboxedAccountFailoverEntry(row)))
+      (isCardOnlySystemEntry(row) ||
+        (dropNonSandboxedAccountFailovers && isNonSandboxedAccountFailoverEntry(row)) ||
+        (omitOutsideTurnNotices && isOutsideTurnHiddenSystemEntry(row)))
     ) {
       return [];
     }
@@ -355,6 +368,69 @@ async function answerSideQuestion(params: RunBtwSideQuestionParams): Promise<Rep
     }
   }
   const paid = params.poolId ? params : withHarnessPayer(await onHarnessModel(params));
+  // Before anything is asked, so it is never read as the model's own refusal, which would move the question.
+  const offStore = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+  const { poolId } = sideQuestionScope(paid).resolvedPool;
+  const offFor = (ref: { provider: string; model: string }, allowedProfileIds?: readonly string[], named?: string) =>
+    chatProviderOffFailure({
+      cfg: params.cfg,
+      store: offStore,
+      provider: ref.provider,
+      model: parsePinnedModelOverride(ref.model).model,
+      ...(poolId ? { poolId } : {}),
+      ...(allowedProfileIds ? { allowedProfileIds } : {}),
+      ...(named ? { named } : {}),
+    });
+  const asked = parsePinnedModelOverride(paid.model).model;
+  const providerOff = offFor(
+    paid,
+    paid.allowedProfileIds ??
+      accountsPickMayAsk(params.sessionEntry, offStore, {
+        provider: paid.provider,
+        modelId: asked,
+        ...(poolId ? { poolId } : {}),
+      }),
+    // The account picked for the chat answers for the chat's own model, also one kept for when it is picked.
+    namedUserAccountPinOf(params.sessionEntry),
+  );
+  if (providerOff) {
+    // As a message in the chat goes: the next model in its order. A coding session's question is refused, as it is.
+    const { route } = params;
+    const next =
+      sideQuestionHarnessPayer(params) || !route
+        ? undefined
+        : [
+            ...(route.primary ? [route.primary] : []),
+            ...route.fallbacks.flatMap((raw) => {
+              const ref = resolveModelRefFromString({ raw: parsePinnedModelOverride(raw).model, cfg: params.cfg })?.ref;
+              return ref ? [ref] : [];
+            }),
+          ].find((ref) => !offFor(ref));
+    if (!next) {
+      throw providerOff;
+    }
+    // On a copy of the row without the pick, which is for the model passed over; the chat keeps it.
+    const {
+      modelOverride: _model,
+      providerOverride: _provider,
+      authProfileOverride: _account,
+      authProfileOverrideSource: _source,
+      ...sessionEntry
+    } = params.sessionEntry;
+    // Whole, not in blocks, so the line that says which model answered comes first.
+    const reply = await askSideQuestion({
+      ...paid,
+      sessionEntry,
+      route: next === route?.primary ? route : undefined,
+      provider: next.provider,
+      model: next.model,
+      blockReplyChunking: undefined,
+    });
+    const why = providerOff.message.replace(/ Re-enable .*$/u, "");
+    return reply?.text
+      ? { ...reply, text: `Answered by ${next.provider}/${next.model}. ${why}\n\n${reply.text}` }
+      : reply;
+  }
   try {
     return await askSideQuestion(paid);
   } catch (error) {
@@ -474,7 +550,19 @@ async function askSideQuestion(asked: RunBtwSideQuestionParams): Promise<ReplyPa
         throw failed ?? error;
       }
       const cause = error instanceof Error && error.cause ? error.cause : error;
-      if (attempt.answering || tried.has(attempt.account) || !classifyProviderAccountFailure(cause).shouldRotate) {
+      const verdict = classifyProviderAccountFailure(cause);
+      if (attempt.answering || tried.has(attempt.account) || !verdict.shouldRotate) {
+        throw error;
+      }
+      if (
+        staysOnItsAccount({
+          store: ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }),
+          profileId: attempt.account,
+          provider: params.provider,
+          modelId: parsePinnedModelOverride(params.model).model,
+          failedWith: verdict.failoverReason,
+        })
+      ) {
         throw error;
       }
       tried.add(attempt.account);
@@ -514,9 +602,10 @@ async function askSideQuestionOnce(
     (entryOrigin !== undefined &&
       entryOrigin !== "operator" &&
       !(entryOrigin === "phone" && params.telephonyTurn === true && params.senderIsOwner === true));
+  const sandboxed = sessionSandboxedOrUnknown({ cfg: params.cfg, sessionKey: params.sessionKey, sessionId });
   const nonOwnerOrSandboxedSession =
     params.senderIsOwner === false ||
-    sessionSandboxedOrUnknown({ cfg: params.cfg, sessionKey: params.sessionKey, sessionId }) ||
+    sandboxed ||
     withholdsOperatorFacts({
       sessionKey: params.sessionKey,
       senderIsOwner: params.senderIsOwner,
@@ -530,10 +619,21 @@ async function askSideQuestionOnce(
     entryBelongsToNonOwner;
   const redactRestartResumeFailures = nonOwnerOrSandboxedSession;
   const dropNonSandboxedAccountFailovers = nonOwnerOrSandboxedSession;
+  const omitOutsideTurnNotices = isOutsideOwnerViewTurn({
+    cfg: params.cfg,
+    sessionKey: params.sessionKey,
+    senderIsOwner: params.senderIsOwner,
+    telephonyTurn: params.telephonyTurn,
+    sandboxed,
+    sessionOrigin: entryOrigin,
+    startedBy: entryStartedBy,
+    runId: params.opts?.runId,
+  });
   if (Array.isArray(activeRunSnapshot?.messages) && activeRunSnapshot.messages.length > 0) {
     messages = toSimpleContextMessages(activeRunSnapshot.messages, params.sessionKey, {
       redactRestartResumeFailures,
       dropNonSandboxedAccountFailovers,
+      omitOutsideTurnNotices,
     });
     inFlightPrompt = activeRunSnapshot.inFlightPrompt;
   } else if (activeRunSnapshot) {
@@ -558,7 +658,7 @@ async function askSideQuestionOnce(
     messages = toSimpleContextMessages(
       Array.isArray(sessionContext.messages) ? sessionContext.messages : [],
       params.sessionKey,
-      { redactRestartResumeFailures, dropNonSandboxedAccountFailovers },
+      { redactRestartResumeFailures, dropNonSandboxedAccountFailovers, omitOutsideTurnNotices },
     );
   }
   if (messages.length === 0 && !inFlightPrompt?.trim()) {
@@ -635,14 +735,49 @@ async function askSideQuestionOnce(
   // chat keeps the account it has. What follows reads the copy, so an account that can't serve isn't used here either.
   // A waiting pick is still on it while the account is chosen, so that the same one pays as for a message.
   const questionEntry: SessionEntry = { ...params.sessionEntry };
+  // Asked before the pick is left out: with no account on for Chat to answer in its place, the question is refused.
+  const askedModelId = parsePinnedModelOverride(params.model).model;
+  const pickFor = {
+    provider: params.provider,
+    modelId: askedModelId,
+    ...(activePoolId ? { poolId: activePoolId } : {}),
+  };
+  const pickAlone = explicitBtwProfileId
+    ? undefined
+    : pickedAccountOffAlone(
+        withoutAgentNamedAccount(questionEntry, () => btwAuthStore, { cfg: params.cfg, ...pickFor }),
+        btwAuthStore,
+        { cfg: params.cfg, ...pickFor },
+      );
+  // A harness's own list of accounts pays for its chat, whatever a pick outside the list offers.
+  const paysElsewhere = pickAlone && params.allowedProfileIds?.length && !params.allowedProfileIds.includes(pickAlone);
+  const pickOff =
+    pickAlone && !paysElsewhere
+      ? namedAccountOff({ store: btwAuthStore, profileId: pickAlone, ...pickFor })
+      : undefined;
+  if (pickOff?.code === "model_not_offered") {
+    throw new FailoverError(accountOffMessage(btwAuthStore, pickOff), {
+      reason: "no_usable_account",
+      code: pickOff.code,
+      provider: params.provider,
+      model: askedModelId,
+      profileId: pickOff.profileId,
+    });
+  }
   leaveOutUnservingPick(questionEntry, {
     cfg: params.cfg,
     store: btwAuthStore,
     provider: params.provider,
-    modelId: parsePinnedModelOverride(params.model).model,
+    modelId: askedModelId,
     ...(activePoolId ? { poolId: activePoolId } : {}),
     ...(resolvedPool.storeUnavailableFenced ? { poolStoreUnreadable: true } : {}),
   });
+  if (questionEntry.authProfileOverride && switchedOffRouterOf(btwAuthStore, questionEntry.authProfileOverride)) {
+    // As for a message: another account that is on for Chat answers, and the chat keeps its pick.
+    delete questionEntry.authProfileOverride;
+    delete questionEntry.authProfileOverrideSource;
+    delete questionEntry.authProfileOverrideCompactionCount;
+  }
   const { model, authProfileId } = await resolveRuntimeModel({
     cfg: params.cfg,
     provider: params.provider,
@@ -676,7 +811,7 @@ async function askSideQuestionOnce(
     authProfileId === settledEntry.authProfileOverride?.trim() &&
     sessionAccountSource(settledEntry) === "user";
   // The accounts to ask, as for a message in the chat: its own account first, then the ones the route names.
-  const routeOrder =
+  const mayAskInOrder =
     namingRoute && !onPickedAccount
       ? routeAccounts({
           cfg: params.cfg,
@@ -686,6 +821,17 @@ async function askSideQuestionOnce(
           ...(authProfileId ? { own: authProfileId } : {}),
         })?.order.filter((id) => !attempt.tried.has(id))
       : undefined;
+  // Where the provider allows no move between accounts, the first of them is the only one.
+  const routeOrder =
+    mayAskInOrder &&
+    staysOnItsAccount({
+      store: btwAuthStore,
+      profileId: mayAskInOrder[0],
+      provider: model.provider,
+      modelId: model.id,
+    })
+      ? mayAskInOrder.slice(0, 1)
+      : mayAskInOrder;
   if (routeOrder?.length === 0) {
     throw new Error("Every account this question may use was asked.");
   }
@@ -763,7 +909,13 @@ async function askSideQuestionOnce(
   const rests =
     !allowedProfiles &&
     sessionAccountSource(settledEntry) === "auto" &&
-    isAccountResting(scopedAuthProfileId ?? "", model.id);
+    isAccountResting(scopedAuthProfileId ?? "", model.id) &&
+    !staysOnItsAccount({
+      store: btwAuthStore,
+      profileId: scopedAuthProfileId,
+      provider: model.provider,
+      modelId: model.id,
+    });
   const standIn = rests ? await standInKey() : undefined;
   const apiKeyInfo =
     standIn ??
@@ -784,16 +936,6 @@ async function askSideQuestionOnce(
       routableFor: "chat",
     }));
   const apiKey = requireApiKeyUnlessAwsSdk(apiKeyInfo, model.provider); // secret-scan-ok: resolved credential, no literal
-  // An answer, not an error: an error would be read for a limit or a refused model and could move to another payer.
-  const billingRefusal = sideQuestionBillingRefusal({
-    sessionEntry: params.sessionEntry,
-    agentDir: params.agentDir,
-    model,
-    auth: apiKeyInfo,
-  });
-  if (billingRefusal) {
-    return { text: billingRefusal, isError: true };
-  }
   if (onRouteAccounts) {
     attempt.account = apiKeyInfo.profileId;
   }

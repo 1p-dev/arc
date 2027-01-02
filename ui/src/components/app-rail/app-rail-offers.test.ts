@@ -15,18 +15,16 @@ const groups = (projects: Parameters<typeof appRailGroups>[0]["projects"]) =>
     ownPages: [{ key: "page-tides", label: "Tide Tables", icon: AppWindow, to: "/pages/tides" }],
     pathname: "/",
     chatsTo: "/",
-    searchTo: "/search",
     projects,
     unreadChats: null,
     inboxBadge: null,
-    trashCount: 0,
+    trashCount: 1,
   });
 
 const ARRANGED = [
-  { kind: "builtin" as const, ref: "search" },
-  { kind: "project" as const, ref: "p-harbour" },
-  { kind: "page" as const, ref: "tides" },
-  { kind: "page" as const, ref: "elsewhere" },
+  { kind: "project" as const, ref: "p-harbour", zone: "top" as const },
+  { kind: "page" as const, ref: "tides", zone: "top" as const },
+  { kind: "page" as const, ref: "elsewhere", zone: "bottom" as const },
 ];
 
 const offers = (over: Partial<AppRailOffersInput> = {}) =>
@@ -45,10 +43,10 @@ const offers = (over: Partial<AppRailOffersInput> = {}) =>
     ...over,
   });
 const names = (list: { name: string }[]) => list.map((offer) => offer.name);
-const off = (ref: string) => ({ kind: "builtin" as const, ref, hidden: true });
+const off = (ref: string) => ({ kind: "builtin" as const, ref, zone: "bottom" as const, hidden: true });
 
 describe("what the plus offers", () => {
-  it("is what is not on the rail", () => {
+  it("is what is not on the rail, without Search, All or Manage", () => {
     const all = offers();
     expect(names(all.projects)).toEqual(["Orchard", "Kiln"]);
     expect(names(all.pages)).toEqual(["Boat Log"]);
@@ -56,35 +54,37 @@ describe("what the plus offers", () => {
     expect(all.chat).toMatchObject({ kind: "chat", ref: "agent:marlow:aa:Fair-1", name: "Summer fair plans" });
   });
 
-  it("offers pre-ribbon pinned projects, already on-menu pages and Search on a new empty ribbon", () => {
+  it("offers pre-ribbon pinned projects and already on-menu pages on a new empty ribbon, without Search or All", () => {
     const fresh = offers({ saved: [] });
     expect(names(fresh.projects)).toEqual(["Harbour Works", "Orchard", "Kiln"]);
-    expect(names(fresh.pages)).toEqual(["Search", "Tide Tables", "Another project's", "Boat Log"]);
+    expect(names(fresh.pages)).toEqual(["Tide Tables", "Another project's", "Boat Log"]);
   });
 
-  it("lists first the built-in entries that were taken off, so they can come back", () => {
-    const all = offers({ saved: [...ARRANGED.filter((e) => e.ref !== "search"), off("search"), off("dashboard"), off("all")] });
-    expect(names(all.pages)).toEqual(["Dashboard", "Search", "Boat Log"]);
+  it("offers Dashboard first under pages after it was taken off, and never Search, All or Manage", () => {
+    const all = offers({ saved: [...ARRANGED, off("dashboard"), off("search"), off("all"), off("manage")] });
+    expect(names(all.pages)).toEqual(["Dashboard", "Boat Log"]);
     expect(all.pages[0]).toMatchObject({ kind: "builtin", ref: "dashboard", look: { kind: "glyph" } });
-    expect(names(all.projects)).toEqual(["All", "Orchard", "Kiln"]);
+    expect(names(all.projects)).toEqual(["Orchard", "Kiln"]);
   });
 
-  it("never lists Chats, Inbox or Manage, which cannot be taken off", () => {
-    expect(names(offers({ saved: [...ARRANGED, off("chats"), off("inbox"), off("manage")] }).pages)).toEqual(["Boat Log"]);
+  it("never lists Chats, Inbox or Trash, which cannot be taken off", () => {
+    expect(names(offers({ saved: [...ARRANGED, off("chats"), off("inbox"), off("trash")] }).pages)).toEqual(["Boat Log"]);
   });
 
-  it("offers the project the person is in while it is not pinned", () => {
-    expect(names(offers({ groups: groups({ current: KILN, pinned: [HARBOUR] }) }).projects)).toEqual(["Orchard", "Kiln"]);
-  });
-
-  it("leaves out a chat and an agent already there, however their ids are spelled", () => {
-    const all = offers({ saved: [...ARRANGED, { kind: "chat", ref: "agent:marlow:aa:fair-1" }, { kind: "agent", ref: "marlow" }] });
+  it("leaves out a chat and an agent already there in either zone, however their ids are spelled", () => {
+    const all = offers({
+      saved: [
+        ...ARRANGED,
+        { kind: "chat", ref: "agent:marlow:aa:fair-1", zone: "bottom" },
+        { kind: "agent", ref: "marlow", zone: "top" },
+      ],
+    });
     expect(all.chat).toBeNull();
     expect(names(all.agents)).toEqual(["wren"]);
   });
 
-  it("has no projects and no All while projects are switched off, and no chat while none is open", () => {
-    const all = offers({ groups: groups(null), projects: null, saved: [...ARRANGED, off("all")], openChat: null });
+  it("has no projects while projects are switched off, and no chat while none is open", () => {
+    const all = offers({ groups: groups(null), projects: null, saved: ARRANGED, openChat: null });
     expect(all.projects).toEqual([]);
     expect(all.chat).toBeNull();
   });

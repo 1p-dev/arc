@@ -17,8 +17,10 @@ import {
 } from "../../agents/harnesses/index.js";
 import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
 import type { HarnessSignInWatch, HarnessSignInWrite } from "../../agents/harnesses/types.js";
+import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
 import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { harnessSignInChangedAt } from "../../gateway/harness-pool/machine-sessions.js";
 import { readHarnessSessionReporting } from "../../gateway/harness-pool/reporting-store.js";
 import { recordHarnessSessionsAtStop, type StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
 import {
@@ -63,6 +65,7 @@ import { type ArcMcpHolders, arcMcpFor, closeArcMcpRelay } from "./arc-mcp.js";
 import type { HarnessComputerDeps } from "./computer-session.js";
 import { deliverHarnessSession, harnessNeedsOwnProcess } from "./delivery.js";
 import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
+import { clearLiveHarnessSteps } from "./harness-steps.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { GatewayPlace } from "./place/gateway-place.js";
 import { sidekickPlace } from "./place/sidekick-place.js";
@@ -154,6 +157,8 @@ export type ArcHarnessRuntimeDeps = {
   };
   /** Whether a harness on its own sign-in may start a process now; the gateway's check. None checks nothing. */
   checkOwnSignIn?: LiveSessionDeps["checkOwnSignIn"];
+  /** When a harness's sign-in last changed on its computer; what this gateway recorded when absent. */
+  signInChangedAt?: LiveSessionDeps["signInChangedAt"];
   /** Clock for idle reaping and process-ended notices; `Date.now` when absent. */
   now?: () => number;
   /** Re-ensures Vault key files onto a freshly reopened remote stream; `ensureHarnessKeyFiles` when absent. */
@@ -182,6 +187,7 @@ export type ArcHarnessRuntimeDeps = {
   };
   /** Test seam overriding the per-computer stream cap for FIFO queue checks; defaults to `SIDEKICK_STREAM_LIMIT_COUNT` (16). */
   streamLimitCap?: number;
+  secretValues?: LiveSessionDeps["secretValues"];
 };
 
 function initError(message: string): AcpRuntimeError {
@@ -307,6 +313,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.subagents ? { subagents: deps.subagents } : {}),
       ...(deps.nudge ? { nudge: deps.nudge } : {}),
       ...(deps.checkOwnSignIn ? { checkOwnSignIn: deps.checkOwnSignIn } : {}),
+      signInChangedAt: deps.signInChangedAt ?? harnessSignInChangedAt,
       ...(deps.isInArc ? { isInArc: deps.isInArc } : {}),
       ...(deps.readConnectedRepos ? { readConnectedRepos: deps.readConnectedRepos } : {}),
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
@@ -315,6 +322,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       acquireSeat: (sessionKey, signal) => this.seatHooks.acquire(sessionKey, signal),
       releaseSeat: (sessionKey, why, expectedGeneration) => this.seatHooks.release(sessionKey, why, expectedGeneration),
       ensureKeyFiles: this.ensureKeyFiles,
+      secretValues: deps.secretValues ?? harnessSecretValues,
     };
   }
 
@@ -468,7 +476,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     definition: HarnessDefinition,
     computer: HarnessSessionPlan["computer"],
     refused: "start" | "turn",
-  ): { message: string; knownRefusal: true; limitText?: string } | undefined {
+  ): { message: string; knownRefusal: true; failoverReason: "rate_limit"; limitText?: string } | undefined {
     const signIn = harnessSignIn(definition.id);
     if (!computer || !signIn) {
       return undefined;
@@ -486,7 +494,12 @@ export class ArcHarnessRuntime implements AcpRuntime {
     // A hook that names the place all the same gives no words for a channel.
     const limitText = signIn.restingRefusal({ ...asked, redactLocations: true });
     const namesPlace = [computer.name, computer.home].some((name) => name && limitText?.includes(name));
-    return { message, knownRefusal: true, ...(limitText && !namesPlace ? { limitText } : {}) };
+    return {
+      message,
+      knownRefusal: true,
+      failoverReason: "rate_limit",
+      ...(limitText && !namesPlace ? { limitText } : {}),
+    };
   }
 
   /** The session's view of its own sign-in on its computer; none for a harness on none. */
@@ -618,7 +631,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
         ...(this.deps.cancelGraceMs !== undefined ? { cancelGraceMs: this.deps.cancelGraceMs } : {}),
         ...(signInWatch
           ? {
-              onFailure: (error: unknown) => signInWatch.turnFailed(error),
+              onFailure: (error: unknown) => {
+                if (!session.signInChangedSinceOpened()) {
+                  signInWatch.turnFailed(error);
+                }
+              },
               limitOf: (error: unknown) => signInWatch.limitOf?.(error),
             }
           : {}),
@@ -636,7 +653,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       }
       if (!gone) {
         // A turn that ended well says the sign-in works: its account is signed in, made on its first such turn.
-        if (done && !failed) {
+        if (done && !failed && !session.signInChangedSinceOpened()) {
           signInWatch?.turnSucceeded();
         }
         return;
@@ -1005,7 +1022,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
       return await session.steerTurn(text, input.withdrawn);
     }
     try {
-      return readSteerOutcome(await session.request(HARNESS_STEER_METHOD, steerRequestParams(text)));
+      const outcome = readSteerOutcome(await session.request(HARNESS_STEER_METHOD, steerRequestParams(text)));
+      if (outcome === "injected") {
+        session.markSteered();
+      }
+      return outcome;
     } catch (error) {
       // The code only: an adapter's error may quote the message, and message content never reaches a log.
       const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
@@ -1081,6 +1102,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     const session = this.sessions.get(input.handle.sessionKey);
     this.sessions.delete(input.handle.sessionKey);
     this.signInWatches.delete(input.handle.sessionKey);
+    clearLiveHarnessSteps(input.handle.sessionKey);
     if (this.sessions.size === 0) {
       this.stopIdleSweep();
     }
@@ -1179,8 +1201,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
       log.warn(`evt=harness-stop-record-failed error=${error instanceof Error ? error.name : "unknown"}`);
     }
     this.sessions.clear();
-    await this.pool.stopAll();
     await this.seatHooks.releaseAll("runtime-stop").catch(() => {});
+    await this.pool.stopAll();
     for (const relay of this.mcp.relays.values()) {
       relay.closeAll();
     }

@@ -44,6 +44,7 @@ import { readSessionProjectId } from "../../projects/pool-read.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
+import { sessionSettingsSlot } from "../../sessions/settings-change.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import {
   recordOperatorParticipation,
@@ -385,6 +386,9 @@ export async function runPreparedReply(
     isNewSession,
     runAuthority: ctx.TrustedRunAuthority,
     originClass: turnOriginClass,
+    ...(ctx.SystemEventDrainFilter === "session-settings-only"
+      ? { where: (event) => sessionSettingsSlot(event.contextKey) !== undefined }
+      : {}),
   });
   prefixedBodyBase = appendUntrustedContext(prefixedBodyBase, sessionCtx.UntrustedContext);
   const threadStarterBody = ctx.ThreadStarterBody?.trim();

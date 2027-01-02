@@ -671,10 +671,9 @@ main() {
   for vol_short in "${vol_list[@]}"; do
     [[ -z "$vol_short" ]] && continue
     local archive_name="${vol_short}.tar.gz"
-    if ! docker run --rm \
-      -v "${backup_dir}:/src:ro" \
+    if ! docker run --rm -i \
       "$helper_image" \
-      tar tzf "/src/${archive_name}" >/dev/null; then
+      tar tzf - < "${backup_dir}/${archive_name}" >/dev/null; then
       # shellcheck disable=SC2059
       die "$(printf "$MSG_ARCHIVE_TEST_FAILED_FMT" "$backup_dir" "$archive_name")" 1
     fi
@@ -728,11 +727,11 @@ main() {
     local vol_full="${project_name}_${vol_short}"
     local archive_name="${vol_short}.tar.gz"
     docker volume create "$vol_full" >/dev/null
-    docker run --rm \
+    docker run --rm -i \
       -v "${vol_full}:/dst" \
-      -v "${backup_dir}:/src:ro" \
       "$helper_image" \
-      sh -c 'find /dst -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar xzf "/src/$1" -C /dst' -- "$archive_name"
+      sh -c 'find /dst -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar xzf - -C /dst' \
+      < "${backup_dir}/${archive_name}"
   done
 
   # 9. Start restored stack and smoke-check.

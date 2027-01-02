@@ -381,4 +381,86 @@ describe.skipIf(process.platform === "win32")("the agent-confirm token", () => {
     const text = buildConfirmRequiredResult(first.payload).content[0];
     expect(text?.type === "text" ? text.text : "").not.toContain("No target is listed");
   });
+
+  it("qualifies local folder lookups for ssh (quoted and unquoted) and container exec without changing checks or hard stops", async () => {
+    const notice =
+      "Part of this command may run on another machine or in a container, and what is said about folders below was looked up on Arc's own machine only.";
+
+    // Unquoted ssh and container exec: targets not found locally omit `exists: false` and explain why.
+    for (const command of [
+      "ssh deploy@remote-box rm -rf /srv/app/build-not-on-this-host",
+      "docker exec app-box rm -rf /app/build-not-on-this-host",
+      "docker compose -f compose.yml exec -T web rm -rf /app/build-not-on-this-host",
+      "podman exec app-box rm -rf /app/build-not-on-this-host",
+      "kubectl -n prod exec pod -c app -- rm -rf /app/build-not-on-this-host",
+    ]) {
+      const first = await gate(command);
+      expect(first.kind, command).toBe("required");
+      if (first.kind !== "required") {
+        continue;
+      }
+      expect(first.payload.localLookupNote, command).toBe(notice);
+      expect(first.payload.targets[0]?.exists, command).toBeUndefined();
+      expect(first.payload.targets[0]?.localLookup, command).toBe(
+        "not found on Arc's own machine; may exist where the command runs",
+      );
+
+      const block = buildConfirmRequiredResult(first.payload).content[0];
+      const whole = block?.type === "text" ? block.text : "";
+      const lead = whole.split("\n")[0] ?? "";
+      expect(whole.indexOf("\n"), command).toBe(whole.indexOf("\n{"));
+      expect(lead, command).toMatch(/^This is a recursive forced delete, so it did not run and nobody was asked\. /u);
+      expect(lead, command).toContain(notice);
+
+      const { token } = first.payload.confirm;
+      const second = await gate(command, { token });
+      expect(second.kind, `${command} confirm`).toBe("confirmed");
+    }
+
+    // Quoted ssh and container `sh -c`: still carry the front notice on the lead line and payload.
+    for (const command of [
+      "ssh deploy@remote-box 'rm -rf /srv/app/build-not-on-this-host'",
+      "docker exec app-box sh -c 'rm -rf /app/build-not-on-this-host'",
+    ]) {
+      const first = await gate(command);
+      expect(first.kind, command).toBe("required");
+      if (first.kind !== "required") {
+        continue;
+      }
+      expect(first.payload.localLookupNote, command).toBe(notice);
+      const block = buildConfirmRequiredResult(first.payload).content[0];
+      const whole = block?.type === "text" ? block.text : "";
+      expect(whole.indexOf("\n"), command).toBe(whole.indexOf("\n{"));
+      expect(whole.split("\n")[0] ?? "", command).toContain(notice);
+
+      const { token } = first.payload.confirm;
+      const second = await gate(command, { token });
+      expect(second.kind, `${command} confirm`).toBe("confirmed");
+    }
+
+    // Plain local deletes (existing and missing) keep `exists` and omit the remote notice.
+    const localExisting = await gate("rm -rf build");
+    expect(localExisting.kind).toBe("required");
+    if (localExisting.kind === "required") {
+      expect(localExisting.payload.localLookupNote).toBeUndefined();
+      expect(localExisting.payload.targets[0]).toMatchObject({ exists: true });
+      const block = buildConfirmRequiredResult(localExisting.payload).content[0];
+      expect(block?.type === "text" ? block.text : "").not.toContain("another machine");
+    }
+
+    const localMissing = await gate("rm -rf missing-local-folder");
+    expect(localMissing.kind).toBe("required");
+    if (localMissing.kind === "required") {
+      expect(localMissing.payload.localLookupNote).toBeUndefined();
+      expect(localMissing.payload.targets[0]).toMatchObject({ exists: false });
+      expect(localMissing.payload.targets[0]?.localLookup).toBeUndefined();
+      const block = buildConfirmRequiredResult(localMissing.payload).content[0];
+      expect(block?.type === "text" ? block.text : "").not.toContain("another machine");
+    }
+
+    // Hard stops stay unchanged.
+    for (const stopped of ["rm -rf /", "rm -rf ~", "ssh deploy@remote-box rm -rf /", "docker exec app-box rm -rf /"]) {
+      expect((await gate(stopped)).kind, stopped).toBe("refused");
+    }
+  });
 });

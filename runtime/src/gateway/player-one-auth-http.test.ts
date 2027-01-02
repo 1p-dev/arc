@@ -24,6 +24,7 @@ import { getPlayerOneBuildInfo, resolvePlayerOneBuildInfo, UNSTAMPED_COMMIT } fr
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveRuntimeServiceVersion, resolveVersionFromModuleUrl } from "../version.js";
 import {
+  OTHER_DEVICES_NOT_SIGNED_OUT_ERROR,
   USERS_NOT_SAVED_ERROR,
   createPlayerOneAuthHttpHandler,
   type PlayerOneAuthHttpHandler,
@@ -585,6 +586,7 @@ describe("Player One auth HTTP handler", () => {
       expect(await service.whenUsersPersisted()).toBe(true);
       const roster = JSON.parse(readFileSync(rosterFile, "utf8")) as { users: Array<{ username: string }> };
       expect(roster.users.map((user) => user.username)).toEqual(["second"]);
+      await service.whenSessionsPersisted();
     } finally {
       rmSync(baseDir, { recursive: true, force: true });
     }
@@ -1498,10 +1500,15 @@ describe("device sign-in endpoints", () => {
 
     expect(await pairs(signedIn.bootstrapToken, "phone-2", "node")).toEqual(refused);
     expect(await pairs(signedIn.operatorBootstrapToken, "phone-2", "operator")).toEqual(refused);
-    expect(await pairs(signedIn.bootstrapToken, "phone-1", "node")).toEqual({ ok: true, userId: "seed-user" });
+    expect(await pairs(signedIn.bootstrapToken, "phone-1", "node")).toEqual({
+      ok: true,
+      userId: "seed-user",
+      signInMethod: "phone-qr",
+    });
     expect(await pairs(signedIn.operatorBootstrapToken, "phone-1", "operator")).toEqual({
       ok: true,
       userId: "seed-user",
+      signInMethod: "phone-qr",
     });
 
     // Even before phone-1 finishes pairing, first-connect renewal works within the initial window
@@ -1513,13 +1520,18 @@ describe("device sign-in endpoints", () => {
     expect(await pairs(renewedBeforePair.bootstrapToken, "phone-1", "operator")).toEqual({
       ok: true,
       userId: "seed-user",
+      signInMethod: "phone-qr",
     });
 
     await pairDevice("phone-1");
     clock += 60 * 60 * 1000;
     const renewed = parseJson(await companionBootstrap(handler, signedIn.companionKey)) as { bootstrapToken: string };
     expect(await pairs(renewed.bootstrapToken, "phone-2", "operator")).toEqual(refused);
-    expect(await pairs(renewed.bootstrapToken, "phone-1", "operator")).toEqual({ ok: true, userId: "seed-user" });
+    expect(await pairs(renewed.bootstrapToken, "phone-1", "operator")).toEqual({
+      ok: true,
+      userId: "seed-user",
+      signInMethod: "phone-qr",
+    });
 
     const revoked = await dispatch(handler, {
       method: "POST",
@@ -2346,7 +2358,7 @@ describe("device sign-in endpoints", () => {
       });
 
     const refused = { ok: false, reason: "bootstrap_token_invalid" };
-    const paired = { ok: true, userId: "seed-user" };
+    const paired = { ok: true, userId: "seed-user", signInMethod: "loopback" };
 
     // The node bootstrap pairs companion-node-1 and no other device; the operator bootstrap still seeds a separate chat window.
     expect(await pairs(exchanged.bootstrapToken, "other-node", "node")).toEqual(refused);
@@ -3017,6 +3029,8 @@ describe("sign-in throttle", () => {
       });
       expect(unboundRes.status).toBe(200);
       expect(bootstrapIssuer).toHaveBeenCalledTimes(2);
+      // The last refreshes save the sessions in the background: the folder goes only after that.
+      await service.whenSessionsPersisted();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -3783,5 +3797,541 @@ describe("gateway-status selfHosted signal", () => {
     expect(res.status).toBe(200);
     const body = parseJson(res) as Record<string, unknown>;
     expect("selfHosted" in body).toBe(false);
+  });
+});
+
+describe("sign-in provenance, takenInPage validation, and logout-other-devices", () => {
+  const VERIFIER = "sidekick-provenance-verifier-long-enough-for-pkce-1";
+  const CHALLENGE = deriveCodeChallenge(VERIFIER);
+  const OWN = "https://instance.example";
+  const SELF_RETURN = `${OWN}/connect-device`;
+  const EXT_REDIRECT = `https://${SIDEKICK_EXTENSION_IDS[0]}.chromiumapp.org/`;
+  let baseDir: string;
+  let clock: number;
+
+  beforeEach(() => {
+    baseDir = mkdtempSync(path.join(tmpdir(), "player-one-auth-provenance-"));
+    clock = 1_700_000_000_000;
+  });
+
+  afterEach(() => {
+    rmSync(baseDir, { recursive: true, force: true });
+  });
+
+  async function createRealService(opts: { platformSignIn?: boolean } = {}) {
+    return await createPlayerOneAuthService({
+      seedUsername: "admin",
+      seedPassword: "admin-password", // secret-scan-ok: inert fixture
+      gatewayUrl: "wss://gateway.example.test",
+      now: () => clock,
+      deviceBootstrapBaseDir: baseDir,
+      ...opts,
+    });
+  }
+
+  async function verifyBootstrap(token: string, deviceId: string, role: "node" | "operator") {
+    return await verifyDeviceBootstrapToken({
+      token,
+      deviceId,
+      publicKey: `${deviceId}-key`,
+      role,
+      scopes: role === "operator" ? [...PLAYER_ONE_AUTH_BOOTSTRAP_SCOPES] : [],
+      baseDir,
+    });
+  }
+
+  it("validates takenInPage strictly on POST /api/auth/device-code", async () => {
+    const service = await createRealService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const session = (await service.login("admin", "admin-password", "browser-admin"))!;
+    const headers = { authorization: `Bearer ${session.token}`, origin: OWN };
+
+    // Valid on browser + self-return for both true and false.
+    for (const takenInPage of [true, false]) {
+      const okRes = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code",
+        headers,
+        body: {
+          state: "state-nonce-taken-in-page",
+          codeChallenge: CHALLENGE,
+          redirectUri: SELF_RETURN,
+          deviceName: "Brave on Windows",
+          platform: "browser",
+          takenInPage,
+        },
+      });
+      expect(okRes.status, `takenInPage=${String(takenInPage)}`).toBe(200);
+    }
+
+    // Refused for non-boolean values or non-browser / non-self-return requests.
+    const invalidBodies: Array<{ body: Record<string, unknown>; headers?: Record<string, string> }> = [
+      {
+        body: {
+          state: "state-nonce-bad-type-1",
+          codeChallenge: CHALLENGE,
+          redirectUri: SELF_RETURN,
+          deviceName: "Brave",
+          platform: "browser",
+          takenInPage: "true",
+        },
+      },
+      {
+        body: {
+          state: "state-nonce-bad-type-2",
+          codeChallenge: CHALLENGE,
+          redirectUri: SELF_RETURN,
+          deviceName: "Brave",
+          platform: "browser",
+          takenInPage: 1,
+        },
+      },
+      {
+        body: {
+          state: "state-nonce-bad-type-3",
+          codeChallenge: CHALLENGE,
+          redirectUri: SELF_RETURN,
+          deviceName: "Brave",
+          platform: "browser",
+          takenInPage: null,
+        },
+      },
+      {
+        body: {
+          state: "state-nonce-bad-platform",
+          codeChallenge: CHALLENGE,
+          redirectUri: "http://127.0.0.1:53125/callback",
+          deviceName: "Desktop",
+          platform: "windows",
+          takenInPage: true,
+        },
+      },
+      {
+        body: {
+          state: "state-nonce-bad-platform-false",
+          codeChallenge: CHALLENGE,
+          redirectUri: "http://127.0.0.1:53125/callback",
+          deviceName: "Desktop",
+          platform: "windows",
+          takenInPage: false,
+        },
+      },
+      {
+        body: {
+          state: "state-nonce-bad-phone",
+          codeChallenge: CHALLENGE,
+          redirectUri: "https://1p.dev/sidekick-app/connect",
+          deviceName: "Phone",
+          platform: "ios",
+          takenInPage: true,
+        },
+      },
+      {
+        body: {
+          state: "state-nonce-bad-chromiumapp",
+          codeChallenge: CHALLENGE,
+          redirectUri: EXT_REDIRECT,
+          deviceName: "Brave",
+          platform: "browser",
+          takenInPage: true,
+        },
+      },
+      {
+        body: {
+          state: "state-nonce-missing-origin",
+          codeChallenge: CHALLENGE,
+          redirectUri: SELF_RETURN,
+          deviceName: "Brave",
+          platform: "browser",
+          takenInPage: true,
+        },
+        headers: { authorization: `Bearer ${session.token}` },
+      },
+    ];
+    for (const testCase of invalidBodies) {
+      const res = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code",
+        headers: testCase.headers ?? headers,
+        body: testCase.body,
+      });
+      expect(res.status, JSON.stringify(testCase.body)).toBe(400);
+    }
+  });
+
+  it("propagates server-authoritative signInMethod across every client flow and legacy stores", async () => {
+    const service = await createRealService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const loginRes = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: "admin", password: "admin-password", deviceId: "browser-admin" },
+    });
+    expect(loginRes.status).toBe(200);
+    const loginBody = parseJson(loginRes) as { token: string; bootstrapToken: string };
+    expect(await verifyBootstrap(loginBody.bootstrapToken, "browser-admin", "operator")).toMatchObject({
+      ok: true,
+      signInMethod: "password",
+    });
+
+    const refreshRes = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/refresh",
+      headers: { authorization: `Bearer ${loginBody.token}` },
+    });
+    expect(refreshRes.status).toBe(200);
+    const refreshBody = parseJson(refreshRes) as { token: string; bootstrapToken: string };
+    expect(await verifyBootstrap(refreshBody.bootstrapToken, "browser-admin", "operator")).toMatchObject({
+      ok: true,
+      signInMethod: "password",
+    });
+
+    const authHeaders = { authorization: `Bearer ${refreshBody.token}`, origin: OWN };
+
+    const exchangeFlow = async (
+      deviceId: string,
+      codeBody: Record<string, unknown>,
+      expectedMethod: string,
+      opts: { hasOperator?: boolean; qr?: boolean } = {},
+    ) => {
+      const issuedRes = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code",
+        headers: authHeaders,
+        body: { state: `state-${deviceId}-12345678`, codeChallenge: CHALLENGE, ...codeBody },
+      });
+      expect(issuedRes.status, deviceId).toBe(200);
+      const { code } = parseJson(issuedRes) as { code: string };
+      if (opts.qr) {
+        const claim = await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/device-exchange",
+          body: { code, codeVerifier: VERIFIER, deviceId, deviceName: "My Phone" },
+        });
+        expect(claim.status).toBe(202);
+        const decide = await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/device-code/decide",
+          headers: authHeaders,
+          body: { code, approve: true },
+        });
+        expect(decide.status).toBe(200);
+      }
+      const exRes = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code, codeVerifier: VERIFIER, deviceId },
+      });
+      expect(exRes.status, deviceId).toBe(200);
+      const ex = parseJson(exRes) as {
+        bootstrapToken: string;
+        operatorBootstrapToken?: string;
+        companionKey?: string;
+      };
+      expect(await verifyBootstrap(ex.bootstrapToken, deviceId, "node"), `${deviceId} node`).toMatchObject({
+        ok: true,
+        signInMethod: expectedMethod,
+      });
+      if (opts.hasOperator !== false) {
+        expect(ex.operatorBootstrapToken).toBeTruthy();
+        expect(
+          await verifyBootstrap(ex.operatorBootstrapToken!, opts.qr ? deviceId : `${deviceId}-panel`, "operator"),
+          `${deviceId} operator`,
+        ).toMatchObject({ ok: true, signInMethod: expectedMethod });
+        expect(ex.companionKey).toBeTruthy();
+        const renewRes = await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/companion/bootstrap",
+          headers: { authorization: `Bearer ${ex.companionKey}` },
+          body: { role: "operator" },
+        });
+        expect(renewRes.status, `${deviceId} renew`).toBe(200);
+        const renew = parseJson(renewRes) as { bootstrapToken: string };
+        expect(
+          await verifyBootstrap(renew.bootstrapToken, opts.qr ? deviceId : `${deviceId}-panel-2`, "operator"),
+          `${deviceId} renewed`,
+        ).toMatchObject({ ok: true, signInMethod: expectedMethod });
+      }
+    };
+
+    await exchangeFlow(
+      "ext-page-1",
+      { redirectUri: SELF_RETURN, deviceName: "Brave", platform: "browser", takenInPage: true },
+      "extension-page",
+    );
+    await exchangeFlow(
+      "ext-addr-1",
+      { redirectUri: SELF_RETURN, deviceName: "Brave", platform: "browser" },
+      "extension-address",
+    );
+    await exchangeFlow(
+      "win-loop-1",
+      { redirectUri: "http://127.0.0.1:53125/callback", deviceName: "PC", platform: "windows" },
+      "loopback",
+    );
+    await exchangeFlow(
+      "term-1",
+      { redirectUri: SELF_RETURN, deviceName: "Server", platform: "linux" },
+      "terminal-code",
+      { hasOperator: false },
+    );
+    await exchangeFlow(
+      "ios-app-1",
+      { redirectUri: "https://1p.dev/sidekick-app/connect", deviceName: "iPhone", platform: "ios" },
+      "phone-app",
+    );
+    await exchangeFlow(
+      "android-qr-1",
+      {
+        redirectUri: "https://1p.dev/sidekick-app/connect",
+        deviceName: "Pixel",
+        platform: "android",
+        approveAfterClaim: true,
+      },
+      "phone-qr",
+      { qr: true },
+    );
+
+    // Legacy companion renewal key with no signInMethod carries "unknown" forward.
+    const legacyKey = await service.issueCompanionKey({ userId: "seed-user", deviceId: "legacy-ext-1" });
+    expect(legacyKey).toBeTruthy();
+    const legacyRenewRes = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/companion/bootstrap",
+      headers: { authorization: `Bearer ${legacyKey}` },
+      body: { role: "operator" },
+    });
+    expect(legacyRenewRes.status).toBe(200);
+    const legacyRenew = parseJson(legacyRenewRes) as { bootstrapToken: string };
+    expect(await verifyBootstrap(legacyRenew.bootstrapToken, "legacy-panel-1", "operator")).toMatchObject({
+      ok: true,
+      signInMethod: "unknown",
+    });
+
+    // Legacy device code with no signInMethod carries "unknown" forward.
+    const codesPath = path.join(baseDir, "devices", "device-codes.json");
+    mkdirSync(path.dirname(codesPath), { recursive: true });
+    writeFileSync(
+      codesPath,
+      JSON.stringify({
+        inflightCode: {
+          code: "inflightCode",
+          ts: clock,
+          userId: "seed-user",
+          state: "state-inflight-12345",
+          challenge: CHALLENGE,
+          redirectUri: SELF_RETURN,
+          deviceName: "Legacy Ext",
+          platform: "browser",
+          grant: ["node", "operator", "renewal-key"],
+          createdAt: new Date(clock).toISOString(),
+          attempts: 0,
+        },
+      }),
+    );
+    const inflightEx = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code: "inflightCode", codeVerifier: VERIFIER, deviceId: "inflight-ext-1" },
+    });
+    expect(inflightEx.status).toBe(200);
+    const inflightBody = parseJson(inflightEx) as { bootstrapToken: string; companionKey: string };
+    expect(await verifyBootstrap(inflightBody.bootstrapToken, "inflight-ext-1", "node")).toMatchObject({
+      ok: true,
+      signInMethod: "unknown",
+    });
+    const inflightRenew = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/companion/bootstrap",
+      headers: { authorization: `Bearer ${inflightBody.companionKey}` },
+      body: { role: "operator" },
+    });
+    expect(inflightRenew.status).toBe(200);
+    expect(
+      await verifyBootstrap((parseJson(inflightRenew) as { bootstrapToken: string }).bootstrapToken, "p", "operator"),
+    ).toMatchObject({ ok: true, signInMethod: "unknown" });
+  });
+
+  it("marks OIDC complete and platform-backed session refresh bootstrap tokens as oidc", async () => {
+    const service = await createRealService({ platformSignIn: true });
+    const user = service.upsertPlatformUser({ sub: "oidc-user-1", email: "user@example.test", appRole: "admin" })!;
+    const code = "oidc-completion-code-123456";
+    service.storeOidcCompletion(code, {
+      userId: user.id,
+      challenge: CHALLENGE,
+      platform: {
+        refreshToken: "rt-1", // secret-scan-ok: inert fixture
+        idToken: "id-1", // secret-scan-ok: inert fixture
+        accessTokenExpiresAtMs: clock + 3_600_000,
+      },
+      createdAtMs: clock,
+    });
+    const handler = createPlayerOneAuthHttpHandler({
+      service,
+      oidc: {
+        issuer: "https://auth.example.test/",
+        redirectUris: ["https://instance.example/api/auth/oidc/callback"],
+        probe: async () => ({ ready: true }),
+        offersTokenExchange: async () => false,
+        randomState: () => "s",
+        randomNonce: () => "n",
+        randomCodeVerifier: () => VERIFIER,
+        codeChallenge: async () => CHALLENGE,
+        buildAuthorizationUrl: async () => "https://auth.example.test/authorize",
+        exchangeCode: async () => {
+          throw new Error("unused");
+        },
+        refresh: async () => ({ ok: false, refused: false, message: "unused" }),
+        buildEndSessionUrl: async () => "https://auth.example.test/logout",
+        revoke: async () => {},
+        verifyPlatformToken: async () => ({ ok: false, reason: "invalid" }),
+      } as unknown as PlayerOneOidcClient,
+    });
+
+    const completeRes = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/oidc/complete",
+      body: { code, codeVerifier: VERIFIER, deviceId: "oidc-browser-1" },
+    });
+    expect(completeRes.status).toBe(200);
+    const completeBody = parseJson(completeRes) as { token: string; bootstrapToken: string };
+    expect(await verifyBootstrap(completeBody.bootstrapToken, "oidc-browser-1", "operator")).toMatchObject({
+      ok: true,
+      signInMethod: "oidc",
+    });
+
+    const refreshRes = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/refresh",
+      headers: { authorization: `Bearer ${completeBody.token}` },
+    });
+    expect(refreshRes.status).toBe(200);
+    const refreshBody = parseJson(refreshRes) as { bootstrapToken: string };
+    expect(await verifyBootstrap(refreshBody.bootstrapToken, "oidc-browser-1", "operator")).toMatchObject({
+      ok: true,
+      signInMethod: "oidc",
+    });
+  });
+
+  it("POST /api/auth/logout-other-devices sweeps a user's other sessions, renewal keys, and pending codes while keeping the caller", async () => {
+    const service = await createRealService({ platformSignIn: true });
+    const ann = service.upsertPlatformUser({ sub: "ann-oidc", email: "ann@example.test", appRole: "user" })!;
+    const bob = service.upsertPlatformUser({ sub: "bob-oidc", email: "bob@example.test", appRole: "user" })!;
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const platformTokens = {
+      refreshToken: "rt-ann", // secret-scan-ok: inert fixture
+      idToken: "id-ann", // secret-scan-ok: inert fixture
+      accessTokenExpiresAtMs: clock + 3_600_000,
+    };
+
+    const keepToken = service.generateToken(ann, "ann-current", { platform: platformTokens });
+    const otherToken = service.generateToken(ann, "ann-other", { platform: platformTokens });
+    const bobToken = service.generateToken(bob, "bob-current", { platform: platformTokens });
+    const annKey = (await service.issueCompanionKey({ userId: ann.id, deviceId: "ann-ext-1" }))!;
+    const bobKey = (await service.issueCompanionKey({ userId: bob.id, deviceId: "bob-ext-1" }))!;
+    const pendingBootstrap = (await service.issueBootstrapToken("operator", undefined, {
+      userId: ann.id,
+      signInMethod: "oidc",
+    }))!;
+
+    // Missing bearer is 401.
+    expect((await dispatch(handler, { method: "POST", path: "/api/auth/logout-other-devices" })).status).toBe(401);
+
+    const res = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/logout-other-devices",
+      headers: { authorization: `Bearer ${keepToken}` },
+    });
+    expect(res.status).toBe(200);
+    expect(parseJson(res)).toEqual({ ok: true });
+
+    // Caller stays signed in; other sessions, renewal keys and pending bootstrap for ann are gone.
+    expect(service.validateToken(keepToken)?.id).toBe(ann.id);
+    expect(service.validateToken(otherToken)).toBeNull();
+    expect(await service.redeemCompanionKey(annKey)).toBeNull();
+    expect((await verifyBootstrap(pendingBootstrap, "ann-panel", "operator")).ok).toBe(false);
+
+    // Other users are unaffected.
+    expect(service.validateToken(bobToken)?.id).toBe(bob.id);
+    expect((await service.redeemCompanionKey(bobKey))?.user.id).toBe(bob.id);
+
+    // A revoked browser device's session is refused on logout-other-devices as on every bearer route.
+    const revokedPending = await requestDevicePairing(
+      { deviceId: "ann-current", publicKey: "ann-current-key", role: "operator", scopes: ["operator.read"] },
+      baseDir,
+    );
+    await approveDevicePairing(revokedPending.request.requestId, baseDir);
+    await removePairedDevice("ann-current", baseDir, { revoke: true });
+
+    const revokedRes = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/logout-other-devices",
+      headers: { authorization: `Bearer ${keepToken}` },
+    });
+    expect(revokedRes.status).toBe(401);
+    expect(service.validateToken(keepToken)).toBeNull();
+  });
+
+  it("POST /api/auth/logout-other-devices returns 401 on concurrent expiry and 503 with dedicated text on failure", async () => {
+    const service = await createRealService({ platformSignIn: true });
+    const ann = service.upsertPlatformUser({ sub: "ann-err", email: "ann-err@example.test", appRole: "user" })!;
+    const token = service.generateToken(ann, "ann-cur");
+
+    // Session expires while isDeviceRevoked awaits -> 401, not 503.
+    const racingHandler = createPlayerOneAuthHttpHandler({
+      service,
+      isDeviceRevoked: async () => {
+        clock += PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS + 1;
+        return false;
+      },
+    });
+    const expiredRes = await dispatch(racingHandler, {
+      method: "POST",
+      path: "/api/auth/logout-other-devices",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(expiredRes.status).toBe(401);
+
+    // Listener failure -> 503 with dedicated logout-other-devices error text.
+    const liveToken = service.generateToken(ann, "ann-live");
+    service.onDeviceAccessEnded(() => {
+      throw new Error("rotation failed");
+    });
+    const failingHandler = createPlayerOneAuthHttpHandler({ service });
+    const failedRes = await dispatch(failingHandler, {
+      method: "POST",
+      path: "/api/auth/logout-other-devices",
+      headers: { authorization: `Bearer ${liveToken}` },
+    });
+    expect(failedRes.status).toBe(503);
+    expect(parseJson(failedRes)).toEqual({ error: OTHER_DEVICES_NOT_SIGNED_OUT_ERROR });
+    expect(OTHER_DEVICES_NOT_SIGNED_OUT_ERROR).not.toContain("User change saved");
+
+    // Session-mirror write failure -> 503 rather than 200.
+    const brokenService = await createRealService({ platformSignIn: true });
+    const user = brokenService.upsertPlatformUser({
+      sub: "ann-disk",
+      email: "ann-disk@example.test",
+      appRole: "user",
+    })!;
+    const keep = brokenService.generateToken(user, "ann-keep");
+    brokenService.generateToken(user, "ann-drop");
+    await brokenService.whenSessionsPersisted();
+    // Replace devices/auth-sessions.json with a directory so atomic write fails and marks sessionStoreBroken.
+    const sessionsPath = path.join(baseDir, "devices", "auth-sessions.json");
+    rmSync(sessionsPath, { force: true });
+    mkdirSync(sessionsPath, { recursive: true });
+    try {
+      const brokenHandler = createPlayerOneAuthHttpHandler({ service: brokenService });
+      const writeFailedRes = await dispatch(brokenHandler, {
+        method: "POST",
+        path: "/api/auth/logout-other-devices",
+        headers: { authorization: `Bearer ${keep}` },
+      });
+      expect(writeFailedRes.status).toBe(503);
+      expect(parseJson(writeFailedRes)).toEqual({ error: OTHER_DEVICES_NOT_SIGNED_OUT_ERROR });
+    } finally {
+      rmSync(sessionsPath, { recursive: true, force: true });
+    }
   });
 });

@@ -11,7 +11,11 @@ import {
   TeamChatMessageCard,
   type TeamChatStatusNote,
 } from "@/components/chat/TeamChatMessageCard";
-import type { InternalTaskOutcome, ParsedInternalTaskCompletion } from "@/lib/internal-task-completion";
+import {
+  formatDroppedTaskResults,
+  type InternalTaskOutcome,
+  type ParsedInternalTaskCompletion,
+} from "@/lib/internal-task-completion";
 
 const OUTCOME_LABEL: Record<InternalTaskOutcome, string> = {
   ok: "Task completed",
@@ -28,13 +32,23 @@ function statusNoteFor(event: ParsedInternalTaskCompletion): TeamChatStatusNote 
 
 export function InternalTaskCompletionCard({
   events,
+  droppedCount = 0,
   createdAt,
 }: {
   events: ParsedInternalTaskCompletion[];
+  droppedCount?: number;
   createdAt?: Date;
 }) {
   return (
     <div className="flex w-full flex-col gap-1.5">
+      {droppedCount > 0 ? (
+        <p
+          className="text-xs font-medium text-[hsl(var(--tone-warning-fg))]"
+          data-task-completion-dropped={droppedCount}
+        >
+          {formatDroppedTaskResults(droppedCount)}
+        </p>
+      ) : null}
       {events.map((event, i) => (
         <TeamChatMessageCard
           key={`${event.sessionKey ?? "event"}-${i}`}

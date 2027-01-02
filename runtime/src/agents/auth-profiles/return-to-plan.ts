@@ -6,7 +6,7 @@
  *
  * Only a stand-in is left: an account that the pool's fill order, a rule or the agent's route puts first is where the
  * chat is meant to be. And there is no back and forth: a plan the chat has left twice takes it back only once its limit
- * has really reset (`plan-reset.ts`). Where the provider allows no move between accounts (`stays-at-limit.ts`), no chat
+ * has really reset (`plan-reset.ts`). Where the provider allows no move between accounts (`stays-on-account.ts`), no chat
  * goes back: its account works, and Arc doesn't leave a working one there by itself.
  */
 
@@ -20,6 +20,7 @@ import {
 } from "../../config/sessions/account-move.js";
 import { noteFastModeAccount } from "../../config/sessions/fast-mode-account.js";
 import type { PlanDeparture, SessionEntry } from "../../config/sessions/types.js";
+import { switchedOffRouterOf } from "../providers/switched-off.js";
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool } from "../routing/pools-store.js";
 import { isAccountResting } from "./account-rest.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
@@ -30,11 +31,11 @@ import {
   resolvePlacementStrategy,
   type SessionPlacementDeps,
 } from "./place-session-account.js";
-import { isAtLimit, isPastStopPoint } from "./placer.js";
+import { isAtLimit, isNearFiveHourLimit, isPastStopPoint } from "./placer.js";
 import { billsInPlaceOfPlan, mayGoToPlan } from "./plan-reset.js";
 import { tryPlanWhenDue } from "./plan-try.js";
 import { accountKindOfStoredProfile } from "./routability.js";
-import { providerKeepsOneAccount } from "./stays-at-limit.js";
+import { providerKeepsOneAccount } from "./stays-on-account.js";
 import type { AuthProfileStore } from "./types.js";
 
 type PlanQuestion = {
@@ -49,19 +50,29 @@ type PlanQuestion = {
   deps: SessionPlacementDeps;
 };
 
-/** Whether the plan account could take the chat now: at no limit, not resting, and with room. */
+/** Whether the plan account could take the chat now: its router switched on, at no limit, not resting, and with room. */
 function planCanServe(question: PlanQuestion, profileId: string): boolean {
   const { cfg, store, provider, modelId, poolId, listed, now, deps } = question;
-  if (isProfileUnavailableForModel(store, profileId, modelId, now) || isAccountResting(profileId, modelId, now)) {
+  if (
+    switchedOffRouterOf(store, profileId) !== undefined ||
+    isProfileUnavailableForModel(store, profileId, modelId, now) ||
+    isAccountResting(profileId, modelId, now)
+  ) {
     return false;
   }
   const candidate = candidateOf({ store, provider, profileId, now, deps });
   const scope = { ...(poolId ? { poolId } : {}), ...(listed ? { listed: true } : {}) };
-  const fills = resolvePlacementStrategy(cfg, scope) === "fill";
-  return !isAtLimit(candidate) && (fills || !isPastStopPoint(candidate, placementStopPercentLeft(cfg)));
+  const strategy = resolvePlacementStrategy(cfg, scope);
+  return (
+    !isAtLimit(candidate) &&
+    (strategy === "fill" ||
+      (strategy === "soonest-refill"
+        ? !isNearFiveHourLimit(candidate)
+        : !isPastStopPoint(candidate, placementStopPercentLeft(cfg))))
+  );
 }
 
-/** The pool's own order, whoever rests in it now. */
+/** The pool's own order, whoever rests in it or is behind a switched-off router now. */
 function poolOrder(question: Omit<PlanQuestion, "deps">): readonly string[] {
   const { cfg, store, provider, poolId, now } = question;
   try {
@@ -80,6 +91,7 @@ function poolOrder(question: Omit<PlanQuestion, "deps">): readonly string[] {
     now,
     ...(poolId ? { poolId } : {}),
     routableFor: "chat",
+    keepSwitchedOffRouters: true,
   });
 }
 
@@ -196,6 +208,8 @@ export function plansPassedOver(
       ...(modelId ? { modelId } : {}),
       ...(poolId ? { poolId } : {}),
       routableFor: "chat",
+      // A plan behind a switched-off router is passed over like one at its limit: the chat goes to it once it is on.
+      keepSwitchedOffRouters: true,
     });
   const keptBack = keptBackAccount(params);
   const order = listed ?? poolOrder(question);

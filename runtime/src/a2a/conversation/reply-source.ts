@@ -129,6 +129,8 @@ import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { normalizeInputProvenance } from "../../sessions/input-provenance.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { readTranscriptTailBranch } from "../../sessions/transcript-tail-branch.js";
 import { projectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import { readA2aContextCarriedMark, recordA2aContextCarriedMark } from "../store/contexts.js";
@@ -176,6 +178,7 @@ export type A2aConversationReply = {
   /** The transcript entry id, so a caller can mark and never send one twice. */
   entryId: string;
   parts: A2aPublicPart[];
+  turnOrigin?: MessageOrigin;
 };
 
 export type A2aReplyReadResult =
@@ -451,7 +454,12 @@ export function readA2aConversationReplies(params: {
     }
     const parts = item ? project(item) : null;
     if (parts?.length) {
-      replies.push({ entryId: id, parts });
+      const prov =
+        crossing === "send"
+          ? normalizeInputProvenance((message as { provenance?: unknown } | null)?.provenance)
+          : undefined;
+      const turnOrigin = prov?.origin === "operator" && prov.scheduledJobs?.length ? undefined : prov?.origin;
+      replies.push({ entryId: id, parts, ...(turnOrigin ? { turnOrigin } : {}) });
     }
   }
   const runEntryId = newestRunRowId(walked, params.localSessionKey);

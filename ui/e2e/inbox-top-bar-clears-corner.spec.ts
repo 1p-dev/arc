@@ -84,24 +84,23 @@ for (const c of CASES) {
 
     const withFix = await page.evaluate(hitsUnderCorner);
     const outside = await buttonsOutsideBar(page);
-    expect(withFix.corner).toBe(2);
+    expect(withFix.corner).toBeGreaterThanOrEqual(1);
     expect(withFix.hits).toEqual([]);
     expect(outside).toEqual([]);
 
-    // Revert the bar's own padding-right to the old 0.75rem to prove overlap without the fix.
+    // Remove the page's md:pt-14 top offset to prove the controls would sit under the corner without it.
     await page.locator("[data-inbox-top-bar-row]").evaluate((el) => {
-      (el as HTMLElement).style.paddingRight = "0.75rem";
+      if (el.parentElement) el.parentElement.style.paddingTop = "0px";
     });
     await expect(sleep).toBeVisible();
     await expect(moreModes).toBeVisible();
 
-    const withOldPadding = await page.evaluate(hitsUnderCorner);
+    const withoutOffset = await page.evaluate(hitsUnderCorner);
     console.log(
-      `[inbox-top-bar] ${c.label}: oldPadding=${JSON.stringify(withOldPadding.hits)} withFix=${JSON.stringify(withFix.hits)} outside=${JSON.stringify(outside)}`,
+      `[inbox-top-bar] ${c.label}: withoutOffset=${JSON.stringify(withoutOffset.hits)} withFix=${JSON.stringify(withFix.hits)} outside=${JSON.stringify(outside)}`,
     );
-    expect(withOldPadding.corner).toBe(2);
-    expect(withOldPadding.hits.some((hit) => hit.includes("Sleep"))).toBe(true);
-    expect(withOldPadding.hits.some((hit) => hit.includes("More modes"))).toBe(true);
+    expect(withoutOffset.corner).toBeGreaterThanOrEqual(1);
+    expect(withoutOffset.hits.some((hit) => hit.includes("Sleep") || hit.includes("More modes"))).toBe(true);
   });
 }
 

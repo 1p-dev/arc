@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -214,10 +214,11 @@ describe("ProjectSelector", () => {
       name: "All projects",
     });
     expect(screen.getAllByRole("option")[0]).toBe(allProjectsOption);
-    const globe = allProjectsOption.querySelector("svg");
-    expect(globe).toHaveAttribute("aria-hidden", "true");
-    expect(globe).toHaveClass("text-destructive");
-    expect(globe).not.toHaveClass("text-brand-icon");
+    const icon = allProjectsOption.querySelector("svg");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon).toHaveClass("text-muted-foreground");
+    expect(icon).not.toHaveClass("text-destructive");
+    expect(icon).not.toHaveClass("text-brand-icon");
     writeSidebarProjectScope("project");
     fireEvent.click(allProjectsOption);
 
@@ -682,6 +683,43 @@ describe("ProjectSelector", () => {
     );
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("option", { name: "Second Project" })).not.toBeInTheDocument();
+  });
+
+  it("on a phone, keeps the project list rendered inside the sheet while it slides closed", async () => {
+    viewport.phone = true;
+    const secondProject = { ...project, id: "project-2", name: "Second Project" };
+    state.value = {
+      ...state.value,
+      projects: [project, secondProject],
+      selectedProject: project,
+      selectedProjectId: project.id,
+    };
+    const realStyle = window.getComputedStyle.bind(window);
+    const closed = (element: Element) =>
+      (element.matches("[data-player-one-modal-layer]") ? element.querySelector('[role="dialog"]') : element)
+        ?.getAttribute("data-state") === "closed";
+    const styleSpy = vi.spyOn(window, "getComputedStyle").mockImplementation((element: Element, pseudo?: string | null) => {
+      const style = realStyle(element, pseudo);
+      if (!element.matches('[role="dialog"], [data-player-one-modal-layer]')) return style;
+      return new Proxy(style, {
+        get: (target, prop) => {
+          if (prop === "animationName") return closed(element) ? "sheet-out" : "none";
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
+    try {
+      renderSelector();
+      fireEvent.click(getPickerTrigger("Client Launch"));
+      const sheet = (await screen.findByText("New project")).closest<HTMLElement>("[data-project-picker-sheet]")!;
+      fireEvent.click(within(sheet).getByRole("option", { name: "Second Project" }));
+      // While the sheet is still sliding closed, its content stays drawn rather than emptying.
+      expect(sheet).toHaveAttribute("data-state", "closed");
+      expect(within(sheet).getByRole("option", { name: "Second Project" })).toBeInTheDocument();
+    } finally {
+      styleSpy.mockRestore();
+    }
   });
 
   it("opens the destination project dashboard when switching from an existing chat", async () => {

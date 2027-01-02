@@ -3,9 +3,11 @@ import App from "./App.tsx";
 import { applyChatTextSizeMirror } from "./lib/chat-text-size";
 import { markInstalledApp, markStatusBar } from "./lib/installed-app";
 import { listenForInstallOffer } from "./lib/install-prompt";
+import { listenForSignOut } from "./lib/forget-typing";
 import { markPageHidden } from "./lib/page-hidden";
 import { markPhoneFrameHeight } from "./mobile/frame-height";
 import { migrateLegacyBrowserStorage } from "./lib/legacy-browser-storage";
+import { holdItemWindowEarly } from "./components/chat-items/item-window-hold";
 import { AppCrashScreen } from "./components/AppCrashScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { relayPlatformReauth } from "./lib/platform-reauth";
@@ -29,6 +31,12 @@ applyChatTextSizeMirror();
 // And drafts and the outbox an older build stored under its own names, moved
 // before anything lists them (lib/legacy-browser-storage.ts).
 migrateLegacyBrowserStorage();
+
+// And what a person typed into a card and never sent goes when they sign out, in any window (lib/forget-typing.ts).
+listenForSignOut();
+// And the window of one card or to-do list takes its hold on it, so that a reload does not send the item back to the chat
+// (components/chat-items/item-window-hold.ts).
+holdItemWindowEarly(window.location);
 
 const rootEl = document.getElementById("root")!;
 // A backup re-check's sign-in window, back from the auth server: it hands the

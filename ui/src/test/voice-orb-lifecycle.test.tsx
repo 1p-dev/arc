@@ -112,6 +112,7 @@ vi.mock("@/gateway/voiceBotApi", () => ({
 }));
 
 import VoiceOrb from "@/components/voice/VoiceOrb";
+import { VoiceRefusalError } from "@/gateway/voiceRefusal";
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -236,6 +237,7 @@ describe("VoiceOrb call finalisation", () => {
   // #903: the start's reason used to live only in the orb, which closes with
   // the call, or came back as a chat message in the operator's name.
   it("has the runtime record a failed start in the chat, not a message in the operator's name", async () => {
+    const onSetupNeeded = vi.fn();
     state.prepareVoiceSession.mockResolvedValue({
       sessionId: "",
       sessionKey: "agent:main:aa:voice-lifecycle",
@@ -257,6 +259,7 @@ describe("VoiceOrb call finalisation", () => {
           sessionKey="agent:main:aa:voice-lifecycle"
           onDisconnected={onDisconnected}
           onSessionCreated={onSessionCreated}
+          onSetupNeeded={onSetupNeeded}
         />
       </MemoryRouter>,
     );
@@ -269,6 +272,8 @@ describe("VoiceOrb call finalisation", () => {
       startFailure: reason,
     });
     expect(state.voiceSend).not.toHaveBeenCalled();
+    // The chat's own entry says why, so no card says it again.
+    expect(onSetupNeeded).not.toHaveBeenCalled();
     // The chat is already on screen: nothing to hand over.
     expect(onSessionCreated).not.toHaveBeenCalled();
     expect(state.connect).not.toHaveBeenCalled();
@@ -305,6 +310,91 @@ describe("VoiceOrb call finalisation", () => {
     );
     expect(onSessionCreated).toHaveBeenCalledWith("agent:main:voice:call-new-failed");
     expect(state.voiceSend).not.toHaveBeenCalled();
+  });
+
+  it("hands on why the runtime refused to prepare a call, and ends none", async () => {
+    const reason = "A phone call is live in this chat. Start a voice call here once it has ended.";
+    state.prepareVoiceSession.mockRejectedValue(new VoiceRefusalError(reason));
+    const onDisconnected = vi.fn();
+    const onSetupNeeded = vi.fn();
+    render(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart
+          statusRight
+          agentId="main"
+          sessionKey="agent:main:aa:voice-lifecycle"
+          onDisconnected={onDisconnected}
+          onSetupNeeded={onSetupNeeded}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onDisconnected).toHaveBeenCalledTimes(1));
+    expect(onSetupNeeded.mock.calls).toEqual([[{ kind: "refused", reason }]]);
+    expect(state.endPreparedVoiceSession).not.toHaveBeenCalled();
+    expect(state.endVoiceBotSession).not.toHaveBeenCalled();
+    expect(state.startPreparedVoiceBotSession).not.toHaveBeenCalled();
+  });
+
+  it("hands on no words of an error that isn't the runtime's, and logs it", async () => {
+    const lost = new Error("Connection lost");
+    state.prepareVoiceSession.mockRejectedValue(lost);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const onSetupNeeded = vi.fn();
+    render(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart
+          statusRight
+          agentId="main"
+          sessionKey="agent:main:aa:voice-lifecycle"
+          onSetupNeeded={onSetupNeeded}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onSetupNeeded.mock.calls).toEqual([[{ kind: "refused" }]]));
+    expect(warn).toHaveBeenCalledWith(expect.any(String), lost);
+  });
+
+  it("records a refused microphone in the chat, where the call already is, and raises no card", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-no-mic",
+      instanceId: "attempt-no-mic",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-no-mic",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-no-mic",
+      wsUrl: "/ws/voice-session-no-mic",
+    });
+    state.connect.mockRejectedValue(new DOMException("Permission denied", "NotAllowedError"));
+    const onDisconnected = vi.fn();
+    const onSetupNeeded = vi.fn();
+    render(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart
+          statusRight
+          agentId="main"
+          sessionKey="agent:main:aa:voice-lifecycle"
+          onDisconnected={onDisconnected}
+          onSetupNeeded={onSetupNeeded}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onDisconnected).toHaveBeenCalled());
+    expect(state.endPreparedVoiceSession).toHaveBeenCalledWith(
+      state.gateway,
+      expect.objectContaining({ callId: "call-no-mic", startFailure: expect.stringContaining("Permission denied") }),
+    );
+    expect(onSetupNeeded).not.toHaveBeenCalled();
   });
 
   it("asks the runtime to start the call on the voice bot, naming only the call", async () => {
@@ -465,13 +555,13 @@ describe("VoiceOrb call finalisation", () => {
     expect(state.prepareVoiceSession).not.toHaveBeenCalled();
   });
 
-  it("lets the call start run instead of showing a setup card when a voice account in the pool is resting", async () => {
+  it("lets the call start run and hands on its reason when a voice account in the pool is resting", async () => {
     const restingMsg = "OpenAI has no account that can serve right now.";
     state.refreshCredentials.mockResolvedValue([
       { provider: "elevenlabs", connected: false, reason: "not-in-pool", message: "seam sentence", poolName: "G1" },
       { provider: "openai", connected: false, reason: "unavailable", message: restingMsg },
     ]);
-    state.prepareVoiceSession.mockRejectedValueOnce(new Error(restingMsg));
+    state.prepareVoiceSession.mockRejectedValueOnce(new VoiceRefusalError(restingMsg));
     const onSetupNeeded = vi.fn();
 
     render(
@@ -486,8 +576,9 @@ describe("VoiceOrb call finalisation", () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(state.prepareVoiceSession).toHaveBeenCalledTimes(1));
-    expect(onSetupNeeded).not.toHaveBeenCalled();
+    await waitFor(() => expect(onSetupNeeded).toHaveBeenCalledTimes(1));
+    expect(state.prepareVoiceSession).toHaveBeenCalledTimes(1);
+    expect(onSetupNeeded).toHaveBeenCalledWith({ kind: "refused", reason: restingMsg });
   });
 
   // 2026-11-16: "Follow the voice lists" deletes the agent's voice id on purpose (runtime/src/voice/own-voice.ts), so a

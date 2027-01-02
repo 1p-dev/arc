@@ -333,6 +333,11 @@ export const PlayerOneSchema = z
       .optional(),
     update: z
       .object({
+        arc: z.union([z.literal("auto"), z.literal("notify"), z.literal("off")]).optional(),
+        models: z.union([z.literal("auto"), z.literal("notify"), z.literal("off")]).optional(),
+        choiceSetAt: z.string().min(1).optional(),
+        // Legacy npm-era fields: accepted as ignored no-ops so existing 1p.json files
+        // never fail strict schema validation on upgrade.
         channel: z.union([z.literal("stable"), z.literal("beta"), z.literal("dev")]).optional(),
         checkOnStart: z.boolean().optional(),
         auto: z

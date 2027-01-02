@@ -4,7 +4,7 @@
  * (`readOwnSignInAccountFacts`, `ownSignInAccountRefusal`), read the way `harness-endpoint.ts` reads them.
  *
  * It starts nothing, writes nothing and contacts no computer. The one thing a start does that this can't is the
- * identity probe after a restore, so there it says that it can't tell. It never looks at whether the computer is
+ * identity probe after a restore or a new sign-in, so there it says that it can't tell. It never looks at whether the computer is
  * online: where a start refuses for that, the answer it is given already does.
  *
  * The sentences name the computer, so only the operator's connection is given them
@@ -104,7 +104,7 @@ function verdictOf(params: {
   if (probeDue) {
     return {
       kind: "unknown",
-      note: `Arc can't tell whether the sign-in on ${where} still works: it was restored from a backup, and the next start checks it.`,
+      note: `Arc can't tell whether the sign-in on ${where} still works: it was restored from a backup or signed in again, and the next start checks it.`,
     };
   }
   if (!account) {

@@ -167,6 +167,7 @@ describe("nostr inbound gateway path", () => {
     expect(harness.dispatchReplyWithBufferedBlockDispatcher).toHaveBeenCalledTimes(1);
     expect(harness.dispatchReplyWithBufferedBlockDispatcher.mock.calls[0]?.[0]?.ctx).toMatchObject({
       BodyForAgent: "hello from nostr",
+      OriginatingTo: "nostr:sender-pubkey",
       SenderId: "sender-pubkey",
       MessageSid: "event-123",
       CommandAuthorized: true,

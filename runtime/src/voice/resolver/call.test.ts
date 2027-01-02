@@ -47,7 +47,8 @@ vi.mock("../voice-models.js", async (importOriginal) => {
 
 const { inferredOwnSpeechProvider, resolveCallRoute } = await import("./call.js");
 const { HOUSE_SPEECH_VOICES } = await import("../../canon/voice-speech-models.js");
-const { realCatalogue } = await import("../../../test/helpers/models.js");
+const { installFixtureCatalogue, realCatalogue } = await import("../../../test/helpers/models.js");
+const { explainView } = await import("../tool/explain-view.js");
 
 const deps = { cfg: {}, supports: () => false };
 const ask = (question: Partial<Parameters<typeof resolveCallRoute>[0]> = {}) =>
@@ -177,12 +178,38 @@ describe("a call's choices", () => {
     list.off = ["openai"];
     const route = ask();
     list.off = [];
-    expect(route.refusal?.code).toBe("voice_provider_turned_off");
+    expect(route.refusal).toMatchObject({
+      code: "voice_provider_turned_off",
+      message:
+        'OpenAI is turned off for live calls. It can be turned back on under "Turned off" in Admin → Voice → Services → Services allowed on calls → Change.',
+      agentMessage: expect.stringContaining("The operator turns it back on"),
+    });
     expect(route.answer.refusal?.provider).toBe("openai");
     expect(route.answer.steps.map((step) => [step.step, step.provider, step.decidedBy])).toEqual([
       ["listening", "openai", "list"],
       ["speaking", "openai", "list"],
     ]);
+  });
+
+  it("tells the person to ask the agent when a provider has no model for calls, and the agent which action changes it", () => {
+    const restore = installFixtureCatalogue();
+    try {
+      const route = ask({ request: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" } });
+      expect(route.refusal).toMatchObject({
+        code: "voice_no_listening_model",
+        message:
+          "Arc has no ElevenLabs model that can listen on a live call. Ask the agent to choose another voice provider.",
+        agentMessage: expect.stringContaining("set_voice"),
+      });
+      const view = explainView({
+        agentId: "main",
+        ownVoice: true,
+        answers: { call: route.answer },
+      } as unknown as Parameters<typeof explainView>[0]);
+      expect(view.functions.call).toMatchObject({ refused: route.refusal?.agentMessage });
+    } finally {
+      restore();
+    }
   });
 
   it("refuses a call nothing can serve, as an incomplete setup", () => {

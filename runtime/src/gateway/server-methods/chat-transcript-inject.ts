@@ -247,6 +247,8 @@ export function appendInjectedUserMessageToTranscript(params: {
   mediaFields?: Record<string, unknown>;
   /** Input provenance (e.g. { kind: "internal_system" }) so readers don't treat this as end-user input. */
   provenance?: Record<string, unknown>;
+  /** Incoming team-chat envelope metadata when persisting a teammate's message. */
+  teamChat?: Record<string, unknown>;
   /** Typed system-entry metadata stored under `playerOneSystem` (see sessions/system-entry.ts). */
   system?: Record<string, unknown>;
   /** A remote live voice line's record, stored under `remoteLiveVoice` (see voice/remote-live-voice.ts). */
@@ -319,6 +321,7 @@ export function appendInjectedUserMessageToTranscript(params: {
     ...(params.clientMessageId && { clientMessageId: params.clientMessageId }),
     ...params.mediaFields,
     ...(params.provenance ? { provenance: params.provenance } : {}),
+    ...(params.teamChat ? { teamChat: params.teamChat } : {}),
     ...(params.system ? { playerOneSystem: params.system } : {}),
     ...(params.remoteLiveVoice ? { remoteLiveVoice: params.remoteLiveVoice } : {}),
     ...(params.appendedWithoutRun ? { [APPENDED_WITHOUT_RUN_FIELD]: true } : {}),

@@ -37,7 +37,8 @@ function set(sessionKey: string | undefined, picture: object = {}, options: Chat
     runId: "run-operator",
     ...options,
   });
-  return tool.execute("call-1", { kind: "icon", value: "lucide:zap", ...picture, sessionKey });
+  const body = Object.keys(picture).length === 0 ? { kind: "icon", value: "lucide:zap" } : picture;
+  return tool.execute("call-1", { ...body, sessionKey });
 }
 
 const refusalOf = (asked: Promise<unknown>) =>

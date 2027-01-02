@@ -10,6 +10,7 @@ import {
   type InstructionPromptCut,
   logInstructionPromptCut,
 } from "../../instructions/prompt-limit.js";
+import { everyPieceMatches } from "../../media/base64.js";
 import { writeTranscriptHeader } from "../../sessions/transcript-file.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import type { WorkspaceBootstrapFile } from "../workspace.js";
@@ -32,7 +33,7 @@ function isBase64Signature(value: string): boolean {
     return false;
   }
   const compact = trimmed.replace(/\s+/g, "");
-  if (!/^[A-Za-z0-9+/=_-]+$/.test(compact)) {
+  if (!everyPieceMatches(compact, /^[A-Za-z0-9+/=_-]+$/)) {
     return false;
   }
   const isUrl = compact.includes("-") || compact.includes("_");

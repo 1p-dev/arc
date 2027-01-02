@@ -142,10 +142,108 @@ export function liftAttachmentManifest(
 }
 
 /** Title or preview shown for a message that is nothing but its attachments. */
-const ATTACHMENT_ONLY_TITLE = "Attached file";
+export const ATTACHMENT_ONLY_TITLE = "Attached file";
 const ATTACHMENT_MANIFEST_RE = /<chat-attachments>[\s\S]*?<\/chat-attachments>/g;
 /** An opener with no closing tag, which is what truncation leaves behind. */
 const ATTACHMENT_MANIFEST_OPENER_RE = /<chat-attachments>[\s\S]*$/;
+
+function parseStrictAttachmentManifestRefs(body: string): ChatAttachmentManifestRef[] {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return [];
+    }
+    const refs: ChatAttachmentManifestRef[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        return [];
+      }
+      const ref = item as Partial<ChatAttachmentManifestRef>;
+      if (
+        typeof ref.workspaceId !== "string" ||
+        typeof ref.path !== "string" ||
+        typeof ref.fileName !== "string" ||
+        typeof ref.mimeType !== "string" ||
+        typeof ref.size !== "number"
+      ) {
+        return [];
+      }
+      refs.push({
+        workspaceId: ref.workspaceId,
+        path: ref.path,
+        fileName: ref.fileName,
+        mimeType: ref.mimeType,
+        size: ref.size,
+        ...(ref.origin === "voice-recorder" ? { origin: ref.origin } : {}),
+      });
+    }
+    return refs;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Remove only well-formed `<chat-attachments>[...]</chat-attachments>` blocks
+ * whose JSON body holds a non-empty array of valid attachment references.
+ *
+ * Literal prose mentioning `<chat-attachments>` (unclosed tags, empty arrays,
+ * or non-manifest text between tags) stays untouched, even when followed by a
+ * real trailing attachment manifest.
+ */
+export function stripValidAttachmentManifests(text: string): { text: string; stripped: boolean } {
+  if (!text.includes(CHAT_ATTACHMENT_MANIFEST_START)) {
+    return { text, stripped: false };
+  }
+  let remaining = text;
+  let searchFrom = 0;
+  let stripped = false;
+
+  while (true) {
+    const start = remaining.indexOf(CHAT_ATTACHMENT_MANIFEST_START, searchFrom);
+    if (start === -1) {
+      break;
+    }
+    const afterStart = start + CHAT_ATTACHMENT_MANIFEST_START.length;
+    const end = remaining.indexOf(CHAT_ATTACHMENT_MANIFEST_END, afterStart);
+    if (end === -1) {
+      break;
+    }
+    // A valid manifest escapes `<` in JSON, so a nested opener before `</chat-attachments>`
+    // means the first opener was literal prose; jump straight to the inner opener.
+    const nestedStart = remaining.indexOf(CHAT_ATTACHMENT_MANIFEST_START, afterStart);
+    if (nestedStart !== -1 && nestedStart < end) {
+      searchFrom = nestedStart;
+      continue;
+    }
+    const body = remaining.slice(afterStart, end).trim();
+    if (parseStrictAttachmentManifestRefs(body).length === 0) {
+      searchFrom = end + CHAT_ATTACHMENT_MANIFEST_END.length;
+      continue;
+    }
+    stripped = true;
+    const before = remaining.slice(0, start).replace(/\s+$/, "");
+    const after = remaining.slice(end + CHAT_ATTACHMENT_MANIFEST_END.length).replace(/^\s+/, "");
+    remaining = [before, after].filter(Boolean).join("\n\n");
+    searchFrom = before.length;
+  }
+
+  return { text: stripped ? remaining : text, stripped };
+}
+
+/**
+ * Strip valid `<chat-attachments>` manifests from an untruncated message for
+ * display (previews, terminal chat), returning `"Attached file"` when a real
+ * attachment manifest was the entire message.
+ */
+export function displayTextWithoutAttachmentManifests(text: string): string {
+  const result = stripValidAttachmentManifests(text);
+  if (!result.stripped) {
+    return text;
+  }
+  const trimmed = result.text.trim();
+  return trimmed || ATTACHMENT_ONLY_TITLE;
+}
 
 /**
  * Remove every attachment manifest from message text, whole or truncated.

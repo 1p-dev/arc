@@ -1471,6 +1471,27 @@ export function disableEngramMemoryAfterScanFailure(
   return getEngramMemorySettings(slug, db)!;
 }
 
+export function formatEngramMemorySpaceCooldownMessage(
+  memory: Pick<EngramMemorySettings, "slug" | "cooldownUntil" | "parkSignature" | "faultCategory" | "faultCode">,
+): string {
+  const until =
+    memory.cooldownUntil !== null && Number.isFinite(memory.cooldownUntil)
+      ? new Date(memory.cooldownUntil).toISOString()
+      : null;
+  const fault =
+    memory.parkSignature?.trim() ||
+    (memory.faultCategory?.trim() && memory.faultCode?.trim()
+      ? `${memory.faultCategory.trim()}/${memory.faultCode.trim()}`
+      : memory.faultCode?.trim() || null);
+  const untilPart = until ? ` until ${until}` : "";
+  const faultPart = fault ? ` after ${fault}` : "";
+  return (
+    `engram_memory_space_cooldown: Sleep for Memory Space ${JSON.stringify(memory.slug)} is paused` +
+    `${untilPart}${faultPart}. Triggering sleep does not lift a per-Space cooldown; wait for the pause ` +
+    "to expire or have the operator resume this Memory Space on the Dashboard or Engram Settings."
+  );
+}
+
 export function enqueueEngram(
   params: {
     slug: string;
@@ -1491,7 +1512,7 @@ export function enqueueEngram(
   }
   const queuedAt = Date.now();
   if (memory.cooldownUntil !== null && memory.cooldownUntil > queuedAt) {
-    throw new Error("engram_memory_space_cooldown");
+    throw new Error(formatEngramMemorySpaceCooldownMessage(memory));
   }
   const id = randomUUID();
   db.prepare(

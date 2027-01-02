@@ -170,7 +170,7 @@ export function registerExecExitWake(session: ProcessSession): void {
     notifyOnExit: session.notifyOnExit === true,
     ...(session.origin ? { origin: session.origin } : {}),
     ...(session.scopeKey ? { scopeKey: session.scopeKey } : {}),
-    label: `${session.id.slice(0, 8)} ${truncate(session.command ?? "", EXEC_WAKE_LABEL_CHARS)}`,
+    label: `${session.id} ${truncate(session.command ?? "", EXEC_WAKE_LABEL_CHARS)}`,
   };
   registerDurableWake({
     kind: EXEC_WAKE_KIND,
@@ -272,12 +272,12 @@ function isSameProcess(payload: ExecWakePayload): boolean {
 }
 
 function buildRestartWake(record: DurableWakeRecord, payload: ExecWakePayload, rearmed: boolean): DurableWakeInput {
-  const shortId = payload.processId.slice(0, 8);
+  const processId = payload.processId;
   const command = payload.command ? ` The command was: ${payload.command}` : "";
   const headline = rearmed
-    ? `Exec finished (${shortId}, exit code unknown: the gateway restarted while it was running, so its exit ` +
+    ? `Exec finished (${processId}, exit code unknown: the gateway restarted while it was running, so its exit ` +
       "status was not captured)."
-    : `Exec finished while the gateway was restarting (${shortId}, exit code unknown).`;
+    : `Exec finished while the gateway was restarting (${processId}, exit code unknown).`;
   return {
     type: "exec-event",
     text:
@@ -287,7 +287,7 @@ function buildRestartWake(record: DurableWakeRecord, payload: ExecWakePayload, r
       EXEC_COMPLETION_OWN_WORK_NOTE,
     ...(payload.origin ? { origin: payload.origin } : {}),
     severity: "warn",
-    summaryLine: `Exec finished (${shortId}, exit code unknown after a gateway restart)`,
+    summaryLine: `Exec finished (${processId}, exit code unknown after a gateway restart)`,
     rollupKey: `exec:${payload.processId}`,
     modelContextLimit: 1,
     data: {
@@ -703,7 +703,7 @@ export const execWakeHandler: DurableWakeHandler = {
     if (!payload) {
       return `${EXEC_WAKE_KIND} ${record.idempotencyKey}`;
     }
-    return `exec ${payload.processId.slice(0, 8)} (pid ${payload.pid ?? "n/a"}) ${truncate(payload.command, EXEC_WAKE_LABEL_CHARS)}`;
+    return `exec ${payload.processId} (pid ${payload.pid ?? "n/a"}) ${truncate(payload.command, EXEC_WAKE_LABEL_CHARS)}`;
   },
   scopeKey: (record) => readExecWakePayload(record)?.scopeKey ?? record.sessionKey,
   send: createExecWakeSend(deliverSystemSessionInput),

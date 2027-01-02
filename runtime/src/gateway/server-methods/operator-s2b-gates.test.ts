@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
 import { createAppCredentialStore, type AppConnectionMark } from "../../apps/app-credential.js";
 import { APP_OUTSIDE_PROJECT_CODE, appProjectScope, type AppProjectLookup } from "../../apps/permissions/index.js";
 import { resetOperatorConversationStateForTests } from "../../channels/operator/conversation-state.js";
@@ -18,12 +19,13 @@ import {
   installOperatorChatBridge,
   type OperatorReplyTurnDeliveryParams,
 } from "../../channels/operator/request-entries.js";
+import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import {
   clearNotificationChannelsForTests,
   createWebUiNotificationChannel,
   registerNotificationChannel,
 } from "../../notifications/index.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -35,6 +37,10 @@ import {
   setProjectLink,
   setSessionProjectId,
 } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
+import { ensureAppendableSession } from "../../sessions/chat-append-session.js";
+import { resolvePrimaryOwnerOperatorId } from "../../sidebar/operator-participation.js";
+import { listSidebarChats } from "../../sidebar/store.js";
 import { signedFileLinkMessage } from "../../workspaces/signed-file-link.js";
 import { appProjectLookup } from "../app-project-lookup.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
@@ -1148,5 +1154,84 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
     const cardsById = (threadRes.payload as { cardsById?: Record<string, unknown> }).cardsById ?? {};
     expect(cardsById[pretendCardId]).toBeDefined();
     expect(cardsById[realCardId]).toBeUndefined();
+  });
+
+  it("binds session_index and lists a fresh project-less Inbox reply chat without writing session_operator_last", async () => {
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    const freshKey = "agent:alpha:aa:fresh-projectless-inbox";
+    try {
+      uninstallBridge?.();
+      uninstallBridge = installOperatorChatBridge({
+        appendPassive: async () => {},
+        deliverTurn: async () => {},
+        deliverReplyTurn: async (params) => {
+          createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+            sessionKey: params.sessionKey,
+            idempotencyKey: params.idempotencyKey,
+            steerMode: "defer",
+            input: {
+              kind: "system",
+              type: "operator-request",
+              text: params.operatorText,
+              ...(params.threadSection ? { inboxThread: params.threadSection } : {}),
+            },
+          });
+          return {
+            delivered: true,
+            runId: "run-fresh-1",
+            sessionId: "sid-fresh",
+            userMessageId: params.idempotencyKey,
+          };
+        },
+        resolveReplySession: async () => {
+          const created = await ensureAppendableSession(freshKey);
+          return {
+            ok: true,
+            sessionKey: freshKey,
+            sessionId: created.sessionId,
+            changed: true,
+            createdFresh: true,
+          };
+        },
+        inspectReplyTarget: ({ agentId }) => ({ agentId, agentName: "Alpha", live: true }),
+        chatTitle: () => undefined,
+        canReplyToSession: () => true,
+      });
+
+      const req = await askOperator({
+        question: "Project-less fresh reply?",
+        source: { kind: "agent", agentId: "alpha" },
+        channels: [],
+      });
+      expect(sessionIndexGet(freshKey)).toBeNull();
+
+      const replyRes = await callOperatorRpc(
+        "operator.replyToRequest",
+        { requestId: req.requestId, message: "Waiting reply" },
+        WEB_UI_CLIENT,
+      );
+      expect(replyRes.ok).toBe(true);
+      expect(sessionIndexGet(freshKey)?.messageCount).toBe(0);
+      expect(
+        getPlayerOneDb().prepare("SELECT 1 FROM session_operator_last WHERE session_key = ?").get(freshKey),
+      ).toBeUndefined();
+      expect(
+        listSidebarChats({ projectId: DEFAULT_PROJECT_ID, folder: null }).sessions.map((row) => row.sessionKey),
+      ).toContain(freshKey);
+      expect(
+        listSidebarChats({
+          projectId: DEFAULT_PROJECT_ID,
+          folder: null,
+          participatedByOperatorId: resolvePrimaryOwnerOperatorId(),
+        }).sessions.map((row) => row.sessionKey),
+      ).not.toContain(freshKey);
+    } finally {
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+    }
   });
 });

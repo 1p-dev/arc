@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { deviceAccessEndedSince, deviceAccessMark } from "../device-access-endings.js";
 import type { PlayerOneAuthService } from "../player-one-auth-service.js";
 
 const mocks = vi.hoisted(() => ({
@@ -112,33 +113,51 @@ describe("device removal and companion renewal keys", () => {
   });
 
   it("revokes the renewal key and server-side session when a pairing is removed", async () => {
+    const before = deviceAccessMark();
     const { context } = await callDeviceHandler("device.pair.remove", { deviceId: DEVICE_ID });
 
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
     expect(mocks.revokeDevice).toHaveBeenCalledWith(DEVICE_ID);
     expect(mocks.whenSessionsPersisted).toHaveBeenCalledTimes(1);
+    expect(deviceAccessEndedSince(before, { deviceId: DEVICE_ID })).toBe(true);
     expect(lastInfoLine(context)).toContain("companionKeys=1");
   });
 
   it("revokes the renewal key and server-side session even when the removal is not a revocation", async () => {
     // Unpairing is a clean-up rather than an eviction, and the key still goes:
     // a computer that has been forgotten cannot renew its way back in.
+    const before = deviceAccessMark();
     const { context } = await callDeviceHandler("device.pair.remove", { deviceId: DEVICE_ID, revoke: false });
 
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
     expect(mocks.revokeDevice).toHaveBeenCalledWith(DEVICE_ID);
     expect(mocks.whenSessionsPersisted).toHaveBeenCalledTimes(1);
+    expect(deviceAccessEndedSince(before, { deviceId: DEVICE_ID })).toBe(true);
     expect(lastInfoLine(context)).toContain("revoked=no");
     expect(lastInfoLine(context)).toContain("companionKeys=1");
   });
 
   it("revokes the renewal key and server-side session when a device token is revoked", async () => {
+    const before = deviceAccessMark();
     const { context } = await callDeviceHandler("device.token.revoke", { deviceId: DEVICE_ID, role: "node" });
 
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
     expect(mocks.revokeDevice).toHaveBeenCalledWith(DEVICE_ID);
     expect(mocks.whenSessionsPersisted).toHaveBeenCalledTimes(1);
+    expect(deviceAccessEndedSince(before, { deviceId: DEVICE_ID })).toBe(true);
     expect(lastInfoLine(context)).toContain("companionKeys=1");
+  });
+
+  it("marks device access ended on forget and forgetStale and closes stale sockets", async () => {
+    const beforeForget = deviceAccessMark();
+    await callDeviceHandler("device.pair.forget", { deviceId: DEVICE_ID });
+    expect(deviceAccessEndedSince(beforeForget, { deviceId: DEVICE_ID })).toBe(true);
+
+    mocks.forgetStaleDevices.mockResolvedValue({ forgotten: ["stale-device-1"] });
+    const beforeStale = deviceAccessMark();
+    const { context } = await callDeviceHandler("device.pair.forgetStale", {});
+    expect(deviceAccessEndedSince(beforeStale, { deviceId: "stale-device-1" })).toBe(true);
+    expect(context.closeDeviceConnections).toHaveBeenCalledWith("stale-device-1", 1000, "device unpaired");
   });
 
   it("leaves the store alone for an unknown device", async () => {
@@ -207,6 +226,7 @@ describe("the operator's approval and the devices connected right now", () => {
   });
 
   it("tells the store which devices are connected, so a live clone's row is kept", async () => {
+    const before = deviceAccessMark();
     const { context } = await callDeviceHandler("device.pair.approve", { requestId: "req-1" }, ["live-clone"]);
 
     expect(mocks.approveDevicePairing).toHaveBeenCalledWith(
@@ -216,6 +236,7 @@ describe("the operator's approval and the devices connected right now", () => {
     // What it does retire loses its renewal key, server-side session, and sockets.
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith("old-device");
     expect(mocks.revokeDevice).toHaveBeenCalledWith("old-device");
+    expect(deviceAccessEndedSince(before, { deviceId: "old-device" })).toBe(true);
     expect(context.closeDeviceConnections).toHaveBeenCalledWith("old-device", 1008, "device replaced");
   });
 });

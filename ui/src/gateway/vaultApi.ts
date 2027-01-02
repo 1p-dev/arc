@@ -153,11 +153,18 @@ export interface VaultAccessRequest {
   itemId: string;
   /** The item's title, on the operator's list; absent when the item is not indexed. */
   itemTitle?: string;
+  /** The item's home project ID, when the item is indexed and scoped to a project. */
+  itemProjectId?: string;
   /**
    * Set on a pending request to use a provider API key: approving it lets the
    * agent's own commands bill the provider account. Absent otherwise.
    */
   canBill?: true;
+  /**
+   * Set when the recipient is a Flowdown flow asking to use a connected
+   * account. `access` comes strictly from the connected account itself.
+   */
+  flowConnection?: { flow: string; access: "readonly" | "readwrite" | "unknown" };
   requester: VaultActorRef;
   target: VaultActorRef;
   effect: "allow" | "deny";

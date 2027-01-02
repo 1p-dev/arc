@@ -63,6 +63,20 @@ describe("job completion origin", () => {
     ).toBe("agent:origin:aa:operator-chat");
     expect(resolveJobCreatedBySession(caller, undefined)).toBe(caller);
   });
+
+  it("reads where the job's questions go as the job is created, after the tool was built", async () => {
+    const setup = await createProvisionedProject({ name: "Late origin" });
+    const callerSessionKey = callerIn(setup.project.id, "agent:main:aa:late-origin");
+    let answersTo = "agent:origin:aa:first-chat";
+    const tool = createJobCreateTool("main", callerSessionKey, 2, () => answersTo);
+    answersTo = callerSessionKey;
+    await tool.execute("tool", {
+      title: "Late origin job",
+      description: "Check where the questions go.",
+      autoRun: false,
+    });
+    expect((await listJobs())[0]?.createdBySession).toBe(callerSessionKey);
+  });
 });
 
 describe("job Project default Workspace", () => {

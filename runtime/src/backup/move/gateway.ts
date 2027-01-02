@@ -168,6 +168,7 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi, options: M
     }
   });
 
+  // Status of a backup pull import; handler enforces `operator.admin` and a signed-in administrator browser session.
   api.registerGatewayMethod("backup.pull.status", ({ params, respond, client }) => {
     const admin = verifySignedInAdminRestoreCaller({ client });
     if (!admin.ok) {

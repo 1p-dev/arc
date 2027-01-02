@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Plus, TriangleAlert, Zap } from "lucide-react";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { markModelCatalogChanged } from "@/gateway/modelCatalogRevision";
 import { useRoutingApi } from "@/gateway/routing";
 import type { PoolHarnessSignInRefView } from "@/gateway/accountPools";
 import {
@@ -368,6 +369,8 @@ type ProviderInfo = {
   routerManagementHeldUntil?: number;
   /** Upstream adapter reports this synced account is switched off in its manager. */
   disabledInRouter?: boolean;
+  /** Upstream router flagged this account as needing sign-in again. */
+  routerSignInFailed?: boolean;
   /** The vendor suspended this account (router or Arc's last call says so); appealUrl is https-only. */
   suspendedByProvider?: { appealUrl?: string };
   /** Upstream adapter lists zero models for this synced account right now. */
@@ -600,6 +603,8 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
 type ProvidersSectionProps = {
   onProviderAdded?: () => void;
   embedded?: boolean;
+  firstRun?: boolean;
+  onAddDialogOpenChange?: (open: boolean) => void;
   /** Embedded on a surface of a card's own colour: its white cards would not show there, so they are rows between lines. */
   flat?: boolean;
 };
@@ -623,6 +628,8 @@ export function ProvidersHeaderActions() {
 export function ProvidersSection({
   onProviderAdded,
   embedded = false,
+  firstRun = false,
+  onAddDialogOpenChange,
   flat = false,
 }: ProvidersSectionProps = {}) {
   useAssistDefinition(PROVIDERS_ASSIST_DEF, "tab");
@@ -640,6 +647,9 @@ export function ProvidersSection({
   // connect step with a reconnect's account and why, or an account's last step).
   const [addOpen, setAddOpen] = useState(false);
   const [addOpening, setAddOpening] = useState<AddAccountOpening>({ step: "choose" });
+  useEffect(() => {
+    onAddDialogOpenChange?.(addOpen);
+  }, [addOpen, onAddDialogOpenChange]);
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   const [detailProviderId, setDetailProviderId] = useState<string | null>(null);
   const [detailFocusSection, setDetailFocusSection] = useState<"used-for" | undefined>(undefined);
@@ -692,8 +702,13 @@ export function ProvidersSection({
         map[issue.profileId] = true;
       }
     }
+    for (const p of providers) {
+      if (p.routerSignInFailed === true && !p.routerDown) {
+        map[p.id] = true;
+      }
+    }
     return map;
-  }, [accountIssues, providerUsage]);
+  }, [accountIssues, providerUsage, providers]);
 
   // Unified Account Pools (`pools.*`) and shared Routing Profiles for Pool Settings.
   const {
@@ -1267,6 +1282,7 @@ export function ProvidersSection({
     [providers],
   );
   const hasManagedProviders = accountEntries.length > 0 || routerConnections.length > 0;
+  const showFirstProviderCard = !hasManagedProviders || (firstRun && accountEntries.length === 0);
 
   // Flat draggable priority list for the active pool: direct and `via CLIProxyAPI`
   // accounts freely interleaved, with zero forced provider/router group locks.
@@ -1654,6 +1670,9 @@ export function ProvidersSection({
             const fault = harnessSettingsFault(view);
             if (fault) {
               return { ref: null, withoutPool: { id: harness, label: harnessLabel(harness), fault }, failed: false };
+            }
+            if (view.poolUnreadable) {
+              return { ref: null, failed: true };
             }
             const poolId =
               typeof view.poolId === "string" && view.poolId.trim()
@@ -2046,9 +2065,20 @@ export function ProvidersSection({
   // The top line reads every active account's rows (never retired or absent-extension
   // accounts, which cannot route or bill); the kinds nothing is used for automatically
   // are the runtime's lists (models.purposes), and chat's is the accounts' own answer for chat.
+  const isAccountOff = (row: ProviderInfo): boolean =>
+    row.extensionRetired === true ||
+    row.extensionStatus === "extension_not_installed" ||
+    row.providerSwitchedOff === true ||
+    standingOperatorDisable(row) !== null ||
+    isAccountNotUsedInArc(row.uses);
+  const isRowOffForBillLine = (row: ProviderInfo): boolean => {
+    if (isAccountOff(row) || row.routerPaused === true || row.disabledInRouter === true) return true;
+    const routerOwner = row.via?.connectionProfileId ? providerById.get(row.via.connectionProfileId) : undefined;
+    return Boolean(routerOwner && isAccountOff(routerOwner));
+  };
   const toBillLineAccounts = (rows: readonly ProviderInfo[]): BillLineAccount[] =>
     rows.flatMap((row) => {
-      if (row.extensionRetired === true || row.extensionStatus === "extension_not_installed") return [];
+      if (isRowOffForBillLine(row)) return [];
       const answer = usedFor[row.id];
       return answer ? [{ profileId: row.id, name: disambiguatedAccountNames[row.id] ?? accountName(row), rows: answer.rows }] : [];
     });
@@ -2367,6 +2397,7 @@ export function ProvidersSection({
             setProviders(prev => prev.filter(p => p.id !== profileId));
             setDetailProviderId(current => (current === profileId ? null : current));
             setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+            markModelCatalogChanged();
             await reloadPools();
           } else {
             const configRes = await gw.request("config.get", {});
@@ -2386,6 +2417,7 @@ export function ProvidersSection({
                 setProviders(prev => prev.filter(p => p.id !== profileId));
                 setDetailProviderId(current => (current === profileId ? null : current));
                 setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+                markModelCatalogChanged();
                 await reloadPools();
               } else {
                 showRemoveError(provider.provider, patchRes.error?.message);
@@ -2439,6 +2471,7 @@ export function ProvidersSection({
             setProviders(prev => prev.filter(p => p.id !== profileId));
             setDetailProviderId(current => (current === profileId ? null : current));
             setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+            markModelCatalogChanged();
             await reloadPools();
           } else {
             showRemoveError(provider?.provider ?? profileId, res.error?.message);
@@ -2766,6 +2799,7 @@ export function ProvidersSection({
   const handleRefresh = useCallback(async (p: ProviderInfo) => {
     // Only OAuth credentials can be refreshed; others go straight to re-auth.
     if (p.type !== "oauth") {
+      if (isViaAccount(p)) return;
       openModal(setupIdForProvider(p, activeProviderDefs), p.id);
       return;
     }
@@ -3812,6 +3846,15 @@ export function ProvidersSection({
       (isVia || (isRouterOwnRow && p.source === "profile" && !p.needsAddress));
 
     const activeRouterHold = routerHolds[p.id] ?? null;
+    const detailSignedOut = !extensionNotInstalled && !suspendedByProvider && Boolean(signedOutAccounts[p.id]);
+    const routerSignIn =
+      isVia && detailSignedOut && detailRouterInstanceId && ROUTER_INSTANCE_ID_RE.test(detailRouterInstanceId)
+        ? {
+            href: routerPanelLaunchPath(detailRouterInstanceId),
+            routerLabel: routerName,
+            accountName: p.account?.email?.trim() || p.via?.prefix?.trim() || undefined,
+          }
+        : undefined;
     const actions: AccountDetailActions = {
       profileId: p.id,
       providerName,
@@ -3838,12 +3881,11 @@ export function ProvidersSection({
       onTurnOff: p.source === "profile" ? (ms) => void handleDisableAccount(p, ms) : undefined,
       onTurnBackOn: operatorDisabled ? () => void handleReEnableAccount(p) : undefined,
       suspendedByProvider,
-      signedOut: !extensionNotInstalled && !suspendedByProvider && Boolean(signedOutAccounts[p.id]),
+      signedOut: detailSignedOut,
       managedByPlayerOne: isPlayerOneTrialProvider(p.provider),
+      routerSignIn,
       onSignInAgain:
-        !extensionNotInstalled && !suspendedByProvider && signedOutAccounts[p.id]
-          ? () => openModal(setupIdForProvider(p, activeProviderDefs), p.id)
-          : undefined,
+        !isVia && detailSignedOut ? () => openModal(setupIdForProvider(p, activeProviderDefs), p.id) : undefined,
       cooldownDescription: effectiveCooldown
         ? accountCooldownDescription(effectiveCooldown, nowMs)
         : undefined,
@@ -3977,7 +4019,7 @@ export function ProvidersSection({
     <div className="space-y-4">
       {/* The top line: what can add to a bill, and any kind nothing is used
           for automatically (routing experience, section 05). */}
-      {!loading && hasManagedProviders ? (
+      {!loading && !showFirstProviderCard ? (
         <ProvidersBillLine
           accounts={billLineAccounts}
           quietKinds={quietKinds}
@@ -4022,7 +4064,7 @@ export function ProvidersSection({
         // The lists' own loader: the space is held and the skeleton joins after
         // 300 ms, so a fast load never flashes one.
         <RoutingList rows={[]} line={false} loading onChange={() => {}} />
-      ) : !hasManagedProviders ? (
+      ) : showFirstProviderCard ? (
         <div className="space-y-4">
           <div className="rounded-xl border border-dashed border-border bg-gradient-to-b from-muted/40 to-transparent px-6 py-10 text-center">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/15">
@@ -4227,7 +4269,7 @@ export function ProvidersSection({
       {/* Embedded (the first-run and update gates) has no page header to carry
           the top-right "Add account" action, so it keeps its own button here;
           the real Settings page gets it from the title row instead. */}
-      {embedded && hasManagedProviders && (
+      {embedded && !showFirstProviderCard && (
         <button
           onClick={() => openModal()}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"

@@ -25,6 +25,7 @@ vi.mock("../workspaces/access.js", async (importOriginal) => {
   };
 });
 
+import { appRefKey, type AppEntry, type AppRef } from "../apps/types.js";
 import { sessionIndexOnStart } from "../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { setCardOwnerLookup } from "./card-owner.js";
@@ -412,6 +413,148 @@ describe("an Arc app's own page asked for as a URL tab", () => {
     const tab = withApps.get(KEY).state.tabs.at(-1);
     expect(tab?.kind).toBe("app");
     expect(tab?.source).toEqual({ appName: "arc-live" });
+  });
+});
+
+describe("a project's app in a tab", () => {
+  const CHAT_PROJECT = "11111111-1111-4111-8111-111111111111";
+  const OTHER_PROJECT = "22222222-2222-4222-8222-222222222222";
+  const projectAgent = {
+    actor: "agent" as const,
+    workspace: { agentId: "main", sessionKey: KEY, projectId: CHAT_PROJECT },
+  };
+  const quietNotices: PanelNotices = {
+    record: () => undefined,
+    flushAll: async () => undefined,
+    recordSaved: () => undefined,
+  };
+
+  function appEntry(ref: AppRef): AppEntry {
+    return {
+      ref,
+      key: appRefKey(ref),
+      ok: true,
+      trust: ref.source,
+      manifest: { name: ref.name, title: ref.name, description: "d", places: ["panel"] },
+    };
+  }
+
+  it("opens a chat project app by name, and reopening with or without projectId reuses the tab", async () => {
+    const getApp = async (ref: AppRef) =>
+      ref.source === "project" && ref.projectId === CHAT_PROJECT && (ref.name === "html-editor" || ref.name === "notes")
+        ? appEntry(ref)
+        : null;
+    const withApps = createPanelsService({ now: () => 1000, notices: quietNotices, sources: { getApp } });
+
+    const first = await withApps.open({
+      sessionKey: KEY,
+      kind: "app",
+      title: "HTML Editor",
+      source: { appName: "html-editor" },
+      opener: projectAgent,
+    });
+    expect(first.ok && first.change.tab).toMatchObject({
+      id: "t1",
+      kind: "app",
+      source: { appName: "html-editor", projectId: CHAT_PROJECT },
+    });
+
+    await withApps.open({ sessionKey: KEY, kind: "forge", title: "Templates", source: {}, opener: projectAgent });
+    expect(withApps.get(KEY).state.activeTabId).toBe("t2");
+
+    const withProject = await withApps.open({
+      sessionKey: KEY,
+      kind: "app",
+      title: "HTML Editor",
+      source: { appName: "html-editor", projectId: CHAT_PROJECT },
+      opener: projectAgent,
+    });
+    expect(withProject).toMatchObject({ ok: true, change: { type: "opened", existed: true, tab: { id: "t1" } } });
+    expect(withApps.get(KEY).state.tabs).toHaveLength(2);
+    expect(withApps.get(KEY).state.activeTabId).toBe("t1");
+
+    const explicitFirst = await withApps.open({
+      sessionKey: KEY,
+      kind: "app",
+      title: "Notes",
+      source: { appName: "notes", projectId: CHAT_PROJECT },
+      opener: projectAgent,
+    });
+    expect(explicitFirst.ok && explicitFirst.change.tab.id).toBe("t3");
+    withApps.focus({ sessionKey: KEY, tabId: "t2", opener: operator });
+    expect(withApps.get(KEY).state.activeTabId).toBe("t2");
+
+    const withoutProject = await withApps.open({
+      sessionKey: KEY,
+      kind: "app",
+      title: "Notes",
+      source: { appName: "notes" },
+      opener: projectAgent,
+    });
+    expect(withoutProject).toMatchObject({ ok: true, change: { type: "opened", existed: true, tab: { id: "t3" } } });
+    expect(withApps.get(KEY).state.tabs).toHaveLength(3);
+    expect(withApps.get(KEY).state.activeTabId).toBe("t3");
+  });
+
+  it("opens another project's app for an agent via kind app or url without changing access", async () => {
+    const getApp = async (ref: AppRef) =>
+      ref.source === "project" && ref.projectId === OTHER_PROJECT && ref.name === "other" ? appEntry(ref) : null;
+    const withApps = createPanelsService({ now: () => 1000, notices: quietNotices, sources: { getApp } });
+
+    expect(
+      await withApps.open({
+        sessionKey: KEY,
+        kind: "app",
+        title: "Other",
+        source: { appName: "other", projectId: OTHER_PROJECT },
+        opener: projectAgent,
+      }),
+    ).toMatchObject({
+      ok: true,
+      change: { tab: { kind: "app", source: { appName: "other", projectId: OTHER_PROJECT } } },
+    });
+
+    expect(
+      await withApps.open({
+        sessionKey: KEY,
+        kind: "url",
+        title: "Other URL",
+        source: { url: `/apps/project/${OTHER_PROJECT}/other` },
+        opener: projectAgent,
+      }),
+    ).toMatchObject({
+      ok: true,
+      change: { existed: true, tab: { kind: "app", source: { appName: "other", projectId: OTHER_PROJECT } } },
+    });
+  });
+
+  it("opens Arc's own app for /apps/arc/<name> even when the chat's project shares the name", async () => {
+    const getApp = async (ref: AppRef) =>
+      ref.name === "arc-live" && (ref.source === "arc" || ref.projectId === CHAT_PROJECT) ? appEntry(ref) : null;
+    const withApps = createPanelsService({ now: () => 1000, notices: quietNotices, sources: { getApp } });
+
+    const ambiguous = await withApps.open({
+      sessionKey: KEY,
+      kind: "app",
+      title: "Live arc",
+      source: { appName: "arc-live" },
+      opener: projectAgent,
+    });
+    expect(ambiguous).toMatchObject({ ok: false, code: "ambiguous_app" });
+    expect(!ambiguous.ok && ambiguous.message).toContain(CHAT_PROJECT);
+    expect(!ambiguous.ok && ambiguous.message).toContain("/apps/arc/arc-live");
+
+    const openedArc = await withApps.open({
+      sessionKey: KEY,
+      kind: "url",
+      title: "Live arc",
+      source: { url: "/apps/arc/arc-live" },
+      opener: projectAgent,
+    });
+    expect(openedArc).toMatchObject({
+      ok: true,
+      change: { tab: { kind: "app", source: { appName: "arc-live" } } },
+    });
   });
 });
 

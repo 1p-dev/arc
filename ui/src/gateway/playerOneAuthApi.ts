@@ -48,6 +48,8 @@ export interface DeviceCodeRequest {
   platform: string;
   /** A phone's QR code: it signs in only after this page approves the phone that scanned it. */
   approveAfterClaim?: boolean;
+  /** True when the browser extension takes the code in the approval page. */
+  takenInPage?: boolean;
 }
 
 /** What the page that showed a phone's QR code sees of it. */
@@ -76,6 +78,9 @@ export interface PlayerOneAuthApi {
   // Ends the session here; for a platform-backed one the answer also names
   // where to send the browser so the platform session ends as well.
   logout(): Promise<PlayerOneAuthLogoutResponse>;
+  // Ends every other session, renewal key and device token for this user while
+  // keeping the current browser session and device signed in.
+  logoutOtherDevices(): Promise<{ ok: true }>;
   me(): Promise<{ id: string; username: string; role: string } | null>;
   // Throws rather than answering null, so a caller can tell a session the
   // server has ended (PlayerOneAuthHttpError 401) from a request that failed in
@@ -195,6 +200,10 @@ export function createPlayerOneAuthApi(baseUrl: string, getToken: () => string):
       // (a proxy's substituted body, say) from being read as one: a logout
       // that got through is still a logout, with nowhere further to go.
       return answer && typeof answer === "object" ? (answer as PlayerOneAuthLogoutResponse) : {};
+    },
+
+    async logoutOtherDevices(): Promise<{ ok: true }> {
+      return request<{ ok: true }>("/api/auth/logout-other-devices", { method: "POST" });
     },
 
     async me(): Promise<{ id: string; username: string; role: string } | null> {

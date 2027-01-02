@@ -1259,6 +1259,9 @@ export async function relayOperatorReplyToChat(params: {
   replyMessageId?: string;
 }): Promise<boolean> {
   const { request } = params;
+  if (request.tags?.includes("recipient:other")) {
+    return false;
+  }
   const chat = operatorRequestReplyTarget(request);
   const bridge = bridgeSlot.current;
   const text = params.text.trim();

@@ -15,7 +15,12 @@ import { compileConfigRegex } from "../security/config-regex.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { BRACED_VALUE_RE, saysCredential } from "./braced-credential.js";
 import { resolveNodeRequireFromMeta } from "./node-require.js";
-import { isCredentialReference, isPlainKeyFieldValue } from "./plain-key-value.js";
+import {
+  isCredentialReference,
+  isNoPasswordFlagValue,
+  isPlainKeyFieldValue,
+  isPrintfPlaceholderValue,
+} from "./plain-key-value.js";
 import { replacePatternBounded } from "./redact-bounded.js";
 
 const requireConfig = resolveNodeRequireFromMeta(import.meta.url);
@@ -241,7 +246,7 @@ const PLACEHOLDER_VALUE_RE = /^(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^<>\s]+>|\{\{
 const SMALL_NUMBER_RE = /^[+-]?\d{1,5}(?:\.\d{1,4})?$/u;
 const PLAIN_URL_RE = /^https?:\/\/[^@\s/]+(?:\/[^\s]*)?$/iu;
 const PLAIN_WORD_RE = /^[A-Za-z]{1,12}$/u;
-const ENV_KEY_SEP_RE = /^([A-Za-z0-9_]+)(\s*[=:]\s*)/u;
+const ENV_KEY_SEP_RE = /^([A-Za-z0-9_]+)(\s*[=:]\s*)(?:(\*{1,3}|_{1,3})([ \t]+))?/u;
 const QUERY_PARAM_ASSIGN_RE = new RegExp(String.raw`^([A-Za-z0-9_.-]*${CREDENTIAL_ENV_NAME_BODY})=(.+)$`, "iu");
 const GENERIC_QUERY_PARAM_RE = /^([A-Za-z0-9_.-]+)=(.+)$/u;
 const SIGNATURE_PARAM_NAME_RE = /(?:^|[_-])(?:sig|signature|hmac|auth)$/iu;
@@ -253,6 +258,8 @@ const SENTENCE_WORDS: ReadonlySet<string> = new Set(
     " ",
   ),
 );
+const SENTENCE_CASE_WORD_RE = /^(?:A|[A-Z][a-z]+)$/u;
+const BRACKETED_STATUS_WORD_RE = /^(?:\(([A-Za-z]+)\)|\[([A-Za-z]+)\])$/u;
 
 /** Lower-case words joined by hyphens, as credentials are named: `models-signing-key`. */
 const HYPHENATED_NAME_RE = /^[a-z]{1,16}(?:-[a-z]{1,16})+$/u;
@@ -265,6 +272,15 @@ const ESCAPED_AMPERSAND_BEFORE = /&(?:amp|#38|#x26);$/iu;
  * is followed by its content (`<b>…</b>`), which can be the credential.
  */
 const SPACED_PLACEHOLDER_RE = /^<(?=[^<>]* )[A-Za-z…][A-Za-z…,.'_ -]{0,63}>(?=$|[\s"'`,;.)\]}])/u;
+const EMPHASIS_MARKS_RE = /^(?:\*{1,3}|_{1,3})$/u;
+const OPENING_EMPHASIS_RE = /^(\*{1,3}|_{1,3})([^*_\s][^\s]*?)(?:\1)?$/u;
+const EMPHASIS_AFTER_LABEL_RE = new RegExp(
+  String.raw`\b[A-Za-z0-9_]*${CREDENTIAL_ENV_NAME_BODY}\b:(?:\*{1,3}|_{1,3})[ \t]+(["']?)([^\s"'\\]+)\1`,
+  "gi",
+);
+const GITHUB_EXPR_REF_START_RE =
+  /^\$\{\{[ \t]{0,8}(?:secrets|env|vars|github|inputs|steps)(?:\.[A-Za-z_][A-Za-z0-9_-]{0,63}){1,6}[ \t]{0,8}\}\}(?=$|[\s"'`,;.)\]}])/u;
+const AFTER_EXEMPT_VALUE_RE = /^(?:$|[\s`,;.)\]}]|["'](?=$|[\s"'`,;.)\]}])|(?:\\r\\n|\\n|\\r)(?=$|[\s"'`,;.)\]}]))/u;
 
 function isVaultRefValue(token: string): boolean {
   return VAULT_REF_VALUE_RE.test(token);
@@ -459,6 +475,12 @@ function maybeMaskEnvToken(
   if (isAlwaysNonSecretValue(classify, isPasswordKey)) {
     return rawToken;
   }
+  if (
+    (!source || AFTER_EXEMPT_VALUE_RE.test(source.slice(offset + matchLength))) &&
+    (isPrintfPlaceholderValue(inner) || (inner === classify && isNoPasswordFlagValue(keyName, inner)))
+  ) {
+    return rawToken;
+  }
   // A bare "key" here may be the end of a longer name (`x-api-key`), so it gets no exemption.
   if (!isQueryParam && !neverPlain && keyName !== "key" && isPlainKeyFieldValue(keyName, classify, Boolean(quote))) {
     return rawToken;
@@ -467,8 +489,28 @@ function maybeMaskEnvToken(
   if (/^[,;]/u.test(trail) && isCredentialReference(classify)) {
     return rawToken;
   }
-  if (isPasswordKey && !quote && /^:\s+$/u.test(rawSep) && SENTENCE_WORDS.has(classify)) {
-    return rawToken;
+  if (isPasswordKey && !quote && /^:\s+$/u.test(rawSep)) {
+    if (SENTENCE_WORDS.has(classify)) {
+      return rawToken;
+    }
+    if (lead === "" && inner === classify) {
+      const bracketed = BRACKETED_STATUS_WORD_RE.exec(classify);
+      const statusWord = bracketed?.[1] ?? bracketed?.[2];
+      if (statusWord && PASSWORD_NON_SECRET_WORDS.has(statusWord.toLowerCase())) {
+        return rawToken;
+      }
+      if (
+        (trail === "" || trail === ",") &&
+        SENTENCE_CASE_WORD_RE.test(classify) &&
+        SENTENCE_WORDS.has(classify.toLowerCase())
+      ) {
+        const lineEnd = source.indexOf("\n", offset + matchLength);
+        const restOfLine = source.slice(offset + matchLength, lineEnd < 0 ? source.length : lineEnd);
+        if (/^[ \t]+[A-Za-z0-9]/u.test(restOfLine)) {
+          return rawToken;
+        }
+      }
+    }
   }
   if (!isPasswordKey) {
     if (PLAIN_URL_RE.test(inner)) {
@@ -483,6 +525,19 @@ function maybeMaskEnvToken(
       }
     } else if (isNonSecretKeyValue(keyName, rawSep, quote, classify, isQueryParam)) {
       return rawToken;
+    } else if (!quote && !isQueryParam && !neverPlain && /^:[ \t]+$/u.test(rawSep)) {
+      const em = OPENING_EMPHASIS_RE.exec(classify);
+      if (em) {
+        const [, marks, innerWord] = em;
+        const lineEnd = source.indexOf("\n", offset + matchLength);
+        const rest = source.slice(offset + matchLength, lineEnd < 0 ? source.length : lineEnd);
+        if (
+          (classify.endsWith(marks) || rest.includes(marks)) &&
+          (isAlwaysNonSecretValue(innerWord, false) || isNonSecretKeyValue(keyName, rawSep, "", innerWord, false))
+        ) {
+          return rawToken;
+        }
+      }
     }
   }
   const masked = fullMask ? FULL_MASK : maskToken(inner);
@@ -522,6 +577,13 @@ function namesCredentialInSentence(
   return wordBefore !== undefined && HYPHENATED_NAME_RE.test(value) && value.endsWith(`-${wordBefore}-${keyName}`);
 }
 
+function hasUnclosedEmphasisBefore(source: string, offset: number, marks: string): boolean {
+  const lineStart = source.lastIndexOf("\n", Math.max(0, offset - 1)) + 1;
+  const before = source.slice(lineStart, offset);
+  const cleaned = marks[0] === "_" ? before.replace(/(?<=[A-Za-z0-9])_+(?=[A-Za-z0-9])/gu, "") : before;
+  return (cleaned.split(marks).length - 1) % 2 === 1;
+}
+
 function redactEnvAssignmentMatch(
   match: string,
   quote: string,
@@ -534,7 +596,11 @@ function redactEnvAssignmentMatch(
   if (!sepMatch) {
     return match;
   }
-  const [, keyName, rawSep] = sepMatch;
+  const [, keyName, sep, marks, emphasisWs] = sepMatch;
+  if (marks && !hasUnclosedEmphasisBefore(source, offset, marks)) {
+    return match;
+  }
+  const rawSep = marks ? `:${emphasisWs}` : sep;
   // The opening brace of an expression or an object is no value; what it holds was judged by `redactBracedValues`.
   if (quote === "" && rawToken === "{") {
     return match;
@@ -542,10 +608,17 @@ function redactEnvAssignmentMatch(
   const prefix = match.slice(0, match.length - rawToken.length - quote.length);
   const suffix = quote;
   const tokenStart = offset + prefix.length;
+  const unwrapped = quote === "" ? splitUnquotedWrappers(rawToken) : null;
   if (
     quote === "" &&
     (SPACED_PLACEHOLDER_RE.test(source.slice(tokenStart, tokenStart + 80)) ||
-      namesCredentialInSentence(keyName, rawSep, rawToken, offset, source))
+      GITHUB_EXPR_REF_START_RE.test(source.slice(tokenStart, tokenStart + 140)) ||
+      namesCredentialInSentence(keyName, rawSep, rawToken, offset, source) ||
+      (!marks &&
+        rawSep === ":" &&
+        unwrapped?.lead === "" &&
+        EMPHASIS_MARKS_RE.test(unwrapped.inner) &&
+        hasUnclosedEmphasisBefore(source, offset, unwrapped.inner)))
   ) {
     return match;
   }
@@ -650,11 +723,8 @@ function redactBracedValues(text: string, fullMask: boolean): string {
 
 function redactText(text: string, rules: CompiledRedactRule[], fullMask = false): string {
   let next = text;
-  for (const rule of rules) {
-    if (rule.kind === "env-assignment") {
-      next = redactBracedValues(next, fullMask);
-    }
-    next = replacePatternBounded(next, rule.regex, (...args: unknown[]) => {
+  const applyRule = (regex: RegExp, rule: CompiledRedactRule): void => {
+    next = replacePatternBounded(next, regex, (...args: unknown[]) => {
       const match = String(args[0]);
       let end = args.length;
       if (end > 0 && typeof args[end - 1] === "object" && args[end - 1] !== null) {
@@ -670,6 +740,15 @@ function redactText(text: string, rules: CompiledRedactRule[], fullMask = false)
       }
       return redactMatch(match, groups, fullMask, rule.bodyCheck);
     });
+  };
+  for (const rule of rules) {
+    if (rule.kind === "env-assignment") {
+      next = redactBracedValues(next, fullMask);
+      if (next.includes(":*") || next.includes(":_")) {
+        applyRule(EMPHASIS_AFTER_LABEL_RE, rule);
+      }
+    }
+    applyRule(rule.regex, rule);
   }
   return next;
 }

@@ -461,4 +461,33 @@ describe("opening a chat with a harness agent", () => {
       expect(message).not.toContain("take the account out of the entry");
     }
   });
+
+  it("refuses an ordinary-agent row that carries acp metadata without a harness sessionTarget while leaving legacy harness-named rows untouched", async () => {
+    const ordinaryKey = "agent:scout:aa:chat-1";
+    const ordinaryEntry = {
+      sessionId: "sess-ordinary",
+      updatedAt: 1,
+      acp: { agent: "claude" },
+    } as SessionEntry;
+    const refusedAbsent = await open(
+      {
+        sessionKey: ordinaryKey,
+        readEntry: () => ordinaryEntry,
+      },
+      deps(),
+    );
+    expect(refusedAbsent).toMatchObject({
+      kind: "refused",
+      message: expect.stringContaining("without a recorded run place"),
+    });
+
+    const legacyNamed = await open(
+      {
+        sessionKey: "agent:codex:acp:legacy-1",
+        readEntry: () => ({ sessionId: "sess-legacy", updatedAt: 1, acp: { agent: "codex" } }) as SessionEntry,
+      },
+      deps(),
+    );
+    expect(legacyNamed).toEqual({ kind: "none" });
+  });
 });

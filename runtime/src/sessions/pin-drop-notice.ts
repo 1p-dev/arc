@@ -44,6 +44,10 @@ export function buildPoolFenceFallback(params: {
   };
 }
 
+/** Told once to a chat that keeps its model and loses the account picked for it. */
+export const PICKED_ACCOUNT_CLEARED =
+  "The account picked for this chat can't be used for it any more, so Arc now chooses the account";
+
 /** Why another account answers while a picked one is unlisted. It also tells such a record from a pool's own. */
 const UNLISTED_ACCOUNT_REASON =
   "the router doesn't list the account picked for this chat right now, so another account answers while one can. The pick is kept";
@@ -117,17 +121,17 @@ async function writeTemporaryFallback(params: {
 
 /**
  * Records that this turn passed over the pin. Writes only when the record changes, so a chat that
- * stays fenced is written once, not every turn. The stored pin is not touched.
+ * stays fenced is written once, not every turn. The stored pin is not touched. True when the record is new.
  */
 export async function recordPoolFenceFallback(params: {
   entry: SessionEntry | undefined;
   storePath?: string;
   sessionKey?: string;
   fallback: PoolFenceFallback;
-}): Promise<void> {
+}): Promise<boolean> {
   const entry = params.entry;
   if (!entry || sameFallback(entry.temporaryFallback, params.fallback)) {
-    return;
+    return false;
   }
   entry.temporaryFallback = params.fallback;
   log.info(
@@ -139,6 +143,7 @@ export async function recordPoolFenceFallback(params: {
     decide: (current) =>
       sameFallback(current.temporaryFallback, params.fallback) ? null : { temporaryFallback: params.fallback },
   });
+  return true;
 }
 
 /** Clears a pool-fence record once the pin serves again. Any other fallback record is left alone. */
