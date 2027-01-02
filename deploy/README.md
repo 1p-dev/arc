@@ -62,9 +62,9 @@ Memory search (Fold Community) is part of Arc, and it needs an embedding provide
 
 ## Upgrading
 
-New versions are announced on [GitHub Releases](https://github.com/1p-dev/arc/releases); a running installation does not check for new versions of Arc or notify you on its own. To get notified, open the [repository on GitHub](https://github.com/1p-dev/arc), click **Watch** > **Custom**, and select **Releases**.
+At start and every 30 minutes a running installation fetches the signed update file from `updates.1p.dev` and, when there is a newer one, the model list from `models.1p.dev` (the request carries the Arc version; set `PLAYER_ONE_MODEL_CATALOGUE_REFRESH=off` in `.env` to stop the model list). New versions of Arc and notices from 1p wait until you choose under **Admin → Installation → Runtime → Updates**; with **"Tell me first"** they arrive in your Inbox. New versions are also on [GitHub Releases](https://github.com/1p-dev/arc/releases) (to get notified there, open the [repository on GitHub](https://github.com/1p-dev/arc), click **Watch** > **Custom**, and select **Releases**). Arc never updates itself: run `./upgrade.sh <version>`.
 
-A running installation fetches two public lists by itself: the model catalogue from `models.1p.dev`, at start and every 30 minutes (the request carries the Arc version; set `PLAYER_ONE_MODEL_CATALOGUE_REFRESH=off` in `.env` to stop it), and, once models are configured, model prices from `openrouter.ai`, at start and once a day. The web app loads its fonts from Google Fonts in your browser.
+Once models are configured, a running installation also fetches model prices from `openrouter.ai`, at start and once a day. The web app loads its fonts from Google Fonts in your browser.
 
 Move to a newer pinned release with one command from your install directory (running `docker compose pull` and `docker compose up -d` alone fetches the same version again, because `.env` pins `ARC_VERSION` and companion versions):
 
@@ -496,7 +496,7 @@ It is complete once you see "Backup complete". The folder holds `.env` and your 
 
 ### Upgrading
 
-New versions are announced on [GitHub Releases](https://github.com/1p-dev/arc/releases); an installation does not announce new versions on its own (to get notified, open the [repository on GitHub](https://github.com/1p-dev/arc), click **Watch** > **Custom**, and select **Releases**).
+At start and every 30 minutes a running installation fetches the signed update file from `updates.1p.dev` and, when there is a newer one, the model list from `models.1p.dev`. New versions of Arc and notices from 1p wait until you choose under **Admin → Installation → Runtime → Updates**; with **"Tell me first"** they arrive in your Inbox. New versions are also on [GitHub Releases](https://github.com/1p-dev/arc/releases) (to get notified there, open the [repository on GitHub](https://github.com/1p-dev/arc), click **Watch** > **Custom**, and select **Releases**). Arc never updates itself: run `./upgrade.sh <version>`.
 
 **Published images (recommended):** because `.env` pins `ARC_VERSION` (and companion image versions) to an exact release, running `docker compose pull` and `docker compose up -d` alone fetches the same version again without upgrading. Run `./upgrade.sh <version>` from your install directory instead (it shows the release notes, offers a full backup of Arc and Fold Community first, updates the pinned versions in `.env`, pulls and starts the new images, and runs `./smoke-check.sh`; see [Upgrading](#upgrading) above for all options):
 
