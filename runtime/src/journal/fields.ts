@@ -12,10 +12,8 @@
  * resolves them; a control character is refused because no real path carries
  * one and a reader shown the entry should see what was written.
  *
- * A note is masked with `redactSensitiveText` as it is parsed, the masking
- * `sessions_history` and teammate delivery use, so a pasted token is never
- * stored and never served to any reader (PLAN.md, "Approvals and secrets";
- * review of lane C, finding 3).
+ * A note is kept as it was written, as a teammate message is: nothing in it is
+ * masked.
  */
 
 import { readLockResource } from "../locks/validate.js";
@@ -107,7 +105,7 @@ export type JournalWriteFields = {
   urgency: JournalUrgency;
   status: JournalStatus;
   note: string;
-  /** The note masked and whole, before any cut: what a replay is told apart by (`service.ts`). */
+  /** The note whole, before any cut: what a replay is told apart by (`service.ts`). */
   wholeNote: string;
   taskId: string | null;
   files: string[];
@@ -273,9 +271,7 @@ export function parseJournalWrite(
   if (raw.note.length > JOURNAL_LIMITS.noteInputChars) {
     return refuse("note", `note is longer than ${JOURNAL_LIMITS.noteInputChars} characters: a note is a line or two.`);
   }
-  // Masked whole and only then cut, so the cut never leaves a piece of a
-  // secret that the mask would have caught in full.
-  const wholeNote = redactSensitiveText(raw.note.trim());
+  const wholeNote = raw.note.trim();
   const fitted = fitNote(wholeNote, kind.value);
   // Checked on what is kept: a stray control character in the part cut away
   // costs the entry nothing. An event is one plaintext line: no line break or tab either.
@@ -367,7 +363,7 @@ function parseWaitsOn(
   if (ref.value === null) {
     return refuse("waitsOn.ref", `waitsOn.ref is required: ${WAIT_REF_SHAPES[waitKind.value]}.`);
   }
-  // Never stored if it looks like a secret, as a note's secret is masked: a run_notice URL, or its path segment, is
+  // Never stored if it looks like a secret: a run_notice URL, or its path segment, is
   // the credential that posts a result (review of #722, P1).
   if (redactSensitiveText(ref.value) !== ref.value) {
     return refuse(

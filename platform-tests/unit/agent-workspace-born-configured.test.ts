@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { bootstrapAgentWorkspace } from "../../runtime/src/agents/registry/agent-workspace-bootstrap.js";
+import { ensureAgentWorkspace } from "../../runtime/src/agents/workspace.js";
 
 // Created agents are BORN CONFIGURED: no self-onboarding gate. The forge/main
 // conducts onboarding up-front and confirms the agent works (create-agent /
@@ -27,9 +27,7 @@ afterEach(() => {
 
 function readState(workspace: string): Record<string, unknown> | null {
   try {
-    return JSON.parse(
-      fs.readFileSync(path.join(workspace, ".1p", "workspace-state.json"), "utf-8"),
-    );
+    return JSON.parse(fs.readFileSync(path.join(workspace, ".1p", "workspace-state.json"), "utf-8"));
   } catch {
     return null;
   }
@@ -51,6 +49,9 @@ describe("bootstrapAgentWorkspace born-configured marker", () => {
     expect(result.filesWritten).toContain(".1p/workspace-state.json");
     // No self-onboarding gate files.
     expect(fs.existsSync(path.join(workspace, "ONBOARDING.md"))).toBe(false);
+    expect(fs.existsSync(path.join(workspace, "BOOTSTRAP.md"))).toBe(false);
+    // A subsequent turn through ensureAgentWorkspace keeps BOOTSTRAP.md absent.
+    await ensureAgentWorkspace({ dir: workspace, ensureBootstrapFiles: true, agentId: "test-worker" });
     expect(fs.existsSync(path.join(workspace, "BOOTSTRAP.md"))).toBe(false);
     // No USER.md: what the agent knows about the operator is on their contact
     // card. The files it IS seeded with are the control.
@@ -76,10 +77,7 @@ describe("bootstrapAgentWorkspace born-configured marker", () => {
     const stateDir = path.join(workspace, ".1p");
     fs.mkdirSync(stateDir, { recursive: true });
     const prior = { version: 1, bootstrapSeededAt: "2026-01-01T00:00:00.000Z" };
-    fs.writeFileSync(
-      path.join(stateDir, "workspace-state.json"),
-      `${JSON.stringify(prior, null, 2)}\n`,
-    );
+    fs.writeFileSync(path.join(stateDir, "workspace-state.json"), `${JSON.stringify(prior, null, 2)}\n`);
     const result = await bootstrapAgentWorkspace({
       workspace,
       agentDir: path.join(dir, "agent-existing"),
@@ -88,6 +86,28 @@ describe("bootstrapAgentWorkspace born-configured marker", () => {
     });
     expect(readState(workspace)).toEqual(prior);
     expect(result.filesWritten).not.toContain(".1p/workspace-state.json");
+  });
+
+  it("clears a prior platform-seeded BOOTSTRAP.md on the new agent's first turn", async () => {
+    const workspace = path.join(dir, "ws-reused");
+    const stateDir = path.join(workspace, ".1p");
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(path.join(workspace, "BOOTSTRAP.md"), "# BOOTSTRAP.md\n\nStale seeded copy.\n", "utf-8");
+    fs.writeFileSync(
+      path.join(stateDir, "workspace-state.json"),
+      `${JSON.stringify({ version: 1, bootstrapSeededAt: "2026-12-20T00:00:00.000Z" }, null, 2)}\n`,
+    );
+
+    await bootstrapAgentWorkspace({
+      workspace,
+      agentDir: path.join(dir, "agent-reused"),
+      name: "Reused",
+      domain: "support",
+    });
+    await ensureAgentWorkspace({ dir: workspace, ensureBootstrapFiles: true, agentId: "reused" });
+
+    expect(fs.existsSync(path.join(workspace, "BOOTSTRAP.md"))).toBe(false);
+    expect(typeof readState(workspace)?.setupCompletedAt).toBe("string");
   });
 
   it("does not create workspace files or the marker for passthrough", async () => {

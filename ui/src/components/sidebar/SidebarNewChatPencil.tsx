@@ -3,7 +3,7 @@ import { NavLink } from "react-router-dom";
 import { usePresentation } from "@/contexts/PresentationContext";
 import { useSidebarNewChat, type SidebarNewChatOptions } from "./useSidebarNewChat";
 
-/** New chat: a pencil at the right of the project selector. A navigation row, so a press blanks the old chat at once. */
+/** New chat: a pencil at the right of the chat list's search row. A navigation row, so a press blanks the old chat at once. */
 export function SidebarNewChatPencil(props: SidebarNewChatOptions) {
   const newChat = useSidebarNewChat(props);
   const desktopWindow = Boolean(usePresentation().desktop);

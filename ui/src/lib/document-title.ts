@@ -1,6 +1,7 @@
 import { NEW_CHAT_TITLE } from "@/components/session-helpers";
 import { ADMIN_NAV, MAIN_NAV, activeNavNode } from "@/components/nav/nav-tree";
 import { isSidekickViewPath, parseChatRoute } from "@/lib/chat-routes";
+import { isItemWindowPath } from "@/lib/item-window-routes";
 
 /**
  * The browser tab's title (operator, 2026-10-28). A chat leads with the
@@ -32,10 +33,10 @@ export interface DocumentTitleInput {
 /**
  * The title for `pathname`, or null where the page sets its own: the Sidekick
  * viewer window names the file it shows, because its title bar is the only
- * chrome it has.
+ * chrome it has, and so does the window of a card or a to-do list.
  */
 export function documentTitle({ instanceName, pathname, chatTitle }: DocumentTitleInput): string | null {
-  if (isSidekickViewPath(pathname)) return null;
+  if (isSidekickViewPath(pathname) || isItemWindowPath(pathname)) return null;
   const chat = parseChatRoute(pathname);
   if (chat.kind === "newChat") return chatFirst(NEW_CHAT_TITLE, instanceName);
   // Until the chat's row arrives the tab shows the installation alone, rather

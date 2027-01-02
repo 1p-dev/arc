@@ -46,6 +46,7 @@ import {
   appendAssistantTranscriptMessage,
   appendUserTranscriptMessage,
 } from "../../gateway/server-methods/chat-transcript-append.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
 import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
@@ -98,13 +99,21 @@ function appendAssistant(message: string): void {
 function appendSend(
   message: string,
   to: { contextKey: string; localSessionKey: string; localAgentId: string } = HOSTED,
+  origin?: MessageOrigin,
+  scheduledJobs?: string[],
 ): void {
   appendTranscriptMessage(
     transcriptPath,
     buildTeamChatTranscriptMessage({
       message,
       teamChat: buildA2aPeerSendRecord({ conversation: to, replyId: `reply-${message}` }),
-      provenance: { kind: "inter_session", sourceSessionKey: to.localSessionKey, sourceTool: "teammate" },
+      provenance: {
+        kind: "inter_session",
+        sourceSessionKey: to.localSessionKey,
+        sourceTool: "teammate",
+        ...(origin ? { origin } : {}),
+        ...(scheduledJobs ? { scheduledJobs } : {}),
+      },
     }) as TranscriptAppendableMessage,
   );
 }
@@ -261,6 +270,23 @@ describe("what the conversation's agent has sent the other side", () => {
     const joined = readA2aConversationReplies({ localSessionKey: SESSION_KEY, contextKey: "grant-2:ctx-joined" });
     expect(opener.ok ? opener.replies.length : null).toBe(1);
     expect(joined.ok ? joined.replies.length : null).toBe(0);
+  });
+
+  it("carries the row's provenance origin onto each reply and omits it on unstamped or scheduled rows", () => {
+    appendUser("hello");
+    appendSend("from-owner", HOSTED, "operator");
+    appendSend("from-peer", HOSTED, "remote");
+    appendSend("from-legacy", HOSTED);
+    appendSend("from-scheduled", HOSTED, "operator", ["job-1"]);
+
+    const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY, contextKey: HOSTED.contextKey });
+    expect(read.ok, JSON.stringify(read)).toBe(true);
+    expect(read.ok ? read.replies.map((reply) => reply.turnOrigin) : null).toEqual([
+      "operator",
+      "remote",
+      undefined,
+      undefined,
+    ]);
   });
 
   it("watches for one conversation's sends only", async () => {

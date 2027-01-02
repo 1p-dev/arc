@@ -69,6 +69,21 @@ describe("the copy of what leaves", () => {
     expect(placeOf(copy?.querySelector("pre"))).toEqual([0, 75]);
   });
 
+  it("holds no secret that was typed, and the other fields as they were", () => {
+    const { card, text, layer } = setup();
+    text.innerHTML =
+      '<input id="name"><input id="password" type="password"><div data-view="VaultField"><textarea id="block"></textarea><input type="checkbox" checked></div>';
+    const typed = (id: string) => document.getElementById(id) as HTMLInputElement;
+    typed("name").value = "The corner";
+    typed("password").value = "typed-and-not-sent"; // secret-scan-ok: a test value
+    typed("block").value = "typed-and-not-sent"; // secret-scan-ok: a test value
+    captureLeaving(card)?.fade(0);
+    const copied = [...layer.querySelectorAll<HTMLInputElement>("input, textarea")];
+    expect(copied.map(({ value }) => value)).toEqual(["The corner", "", "", "on"]);
+    // The page's own field is as it was: a card that is only drawn again keeps what was typed.
+    expect(typed("password").value).toBe("typed-and-not-sent");
+  });
+
   it("keeps the place of a box that leaves by itself", () => {
     const { text, layer } = setup();
     text.scrollTop = 90;

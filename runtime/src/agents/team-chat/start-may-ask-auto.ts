@@ -8,8 +8,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
-import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
-import { normalizeTeamChatCausalChain, teamChatHopLimitReached } from "../../sessions/team-chat.js";
+import { isTeamChatStartLimitReached } from "../../sessions/team-chat-turn-chain.js";
 import { phoneLineCallPool } from "../../voice/phone-line-calls.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { checkCrossPayerPoolAccess, isChildCoveredByParentOperatorPool } from "../routing/active-pool.js";
@@ -41,8 +40,7 @@ export async function startMayAskAuto(params: {
   try {
     const context = resolveAgentChatToolContext({ ...options, config: cfg });
     const starterKey = context.requesterSessionKey;
-    const chain = teamChatTurnChain(starterKey, normalizeTeamChatCausalChain(options?.teamChatChain));
-    if (!checkAgentChatRequesterAccess(context).ok || teamChatHopLimitReached(chain)) {
+    if (!checkAgentChatRequesterAccess(context).ok || isTeamChatStartLimitReached(starterKey)) {
       return false;
     }
     const { agentId } = params;

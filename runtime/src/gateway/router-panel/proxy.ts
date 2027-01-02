@@ -8,10 +8,13 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { pipeline } from "node:stream/promises";
+import { constants as zlibConstants, createBrotliCompress, createGzip } from "node:zlib";
 import { refreshProviderDiscoveryNow } from "../../agents/providers/discovery-cache.js";
 import { isSameOriginUrl } from "../../agents/providers/router-origin-guard.js";
 import { getProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { acceptedEncodings, type StaticContentEncoding } from "../control-ui-static.js";
 import { resolveRouterOrigin, ROUTER_PANEL_PATH_PREFIX } from "../router-origin.js";
 import {
   injectRouterPanelBootstrap,
@@ -41,6 +44,8 @@ const log = createSubsystemLogger("router-panel");
 /** Covers Management Center v1.27.2's MAX_AUTH_FILE_SIZE (10 MiB) plus multipart framing. */
 const MAX_REQUEST_BODY_BYTES = 12 * 1024 * 1024;
 const MAX_RESPONSE_BODY_BYTES = 16 * 1024 * 1024;
+const HTML_COMPRESS_CHUNK_BYTES = 64 * 1024;
+const BROTLI_DYNAMIC_QUALITY = 4;
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 30_000;
 const LOGS_UPSTREAM_TIMEOUT_MS = 60_000;
 
@@ -251,12 +256,54 @@ function sendText(res: ServerResponse, status: number, body: string): void {
   res.end(body);
 }
 
-function sendHtml(res: ServerResponse, status: number, csp: string, html: string): void {
+function createHtmlCompressor(encoding: StaticContentEncoding, byteLength: number) {
+  if (encoding === "gzip") {
+    return createGzip();
+  }
+  return createBrotliCompress({
+    params: {
+      [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
+      [zlibConstants.BROTLI_PARAM_QUALITY]: BROTLI_DYNAMIC_QUALITY,
+      [zlibConstants.BROTLI_PARAM_SIZE_HINT]: byteLength,
+    },
+  });
+}
+
+function* chunkBuffer(buf: Buffer): Generator<Buffer> {
+  for (let offset = 0; offset < buf.byteLength; offset += HTML_COMPRESS_CHUNK_BYTES) {
+    yield buf.subarray(offset, offset + HTML_COMPRESS_CHUNK_BYTES);
+  }
+}
+
+async function sendHtml(req: IncomingMessage, res: ServerResponse, status: number, csp: string, html: string) {
+  if (res.destroyed || res.closed || res.writableEnded) {
+    return;
+  }
+  const raw = Buffer.from(html, "utf8");
+  const encoding = acceptedEncodings(req.headers?.["accept-encoding"])[0];
   res.statusCode = status;
   setBaselineHeaders(res);
   res.setHeader("Content-Security-Policy", csp);
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.end(html);
+  res.setHeader("Vary", "Accept-Encoding");
+  if (!encoding) {
+    res.setHeader("Content-Length", String(raw.byteLength));
+    res.end(raw);
+    return;
+  }
+  res.removeHeader("Content-Length");
+  res.setHeader("Content-Encoding", encoding);
+  try {
+    await pipeline(chunkBuffer(raw), createHtmlCompressor(encoding, raw.byteLength), res);
+  } catch (err) {
+    const code = err instanceof Error && "code" in err && typeof err.code === "string" ? err.code : "";
+    if (!res.destroyed && !res.closed && code !== "ERR_STREAM_PREMATURE_CLOSE") {
+      log.warn(`evt=router_panel_html_compress_failed err=${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (!res.destroyed && !res.writableEnded) {
+      res.destroy();
+    }
+  }
 }
 
 function isAllowedUpstreamApiPath(method: string, subpath: string): boolean {
@@ -458,7 +505,7 @@ export function createRouterPanelHttpHandler(
       }
       res.setHeader("Set-Cookie", routerSessionCookieHeader(instanceId, redeemed.sessionToken, secure));
       log.info(`evt=router_panel_signin_ok instanceId=${instanceId}`);
-      sendHtml(res, 200, SIGNIN_BOUNCE_CSP, renderSigninBounceHtml(instanceId));
+      await sendHtml(req, res, 200, SIGNIN_BOUNCE_CSP, renderSigninBounceHtml(instanceId));
       return;
     }
 
@@ -613,7 +660,7 @@ export function createRouterPanelHttpHandler(
         instanceId,
         csrfToken: session.csrfToken, // secret-scan-ok -- per-session random CSRF token
       });
-      sendHtml(res, 200, ROUTER_PANEL_CSP, injected);
+      await sendHtml(req, res, 200, ROUTER_PANEL_CSP, injected);
       return;
     }
 

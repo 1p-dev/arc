@@ -220,7 +220,10 @@ function readVoiceVersion(): string | undefined {
   }
 }
 
-async function refreshFold(): Promise<void> {
+async function refreshFold(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return;
+  }
   try {
     if (!foldStatus().configured) {
       // The only signal that genuinely means "there is no Fold version":
@@ -228,7 +231,7 @@ async function refreshFold(): Promise<void> {
       state.foldVersion = undefined;
       return;
     }
-    const health = await foldHealth();
+    const health = await foldHealth({ signal });
     const v = (health as any)?.version;
     if (typeof v === "string" && v.length > 0) {
       state.foldVersion = v;
@@ -238,9 +241,12 @@ async function refreshFold(): Promise<void> {
   }
 }
 
-async function refreshSearch(): Promise<void> {
+async function refreshSearch(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return;
+  }
   try {
-    const status = await getSearchIndexerStatus();
+    const status = await getSearchIndexerStatus({ signal });
     const v = status?.version;
     if (typeof v === "string" && v.length > 0) {
       state.searchVersion = v;
@@ -253,8 +259,8 @@ async function refreshSearch(): Promise<void> {
   }
 }
 
-async function refreshAllAsync(): Promise<void> {
-  await Promise.all([refreshFold(), refreshSearch()]);
+async function refreshAllAsync(signal?: AbortSignal): Promise<void> {
+  await Promise.all([refreshFold(signal), refreshSearch(signal)]);
 }
 
 /**
@@ -275,7 +281,7 @@ export function startComponentVersionRefresh(): void {
     description: "Asks Fold and the search indexer which versions they run, for Site settings and the agents.",
     intervalMs: REFRESH_INTERVAL_MS,
     initialDelayMs: 0,
-    run: refreshAllAsync,
+    run: ({ signal }) => refreshAllAsync(signal),
   });
 }
 

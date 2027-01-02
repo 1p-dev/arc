@@ -67,6 +67,13 @@ describe("a bare HTTP not-found phrase is model_not_found", () => {
       expect(classifyFailoverReason("conversation not found")).toBe("session_expired");
     });
 
+    it("provider 404 thread and CLI session-lookup phrases stay out of session_expired", () => {
+      expect(classifyFailoverReason("404 thread not found")).toBe("model_not_found");
+      expect(classifyFailoverReason("Error: No conversation found with session ID: sid-1")).toBeNull();
+      expect(classifyFailoverReason("Error: no rollout found for thread id tid-1")).toBeNull();
+      expect(classifyFailoverReason("404 no recorded session found")).toBeNull();
+    });
+
     it("the runner's own no-account sentence is still a provider verdict", () => {
       expect(
         classifyFailoverReason("No available auth profile for openai-codex (all in cooldown or unavailable)"),

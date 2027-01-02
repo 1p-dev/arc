@@ -129,6 +129,12 @@ export type InputProvenance = {
    */
   driverSessionKey?: string;
   /**
+   * Owner authority was withheld on the sending turn (`sessions/message-origin.ts`),
+   * carried across hops so an `inter_session` or runtime-notice hop keeps its inside
+   * origin without regaining owner-only rights. Only the runtime states it.
+   */
+  ownerAuthorityWithheld?: true;
+  /**
    * The team-chat chain a harness session's report to its starter continues
    * (`sessions/team-chat-turn-chain.ts`): the harness turn's own, one hop on.
    * The turn the report starts, or the running turn it joins, counts its sends
@@ -304,6 +310,7 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
     ...(record.kind === "inter_session" && normalizeOptionalString(record.driverSessionKey)
       ? { driverSessionKey: normalizeOptionalString(record.driverSessionKey) }
       : {}),
+    ...(record.ownerAuthorityWithheld === true ? { ownerAuthorityWithheld: true as const } : {}),
     ...chainStamp(record.kind === "remote_peer" ? normalizeTeamChatCausalChain(record.chain) : undefined),
   };
 }

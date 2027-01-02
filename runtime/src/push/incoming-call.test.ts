@@ -9,6 +9,7 @@ const NOW = 1_700_000_000_000;
 const CHAT = "agent:main:telegram:direct:+15551234567";
 const IPHONE_REF_KEY = "A".repeat(43);
 const PIXEL_REF_KEY = "B".repeat(43);
+const CALL_REF_KEY = "C".repeat(43);
 
 const iphoneVoip: PushVoipToken = {
   deviceId: "sams-iphone",
@@ -190,6 +191,47 @@ describe("ring", () => {
     expect(sent.map((entry) => entry.message.family)).toEqual(["fcm"]);
   });
 
+  it("rings an iPhone with no registration of its own when its app keeps a key, under that key", async () => {
+    const { calls, sent, written } = setup({
+      listRegistrations: async () => [],
+      listVoipTokens: async () => [{ ...iphoneVoip, refKey: CALL_REF_KEY }],
+    });
+    expect(await calls.ring(RING)).toEqual({ ok: true, callId: "call-1", rung: 1, phones: 1, reasonWritten: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].target).toMatchObject({ deviceId: "sams-iphone", token: iphoneVoip.token }); // secret-scan-ok: a made-up value for the test
+    expect(sent[0].target).not.toHaveProperty("platformDeviceId");
+    expect(payloadOf(sent[0].message)).toMatchObject({
+      chatRef: pushChatRef(CALL_REF_KEY, CHAT),
+      reason: "The deploy is stuck.",
+    });
+    expect(written).toHaveLength(1);
+
+    // Its own preview choice still counts: off, no reason.
+    const quiet = setup({
+      listRegistrations: async () => [],
+      listVoipTokens: async () => [{ ...iphoneVoip, preview: false, refKey: CALL_REF_KEY }],
+    });
+    await quiet.calls.ring(RING);
+    expect(payloadOf(quiet.sent[0].message)).not.toHaveProperty("reason");
+  });
+
+  it("rings a phone with both registrations once, under the ordinary key", async () => {
+    const { calls, sent } = setup({
+      listRegistrations: async () => [iphoneOwn],
+      listVoipTokens: async () => [{ ...iphoneVoip, refKey: CALL_REF_KEY }],
+    });
+    expect(await calls.ring(RING)).toMatchObject({ ok: true, rung: 1, phones: 1 });
+    expect(sent).toHaveLength(1);
+    expect(payloadOf(sent[0].message)).toMatchObject({ chatRef: pushChatRef(IPHONE_REF_KEY, CHAT) });
+    expect(sent[0].target).toMatchObject({ platformDeviceId: "platform-iphone-1" });
+  });
+
+  it("does not ring an iPhone with neither a registration of its own nor a key", async () => {
+    const { calls, sent } = setup({ listRegistrations: async () => [], listVoipTokens: async () => [iphoneVoip] });
+    expect(await calls.ring(RING)).toMatchObject({ ok: false, reason: "no-phone" });
+    expect(sent).toEqual([]);
+  });
+
   it("answers no-phone when nothing here can take a call", async () => {
     const { calls, written } = setup({ listRegistrations: async () => [iphoneOwn], listVoipTokens: async () => [] });
     expect(await calls.ring(RING)).toMatchObject({ ok: false, reason: "no-phone" });
@@ -274,5 +316,19 @@ describe("callTargets", () => {
     expect(callTargets([fcmSameDevice], [iphoneVoip], prune).map((target) => target.family)).toEqual(["fcm"]);
     const [voip] = callTargets([iphoneOwn], [iphoneVoip], prune);
     expect(voip).toMatchObject({ family: "apns", refKey: IPHONE_REF_KEY, preview: true });
+  });
+
+  it("takes a VoIP token's own key only when the phone has no registration of its own", () => {
+    const prune = { pruneToken: vi.fn(), pruneVoipToken: vi.fn() };
+    const keyed = { ...iphoneVoip, refKey: CALL_REF_KEY };
+    expect(callTargets([], [iphoneVoip], prune)).toEqual([]);
+    expect(callTargets([], [keyed], prune)).toMatchObject([{ family: "apns", refKey: CALL_REF_KEY, preview: true }]);
+    expect(callTargets([iphoneOwn], [keyed], prune)).toMatchObject([{ refKey: IPHONE_REF_KEY }]);
+    // An Android registration of the same device is not the phone's own.
+    const fcmSameDevice: PushRegistration = { ...pixel, deviceId: "sams-iphone" };
+    expect(callTargets([fcmSameDevice], [keyed], prune).map((target) => target.refKey)).toEqual([
+      CALL_REF_KEY,
+      PIXEL_REF_KEY,
+    ]);
   });
 });

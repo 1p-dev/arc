@@ -184,14 +184,14 @@ describe("directive behavior", () => {
       expect(aliasText).toContain("Providers:");
       expect(aliasText).toContain("- anthropic");
       expect(aliasText).toContain("- openai");
-      expect(aliasText).toContain("Use: /models <provider>");
-      expect(aliasText).toContain("Switch: /model <provider/model>");
+      expect(aliasText).toContain("Use: `/models <provider>`");
+      expect(aliasText).toContain("Switch: `/model <provider/model>`");
 
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([]);
       const unavailableCatalogText = await runModelDirectiveText(home, "/model");
       expect(unavailableCatalogText).toContain(`Current: ${TEST_MODEL_REF}`);
-      expect(unavailableCatalogText).toContain("Switch: /model <provider/model>");
-      expect(unavailableCatalogText).toContain("Browse: /models (providers) or /models <provider> (models)");
+      expect(unavailableCatalogText).toContain("Switch: `/model <provider/model>`");
+      expect(unavailableCatalogText).toContain("Browse: `/models` (providers) or `/models <provider>` (models)");
       expect(unavailableCatalogText).toContain("More: /model status");
 
       const allowlistedStatusText = await runModelDirectiveText(home, "/model status", {
@@ -224,7 +224,7 @@ describe("directive behavior", () => {
       expect(noAllowlistText).toContain("- anthropic");
       expect(noAllowlistText).toContain("- openai");
       expect(noAllowlistText).toContain("- xai");
-      expect(noAllowlistText).toContain("Use: /models <provider>");
+      expect(noAllowlistText).toContain("Use: `/models <provider>`");
 
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([
         {

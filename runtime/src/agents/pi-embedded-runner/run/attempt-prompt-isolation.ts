@@ -8,6 +8,7 @@ import { inputProvenanceAllowsCommands, type InputProvenance } from "../../../se
 import {
   isFailedRestartResumeMessage,
   isNonSandboxedAccountFailoverEntry,
+  isOutsideTurnHiddenSystemEntry,
   redactFailedRestartResumeMessageForNonOwner,
 } from "../../../sessions/owner-failure-redaction.js";
 import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../../../sessions/transcript-records.js";
@@ -26,6 +27,7 @@ type AttemptPluginObservation = {
 };
 
 type InboundContextSession = {
+  sessionManager?: { getBranch?: () => ReadonlyArray<unknown> };
   sendCustomMessage: (
     message: {
       customType: string;
@@ -159,6 +161,14 @@ export function withoutNonSandboxedAccountFailoverEntries<T>(messages: T[]): T[]
   return messages.filter((message) => !isNonSandboxedAccountFailoverEntry(message));
 }
 
+/** Drops outside-turn hidden system notices from model history while keeping array identity when unchanged. */
+export function withoutOutsideTurnHiddenSystemEntries<T>(messages: T[]): T[] {
+  if (!messages.some((message) => isOutsideTurnHiddenSystemEntry(message))) {
+    return messages;
+  }
+  return messages.filter((message) => !isOutsideTurnHiddenSystemEntry(message));
+}
+
 /**
  * The history this turn's model starts from. For a turn that may not reach the
  * operator's paired devices (`sidekickEntriesHiddenFrom`, #810), replaces the
@@ -173,11 +183,14 @@ export function resolveAttemptHistoryForTurn<T>(params: {
   messages: T[];
   sidekickEntriesHidden: boolean;
   sandboxed?: boolean;
+  omitOutsideTurnNotices?: boolean;
 }): T[] {
   const withoutDevices = params.sidekickEntriesHidden ? withoutOperatorDeviceEntries(params.messages) : params.messages;
-  return params.sidekickEntriesHidden || params.sandboxed
-    ? withoutNonSandboxedAccountFailoverEntries(withoutFailedRestartResumeDetails(withoutDevices))
-    : withoutDevices;
+  const withoutFailovers =
+    params.sidekickEntriesHidden || params.sandboxed
+      ? withoutNonSandboxedAccountFailoverEntries(withoutFailedRestartResumeDetails(withoutDevices))
+      : withoutDevices;
+  return params.omitOutsideTurnNotices ? withoutOutsideTurnHiddenSystemEntries(withoutFailovers) : withoutFailovers;
 }
 
 /**
@@ -191,9 +204,10 @@ export function attemptHistoryHidesEntries(params: {
   messages: unknown[];
   sidekickEntriesHidden: boolean;
   sandboxed?: boolean;
+  omitOutsideTurnNotices?: boolean;
 }): boolean {
   return (
-    (params.sidekickEntriesHidden || params.sandboxed === true) &&
+    (params.sidekickEntriesHidden || params.sandboxed === true || params.omitOutsideTurnNotices === true) &&
     resolveAttemptHistoryForTurn(params) !== params.messages
   );
 }
@@ -257,6 +271,21 @@ export async function injectAttemptInboundSystemContext(params: {
 }): Promise<boolean> {
   if (isEngramAgentId(params.agentId) || !params.inboundSystemContext || params.resumeFailedTurn) {
     return false;
+  }
+  const branch = (params.session.sessionManager?.getBranch?.() ?? []) as Array<Record<string, unknown>>;
+  for (let i = branch.length - 1; i >= 0; i -= 1) {
+    const r = branch[i];
+    if (
+      r?.type === "custom_message" &&
+      r.customType === INBOUND_CONTEXT_CUSTOM_TYPE &&
+      r.content === params.inboundSystemContext
+    ) {
+      return false;
+    }
+    const m = r?.message as { role?: unknown; playerOneSystem?: unknown } | undefined;
+    if (m && (m.role === "assistant" || (m.role === "user" && !m.playerOneSystem))) {
+      break;
+    }
   }
   await params.session.sendCustomMessage(
     {

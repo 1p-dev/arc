@@ -57,7 +57,7 @@ export function nodeVaultWrapperRefusal(usedLauncher: boolean): string {
     : `Not run: vaultBinding, connectionRef and vaultImport work only on this installation's own machine, not on a paired computer. To use a secret on the computer, ${instead}`;
 }
 
-function isUnsupportedVaultShellName(raw: string | undefined): boolean {
+export function isUnsupportedVaultShellName(raw: string | undefined): boolean {
   const shell = raw?.trim().toLowerCase() ?? "";
   return (
     shell === "pwsh" || shell === "pwsh.exe" || shell === "cmd" || shell === "cmd.exe" || shell.includes("powershell")

@@ -1,3 +1,6 @@
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
@@ -9,6 +12,16 @@ import {
 import { keepRunFailureReason } from "../gateway/run-failure-reason.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { __resetPeriodicTasksForTest, takePeriodicTasksSinceLastRead } from "../infra/periodic-tasks.js";
+import { memorySystemPendingWork, pendingWorkSnapshot } from "../knowledge/memory-space-pending-work.js";
+import {
+  ensureNewMemorySpaceDirectories,
+  newMemorySpaceReadContract,
+  newMemorySpaceRecallIndex,
+  newMemorySpaceSummary,
+  newMemorySpaceWriteContract,
+  newMemorySpaceZones,
+} from "../knowledge/memory-system-scaffold.js";
+import type { MemorySystemRow } from "../knowledge/memory-systems.js";
 import {
   MEMORY_SPACE_BASELINE_VERSION,
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
@@ -201,6 +214,7 @@ function startStoredRun(params: {
   db: DatabaseSync;
   slug: string;
   snapshot?: string[];
+  binding?: EngramTargetBinding;
 }) {
   const queued = enqueueEngram(
     {
@@ -220,7 +234,7 @@ function startStoredRun(params: {
       queueId: claimed.id,
       sessionKey: `agent:engram:sleep:${params.slug}:${claimed.id}`,
       pendingSnapshot: params.snapshot ?? [`inbox:${params.slug}.md`],
-      targetBinding: targetBinding(params.slug),
+      targetBinding: params.binding ?? targetBinding(params.slug),
       leaseOwner: params.coordinator.ownerId,
       leaseExpiresAt: Date.now() + 5 * 60_000,
     },
@@ -1096,6 +1110,7 @@ describe("Engram coordinator safety loop", () => {
       before: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, "inbox:a.md"],
       after: ["inbox:a.md"],
       cleanupCompleted: true,
+      retryFirst: true,
       status: "faulted",
       message: "without reducing any admitted inbox or zone work",
     },
@@ -1131,6 +1146,7 @@ describe("Engram coordinator safety loop", () => {
       before: [ENGRAM_PERIODIC_CLEANUP_PENDING_KEY, "inbox:a.md"],
       after: ["inbox:a.md"],
       cleanupCompleted: true,
+      retryFirst: true,
       status: "faulted",
       message: "without reducing any admitted inbox or zone work",
     },
@@ -1154,6 +1170,16 @@ describe("Engram coordinator safety loop", () => {
       slug,
       snapshot: [...testCase.before],
     });
+
+    if ("retryFirst" in testCase && testCase.retryFirst) {
+      const first = await coordinator.completeSleep({
+        caller: { agentId: "engram", sessionKey: run.sessionKey },
+        toolCallId: `complete-${slug}-retry`,
+        ...(testCase.cleanupCompleted === undefined ? {} : { cleanupCompleted: testCase.cleanupCompleted }),
+      });
+      expect(first.status).toBe("retry");
+      expect(first.remainingInboxPaths).toEqual(["memory/inbox/a.md"]);
+    }
 
     const result = await coordinator.completeSleep({
       caller: { agentId: "engram", sessionKey: run.sessionKey },
@@ -1278,6 +1304,12 @@ describe("Engram coordinator safety loop", () => {
     };
     internal.started = true;
     internal.watchRun(first.id, first.sessionKey, first.agentRunId, adapter);
+
+    const firstAttempt = await coordinator.completeSleep({
+      caller: { agentId: "engram", sessionKey: first.sessionKey },
+      toolCallId: "complete-retry-once",
+    });
+    expect(firstAttempt.status).toBe("retry");
 
     const result = await coordinator.completeSleep({
       caller: { agentId: "engram", sessionKey: first.sessionKey },
@@ -4899,6 +4931,688 @@ describe("T-1213 safety set-aside, completion nudge, and one-step permanent faul
           reason: "Contains exploit steps.",
         },
       ],
+    });
+  });
+
+  it("refuses manual trigger during a per-Space cooldown with the pause deadline, fault signature, and resume guidance", async () => {
+    const db = createDb();
+    seedSpaces(db, ["local-memory"]);
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:note.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["local-memory"],
+    );
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: vi.fn(),
+      notifyOperator: vi.fn(),
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+    const { run } = startStoredRun({
+      coordinator,
+      db,
+      slug: "local-memory",
+      snapshot: ["inbox:note.md"],
+    });
+    const firstAttempt = await coordinator.completeSleep({
+      caller: { agentId: "engram", sessionKey: run.sessionKey },
+      toolCallId: "complete-no-progress-1",
+    });
+    expect(firstAttempt.status).toBe("retry");
+    await coordinator.completeSleep({
+      caller: { agentId: "engram", sessionKey: run.sessionKey },
+      toolCallId: "complete-no-progress",
+    });
+    await coordinator.settlePersistedSleepCompletion({
+      agentId: "engram",
+      sessionKey: run.sessionKey,
+      toolCallId: "complete-no-progress",
+    });
+
+    const untilIso = new Date(BASE_TIME + DAY).toISOString();
+    let refusedMessage = "";
+    try {
+      await coordinator.trigger("local-memory");
+    } catch (error) {
+      refusedMessage = error instanceof Error ? error.message : String(error);
+    }
+    expect(refusedMessage).toContain("engram_memory_space_cooldown");
+    expect(refusedMessage).toContain('"local-memory"');
+    expect(refusedMessage).toContain(untilIso);
+    expect(refusedMessage).toContain("completion/completion_no_progress");
+    expect(refusedMessage).toContain("does not lift a per-Space cooldown");
+    expect(refusedMessage).toContain("Dashboard or Engram Settings");
+  });
+
+  it("refuses a fault-disabled Space that also has an active cooldown without flipping sleepEnabled back on", async () => {
+    const db = createDb();
+    seedSpaces(db, ["parked-and-faulted"]);
+    disableEngramMemoryAfterScanFailure(
+      {
+        slug: "parked-and-faulted",
+        failure: LOCAL_PERMANENT_FAILURE,
+        now: BASE_TIME - 60_000,
+      },
+      db,
+    );
+    const cooldownUntil = BASE_TIME + DAY;
+    db.prepare(
+      `UPDATE engram_memory_settings
+          SET cooldown_until = ?, park_signature = 'completion/completion_no_progress', parked_at = ?, consecutive_parks = 1
+        WHERE slug = 'parked-and-faulted'`,
+    ).run(cooldownUntil, BASE_TIME);
+
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:note.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["parked-and-faulted"],
+    );
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+    });
+
+    await expect(coordinator.trigger("parked-and-faulted")).rejects.toThrow(new Date(cooldownUntil).toISOString());
+    expect(getEngramMemorySettings("parked-and-faulted", db)).toMatchObject({
+      sleepEnabled: false,
+      sleepDisabledByFault: true,
+      cooldownUntil,
+    });
+  });
+
+  it("gives a run one extra chance to clear filed inbox notes before faulting, keeping operations and checkpoints open", async () => {
+    const db = createDb();
+    seedSpaces(db, ["dex-memory"]);
+    const abortAll = vi.fn();
+    const notifyOperator = vi.fn();
+    let pendingKeys = ["inbox:2026-12-29-a.md", "inbox:2026-12-29-b.md"];
+    const settlement = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+    const adapter = createAdapter(
+      () => ({
+        hasWork: pendingKeys.length > 0,
+        inboxFiles: pendingKeys.length,
+        pendingKeys: [...pendingKeys],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["dex-memory"],
+    );
+    adapter.waitForRun = vi.fn(() => settlement.promise);
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+      notifyOperator,
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+    const { run } = startStoredRun({
+      coordinator,
+      db,
+      slug: "dex-memory",
+      snapshot: [...pendingKeys],
+    });
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId!, adapter);
+
+    const beforeQueue = listEngramQueue({}, db).items.find((item) => item.id === run.id);
+    const caller = { agentId: "engram", sessionKey: run.sessionKey };
+
+    const first = await coordinator.completeSleep({
+      caller,
+      toolCallId: "complete-1",
+      summary: { processed: 2, remaining: 0 },
+    });
+
+    expect(first).toMatchObject({
+      slug: "dex-memory",
+      status: "retry",
+      pendingBefore: 2,
+      pendingAfter: 2,
+      remainingInboxPaths: ["memory/inbox/2026-12-29-a.md", "memory/inbox/2026-12-29-b.md"],
+    });
+    expect(first.message).toContain("memory/inbox/2026-12-29-a.md");
+    expect(first.message).toContain("memory/inbox/2026-12-29-b.md");
+    expect(first.message).toContain("memory_system_sleep_complete");
+    await expect(coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId: "complete-1" })).resolves.toBe(
+      false,
+    );
+
+    // Run stays live, deadlines are untouched, and Arc deleted nothing itself.
+    expect(pendingKeys).toEqual(["inbox:2026-12-29-a.md", "inbox:2026-12-29-b.md"]);
+    expect(getEngramRun(run.id, db)?.status).toBe("running");
+    expect(getEngramMemorySettings("dex-memory", db)?.cooldownUntil).toBeNull();
+    expect(abortAll).not.toHaveBeenCalled();
+    expect(notifyOperator).not.toHaveBeenCalled();
+    const afterRetryQueue = listEngramQueue({}, db).items.find((item) => item.id === run.id);
+    expect(afterRetryQueue?.leaseExpiresAt).toBe(beforeQueue?.leaseExpiresAt);
+    expect(afterRetryQueue?.nextHealthCheckAt).toBe(beforeQueue?.nextHealthCheckAt);
+
+    // The operation gate reopened: delete/move operations and checkpoints work immediately.
+    const deleteLease = coordinator.beginOperation(caller);
+    await expect(coordinator.assertOperationActive(deleteLease.id)).resolves.toBeUndefined();
+    pendingKeys = [];
+    coordinator.endOperation(deleteLease.id);
+    await expect(coordinator.checkpointSleep({ caller })).resolves.toMatchObject({ status: "not_due" });
+
+    const second = await coordinator.completeSleep({
+      caller,
+      toolCallId: "complete-2",
+      summary: { processed: 2, remaining: 0 },
+    });
+    expect(second).toMatchObject({ status: "completed", pendingAfter: 0 });
+    await expect(coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId: "complete-2" })).resolves.toBe(
+      true,
+    );
+    settlement.resolve({ status: "ok" });
+    await flushMicrotasks();
+
+    expect(getEngramRun(run.id, db)?.status).toBe("completed");
+    expect(getEngramMemorySettings("dex-memory", db)?.cooldownUntil).toBeNull();
+    expect(abortAll).not.toHaveBeenCalled();
+    expect(notifyOperator).not.toHaveBeenCalled();
+    internal.started = false;
+  });
+
+  it("allows only one zero-progress retry per run, formats legacy inbox paths, and faults on the second zero-progress finish", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legacy-memory"]);
+    const abortAll = vi.fn();
+    const notifyOperator = vi.fn();
+    const legacyBinding: EngramTargetBinding = {
+      ...targetBinding("legacy-memory"),
+      layout: "legacy",
+      indexedRoot: ".",
+    };
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:note.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["legacy-memory"],
+    );
+    adapter.resolveTargetBinding = () => legacyBinding;
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+      notifyOperator,
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+    const { run } = startStoredRun({
+      coordinator,
+      db,
+      slug: "legacy-memory",
+      snapshot: ["inbox:note.md"],
+      binding: legacyBinding,
+    });
+    const caller = { agentId: "engram", sessionKey: run.sessionKey };
+
+    const first = await coordinator.completeSleep({ caller, toolCallId: "complete-1" });
+    expect(first).toMatchObject({
+      status: "retry",
+      remainingInboxPaths: ["inbox/note.md"],
+    });
+    expect(first.message).toContain("inbox/note.md");
+    expect(first.message).not.toContain("memory/inbox/");
+
+    const second = await coordinator.completeSleep({ caller, toolCallId: "complete-2" });
+    expect(second).toMatchObject({
+      status: "faulted",
+      failure: expect.objectContaining({
+        scope: "memory_space",
+        permanence: "unknown",
+        category: "completion",
+        code: "completion_no_progress",
+      }),
+    });
+    await expect(coordinator.settlePersistedSleepCompletion({ ...caller, toolCallId: "complete-2" })).resolves.toBe(
+      true,
+    );
+
+    expect(getEngramRun(run.id, db)?.status).toBe("failed");
+    expect(getEngramMemorySettings("legacy-memory", db)).toMatchObject({
+      sleepEnabled: true,
+      cooldownUntil: BASE_TIME + DAY,
+      consecutiveParks: 1,
+      parkSignature: "completion/completion_no_progress",
+    });
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 0,
+      cooldownUntil: null,
+    });
+    expect(abortAll).toHaveBeenCalledWith(
+      "Engram reported completion without a verified reduction in pending work.",
+      new Set([run.sessionKey]),
+    );
+    expect(notifyOperator).toHaveBeenCalledWith(expect.objectContaining({ kind: "memory_cooldown" }));
+  });
+
+  it("leaves newly arrived inbox notes out of the zero-progress retry list and accepts clearing only admitted notes", async () => {
+    const db = createDb();
+    seedSpaces(db, ["busy-memory"]);
+    let pendingKeys = ["inbox:admitted.md", "inbox:arrived-mid-run.md"];
+    const adapter = createAdapter(
+      () => ({
+        hasWork: pendingKeys.length > 0,
+        inboxFiles: pendingKeys.length,
+        pendingKeys: [...pendingKeys],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["busy-memory"],
+    );
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+    });
+
+    const { run } = startStoredRun({
+      coordinator,
+      db,
+      slug: "busy-memory",
+      snapshot: ["inbox:admitted.md"],
+    });
+    const caller = { agentId: "engram", sessionKey: run.sessionKey };
+
+    const first = await coordinator.completeSleep({ caller, toolCallId: "complete-1" });
+    expect(first).toMatchObject({
+      status: "retry",
+      remainingInboxPaths: ["memory/inbox/admitted.md"],
+    });
+    expect(first.message).toContain("memory/inbox/admitted.md");
+    expect(first.message).not.toContain("arrived-mid-run.md");
+
+    pendingKeys = ["inbox:arrived-mid-run.md"];
+    const second = await coordinator.completeSleep({ caller, toolCallId: "complete-2" });
+    expect(second).toMatchObject({
+      status: "partial",
+      pendingAfter: 1,
+    });
+  });
+
+  it("does not retry when a run reports a failure or error, or already cleared an admitted note", async () => {
+    // Each case uses its own DB because completeSleep keeps a run active in
+    // engram_queue (default maxConcurrent = 2) until command settlement.
+    const startCase = (slug: string, snapshot: string[], pendingKeys: string[]) => {
+      const db = createDb();
+      seedSpaces(db, [slug]);
+      const coordinator = new EngramCoordinator({
+        db,
+        now: () => BASE_TIME,
+        getRuntimeAdapter: () =>
+          createAdapter(
+            () => ({
+              hasWork: pendingKeys.length > 0,
+              inboxFiles: pendingKeys.filter((key) => key.startsWith("inbox:")).length,
+              pendingKeys,
+              hasZoneWork: pendingKeys.some((key) => key.startsWith("zone:")),
+            }),
+            undefined,
+            [slug],
+          ),
+      });
+      const { run } = startStoredRun({ coordinator, db, slug, snapshot });
+      return { coordinator, caller: { agentId: "engram", sessionKey: run.sessionKey } };
+    };
+
+    const errored = startCase("error-space", ["inbox:error-space.md"], ["inbox:error-space.md"]);
+    await expect(
+      errored.coordinator.completeSleep({
+        caller: errored.caller,
+        toolCallId: "complete-err",
+        error: "blocked",
+      }),
+    ).resolves.toMatchObject({ status: "faulted" });
+
+    const failed = startCase("failure-space", ["inbox:failure-space.md"], ["inbox:failure-space.md"]);
+    await expect(
+      failed.coordinator.completeSleep({
+        caller: failed.caller,
+        toolCallId: "complete-fail",
+        failure: PARKABLE_FAULT,
+      }),
+    ).resolves.toMatchObject({ status: "faulted", failure: PARKABLE_FAULT });
+
+    const partial = startCase("partial-space", ["inbox:a.md", "inbox:b.md"], ["inbox:b.md"]);
+    await expect(
+      partial.coordinator.completeSleep({
+        caller: partial.caller,
+        toolCallId: "complete-partial",
+      }),
+    ).resolves.toMatchObject({ status: "partial", pendingAfter: 1 });
+
+    const zoneOnly = startCase("zone-only-space", ["zone:docs:a.md"], ["zone:docs:a.md"]);
+    await expect(
+      zoneOnly.coordinator.completeSleep({
+        caller: zoneOnly.caller,
+        toolCallId: "complete-zone-only",
+      }),
+    ).resolves.toMatchObject({
+      status: "faulted",
+      failure: expect.objectContaining({ code: "completion_no_progress" }),
+    });
+  });
+
+  it("does not reopen the operation gate if the run stops while zero-progress verification is in flight", async () => {
+    const db = createDb();
+    seedSpaces(db, ["stopped-memory"]);
+    const inspection = deferred<{
+      hasWork: boolean;
+      inboxFiles: number;
+      pendingKeys: string[];
+      hasZoneWork: boolean;
+    }>();
+    const adapter = createAdapter(() => inspection.promise, undefined, ["stopped-memory"]);
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+    });
+    (coordinator as unknown as { started: boolean }).started = true;
+    const { run } = startStoredRun({
+      coordinator,
+      db,
+      slug: "stopped-memory",
+      snapshot: ["inbox:a.md"],
+    });
+    const caller = { agentId: "engram", sessionKey: run.sessionKey };
+
+    const pendingCompletion = coordinator.completeSleep({ caller, toolCallId: "complete-stopped" });
+    await flushMicrotasks();
+
+    await coordinator.stop();
+    inspection.resolve({
+      hasWork: true,
+      inboxFiles: 1,
+      pendingKeys: ["inbox:a.md"],
+      hasZoneWork: false,
+    });
+
+    await expect(pendingCompletion).resolves.toMatchObject({ status: "rejected" });
+    expect(() => coordinator.beginOperation(caller)).toThrow("engram_active_target_not_found");
+  });
+
+  describe("new Space initial cleanup deferral", () => {
+    async function createDiskSpace(root: string, slug: string): Promise<MemorySystemRow> {
+      await ensureNewMemorySpaceDirectories(root);
+      await fs.writeFile(path.join(root, "README.md"), `# ${slug}\n`);
+      await fs.writeFile(path.join(root, "SUMMARY.md"), newMemorySpaceSummary(`Summary for ${slug}`));
+      await fs.writeFile(path.join(root, "RECALL.md"), newMemorySpaceRecallIndex());
+      await fs.writeFile(path.join(root, "READ.md"), newMemorySpaceReadContract(`Summary for ${slug}`));
+      await fs.writeFile(path.join(root, "WRITE.md"), newMemorySpaceWriteContract());
+      await fs.writeFile(
+        path.join(root, "system", "access.json"),
+        JSON.stringify({ audience: "internal", owners: [] }),
+      );
+      await fs.writeFile(
+        path.join(root, "system", "settings.json"),
+        JSON.stringify({
+          sleep: { threshold_files: 2, threshold_minutes: 2880, enabled: true },
+          memory_write_skill: null,
+          zones: newMemorySpaceZones(),
+          space_kind: "agent",
+          owner_agent_id: slug.replace(/-mem$/, ""),
+        }),
+      );
+      return {
+        memory_id: `memory:${slug}`,
+        slug,
+        system_root: root,
+        workspace_path: null,
+        is_legacy_engram: false,
+      } as unknown as MemorySystemRow;
+    }
+
+    function adapterForDiskSpaces(rows: Map<string, MemorySystemRow>): EngramRuntimeAdapter {
+      return {
+        listMemorySpaces: () =>
+          [...rows.keys()].map((slug) => ({
+            slug,
+            memoryId: `memory:${slug}`,
+            bindingVersion: 1,
+            title: slug,
+            sleepEnabled: true,
+            thresholdFiles: 2,
+            thresholdMinutes: 2880,
+            createdAt: new Date(BASE_TIME - 5 * 60_000).toISOString(),
+          })),
+        maintainBaseline: (slug) => baselineResult(slug),
+        resolveTargetBinding: (slug) => targetBinding(slug),
+        inspectPending: vi.fn(async (slug, _binding, options) => {
+          const row = rows.get(slug);
+          if (!row) {
+            throw new Error(`missing_test_space:${slug}`);
+          }
+          const pending = await memorySystemPendingWork(row, [], options);
+          return {
+            hasWork: pending.hasWork,
+            inboxFiles: pending.inboxFiles,
+            pendingKeys: pendingWorkSnapshot(pending),
+            hasZoneWork: pending.organizeOnce.length > 0,
+            ...(pending.cleanupHasContent !== undefined ? { cleanupHasContent: pending.cleanupHasContent } : {}),
+            inboxEntries: pending.inboxEntries.map((entry) => ({ name: entry.name, sizeBytes: entry.sizeBytes })),
+          };
+        }),
+        launch: vi.fn().mockResolvedValue({ agentRunId: "agent-run:1" }),
+        injectHealthCheck: vi.fn().mockResolvedValue({ inputId: "health:1" }),
+        sessionActivityAt: vi.fn(async () => BASE_TIME),
+        waitForRun: () => new Promise(() => {}),
+      };
+    }
+
+    it("queues none of the three core Spaces on a fresh install, while still queuing a filled folder and supporting manual sleep", async () => {
+      const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "engram-fresh-install-"));
+      try {
+        const coreSlugs = ["main-mem", "coordinator-mem", "general-mem"] as const;
+        const rows = new Map<string, MemorySystemRow>();
+        for (const slug of coreSlugs) {
+          rows.set(slug, await createDiskSpace(path.join(tmp, slug), slug));
+        }
+
+        const db = createDb();
+        const adapter = adapterForDiskSpaces(rows);
+        const coordinator = new EngramCoordinator({
+          db,
+          now: () => BASE_TIME,
+          getRuntimeAdapter: () => adapter,
+        });
+        vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+        await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(BASE_TIME);
+        for (const slug of coreSlugs) {
+          expect(adapter.inspectPending).toHaveBeenCalledWith(slug, undefined, expect.anything());
+        }
+        expect(listEngramQueue({}, db).items).toEqual([]);
+
+        // Manual sleep still works on an empty new Space.
+        const manual = await coordinator.trigger("main-mem");
+        expect(manual).toMatchObject({ slug: "main-mem", status: "queued" });
+
+        // A new Space over a folder holding something outside inbox, or with any inbox note, is queued automatically.
+        const filledRoot = path.join(tmp, "adopted-mem");
+        rows.set("adopted-mem", await createDiskSpace(filledRoot, "adopted-mem"));
+        await fs.writeFile(path.join(filledRoot, "notes.md"), "existing user notes\n");
+        const seededRoot = path.join(tmp, "seeded-mem");
+        rows.set("seeded-mem", await createDiskSpace(seededRoot, "seeded-mem"));
+        await fs.writeFile(path.join(seededRoot, "memory", "inbox", "seed.md"), "seeded note\n");
+
+        await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(BASE_TIME);
+        const queued = listEngramQueue({}, db).items.map((item) => ({ slug: item.slug, reason: item.reason }));
+        expect(queued).toHaveLength(3);
+        expect(queued).toEqual(
+          expect.arrayContaining([
+            { slug: "main-mem", reason: "manual" },
+            { slug: "adopted-mem", reason: "zone" },
+            { slug: "seeded-mem", reason: "zone" },
+          ]),
+        );
+      } finally {
+        await fs.rm(tmp, { recursive: true, force: true });
+      }
+    });
+
+    it("keeps existing behavior for a previously slept Space and runs initial cleanup on the first real sleep of an empty new Space", async () => {
+      const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "engram-first-real-sleep-"));
+      try {
+        const rows = new Map<string, MemorySystemRow>();
+        const emptyRoot = path.join(tmp, "main-mem");
+        const priorRoot = path.join(tmp, "prior-mem");
+        rows.set("main-mem", await createDiskSpace(emptyRoot, "main-mem"));
+        rows.set("prior-mem", await createDiskSpace(priorRoot, "prior-mem"));
+
+        const db = createDb();
+        const adapter = adapterForDiskSpaces(rows);
+        const coordinator = new EngramCoordinator({
+          db,
+          now: () => BASE_TIME,
+          getRuntimeAdapter: () => adapter,
+        });
+        vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+        // Seed both spaces, marking prior-mem as having slept before while keeping initial_cleanup_pending = 1.
+        await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(BASE_TIME);
+        expect(listEngramQueue({}, db).items).toEqual([]);
+
+        db.prepare("UPDATE engram_memory_settings SET last_sleep_at = ? WHERE slug = 'prior-mem'").run(
+          new Date(BASE_TIME - 2 * 60 * 60_000).toISOString(),
+        );
+        await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(BASE_TIME);
+        expect(listEngramQueue({}, db).items.map((item) => ({ slug: item.slug, reason: item.reason }))).toEqual([
+          { slug: "prior-mem", reason: "zone" },
+        ]);
+
+        // Add inbox notes to main-mem up to its file threshold so its first real sleep queues.
+        await fs.writeFile(path.join(emptyRoot, "memory", "inbox", "one.md"), "first note\n");
+        await fs.writeFile(path.join(emptyRoot, "memory", "inbox", "two.md"), "second note\n");
+        await (coordinator as unknown as { scanAndQueue(now: number): Promise<void> }).scanAndQueue(BASE_TIME);
+        const queuedMain = listEngramQueue({}, db).items.find((item) => item.slug === "main-mem");
+        expect(queuedMain).toMatchObject({ slug: "main-mem", reason: "files" });
+
+        // First real sleep admits cleanup:new-space alongside the inbox items and requires marker removal on completion.
+        const mainPending = await adapter.inspectPending("main-mem");
+        expect(mainPending.pendingKeys).toContain(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
+        const priorClaim = claimNextEngram(8, coordinator.ownerId, 5 * 60_000, BASE_TIME, db);
+        const mainClaim = claimNextEngram(8, coordinator.ownerId, 5 * 60_000, BASE_TIME, db);
+        const [claimedPrior, claimedMain] =
+          priorClaim?.slug === "prior-mem" ? [priorClaim, mainClaim] : [mainClaim, priorClaim];
+        expect(claimedPrior?.slug).toBe("prior-mem");
+        expect(claimedMain?.slug).toBe("main-mem");
+
+        // Leaving the WRITE.md cleanup marker fails completion verification.
+        const priorSessionKey = `agent:engram:sleep:prior-mem:${claimedPrior!.id}`;
+        prepareEngramLaunch(
+          {
+            queueId: claimedPrior!.id,
+            sessionKey: priorSessionKey,
+            targetBinding: targetBinding("prior-mem"),
+            pendingSnapshot: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+            leaseOwner: coordinator.ownerId,
+            leaseExpiresAt: BASE_TIME + 5 * 60_000,
+          },
+          db,
+        );
+        markEngramRunning(
+          {
+            queueId: claimedPrior!.id,
+            runId: claimedPrior!.id,
+            agentRunId: "agent-run:prior-first",
+            leaseOwner: coordinator.ownerId,
+          },
+          db,
+        );
+        await expect(
+          coordinator.completeSleep({
+            caller: { agentId: "engram", sessionKey: priorSessionKey },
+            toolCallId: "complete-marker-left",
+            cleanupCompleted: true,
+          }),
+        ).resolves.toMatchObject({
+          status: "faulted",
+          failure: { code: "cleanup_marker_remains" },
+        });
+
+        // Clearing inbox and removing the WRITE.md marker lets the first real sleep succeed and clear initialCleanupPending.
+        const settlement = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+        adapter.waitForRun = vi.fn(() => settlement.promise);
+        const mainSessionKey = `agent:engram:sleep:main-mem:${claimedMain!.id}`;
+        prepareEngramLaunch(
+          {
+            queueId: claimedMain!.id,
+            sessionKey: mainSessionKey,
+            targetBinding: targetBinding("main-mem"),
+            pendingSnapshot: mainPending.pendingKeys,
+            leaseOwner: coordinator.ownerId,
+            leaseExpiresAt: BASE_TIME + 5 * 60_000,
+          },
+          db,
+        );
+        markEngramRunning(
+          {
+            queueId: claimedMain!.id,
+            runId: claimedMain!.id,
+            agentRunId: "agent-run:main-first",
+            leaseOwner: coordinator.ownerId,
+          },
+          db,
+        );
+        const internal = coordinator as unknown as {
+          started: boolean;
+          watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
+        };
+        internal.started = true;
+        internal.watchRun(claimedMain!.id, mainSessionKey, "agent-run:main-first", adapter);
+        await fs.rm(path.join(emptyRoot, "memory", "inbox", "one.md"));
+        await fs.rm(path.join(emptyRoot, "memory", "inbox", "two.md"));
+        await fs.writeFile(path.join(emptyRoot, "WRITE.md"), "# Writing to this Memory Space\n");
+        await expect(
+          coordinator.completeSleep({
+            caller: { agentId: "engram", sessionKey: mainSessionKey },
+            toolCallId: "complete-first-real-sleep",
+            cleanupCompleted: true,
+          }),
+        ).resolves.toMatchObject({ status: "completed" });
+        await coordinator.settlePersistedSleepCompletion({
+          agentId: "engram",
+          sessionKey: mainSessionKey,
+          toolCallId: "complete-first-real-sleep",
+        });
+        settlement.resolve({ status: "ok" });
+        await flushMicrotasks();
+        internal.started = false;
+
+        expect(getEngramRun(claimedMain!.id, db)?.status).toBe("completed");
+        expect(getEngramMemorySettings("main-mem", db)).toMatchObject({
+          initialCleanupPending: false,
+        });
+      } finally {
+        await fs.rm(tmp, { recursive: true, force: true });
+      }
     });
   });
 });

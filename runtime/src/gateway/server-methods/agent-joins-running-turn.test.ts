@@ -21,6 +21,7 @@ describe("an agent request that joins the session's running turn", () => {
       runActive?: boolean;
       agentIsPassthrough?: boolean;
       sessionKey?: string;
+      sessionEntry?: { acp?: unknown } | null;
       senderIsOwner?: boolean;
     } = {},
   ) =>
@@ -28,6 +29,7 @@ describe("an agent request that joins the session's running turn", () => {
       request,
       client: overrides.client ?? operator,
       sessionKey: overrides.sessionKey ?? sessionKey,
+      sessionEntry: overrides.sessionEntry,
       runActive: overrides.runActive ?? true,
       agentIsPassthrough: overrides.agentIsPassthrough ?? false,
       senderIsOwner: overrides.senderIsOwner ?? true,
@@ -78,6 +80,7 @@ describe("an agent request that joins the session's running turn", () => {
   it("keeps the runtime's own connections, a coding harness's chat, the passthrough agent and an empty message on their paths", () => {
     expect(joins(words, { client: { ...operator, internal: { allowMessageOrigin: true } } as never })).toBe(false);
     expect(joins({ ...words, sessionKey: "agent:codex:acp:1" }, { sessionKey: "agent:codex:acp:1" })).toBe(false);
+    expect(joins(words, { sessionEntry: { acp: { agent: "claude" } } })).toBe(false);
     expect(joins({ ...words, message: "  " })).toBe(false);
     expect(joins(words, { agentIsPassthrough: true })).toBe(false);
   });

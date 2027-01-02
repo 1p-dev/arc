@@ -60,9 +60,18 @@ describe("browser server-context remote profile tab operations", () => {
     const launchMock = vi.mocked(chromeModule.launchPlayerOneChrome);
     const ctx = createBrowserRouteContext({ getState: () => state });
 
-    await expect(ctx.forProfile("player-one").ensureBrowserAvailable()).rejects.toThrow(
-      /attachOnly is enabled and CDP websocket/i,
+    const err = await ctx
+      .forProfile("player-one")
+      .ensureBrowserAvailable()
+      .catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(Error);
+    const message = (err as Error).message;
+    expect(message).toContain(
+      'The browser for profile "player-one" could not be reached this time, so the action did not run.',
     );
+    expect(message).toContain("Try the same call again in a few seconds; stop the profile only if it keeps failing.");
+    expect(message).not.toContain("may have happened");
+    expect(message).not.toMatch(/attachOnly|CDP|websocket/i);
     expect(httpReachableMock).toHaveBeenCalled();
     expect(wsReachableMock).toHaveBeenCalled();
     expect(launchMock).not.toHaveBeenCalled();

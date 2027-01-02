@@ -24,6 +24,20 @@ html[data-sidekick-titlebar="1"] [data-thread-top-left] {
   top: 8px;
 }
 
+html[data-sidekick-titlebar="1"] [data-sidebar-search-row],
+html[data-sidekick-titlebar="1"] [data-inbox-list-pane] [data-inbox-top-bar-row][data-clears-sidebar-icon] {
+  height: 48px;
+}
+
+/* 30 px plain icon centres at y = 24 with 9 px; leave the 32 px floating pill beside tabs on --shell-bell-top (8 px). */
+html[data-sidekick-titlebar="1"] [data-sidebar-toggle-holder]:not([data-sidebar-toggle-floating]) {
+  --tw-translate-y: 9px;
+}
+
+html[data-sidekick-titlebar="1"] [data-sidebar-toggle] {
+  margin-top: 0;
+}
+
 /* Align side-tab labels and actions onto y = 24 inside the 48 px band. */
 html[data-sidekick-titlebar="1"] [data-panels-band] [data-tab-header-tabs] > button {
   padding-top: 2px;
@@ -57,42 +71,60 @@ html[data-sidekick-window="windows"][data-sidekick-titlebar="1"][data-sidekick-f
   right: 12px;
 }
 
-/* Mac Way 1 (non-fullscreen, normal & list-closed): toggle under traffic lights at y = 61, rail entries at 82. */
-html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]):not([data-sidekick-tight="1"]) [data-sidebar-toggle-holder] {
-  top: 0;
-  left: 27px;
-  transform: translateY(46px);
-}
-
-html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]):not([data-sidekick-tight="1"]) [data-sidebar-toggle] {
-  margin-top: 0;
-}
-
-html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]):not([data-sidekick-tight="1"]) [data-app-rail="desktop"] {
-  padding-top: 82px;
-}
-
-/* Mac Way 1 beside a tab (<= 1280, tight mode): traffic lights at 0..84, toggle fixed at 87..119 (centre y = 24). */
-html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"])[data-sidekick-tight="1"] [data-sidebar-toggle-holder] {
-  top: 0;
-  left: 87px;
-  z-index: 60;
-  transform: translateY(8px);
-}
-
-/* Squeezed chat header on Mac clears traffic lights + toggle (0..122). */
-html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"])[data-sidekick-tight="1"] [data-thread-corner-band] {
-  padding-left: 122px;
-}
-
-/* Floated-out Mac ribbon entries start at y = 48 right under the traffic lights. */
-html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"])[data-sidekick-tight="1"] [data-app-rail="desktop"] {
+/* Mac (non-fullscreen): traffic lights take 0..84 x 0..48. The logo starts at y = 52 (48 + 4 inside its 44px slot);
+   the sidebar icon stays in the top row at left = 87 (centre y = 24) with the list open, hidden, floating or tight. */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]) [data-app-rail="desktop"] {
   padding-top: 48px;
 }
 
-/* List title row indents past the unmoving toggle (84 + 39 = 123 px). */
-html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"])[data-sidekick-tight="1"] [data-sidebar-title-row] {
-  padding-left: 39px;
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]) [data-sidebar-toggle-holder] {
+  top: 0;
+  left: 87px;
+  z-index: 60;
+  transform: translateY(9px);
+}
+
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]) [data-sidebar-toggle-holder][data-sidebar-toggle-floating] {
+  transform: translateY(8px);
+}
+
+/* Search row, Inbox list top bar and panel head start clear of the icon (64 + 59 = 123px) / traffic lights (84px). */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]) [data-sidebar-search-row],
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]) [data-inbox-list-pane] [data-inbox-top-bar-row][data-clears-sidebar-icon] {
+  padding-left: 59px;
+}
+
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]):has([data-app-rail="desktop"]) [data-sidebar-panel-head] {
+  padding-left: 28px;
+}
+
+/* Compact Sidebar (no ribbon): panel sits at left = 0, so its heading starts below the 84 x 48 Mac window buttons. */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]):not(:has([data-app-rail="desktop"])) [data-sidebar-panel-head] {
+  padding-top: 56px;
+}
+
+/* With the list hidden on Mac, chat controls start right of the icon (127px): 63px past the ribbon, or 127px in Compact Sidebar. */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]):has([data-app-rail="desktop"]) [data-thread-top-left][data-clears-sidebar-icon] {
+  left: 63px;
+}
+
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]):not(:has([data-app-rail="desktop"])) [data-thread-top-left][data-clears-sidebar-icon] {
+  left: 127px;
+}
+
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]) [data-inbox-entry-pane][data-clears-sidebar-icon] {
+  padding-left: 13px;
+}
+
+/* Compact Sidebar (no ribbon): desktop title row starts at x = 0 and clears traffic lights + icon (0..117 -> 123px). */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]) aside:not([data-mobile-sidebar-drawer]) [data-sidebar-title-row] {
+  padding-left: 123px;
+}
+
+/* Squeezed chat header on Mac clears traffic lights + toggle (0..122) whenever the rail is absent or tucked away. */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"])[data-sidekick-tight="1"] [data-thread-corner-band],
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]):not(:has([data-app-rail="desktop"])) [data-thread-corner-band] {
+  padding-left: 122px;
 }
 
 /* While ribbon + list float out in Mac tight mode, toggle drops its floating card surface. */

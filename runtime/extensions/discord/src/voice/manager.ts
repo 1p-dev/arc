@@ -7,8 +7,8 @@ import type { VoicePlugin } from "@buape/carbon/voice";
 import { resolveAgentDir } from "player-one/plugin-sdk/agent-runtime";
 import { agentCommandFromIngress } from "player-one/plugin-sdk/agent-runtime";
 import { resolveTtsConfig, type ResolvedTtsConfig } from "player-one/plugin-sdk/agent-runtime";
+import { isChannelOwnerSender } from "player-one/plugin-sdk/command-auth";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
-import { isDangerousNameMatchingEnabled } from "player-one/plugin-sdk/config-runtime";
 import type { DiscordAccountConfig, TtsConfig } from "player-one/plugin-sdk/config-runtime";
 import {
   createManagedTempDir,
@@ -25,8 +25,6 @@ import type { RuntimeEnv } from "player-one/plugin-sdk/runtime-env";
 import { parseTtsDirectives } from "player-one/plugin-sdk/speech";
 import { textToSpeech } from "player-one/plugin-sdk/speech-runtime";
 import { formatMention } from "../mentions.js";
-import { resolveDiscordOwnerAccess } from "../monitor/allow-list.js";
-import { formatDiscordUserTag } from "../monitor/format.js";
 import { discordVoiceReplyText } from "./reply-text.js";
 import { loadDiscordVoiceSdk } from "./sdk-runtime.js";
 
@@ -252,8 +250,6 @@ export class DiscordVoiceManager {
   private botUserId?: string;
   private readonly voiceEnabled: boolean;
   private autoJoinTask: Promise<void> | null = null;
-  private readonly ownerAllowFrom: string[];
-  private readonly allowDangerousNameMatching: boolean;
   private readonly speakerContextCache = new Map<
     string,
     {
@@ -275,8 +271,6 @@ export class DiscordVoiceManager {
   ) {
     this.botUserId = params.botUserId;
     this.voiceEnabled = params.discordConfig.voice?.enabled !== false;
-    this.ownerAllowFrom = params.discordConfig.allowFrom ?? params.discordConfig.dm?.allowFrom ?? [];
-    this.allowDangerousNameMatching = isDangerousNameMatchingEnabled(params.discordConfig);
   }
 
   setBotUserId(id?: string) {
@@ -741,16 +735,17 @@ export class DiscordVoiceManager {
     }
   }
 
-  private resolveSpeakerIsOwner(params: { id: string; name?: string; tag?: string }): boolean {
-    return resolveDiscordOwnerAccess({
-      allowFrom: this.ownerAllowFrom,
-      sender: {
-        id: params.id,
-        name: params.name,
-        tag: params.tag,
-      },
-      allowNameMatching: this.allowDangerousNameMatching,
-    }).ownerAllowed;
+  /**
+   * The owner by the rule Discord's text messages use (`commands.ownerAllowFrom`), never by who may send the bot direct
+   * messages. Who may join and speak does not depend on it.
+   */
+  private resolveSpeakerIsOwner(userId: string): boolean {
+    return isChannelOwnerSender({
+      cfg: this.params.cfg,
+      channel: "discord",
+      accountId: this.params.accountId,
+      senderId: userId,
+    });
   }
 
   private resolveSpeakerContextCacheKey(guildId: string, userId: string): string {
@@ -805,49 +800,24 @@ export class DiscordVoiceManager {
     if (cached) {
       return cached;
     }
-    const identity = await this.resolveSpeakerIdentity(guildId, userId);
     const context = {
-      label: identity.label,
-      senderIsOwner: this.resolveSpeakerIsOwner({
-        id: identity.id,
-        name: identity.name,
-        tag: identity.tag,
-      }),
+      label: await this.resolveSpeakerLabel(guildId, userId),
+      senderIsOwner: this.resolveSpeakerIsOwner(userId),
     };
     this.setCachedSpeakerContext(guildId, userId, context);
     return context;
   }
 
-  private async resolveSpeakerIdentity(
-    guildId: string,
-    userId: string,
-  ): Promise<{
-    id: string;
-    label: string;
-    name?: string;
-    tag?: string;
-  }> {
+  private async resolveSpeakerLabel(guildId: string, userId: string): Promise<string> {
     try {
       const member = await this.params.client.fetchMember(guildId, userId);
-      const username = member.user?.username ?? undefined;
-      return {
-        id: userId,
-        label: member.nickname ?? member.user?.globalName ?? username ?? userId,
-        name: username,
-        tag: member.user ? formatDiscordUserTag(member.user) : undefined,
-      };
+      return member.nickname ?? member.user?.globalName ?? member.user?.username ?? userId;
     } catch {
       try {
         const user = await this.params.client.fetchUser(userId);
-        const username = user.username ?? undefined;
-        return {
-          id: userId,
-          label: user.globalName ?? username ?? userId,
-          name: username,
-          tag: formatDiscordUserTag(user),
-        };
+        return user.globalName ?? user.username ?? userId;
       } catch {
-        return { id: userId, label: userId };
+        return userId;
       }
     }
   }

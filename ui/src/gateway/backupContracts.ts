@@ -111,7 +111,7 @@ export type CollisionResolution = "overwrite" | "skip";
 
 export type ProjectAvatar =
   | { kind: "default" }
-  | { kind: "initials" }
+  | { kind: "initials"; value?: string }
   | { kind: "icon"; value: string }
   | { kind: "image"; value: string };
 

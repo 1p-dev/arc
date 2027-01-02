@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMessage";
@@ -10,6 +10,8 @@ import { PROGRESS_IN_PROGRESS_GRACE_MS } from "@/lib/progress-queue";
 import { CurrentReplyContext, LatestTodoCallsContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
 import { ReplyWaitingLabelContext } from "@/components/assistant-ui/thread/reply-waiting-label";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
+import { ChatItemsProvider } from "@/components/chat-items/ChatItemsProvider";
+import type { PanelsApi } from "@/components/panels/usePanels";
 
 const testState = vi.hoisted(() => ({
   message: null as Record<string, unknown> | null,
@@ -97,11 +99,13 @@ vi.mock("@/components/chat/TodoCard", async () => {
       live,
       list,
       onConfirmedEmpty,
+      action,
     }: {
       result?: { items?: unknown[] };
       live?: boolean;
       list?: string;
       onConfirmedEmpty?: () => void;
+      action?: ReactNode;
     }) => {
       const confirmedEmpty = Array.isArray(result?.items) && result.items.length === 0;
       useLayoutEffect(() => {
@@ -111,7 +115,7 @@ vi.mock("@/components/chat/TodoCard", async () => {
         if (emptyReports > 50) throw new Error("empty to-do lists keep coming back");
         onConfirmedEmpty?.();
       }, [confirmedEmpty, onConfirmedEmpty]);
-      return confirmedEmpty ? null : <div data-testid="todo-card" data-live={String(live)} data-list={list} />;
+      return confirmedEmpty ? null : <div data-testid="todo-card" data-live={String(live)} data-list={list}>{action}</div>;
     },
   };
 });
@@ -625,6 +629,37 @@ describe("assistant tool activity hand-off", () => {
     );
 
     expect(screen.queryByAltText("Mai")).not.toBeInTheDocument();
+  });
+
+  it("moves a list from the very call it is drawn at, where its line then stays", async () => {
+    testState.message = {
+      id: "assistant-moves",
+      content: [{ type: "tool-call", toolCallId: "todo-moved", toolName: "todo", args: { action: "edit" }, result: { status: "ok", revision: 1, items: [{ id: "a", text: "Book the pitch", status: "pending" }] } }],
+      createdAt: new Date("2026-07-30T21:00:00Z"),
+      isLast: false,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    const open = vi.fn(async () => ({ ok: true }));
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ChatItemsProvider
+          sessionKey="agent:main:aa:test"
+          panels={{ state: { tabs: [], activeTabId: null, rev: 1 }, loaded: true, open } as unknown as PanelsApi}
+          showsTabs
+          readOnly={false}
+        >
+          <LatestTodoCallsContext.Provider value={new Set([todoCallRenderKey("assistant-moves", "todo-moved", 0)])}>
+            <AssistantMessage />
+          </LatestTodoCallsContext.Provider>
+        </ChatItemsProvider>
+      </MemoryRouter>,
+    );
+    const icon = screen.getByRole("button", { name: "Show To-do somewhere else" });
+    icon.focus();
+    fireEvent.keyDown(icon, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Beside the chat" }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith({ kind: "todo", title: "To-do", source: { from: "todo-moved" } }));
   });
 
   it("hides the whole assistant message when the latest todo is confirmed empty", () => {

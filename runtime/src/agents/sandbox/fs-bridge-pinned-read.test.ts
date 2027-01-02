@@ -103,6 +103,25 @@ describe("the pinned read helper", () => {
     expect(run("list", root, "peek", "100")).toMatchObject({ code: 0, out: "" });
   });
 
+  it("skips pruned subtrees before counting toward the file limit", () => {
+    const attachments = path.join(root, "attachments", "2026", "oct", "20");
+    fs.mkdirSync(attachments, { recursive: true });
+    for (let i = 0; i < 15; i += 1) {
+      fs.writeFileSync(path.join(attachments, `a-${i}.txt`), "x");
+      fs.writeFileSync(path.join(root, "media", "inbound", "other", `o-${i}.txt`), "x");
+    }
+    fs.mkdirSync(path.join(root, "KNOWLEDGE"), { recursive: true });
+    fs.writeFileSync(path.join(root, "KNOWLEDGE", "hours.md"), "open");
+
+    const prune = JSON.stringify({
+      skipDirs: ["attachments"],
+      keepOnlyChildAt: [{ segments: ["media", "inbound"], keepChild: "own" }],
+    });
+    const listed = run("list", root, ".", "5", prune).out.trim().split("\n").toSorted();
+
+    expect(listed).toEqual(["KNOWLEDGE/hours.md", "media/inbound/own/receipt.txt"]);
+  });
+
   /**
    * The walk it replaced (`find … 2>/dev/null` with failure allowed) skipped
    * what it could not read; one such entry anywhere must not blind a whole

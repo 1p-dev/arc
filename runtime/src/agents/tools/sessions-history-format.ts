@@ -4,6 +4,10 @@ import { redactSensitiveText } from "../../logging/redact.js";
 import { redactRunNoticeMessage } from "../../run-notice/redact.js";
 import { externalSenderLabel } from "../../sessions/chat-row-speaker.js";
 import {
+  formatAudioTranscriptReferenceLine,
+  readAudioTranscriptReference,
+} from "../../sessions/large-transcript-reference-strip.js";
+import {
   OPERATOR_SPEAKER_LABEL,
   STRANGER_USER_SPEAKER_KINDS,
   userSpeakerKind,
@@ -26,7 +30,7 @@ import { truncateUtf16Safe } from "../../utils.js";
 /**
  * The compact form of a chat transcript: which messages are the conversation,
  * what each says, who said it, and where it sits (`__playerOne` coordinates),
- * with credentials redacted and oversized text cut.
+ * with oversized text cut, and credentials redacted for a reader that can carry them outside.
  *
  * Lifted out of the `sessions_history` tool so every reader of a chat renders
  * it the same way: the tool's `chat` and `summary` formats, and the MCP tools
@@ -47,6 +51,8 @@ const TURN_INFO_FIELDS = ["api", "provider", "model", "responseId", "responseMod
 export type HistorySanitizeOptions = {
   includeReasoning: boolean;
   includeTurnInfo: boolean;
+  /** For a reader that can carry text outside: a sandboxed agent, an outside person's turn, a program on the MCP. */
+  hideKeys?: boolean;
 };
 
 export type HistoryMarker = {
@@ -140,22 +146,30 @@ export function historyMessageText(value: unknown, includeTools: boolean): strin
   if (!message) {
     return NON_TEXT_HISTORY_MESSAGE;
   }
+  let baseText: string | undefined;
   if (typeof message.content === "string") {
-    return message.content;
-  }
-  if (Array.isArray(message.content)) {
+    baseText = message.content;
+  } else if (Array.isArray(message.content)) {
     const text = message.content
       .map((block) => historyBlockText(block, includeTools))
       .filter((part): part is string => Boolean(part))
       .join("\n");
     if (text) {
-      return text;
+      baseText = text;
     }
   }
-  if (typeof message.text === "string") {
-    return message.text;
+  if (baseText === undefined && typeof message.text === "string") {
+    baseText = message.text;
   }
-  return NON_TEXT_HISTORY_MESSAGE;
+  const transcript = readAudioTranscriptReference(message);
+  if (transcript) {
+    const refLine = formatAudioTranscriptReferenceLine(transcript);
+    if (baseText) {
+      return baseText.includes(transcript.path) ? baseText : `${baseText}\n\n${refLine}`;
+    }
+    return refLine;
+  }
+  return baseText !== undefined ? baseText : NON_TEXT_HISTORY_MESSAGE;
 }
 
 /**
@@ -228,14 +242,15 @@ function isReasoningBlock(block: unknown): boolean {
   return type === "thinking" || type === "redacted_thinking";
 }
 
-function truncateHistoryText(text: string): {
+function truncateHistoryText(
+  text: string,
+  hideKeys: boolean,
+): {
   text: string;
   truncated: boolean;
   redacted: boolean;
 } {
-  // Redact credentials, API keys, tokens before returning session history.
-  // Prevents sensitive data leakage via sessions_history tool (OC-07).
-  const sanitized = redactSensitiveText(text);
+  const sanitized = hideKeys ? redactSensitiveText(text) : text;
   const redacted = sanitized !== text;
   if (sanitized.length <= SESSIONS_HISTORY_TEXT_MAX_CHARS) {
     return { text: sanitized, truncated: false, redacted };
@@ -249,9 +264,10 @@ const HISTORY_VALUE_MAX_DEPTH = 8;
 function sanitizeHistoryStructuredValue(
   value: unknown,
   depth: number,
+  hideKeys: boolean,
 ): { value: unknown; truncated: boolean; redacted: boolean } {
   if (typeof value === "string") {
-    const res = truncateHistoryText(value);
+    const res = truncateHistoryText(value, hideKeys);
     return { value: res.text, truncated: res.truncated, redacted: res.redacted };
   }
   if (depth >= HISTORY_VALUE_MAX_DEPTH || !value || typeof value !== "object") {
@@ -262,7 +278,7 @@ function sanitizeHistoryStructuredValue(
     let redacted = false;
     let changed = false;
     const next = value.map((item) => {
-      const res = sanitizeHistoryStructuredValue(item, depth + 1);
+      const res = sanitizeHistoryStructuredValue(item, depth + 1, hideKeys);
       truncated ||= res.truncated;
       redacted ||= res.redacted;
       changed ||= res.value !== item;
@@ -278,7 +294,7 @@ function sanitizeHistoryStructuredValue(
   let redacted = false;
   let next: Record<string, unknown> | undefined;
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    const res = sanitizeHistoryStructuredValue(item, depth + 1);
+    const res = sanitizeHistoryStructuredValue(item, depth + 1, hideKeys);
     truncated ||= res.truncated;
     redacted ||= res.redacted;
     if (res.value !== item) {
@@ -289,7 +305,10 @@ function sanitizeHistoryStructuredValue(
   return { value: next ?? value, truncated, redacted };
 }
 
-function sanitizeHistoryContentBlock(block: unknown): {
+function sanitizeHistoryContentBlock(
+  block: unknown,
+  hideKeys: boolean,
+): {
   block: unknown;
   truncated: boolean;
   redacted: boolean;
@@ -303,14 +322,14 @@ function sanitizeHistoryContentBlock(block: unknown): {
   delete entry[PLAYED_SOUND_KEY];
   const type = typeof entry.type === "string" ? entry.type : "";
   if (typeof entry.text === "string") {
-    const res = truncateHistoryText(entry.text);
+    const res = truncateHistoryText(entry.text, hideKeys);
     entry.text = res.text;
     truncated ||= res.truncated;
     redacted ||= res.redacted;
   }
   if (type === "thinking") {
     if (typeof entry.thinking === "string") {
-      const res = truncateHistoryText(entry.thinking);
+      const res = truncateHistoryText(entry.thinking, hideKeys);
       entry.thinking = res.text;
       truncated ||= res.truncated;
       redacted ||= res.redacted;
@@ -322,19 +341,19 @@ function sanitizeHistoryContentBlock(block: unknown): {
     }
   }
   if (typeof entry.partialJson === "string") {
-    const res = truncateHistoryText(entry.partialJson);
+    const res = truncateHistoryText(entry.partialJson, hideKeys);
     entry.partialJson = res.text;
     truncated ||= res.truncated;
     redacted ||= res.redacted;
   }
   if ("arguments" in entry && entry.arguments !== undefined) {
-    const res = sanitizeHistoryStructuredValue(entry.arguments, 0);
+    const res = sanitizeHistoryStructuredValue(entry.arguments, 0, hideKeys);
     entry.arguments = res.value;
     truncated ||= res.truncated;
     redacted ||= res.redacted;
   }
   if ("input" in entry && entry.input !== undefined) {
-    const res = sanitizeHistoryStructuredValue(entry.input, 0);
+    const res = sanitizeHistoryStructuredValue(entry.input, 0, hideKeys);
     entry.input = res.value;
     truncated ||= res.truncated;
     redacted ||= res.redacted;
@@ -366,6 +385,7 @@ export function sanitizeHistoryMessage(
   if (!message || typeof message !== "object") {
     return { message, truncated: false, redacted: false, drop: false };
   }
+  const hideKeys = opts.hideKeys === true;
   const runNoticeRedacted = redactRunNoticeMessage(message);
   const entry = { ...(runNoticeRedacted as Record<string, unknown>) };
   let truncated = false;
@@ -411,7 +431,7 @@ export function sanitizeHistoryMessage(
   }
 
   if (typeof entry.content === "string") {
-    const res = truncateHistoryText(entry.content);
+    const res = truncateHistoryText(entry.content, hideKeys);
     entry.content = res.text;
     truncated ||= res.truncated;
     redacted ||= res.redacted;
@@ -422,13 +442,13 @@ export function sanitizeHistoryMessage(
     if (blocks.length === 0 && entry.content.length > 0) {
       drop = true;
     }
-    const updated = blocks.map((block) => sanitizeHistoryContentBlock(block));
+    const updated = blocks.map((block) => sanitizeHistoryContentBlock(block, hideKeys));
     entry.content = updated.map((item) => item.block);
     truncated ||= updated.some((item) => item.truncated);
     redacted ||= updated.some((item) => item.redacted);
   }
   if (typeof entry.text === "string") {
-    const res = truncateHistoryText(entry.text);
+    const res = truncateHistoryText(entry.text, hideKeys);
     entry.text = res.text;
     truncated ||= res.truncated;
     redacted ||= res.redacted;

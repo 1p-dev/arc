@@ -1,7 +1,9 @@
+import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { CRON_JOB_WRITTEN_BY_OPERATOR } from "../../cron/written-by.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { scheduledJobMakerStampOf } from "../../sessions/turn-scheduled-jobs.js";
 import { scopeOf } from "../agent-harness/scope.js";
 import { getAgentHarness } from "../agent-harness/store.js";
@@ -116,17 +118,34 @@ export function takenOverOrigin(origin: TurnOrigin): TurnOrigin {
  */
 export type HarnessTakeOnTarget = { agentId: string | undefined; readOnly: boolean; machine: string | undefined };
 
-export function harnessTakeOnTarget(targetSessionKey: string): HarnessTakeOnTarget {
+export function harnessTakeOnTarget(targetSessionKey: string, cfg?: PlayerOneConfig): HarnessTakeOnTarget {
   const agentId = parseAgentSessionKey(targetSessionKey)?.agentId;
   if (!agentId) {
     return { agentId: undefined, readOnly: false, machine: undefined };
   }
+  let row: ReturnType<typeof getAgentHarness>;
   try {
-    const row = getAgentHarness(agentId);
-    return { agentId, readOnly: row !== undefined && scopeOf(row) === "nothing", machine: row?.machine ?? undefined };
+    row = getAgentHarness(agentId);
   } catch {
     return { agentId, readOnly: false, machine: undefined };
   }
+  const readOnly = row !== undefined && scopeOf(row) === "nothing";
+  let machine = row?.machine ?? undefined;
+  if (!machine) {
+    try {
+      const entry = readAcpSessionEntry({
+        sessionKey: targetSessionKey,
+        ...(cfg ? { cfg } : {}),
+      })?.entry;
+      const target = readSessionTarget({ sessionKey: targetSessionKey, entry });
+      if (target.status === "valid" && target.target.kind === "harness" && target.target.place.kind === "sidekick") {
+        machine = target.target.place.name.trim() || undefined;
+      }
+    } catch {
+      // Leave machine undefined when the session row cannot be read.
+    }
+  }
+  return { agentId, readOnly, machine };
 }
 
 /**

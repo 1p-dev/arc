@@ -46,7 +46,10 @@
 //    has retired entirely) are always DROPPED, never replaced: there is no
 //    working substitute, so a scalar slot is deleted (resolver falls back to
 //    the system default) and array entries are removed. This applies to ANY
-//    provider, not just the curated ones.
+//    provider, not just the curated ones. A scalar slot that names an account
+//    is the exception: it stays as written, since the system default may run
+//    on another account.
+//  - A pin's `@account` goes with it to the replacement.
 //
 // Model Router chains (the routing store, routing.db) are deliberately NOT
 // scanned here: the router validates every chain against the live model
@@ -70,7 +73,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { AMAZON_BEDROCK_PROVIDER_ID } from "../agents/amazon-bedrock-region.js";
+import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
 import { bundledProviderHasActivePerKeyModelList } from "../agents/providers/router-account-lists.js";
+import { formatChainEntry, type ParsedChainEntry, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { isPlayerOneAiModel, playerOneLegacyTrialModelRef } from "../canon/player-one-plans.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
@@ -126,31 +131,106 @@ type ReplacementDecision =
   // (curatedSuccessor), not the provider flagship stood in for an unknown id.
   | { kind: "stale"; replacement: string | null; superseded: boolean };
 
-function classify(modelRef: string): ReplacementDecision {
-  const slashIdx = modelRef.indexOf("/");
-  if (slashIdx <= 0) {
+const CHAIN_MODEL_PATH = /^agents\.(?:defaults|list\[\d+\])\.model(?:\.(?:primary|fallbacks(?:\[\d+\])?))?$/u;
+const CHAIN_PICK_PATH = /^agents\.defaults\.modelPicks\.[^.[\]]+$/u;
+const TRAILING_BRACKETS = /(?:\s*\[[^[\]]*\])+$/u;
+
+function isChainSlotPath(configPath: string): boolean {
+  return CHAIN_MODEL_PATH.test(configPath) || CHAIN_PICK_PATH.test(configPath);
+}
+
+interface ParsedPinRef {
+  provider: string;
+  id: string;
+  bareRef: string;
+  profileSuffix: string;
+  thinking?: ParsedChainEntry["thinking"];
+  harness?: ParsedChainEntry["harness"];
+  /** True when `raw` carries a trailing bracket that this slot's reader does not accept. */
+  unparsedBracket: boolean;
+}
+
+/**
+ * Split optional trailing `@account` (and `[thinking,harness=]` / `[]` only in
+ * chain-parsed slots) off a `<provider>/<id>` config pin. Unaccepted brackets
+ * (`[1m]`, `[not-a-level]`, or any bracket in a non-chain slot) are marked
+ * `unparsedBracket` so `classify` replaces them with a working pin rather than
+ * leaving them broken, while still preserving any `@account`.
+ */
+function parsePinRef(raw: string, chainSlot: boolean): ParsedPinRef | undefined {
+  let ref = raw.trim();
+  let thinking: ParsedChainEntry["thinking"];
+  let harness: ParsedChainEntry["harness"];
+  let unparsedBracket = false;
+  if (chainSlot) {
+    const entry = splitTrailingThinkingLevel(ref);
+    if (entry.invalidThinking !== undefined || entry.invalidHarness !== undefined) {
+      unparsedBracket = true;
+      ref = entry.ref;
+    } else {
+      ({ ref, thinking, harness } = entry);
+    }
+  }
+  // Off before the account is split: `@20250929[high]` would read as an account, not as the model's date.
+  if (TRAILING_BRACKETS.test(ref)) {
+    unparsedBracket = true;
+    thinking = undefined;
+    harness = undefined;
+    ref = ref.replace(TRAILING_BRACKETS, "").trim();
+  }
+  const { model: bareRef, profile } = splitTrailingAuthProfile(ref);
+  const slashIdx = bareRef.indexOf("/");
+  if (slashIdx <= 0 || slashIdx >= bareRef.length - 1) {
+    return undefined;
+  }
+  return {
+    provider: bareRef.slice(0, slashIdx),
+    id: bareRef.slice(slashIdx + 1),
+    bareRef,
+    profileSuffix: profile ? `@${profile}` : "",
+    ...(thinking ? { thinking } : {}),
+    ...(harness ? { harness } : {}),
+    unparsedBracket,
+  };
+}
+
+function formatPinRef(parsed: ParsedPinRef, nextBareRef: string): string {
+  const withProfile = `${nextBareRef}${parsed.profileSuffix}`;
+  if (!parsed.thinking && !parsed.harness) {
+    return withProfile;
+  }
+  return formatChainEntry(withProfile, parsed.thinking, parsed.harness ?? null);
+}
+
+function isRemovedPinRef(raw: string, parsed: ParsedPinRef | undefined): boolean {
+  return isRemovedModel(parsed && !parsed.unparsedBracket ? parsed.bareRef : raw);
+}
+
+function classify(parsed: ParsedPinRef | undefined): ReplacementDecision {
+  if (!parsed) {
     return { kind: "not-curated" };
   }
-  const provider = modelRef.slice(0, slashIdx);
-  const id = modelRef.slice(slashIdx + 1);
-  if (heldByPlayerOnePlan(provider, id)) {
+  const { provider, id } = parsed;
+  if (!parsed.unparsedBracket && heldByPlayerOnePlan(provider, id)) {
     return { kind: "not-curated" };
   }
   const info = providerInfo(provider);
   if (!info) {
     return { kind: "not-curated" };
   }
-  // A dated snapshot of a current row still names that row: repointing it
-  // would silently move the pin to the flagship, a different (often dearer)
-  // tier the operator never chose. Only a date suffix counts, so a sibling
-  // tier that is not a row stays stale.
-  if (isCurrentRowOrDatedSnapshot(provider, id)) {
-    const rowId = curatedRowIdForSpelling(provider, id);
-    return rowId ? { kind: "spelling", canonical: `${provider}/${rowId}` } : { kind: "fresh" };
-  }
-  const successor = curatedSuccessor(provider, id);
-  if (successor) {
-    return { kind: "stale", replacement: `${provider}/${successor}`, superseded: true };
+  if (!parsed.unparsedBracket) {
+    // A dated snapshot of a current row still names that row: repointing it
+    // would silently move the pin to the flagship, a different (often dearer)
+    // tier the operator never chose. Only a date suffix counts, so a sibling
+    // tier that is not a row stays stale.
+    if (isCurrentRowOrDatedSnapshot(provider, id)) {
+      const rowId = curatedRowIdForSpelling(provider, id);
+      return rowId ? { kind: "spelling", canonical: formatPinRef(parsed, `${provider}/${rowId}`) } : { kind: "fresh" };
+    }
+    const successor = curatedSuccessor(provider, id);
+    if (successor) {
+      return { kind: "stale", replacement: formatPinRef(parsed, `${provider}/${successor}`), superseded: true };
+    }
   }
   // An Amazon Bedrock pin the catalogue neither carries nor supersedes is left
   // as the operator's own; dispatch refuses it with a message naming the row to
@@ -165,7 +245,7 @@ function classify(modelRef: string): ReplacementDecision {
   }
   return {
     kind: "stale",
-    replacement: info.flagship ? `${provider}/${info.flagship}` : null,
+    replacement: info.flagship ? formatPinRef(parsed, `${provider}/${info.flagship}`) : null,
     superseded: false,
   };
 }
@@ -186,16 +266,18 @@ const IGNORED_MODEL_PIN_PATHS = new Set(["agents.defaults.compaction.model"]);
 
 function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
   if (Array.isArray(node)) {
+    const chainSlot = isChainSlotPath(breadcrumbs);
     // Iterate in reverse so splice indices stay valid.
     for (let i = node.length - 1; i >= 0; i--) {
       const v = node[i];
       if (typeof v === "string") {
-        if (isRemovedModel(v)) {
+        const parsed = parsePinRef(v, chainSlot);
+        if (isRemovedPinRef(v, parsed)) {
           // Withdrawn model on the remove list: drop it (no substitute).
           edits.push({ path: `${breadcrumbs}[${i}]`, before: v, after: null, action: "drop", reason: "removed" });
           node.splice(i, 1);
         } else {
-          const decision = classify(v);
+          const decision = classify(parsed);
           if (decision.kind === "spelling") {
             // The same model, so it keeps its place, unless its row is already listed.
             if (node.includes(decision.canonical)) {
@@ -248,7 +330,13 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
         continue;
       }
       if (typeof v === "string") {
-        if (isRemovedModel(v)) {
+        const parsed = parsePinRef(v, isChainSlotPath(childPath));
+        if (isRemovedPinRef(v, parsed)) {
+          if (parsed?.profileSuffix) {
+            // Never delete a scalar slot that names an account: deleting drops
+            // it onto the system default (potentially another payer).
+            continue;
+          }
           // Withdrawn model on the remove list: delete the slot so the resolver
           // falls back to the system default. No replacement -- the operator's
           // chosen model is gone and we don't substitute a different one.
@@ -256,7 +344,7 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
           delete obj[key];
           continue;
         }
-        const decision = classify(v);
+        const decision = classify(parsed);
         if (decision.kind === "spelling") {
           edits.push({ path: childPath, before: v, after: decision.canonical, action: "replace" });
           obj[key] = decision.canonical;
@@ -266,6 +354,9 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
           continue;
         }
         if (decision.replacement === null) {
+          if (parsed?.profileSuffix) {
+            continue;
+          }
           // No flagship available for this provider -- drop the key so
           // the resolver falls back to the system default.
           edits.push({ path: childPath, before: v, after: null, action: "drop", reason: "stale" });
@@ -403,8 +494,10 @@ function keepRemovedModelRows(stateDir: string, rows: readonly RemovedModelRow[]
  * moves to the row's own key, and a key on a curated provider that is no
  * longer a row moves to its successor's key (its alias and settings kept,
  * merged under any the successor already has), and one with no successor is
- * dropped. Keys on providers the catalogue does not curate are the
- * operator's own and are never touched.
+ * dropped. A key naming an account (`provider/model@account`) is dropped too:
+ * a model's settings are looked up by its bare ref, which such a key never
+ * matches. Keys on providers the catalogue does not curate are the operator's
+ * own and are never touched.
  */
 function migrateModelMapKeys(map: Record<string, unknown>, path: string, edits: Edit[]): void {
   for (const key of Object.keys(map)) {
@@ -419,6 +512,12 @@ function migrateModelMapKeys(map: Record<string, unknown>, path: string, edits: 
       bundledProviderHasActivePerKeyModelList(provider) ||
       heldByPlayerOnePlan(provider, id)
     ) {
+      continue;
+    }
+    // Asked before the row lookups: isCuratedModel takes any `<row>-...` id, an account at its end included.
+    if (splitTrailingAuthProfile(key).profile) {
+      delete map[key];
+      edits.push({ path: `${path}[${key}]`, before: key, after: null, action: "drop", reason: "stale" });
       continue;
     }
     // A key written as a spelling of a current row moves to the row's own key.
@@ -460,23 +559,28 @@ function migrateModelSettingKeys(config: unknown, edits: Edit[]): void {
 }
 
 /** True when `ref` is a spelling of a current row (see curatedRowIdForSpelling). */
-function spellingOf(ref: string): boolean {
-  const slash = ref.indexOf("/");
-  return slash > 0 && curatedRowIdForSpelling(ref.slice(0, slash), ref.slice(slash + 1)) !== undefined;
+function spellingOf(ref: string, configPath: string): boolean {
+  const parsed = parsePinRef(ref, isChainSlotPath(configPath));
+  return (
+    parsed !== undefined && !parsed.unparsedBracket && curatedRowIdForSpelling(parsed.provider, parsed.id) !== undefined
+  );
 }
 
 /** Why a pin was repointed: it is a spelling of a row, the catalogue named a successor, or it is no longer a row. */
-function whyReplaced(before: string): string {
-  const slash = before.indexOf("/");
-  const provider = before.slice(0, slash);
-  const id = before.slice(slash + 1);
-  // A per-model setting key is logged by its key; the key and the pin share the ref shape.
-  const rowId = slash > 0 ? curatedRowIdForSpelling(provider, id) : undefined;
-  if (rowId) {
-    return `${id} is ${rowId}`;
+function whyReplaced(before: string, configPath: string): string {
+  const parsed = parsePinRef(before, isChainSlotPath(configPath));
+  if (parsed && !parsed.unparsedBracket) {
+    // A per-model setting key is logged by its key; the key and the pin share the ref shape.
+    const rowId = curatedRowIdForSpelling(parsed.provider, parsed.id);
+    if (rowId) {
+      return `${parsed.id} is ${rowId}`;
+    }
+    const successor = curatedSuccessor(parsed.provider, parsed.id);
+    if (successor) {
+      return `superseded by ${successor}`;
+    }
   }
-  const successor = slash > 0 ? curatedSuccessor(provider, id) : undefined;
-  return successor ? `superseded by ${successor}` : "no longer a row; moved to the provider's recommended row";
+  return "no longer a row; moved to the provider's recommended row";
 }
 
 /** The three passes over one config object, in place, and what they found. */
@@ -563,10 +667,9 @@ export async function checkAndFixModelRouting(params: {
 
     for (const edit of edits) {
       if (edit.action === "replace") {
-        const kind = spellingOf(edit.before) ? "pin" : "stale pin";
-        params.logger.warn(
-          `[model-routing] ${kind} ${edit.path}: ${edit.before} -> ${edit.after} (${whyReplaced(edit.before)})`,
-        );
+        const kind = spellingOf(edit.before, edit.path) ? "pin" : "stale pin";
+        const why = whyReplaced(edit.before, edit.path);
+        params.logger.warn(`[model-routing] ${kind} ${edit.path}: ${edit.before} -> ${edit.after} (${why})`);
       } else if (edit.reason === "removed") {
         params.logger.warn(`[model-routing] withdrawn model ${edit.path}: ${edit.before} (dropped)`);
       } else if (edit.reason === "catalogue-copy") {

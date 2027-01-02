@@ -72,6 +72,7 @@ const recordProbedHome: typeof recordMachineSignIn = async (params) =>
       return store;
     }) as never,
     markCooldown: (async () => undefined) as never,
+    clearCooldown: (async () => undefined) as never,
   });
 
 function deps(answer: Answer, rows: AgentHarnessRow[] = [harnessRow("agy-home", HOME_DIR)], online = true) {

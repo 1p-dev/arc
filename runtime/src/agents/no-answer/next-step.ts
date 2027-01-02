@@ -8,6 +8,7 @@ import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
 import { blendedPricePerMillion } from "../../catalog/catalogue-format.js";
 import {
   curatedBareModelCandidates,
+  curatedProviderAccount,
   curatedProviderBilling,
   curatedRowsForProvider,
   isCuratedChatUnsupported,
@@ -57,7 +58,32 @@ export function modelName(ref: ModelRef): string {
   if (isPlayerOnePlanProvider(ref.provider)) {
     return providerNames(ref.provider).product;
   }
-  return curatedRowsForProvider(ref.provider).find((row) => row.id === ref.model)?.name ?? ref.model;
+  const findRow = (provider: string, id: string) =>
+    curatedRowsForProvider(provider).find((row) => row.id === id || row.otherIds?.includes(id));
+  const direct = findRow(ref.provider, ref.model);
+  if (direct) {
+    return direct.name;
+  }
+  const slash = ref.model.lastIndexOf("/");
+  const bare = slash >= 0 ? ref.model.slice(slash + 1) : ref.model;
+  if (slash > 0) {
+    const prefix = ref.model.slice(0, slash);
+    const prefixed = findRow(prefix, bare);
+    if (prefixed && curatedProviderAccount(prefix)?.plan !== "always") {
+      return prefixed.name;
+    }
+  }
+  const makerNames = new Set<string>();
+  for (const candidate of curatedBareModelCandidates(bare)) {
+    if (curatedProviderAccount(candidate.provider)?.plan === "always") {
+      continue;
+    }
+    const match = curatedRowsForProvider(candidate.provider).find((row) => row.id === candidate.id);
+    if (match && !match.inheritsFrom) {
+      makerNames.add(match.name);
+    }
+  }
+  return makerNames.size === 1 ? [...makerNames][0] : ref.model;
 }
 
 export function billOf(store: AuthProfileStore, ref: ModelRef, profileId: string): NoAnswerBill {

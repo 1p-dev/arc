@@ -15,10 +15,12 @@ import type {
 import {
   AgyQuotaWatch,
   agyLimitResetMs,
+  agyLimitRestsSignIn,
   agyPlanNameOf,
   agyQuotaGroupForModel,
   agyQuotaWindows,
   isAgyLimitFailure,
+  isAgyLimitSaidInReply,
   parseAgyUsageJson,
 } from "./antigravity-quota.js";
 import { antigravityAccountCheck, antigravitySetupOption } from "./antigravity-setup.js";
@@ -99,7 +101,7 @@ export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string
         openFailed: (error) => quota.noteSignInFailure(error),
         turnFailed: (error) => {
           quota.noteSignInFailure(error);
-          quota.afterFailure(isAgyLimitFailure(error), agyLimitResetMs(error));
+          quota.afterFailure(agyLimitRestsSignIn(error), agyLimitResetMs(error), isAgyLimitSaidInReply(error));
         },
         limitOf: (error) => {
           if (!isAgyLimitFailure(error)) {

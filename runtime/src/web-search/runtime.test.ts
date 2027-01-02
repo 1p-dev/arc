@@ -7,6 +7,8 @@ import {
   setRoutingDbPathForTests,
   writeKindLists,
 } from "../agents/routing/store.js";
+import { classifyToolError } from "../agents/tools/tool-error-context.js";
+import { buildUnsupportedSearchFilterResponse } from "../agents/tools/web-search-provider-common.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
@@ -74,11 +76,18 @@ function turnRefusalOf(provider: string, state: string): { profileId?: string; m
     : {};
 }
 
-type Executed = { provider: string; connection?: WebSearchConnection };
+type Executed = { provider: string; connection?: WebSearchConnection; args?: Record<string, unknown> };
 
 /** A search provider as the bundled ones register; its execute records the connection it was handed. */
 function searchProvider(
-  params: { id: string; connection?: string; order: number; fails?: string },
+  params: {
+    id: string;
+    connection?: string;
+    order: number;
+    fails?: string;
+    parameters?: Record<string, unknown>;
+    rejectUnsupportedFilters?: boolean;
+  },
   executed: Executed[],
 ): PluginWebSearchProviderEntry {
   return {
@@ -90,9 +99,15 @@ function searchProvider(
     autoDetectOrder: params.order,
     createTool: () => ({
       description: params.id,
-      parameters: {},
+      parameters: params.parameters ?? {},
       execute: async (args, connection) => {
-        executed.push({ provider: params.id, connection });
+        executed.push({ provider: params.id, connection, args: { ...args } });
+        if (params.rejectUnsupportedFilters) {
+          const refused = buildUnsupportedSearchFilterResponse(args, params.id);
+          if (refused) {
+            return refused;
+          }
+        }
         if (params.fails) {
           throw new Error(params.fails);
         }
@@ -171,6 +186,7 @@ describe("web search runs on its provider's connection", () => {
       {
         provider: "kimi",
         connection: { apiKey: "moonshot-connection-key", baseUrl: "https://moonshot.connection.test/v1" }, // secret-scan-ok: inert fixture
+        args: { query: "first connected" },
       },
     ]);
   });
@@ -193,7 +209,7 @@ describe("web search runs on its provider's connection", () => {
     expect(result).toMatchObject({ query: "nothing connected", provider: "duckduckgo" });
     expect(String(result.notice)).toContain("No search provider is connected");
     expect(String(result.notice)).toContain("Accounts page");
-    expect(executed).toEqual([{ provider: "duckduckgo", connection: undefined }]);
+    expect(executed).toEqual([{ provider: "duckduckgo", connection: undefined, args: { query: "nothing connected" } }]);
   });
 
   it("an environment key or a config key never makes a provider usable", () => {
@@ -381,6 +397,195 @@ describe("web search runs on its provider's connection", () => {
       expect(result).toMatchObject({ provider: "gemini" });
       expect(String(result.notice)).toContain("brave (not-connected)");
       expect(executed.map((entry) => entry.provider)).toEqual(["gemini"]);
+    });
+
+    it("drops country and language on failover and names them in the notice", async () => {
+      access.state.set("brave", "ok");
+      access.state.set("google", "ok");
+      activate([
+        searchProvider(
+          { id: "brave", connection: "brave", order: 10, fails: "Brave Search API error (429): Rate limit exceeded" },
+          executed,
+        ),
+        searchProvider({ id: "gemini", connection: "google", order: 20, rejectUnsupportedFilters: true }, executed),
+      ]);
+
+      const { result } = await runWebSearch({
+        config: {},
+        args: { query: "news", country: "MT", language: "en" },
+      });
+
+      expect(result).toMatchObject({ query: "news", provider: "gemini" });
+      expect(result).not.toHaveProperty("error");
+      expect(result).not.toHaveProperty("country");
+      expect(result).not.toHaveProperty("language");
+      expect(String(result.notice)).toContain("The country and language filters were dropped");
+      expect(String(result.notice)).toContain("gemini");
+    });
+
+    it("drops country when failing over to a provider whose schema omits it, and names it", async () => {
+      access.state.set("brave", "ok");
+      activate([
+        searchProvider(
+          { id: "brave", connection: "brave", order: 10, fails: "Brave Search API error (429): Rate limit exceeded" },
+          executed,
+        ),
+        searchProvider(
+          { id: "duckduckgo", order: 100, parameters: { properties: { query: {}, count: {} } } },
+          executed,
+        ),
+      ]);
+
+      const { result } = await runWebSearch({ config: {}, args: { query: "local", country: "MT" } });
+
+      expect(result).toMatchObject({ query: "local", provider: "duckduckgo" });
+      expect(executed.at(-1)?.args).toEqual({ query: "local" });
+      expect(String(result.notice)).toContain("The country filter was dropped");
+    });
+
+    it("never drops freshness or dates on failover, passing over unsupported providers", async () => {
+      access.state.set("brave", "ok");
+      access.state.set("google", "ok");
+      access.state.set("perplexity", "ok");
+      activate([
+        searchProvider(
+          { id: "brave", connection: "brave", order: 10, fails: "Brave Search API error (429): Rate limit exceeded" },
+          executed,
+        ),
+        searchProvider({ id: "gemini", connection: "google", order: 20, rejectUnsupportedFilters: true }, executed),
+        searchProvider({ id: "perplexity", connection: "perplexity", order: 50 }, executed),
+      ]);
+
+      const { result } = await runWebSearch({
+        config: {},
+        args: { query: "today", country: "MT", freshness: "day" },
+      });
+
+      expect(result).toMatchObject({ query: "today", country: "MT", freshness: "day", provider: "perplexity" });
+      expect(String(result.notice)).not.toContain("dropped");
+    });
+
+    it("never falls through to DuckDuckGo on a date filter when Brave is at its limit", async () => {
+      access.state.set("brave", "ok");
+      access.state.set("google", "ok");
+      activate([
+        searchProvider(
+          { id: "brave", connection: "brave", order: 10, fails: "Brave Search API error (429): Rate limit exceeded" },
+          executed,
+        ),
+        searchProvider({ id: "gemini", connection: "google", order: 20, rejectUnsupportedFilters: true }, executed),
+        searchProvider(
+          { id: "duckduckgo", order: 100, parameters: { properties: { query: {}, count: {} } } },
+          executed,
+        ),
+      ]);
+
+      const error = await runWebSearch({
+        config: {},
+        args: { query: "today", country: "MT", date_after: "2026-12-01" },
+      }).catch((err: unknown) => err);
+
+      expect(error).toBeInstanceOf(Error);
+      const message = (error as Error).message;
+      expect(message).toContain("brave is at its rate limit");
+      expect(message).toContain("no other search provider in the list could search with date filtering");
+      expect(message).toContain("Try again shortly.");
+      expect(classifyToolError(message)).toEqual({ kind: "transient", retriable: true });
+      expect(executed.map((entry) => entry.provider)).not.toContain("duckduckgo");
+    });
+
+    it("does not claim no other provider supports dates when another date-capable provider failed", async () => {
+      access.state.set("brave", "ok");
+      access.state.set("perplexity", "ok");
+      activate([
+        searchProvider(
+          { id: "brave", connection: "brave", order: 10, fails: "Brave Search API error (429): Rate limit exceeded" },
+          executed,
+        ),
+        searchProvider(
+          {
+            id: "perplexity",
+            connection: "perplexity",
+            order: 50,
+            parameters: { properties: { query: {}, date_after: {} } },
+            fails: "Perplexity Search API error (500): Internal error",
+          },
+          executed,
+        ),
+        searchProvider(
+          { id: "duckduckgo", order: 100, parameters: { properties: { query: {}, count: {} } } },
+          executed,
+        ),
+      ]);
+
+      const error = await runWebSearch({
+        config: {},
+        args: { query: "today", date_after: "2026-12-01" },
+      }).catch((err: unknown) => err);
+
+      expect(error).toBeInstanceOf(Error);
+      const message = (error as Error).message;
+      expect(message).toContain("brave is at its rate limit");
+      expect(message).toContain("no other search provider in the list could search with date filtering");
+      expect(message).toContain("Try again shortly.");
+      expect(message).not.toMatch(/supports/i);
+      expect(executed.map((entry) => entry.provider)).toEqual(["brave", "perplexity"]);
+    });
+
+    it("throws the first provider's error unchanged on a non-rate-limit date-filter failure", async () => {
+      access.state.set("brave", "ok");
+      access.state.set("google", "ok");
+      activate([
+        searchProvider(
+          { id: "brave", connection: "brave", order: 10, fails: "Brave Search API error (401): Invalid API key" },
+          executed,
+        ),
+        searchProvider({ id: "gemini", connection: "google", order: 20, rejectUnsupportedFilters: true }, executed),
+        searchProvider(
+          { id: "duckduckgo", order: 100, parameters: { properties: { query: {}, count: {} } } },
+          executed,
+        ),
+      ]);
+
+      const error = await runWebSearch({
+        config: {},
+        args: { query: "today", date_after: "2026-12-01" },
+      }).catch((err: unknown) => err);
+
+      expect(error).toBeInstanceOf(Error);
+      const message = (error as Error).message;
+      expect(message).toBe("Brave Search API error (401): Invalid API key");
+      expect(message).not.toContain("Try again shortly");
+      expect(executed.map((entry) => entry.provider)).not.toContain("duckduckgo");
+    });
+
+    it("keeps the refusal when a provider that rejects country is named on purpose", async () => {
+      access.state.set("google", "ok");
+      activate([
+        searchProvider({ id: "gemini", connection: "google", order: 20, rejectUnsupportedFilters: true }, executed),
+      ]);
+
+      const { result } = await runWebSearch({
+        config: {},
+        providerId: "gemini",
+        args: { query: "news", country: "MT" },
+      });
+
+      expect(result).toMatchObject({ error: "unsupported_country" });
+    });
+
+    it("keeps the refusal when the first provider rejects country without failover", async () => {
+      access.state.set("google", "ok");
+      activate([
+        searchProvider({ id: "gemini", connection: "google", order: 20, rejectUnsupportedFilters: true }, executed),
+      ]);
+
+      const { result } = await runWebSearch({
+        config: {},
+        args: { query: "news", country: "MT" },
+      });
+
+      expect(result).toMatchObject({ error: "unsupported_country" });
     });
   });
 

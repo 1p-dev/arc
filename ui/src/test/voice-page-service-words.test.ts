@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { kindOffIn } from "@/components/settings/model-lists/kind-pool";
-import { fastCallsNow, speaksSentence, textNow, whyNothingServes } from "@/components/voice-page/services/service-words";
+import { allowedOnCalls, fastCallsNow, speaksSentence, textNow, whyNothingServes } from "@/components/voice-page/services/service-words";
 import { kindLists, listRow } from "@/test/helpers/model-purposes";
 
 const eleven = (over = {}) => listRow({ key: "elevenlabs", provider: "elevenlabs", name: "ElevenLabs", label: "ElevenLabs", ...over });
@@ -50,6 +50,24 @@ describe("why nothing serves", () => {
     expect(textNow({ lists: kindLists([eleven()]) }, { lists: kindLists([openai({ usable: false, reason: "unavailable" })]) }).help).toContain(
       "Nothing can listen on calls now. OpenAI: Its accounts can't be used right now.",
     );
+  });
+
+  it("says no call can start when no voice account can serve, and keeps today's words when one is connected", () => {
+    expect(fastCallsNow({ lists: kindLists([]), noAccount: "unconnected" }).help).toBe(
+      "No call can start, fast or standard: no voice account is connected. Connect a service in Accounts & Pools.",
+    );
+    expect(
+      fastCallsNow({ lists: kindLists([openai({ usable: false, reason: "switched-off" })]), noAccount: "unusable" }).help,
+    ).toBe("No call can start, fast or standard: no voice account can be used right now. OpenAI: Switched off.");
+    // Twin with an account connected (e.g. ElevenLabs for standard calls, no live model): keeps today's words.
+    expect(fastCallsNow({ lists: kindLists([]) }).help).toBe(
+      "No live model can serve now, so every call is a standard one. Connect a service in Accounts & Pools.",
+    );
+
+    expect(allowedOnCalls(kindLists([]), "unconnected")).toBe("No voice account is connected.");
+    expect(allowedOnCalls(kindLists([]), "unusable")).toBe("No service is allowed on calls.");
+    expect(allowedOnCalls(kindLists([]))).toBe("No service is allowed on calls.");
+    expect(allowedOnCalls(kindLists([openai()]), "unconnected")).toBe("OpenAI.");
   });
 });
 

@@ -687,9 +687,10 @@ export class VaultBrokerControlClient {
         encodeFrame(KIND.secret, streamId, material),
       ]);
     } catch (error) {
+      const reason = authorizationDenialReason(error);
       // The caller reads only that it was refused, so the reason is kept here.
       this.#logger?.warn?.(
-        `[vault] evt=broker_authorization_denied reason=${authorizationDenialReason(error)} session=${request.sessionId} item=${request.itemId}`,
+        `[vault] evt=broker_authorization_denied reason=${reason} session=${request.sessionId} item=${request.itemId}`,
       );
       await this.#writeFrames([
         encodeJsonFrame(
@@ -701,7 +702,7 @@ export class VaultBrokerControlClient {
             itemVersion: request.itemVersion,
             policyEpoch: request.policyEpoch,
             bindingRevision: request.bindingRevision,
-            denialCode: "authorization_denied",
+            denialCode: reason === "session_expired" ? "session_expired" : "authorization_denied",
           }),
         ),
       ]).catch(() => undefined);

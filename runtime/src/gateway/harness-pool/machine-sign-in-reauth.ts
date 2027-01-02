@@ -6,6 +6,7 @@ import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-har
 import { storedSignInHomes } from "../../agents/auth-profiles/machine-sign-in-credential.js";
 import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
 import {
   harnessDefinitionOf,
   ownSignInProviderOf,
@@ -17,7 +18,6 @@ import { readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import { harnessComputerDeps } from "../harness-computer-deps.js";
 import type { NodeRegistry } from "../node-registry.js";
-import { recordMachineQuotaRenewed } from "./machine-sessions.js";
 import {
   clearSignInProbeCache,
   refreshHarnessMachineSignIns,
@@ -101,6 +101,8 @@ export type MachineSignInReauthDeps = {
   store?: () => Pick<AuthProfileStore, "profiles">;
   onCompleted?: (params: { harness: string; machine: string; nodeId: string; storeId: string }) => Promise<void> | void;
   probeDeps?: MachineSignInProbeDeps;
+  /** Records the finished sign-in on its account; tests give their own. */
+  recordSignIn?: typeof recordMachineSignIn;
   timeoutMs?: number;
 };
 
@@ -355,11 +357,14 @@ export async function startHarnessMachineSignInReauth(
       );
       if (code === 0) {
         clearSignInProbeCache(harness, record.nodeId, storeSpec.storeId);
-        recordMachineQuotaRenewed({
+        // Before the status read below, which says who it is now.
+        await (deps.recordSignIn ?? recordMachineSignIn)({
           provider,
           nodeId: record.nodeId,
           ...(home ? { home } : {}),
+          computerName: record.name,
           now: (deps.now ?? Date.now)(),
+          change: { kind: "signed-in-again" },
         });
         if (deps.onCompleted) {
           await deps.onCompleted({

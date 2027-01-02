@@ -46,7 +46,7 @@ import { readShareRequestCard } from "@/components/sharing/share-request-data";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
 import { formatAvailabilityUntil, isModelNotUsedInArc, isModelSwitchedOff } from "@/lib/modelAvailability";
-import { servedBillingNote } from "@/lib/billingPhrase";
+import { billingPhraseFromWire, servedBillingNote, type BillingPhrase } from "@/lib/billingPhrase";
 import { sameModelServedVia } from "@/lib/provider-display";
 import { PlayerOneGatewayOkHeader } from "@/components/chat/PlayerOneGatewayOkHeader";
 import { AccountIdsNote } from "@/components/chat/AccountIdsNote";
@@ -64,7 +64,10 @@ import {
   providerRow,
 } from "@/components/modelProviders";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
-import { accountKindFor } from "@/lib/providerAccountKind";
+import { BillingChip } from "@/components/routing-list/BillingChip";
+import { isActivePoolUnreadable } from "@/gateway/poolContext";
+import type { AccountKind } from "@/lib/accountKind";
+import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import {
   useChatModelOptional,
   useChatModelSendRef,
@@ -100,13 +103,17 @@ import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import {
   VAULT_BILL_NOTE_LEAD,
   VAULT_BILL_NOTE_REST,
+  VAULT_FLOW_CONNECTION_NOTE,
   VAULT_WEBHOOK_NOTE,
+  vaultFlowConnectionAccessLabel,
   vaultHarnessFileLabel,
   vaultHarnessFileNote,
 } from "@/lib/vaultBillNote";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { useOrdinaryChatPlace } from "@/hooks/useOrdinaryChatPlace";
+import { useIsHarnessChat } from "@/lib/harness-chat";
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
-import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
+import { CardActionSessionContext, MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
 import { FoldingNotice, FoldingText } from "./folding-notice";
 import { MarkdownText } from "./markdown";
@@ -519,6 +526,7 @@ function pickSwitchTargets(models: ModelChoice[], failedProviders: string[]): Mo
       isModelFresh(m) &&
       !isModelNotUsedInArc(m) &&
       !isModelSwitchedOff(m) &&
+      !m.servingRefusal &&
       m.verdict?.pickable !== false,
   );
   const out: ModelChoice[] = [];
@@ -532,6 +540,49 @@ function pickSwitchTargets(models: ModelChoice[], failedProviders: string[]): Mo
     if (out.length >= 4) break;
   }
   return out;
+}
+
+/**
+ * How the account that will serve a Switch model chip bills, read from the
+ * runtime's serving account (`servedBy`, else the model row's own billing
+ * phrase) instead of the collapsed provider row, so a switched-off plan never
+ * hides a pay-per-use fallback key and paid-extra subscription use never reads
+ * as flat-rate "Subscription".
+ */
+function switchTargetBadge<T extends AccountKindEvidence & { id?: string; provider: string }>(
+  model: ModelChoice,
+  connectedProviders: readonly T[],
+  providerRows: Map<string, T>,
+): { kind?: AccountKind; billing?: Extract<BillingPhrase, "plan_can_cost_extra"> } {
+  const fromPhrase = (phrase: BillingPhrase) => {
+    switch (phrase) {
+      case "pay_per_use":
+        return { kind: "api" as const };
+      case "in_your_plan":
+        return { kind: "subscription" as const };
+      case "included":
+        return { kind: "included" as const };
+      case "plan_can_cost_extra":
+        return { billing: "plan_can_cost_extra" as const };
+      case "free":
+        return {};
+    }
+  };
+  if (model.servedBy) {
+    const servedPhrase = billingPhraseFromWire(model.servedBy.billing);
+    if (servedPhrase) return fromPhrase(servedPhrase);
+    if (model.servedBy.billing !== undefined) return {};
+    const targetProvider = model.provider.trim().toLowerCase();
+    const servedRow = connectedProviders.find(
+      (row) => row.id === model.servedBy!.profileId && row.provider.trim().toLowerCase() === targetProvider,
+    );
+    return { kind: accountKindFor(servedRow) };
+  }
+  const rawBilling = model.verdict?.billingPhrase ?? model.billing;
+  const phrase = billingPhraseFromWire(rawBilling);
+  if (phrase) return fromPhrase(phrase);
+  if (rawBilling !== undefined) return {};
+  return { kind: accountKindFor(providerRow(providerRows, model.provider)) };
 }
 
 /** Render a failed-run error message as a styled red alert container: the
@@ -605,9 +656,35 @@ const ErrorBubbleCard = ({
   // What the card says when the reset did not happen: the runtime's own sentence for a refusal (a chat in the Trash
   // is told to be restored first), or the card's general line when nothing was answered.
   const [resetProblem, setResetProblem] = useState<string | null>(null);
-  const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
-  // Each switch target's account kind ("API", "Subscription" or "Included"),
-  // so an escape from a failed model never lands on an API key unseen.
+  const actionSessionKey = useContext(CardActionSessionContext);
+  const sessionKey = actionSessionKey ?? sessionKeyRef.current;
+  const harnessChat = useIsHarnessChat(sessionKey);
+  const chatPlace = useOrdinaryChatPlace(sessionKey, false);
+  const onArcChat = Boolean(sessionKey) && chatPlace.known && chatPlace.harness === null && !harnessChat;
+  const activePool = chatModel?.poolContext?.activePool ?? null;
+  const draftPoolId = chatModel?.poolDraft?.poolId?.trim() || undefined;
+  const storeUnreadable = isActivePoolUnreadable(activePool);
+  const chatPoolId = draftPoolId ?? activePool?.id;
+  const chatPoolUnusable = Boolean(
+    chatModel &&
+      (draftPoolId
+        ? storeUnreadable ||
+          isActivePoolUnreadable({ id: draftPoolId }) ||
+          (activePool !== null && activePool.id === draftPoolId && !activePool.exists)
+        : chatModel.poolRouteFailed ||
+          chatModel.poolContextOutdated ||
+          !activePool ||
+          !activePool.exists ||
+          storeUnreadable),
+  );
+  const { models: connectedModels, providers: connectedProviders } = useConnectedModels(
+    !chatModel || !chatPoolId || chatPoolUnusable || !onArcChat
+      ? { autoFetch: false }
+      : { poolId: chatPoolId },
+  );
+  // Each switch target's account kind ("API", "Subscription", "Included", or
+  // "Plan, can cost extra"), so an escape from a failed model never lands on
+  // a metered account unseen.
   const providerRows = useMemo(() => collapseProviderRows(connectedProviders), [connectedProviders]);
 
   const failureSummary = useMemo(
@@ -668,6 +745,8 @@ const ErrorBubbleCard = ({
     !notTheProviders &&
     !isCorrupt &&
     !isIncomplete &&
+    onArcChat &&
+    !chatPoolUnusable &&
     !!chatModel &&
     switchTargets.length > 0;
   const canReset = isCorrupt && !!chatModel;
@@ -893,20 +972,23 @@ const ErrorBubbleCard = ({
           {canSwitch && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground mr-0.5">Switch model:</span>
-              {switchTargets.map((m) => (
-                <button
-                  key={`${m.provider}/${m.id}`}
-                  type="button"
-                  onClick={() => {
-                    chatModel?.selectModel(`${m.provider}/${m.id}`);
-                  }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
-                  title={`Switch to ${m.name}`}
-                >
-                  {m.name}
-                  <AccountKindLabel kind={accountKindFor(providerRow(providerRows, m.provider))} />
-                </button>
-              ))}
+              {switchTargets.map((m) => {
+                const badge = switchTargetBadge(m, connectedProviders, providerRows);
+                return (
+                  <button
+                    key={`${m.provider}/${m.id}`}
+                    type="button"
+                    onClick={() => {
+                      chatModel?.selectModel(`${m.provider}/${m.id}`);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
+                    title={`Switch to ${m.name}`}
+                  >
+                    {m.name}
+                    {badge.billing ? <BillingChip phrase={badge.billing} /> : <AccountKindLabel kind={badge.kind} />}
+                  </button>
+                );
+              })}
             </div>
           )}
           {canSwitch && (
@@ -1030,6 +1112,23 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     typeof (webhookData as { trigger?: unknown }).trigger === "string"
       ? (webhookData as { flow: string; trigger: string })
       : undefined;
+  // A request whose recipient is a Flowdown flow asking for a connected account.
+  // `access` comes strictly from what the connected account itself allows.
+  const flowConnectionData = system.data?.flowConnection;
+  const flowConnection =
+    flowConnectionData &&
+    typeof flowConnectionData === "object" &&
+    typeof (flowConnectionData as { flow?: unknown }).flow === "string"
+      ? {
+          flow: (flowConnectionData as { flow: string }).flow,
+          access:
+            (flowConnectionData as { access?: unknown }).access === "readonly" ||
+            (flowConnectionData as { access?: unknown }).access === "readwrite" ||
+            (flowConnectionData as { access?: unknown }).access === "unknown"
+              ? ((flowConnectionData as { access: "readonly" | "readwrite" | "unknown" }).access)
+              : ("unknown" as const),
+        }
+      : undefined;
   const actions = Array.isArray(system.data?.actions)
     ? (system.data.actions as unknown[]).filter((a): a is string => typeof a === "string")
     : [];
@@ -1062,9 +1161,14 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   // to resolve names from. A UUID on a permission prompt tells the operator
   // nothing, so the name is resolved here, where the project list already is.
   const projectCtx = useProjectOptional();
+  const agents = useAgentList();
   const projectName = (id: string | undefined): string | undefined => {
     if (!id) return undefined;
     return projectCtx?.projects.find((project) => project.id === id)?.name ?? id;
+  };
+  const agentDisplayName = (id: string | undefined): string | undefined => {
+    if (!id) return undefined;
+    return agents.find((agent) => agent.id === id)?.name?.trim() || id;
   };
 
   const [state, setState] = useState<
@@ -1093,14 +1197,20 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     }
   };
 
-  const canDecideInline = canDecideVaultInline({
-    waiting: event === "requested" && state === "idle",
-    effect,
-    itemKind,
-  });
+  const itemProjectId = text("itemProjectId") || undefined;
+  const sourceProjectName = projectName(itemProjectId);
+  const crossProject = Boolean(
+    itemProjectId && recipient.project && itemProjectId !== recipient.project,
+  );
+  const canDecideInline =
+    !crossProject &&
+    canDecideVaultInline({
+      waiting: event === "requested" && state === "idle",
+      effect,
+      itemKind,
+    });
   const settled = state === "approved" || state === "denied";
-  // A webhook only checks signatures with the key, so it never bills, whatever
-  // an entry says.
+  // A flow webhook only verifies signatures and does not bill like a provider API key.
   const showsBillingNote =
     canBill &&
     !flowWebhook &&
@@ -1108,7 +1218,8 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     effect === "allow" &&
     actions.includes("use") &&
     (state === "idle" || state === "running");
-  const who = requester.id || "An agent";
+  const requesterDisplay = agentDisplayName(requester.id);
+  const who = requesterDisplay || "An agent";
   const grants = actions.length ? actions.join(", ") : "access";
   const harnessName = acpHarnessDisplayName(recipient.id);
   const askedProject = projectName(recipient.project);
@@ -1141,6 +1252,33 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         : state === "expired"
           ? [b("Expired:"), p(" "), ...webhookName, p(" never got "), b(itemName)]
           : [b(who), p(" asks to let "), ...webhookName, p(" verify signed deliveries with "), b(itemName)];
+  const flowRequesterIsSelf =
+    Boolean(flowConnection) &&
+    typeof requester.id === "string" &&
+    requester.id.startsWith("flow:");
+  const flowNameParts: ApprovalHeadlinePart[] = flowConnection
+    ? [
+        p("the flow "),
+        n(flowConnection.flow),
+        ...(askedProject ? [p(" in project "), b(askedProject)] : []),
+      ]
+    : [];
+  const flowConnectionHeadline: ApprovalHeadlinePart[] =
+    state === "approved"
+      ? [b("Approved:"), p(" "), ...flowNameParts, p(" can use "), b(itemName)]
+      : state === "denied"
+        ? [b("Denied:"), p(" "), ...flowNameParts, p(" cannot use "), b(itemName)]
+        : state === "expired"
+          ? [b("Expired:"), p(" "), ...flowNameParts, p(" was not given "), b(itemName)]
+          : flowRequesterIsSelf
+            ? [
+                p("The flow "),
+                n(flowConnection!.flow),
+                ...(askedProject ? [p(" in project "), b(askedProject)] : []),
+                p(" asks to use "),
+                b(itemName),
+              ]
+            : [b(who), p(" asks to let "), ...flowNameParts, p(" use "), b(itemName)];
   const fileHeadline: ApprovalHeadlinePart[] =
     state === "approved"
       ? [b("Approved:"), p(" "), b(fileFor), p(": "), b(itemName)]
@@ -1153,7 +1291,9 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     ? fileHeadline
     : flowWebhook
       ? webhookHeadline
-      : state === "approved"
+      : flowConnection
+        ? flowConnectionHeadline
+        : state === "approved"
       ? [b("Approved:"), p(" "), b(who), p(` can ${grants} `), b(itemName)]
       : state === "denied"
         ? [b("Denied:"), p(" "), b(who), p(" cannot use "), b(itemName)]
@@ -1171,9 +1311,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     isFile && event === "requested" && effect === "allow" && (state === "idle" || state === "running");
   const showsWebhookNote =
     Boolean(flowWebhook) && event === "requested" && effect === "allow" && (state === "idle" || state === "running");
+  const showsFlowConnectionNote =
+    Boolean(flowConnection) && event === "requested" && effect === "allow" && (state === "idle" || state === "running");
   const subline =
     state === "idle" && event === "requested"
-      ? isFile || flowWebhook
+      ? isFile || flowWebhook || flowConnection
         ? ""
         : `Requests ${grants} on ${itemName}${askedProject ? ` in ${askedProject}` : ""}`
       : settled
@@ -1183,8 +1325,17 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         : "";
 
   const details: Array<[string, ReactNode]> = [
-    ["Item", itemKind ? `${itemName} (${itemKind})` : itemName],
-    ["Requested by", requester.id || "unknown"],
+    flowConnection ? ["Account", itemName] : ["Item", itemKind ? `${itemName} (${itemKind})` : itemName],
+    [
+      "Requested by",
+      flowRequesterIsSelf ? (
+        <>
+          The flow <AgentChosenName>{flowConnection!.flow}</AgentChosenName>
+        </>
+      ) : (
+        requesterDisplay || "unknown"
+      ),
+    ],
     [
       "Access for",
       isFile
@@ -1196,16 +1347,29 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
                 <AgentChosenName>{flowWebhook.flow}</AgentChosenName>
               </>
             )
-          : recipient.id || "unknown",
+          : flowConnection
+            ? (
+                <>
+                  The flow <AgentChosenName>{flowConnection.flow}</AgentChosenName>
+                </>
+              )
+            : recipient.id || "unknown",
     ],
-    ...(askedProject ? ([["Project", askedProject]] as Array<[string, ReactNode]>) : []),
+    ...(crossProject && sourceProjectName
+      ? ([[flowConnection ? "Account project" : "Item project", sourceProjectName]] as Array<[string, ReactNode]>)
+      : []),
+    ...(askedProject
+      ? ([[crossProject && flowConnection ? "Flow project" : "Project", askedProject]] as Array<[string, ReactNode]>)
+      : []),
     [
       "Permissions",
       isFile
         ? "A file, for as long as the harness's session lasts"
         : flowWebhook
           ? "Verify signed deliveries (use)"
-          : grants,
+          : flowConnection
+            ? vaultFlowConnectionAccessLabel(flowConnection.access)
+            : grants,
     ],
     ...(effect === "deny" ? ([["Effect", "block"]] as Array<[string, ReactNode]>) : []),
     ...(reason ? ([["Reason", reason]] as Array<[string, ReactNode]>) : []),
@@ -1256,6 +1420,18 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         {showsWebhookNote ? (
           <p className="mt-0.5 text-muted-foreground" data-vault-approval-webhook>
             {VAULT_WEBHOOK_NOTE}
+          </p>
+        ) : null}
+        {showsFlowConnectionNote ? (
+          <p className="mt-0.5 text-muted-foreground" data-vault-approval-flow-connection>
+            {VAULT_FLOW_CONNECTION_NOTE}
+          </p>
+        ) : null}
+        {crossProject && sourceProjectName && askedProject && event === "requested" && (state === "idle" || state === "running") ? (
+          <p className="mt-0.5 text-muted-foreground" data-vault-approval-cross-project>
+            <span className="font-medium text-foreground">Cross-project access:</span> this{" "}
+            {flowConnection ? "connected account" : "item"} belongs to project {sourceProjectName} and this request
+            grants access in project {askedProject}. Review it in the Vault.
           </p>
         ) : null}
         {/* A yes to use a provider key lets the agent's own commands spend on
@@ -1463,12 +1639,25 @@ function readFallbackDataString(data: Record<string, unknown> | undefined, key: 
 /** `provider/model` in the catalogue's words (the row's name), falling back
  *  to the bare id when the catalogue does not carry it. Read from the model
  *  list the client already holds -- no lookup, nothing new on the wire. */
-function friendlyModelRef(ref: string, catalogue: ModelChoice[]): string {
+const isPlanModelDisplayName = (name: string): boolean => /\((?:(?:Coding|Token) Plan|subscription)\)\s*$/i.test(name);
+
+export function friendlyModelRef(ref: string, catalogue: ModelChoice[]): string {
   const slash = ref.indexOf("/");
   const provider = slash < 0 ? "" : ref.slice(0, slash);
   const id = slash < 0 ? ref : ref.slice(slash + 1);
-  const match = catalogue.find((m) => (provider ? m.provider === provider : true) && m.id === id);
-  return match ? displayModelName(match) : id || ref;
+  const exact = catalogue.find((m) => (provider ? m.provider === provider : true) && m.id === id);
+  if (exact) return displayModelName(exact);
+  const tailSlash = id.lastIndexOf("/");
+  const innerProvider = tailSlash > 0 ? id.slice(0, tailSlash) : "";
+  const bare = tailSlash >= 0 ? id.slice(tailSlash + 1) : id;
+  const inner = innerProvider ? catalogue.find((m) => m.provider === innerProvider && m.id === bare) : undefined;
+  if (inner && !isPlanModelDisplayName(displayModelName(inner))) return displayModelName(inner);
+  const names = new Set(
+    catalogue
+      .filter((m) => m.id === bare && !isPlanModelDisplayName(displayModelName(m)))
+      .map((m) => displayModelName(m)),
+  );
+  return names.size === 1 ? [...names][0] : bare || ref;
 }
 
 function splitModelFallbackNotice(

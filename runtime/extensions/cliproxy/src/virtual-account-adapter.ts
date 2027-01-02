@@ -412,6 +412,7 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
         credentials: read.credentials,
         modelsByRef: read.modelsByRef,
         modelDefinitions: read.modelDefinitions,
+        unreadableModelRefs: read.unreadableModelRefs,
         observedAt: conn.now?.() ?? Date.now(),
         label: CLIPROXY_ADAPTER_LABEL,
         operatorScoped: conn.operatorScoped !== false,

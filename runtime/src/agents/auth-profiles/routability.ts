@@ -33,6 +33,7 @@ import {
   type BillingPhrase,
   billingPhraseOfRow,
   credentialDrawsPaidExtra,
+  paidExtraAnswered,
   phraseCanBill,
 } from "../../canon/billing-phrase.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
@@ -90,9 +91,9 @@ import {
  * use waits when either of them bills. A caller that asks about a model must name its provider: left out, the key is
  * judged as the provider it is stored under bills.
  *
- * A model that bills on an account that otherwise adds nothing to a bill (set to Pay per use there, or one a local Ollama
- * passes on to Ollama Cloud) has a yes of its own ({@link modelBillsApart}): with it the model follows its account,
- * without it the model waits.
+ * A model that bills on an account that otherwise adds nothing to a bill ({@link modelBillsApart}) follows its account,
+ * unless it still waits for a yes of its own ({@link modelWaitsForYes}). A plan that says it charges past its allowance
+ * stays where it was: it is the same account.
  */
 export function readAccountPlace(
   store: AuthProfileStore,
@@ -103,8 +104,9 @@ export function readAccountPlace(
 ): AccountPlace | undefined {
   // A call's lists are read under the account's Live calls use (canon `accountUseOf`).
   const use = accountUseOf(kind);
-  const allowed = modelBillsApart(store, profileId, modelId, provider) && modelYesOf(store, profileId, modelId, use);
-  const judged = allowed ? undefined : modelId;
+  const follows =
+    modelBillsApart(store, profileId, modelId, provider) && !modelWaitsForYes(store, profileId, use, modelId, provider);
+  const judged = follows ? undefined : modelId;
   const beforeYes = placeBeforeYes(store, profileId, use, judged);
   const yes = readAccountYes(store, profileId, use);
   return placeWithOperatorYes({
@@ -120,16 +122,44 @@ export function readAccountPlace(
     // - Already-placed "routable" uses follow effective billing (Flat rate/Free
     //   clear their billing hold unless authoritative `paidExtra` is on).
     canBill: () =>
-      beforeYes === undefined
+      !planSaysItChargesPast(store, profileId, use) &&
+      (beforeYes === undefined
         ? storedProfileConservativeCanBill(store, profileId, judged) ||
           storedProfileCanBill(store, profileId, judged, provider)
         : yes
           ? storedProfileCanBill(store, profileId, judged, provider)
-          : storedProfileCanBillEitherWay(store, profileId, judged, provider),
+          : storedProfileCanBillEitherWay(store, profileId, judged, provider)),
   });
 }
 
-/** Whether this model can bill on an account that otherwise adds nothing to a bill: the yes for it is the model's own. */
+/**
+ * Whether a plan that was on has said that use past its allowance bills. Where a provider's silence already counts as
+ * able to bill (`PAID_EXTRA_PROVIDERS`), one never placed was held until it answered, so its first answer switches nothing
+ * on: only a stored place or the operator's yes shows that it was on.
+ */
+function planSaysItChargesPast(store: AuthProfileStore, profileId: string, kind: RoutableKind): boolean {
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  const heldInSilence = credentialDrawsPaidExtra({ provider: credential?.provider });
+  return (
+    paidExtraAnswered(credential) &&
+    billingPhraseOfStoredProfile(store, profileId) === "plan_can_cost_extra" &&
+    (!heldInSilence ||
+      storedAccountPlace(store, profileId, kind) === "routable" ||
+      readAccountYes(store, profileId, kind) !== undefined)
+  );
+}
+
+/**
+ * Whether the operator has this account on for a use: placed there, or never placed and held by nothing once their yes
+ * is kept (a sign-in has no stored place). Not while the last step of adding it is open.
+ */
+export function accountIsOnFor(store: AuthProfileStore, profileId: string, kind: RoutableKind, provider?: string) {
+  const place = readAccountPlace(store, profileId, kind, undefined, provider);
+  const on = place === "routable" || (place === undefined && store.accountYesSince !== undefined);
+  return on && !isPlaceStepOpen(store, profileId);
+}
+
+/** Whether this model can bill on an account that otherwise adds nothing to a bill. */
 export function modelBillsApart(
   store: AuthProfileStore,
   profileId: string,
@@ -145,9 +175,22 @@ export function modelBillsApart(
   );
 }
 
+/** One a local Ollama passes on to Ollama Cloud: it keeps a yes of its own, also while its account is on. */
+function isLocalOllamaCloudModel(store: AuthProfileStore, profileId: string, modelId: string | undefined): boolean {
+  return runsOnOllamaCloud(modelId) && isKeylessStoredProfile(store, profileId);
+}
+
+/** Whether switching this account on also starts models set to Pay per use, so it is the operator's to do. */
+export function startsPerUseModels(store: AuthProfileStore, profileId: string): boolean {
+  return Object.entries(accountOwnerBillingSetting(store, profileId)?.models ?? {}).some(
+    ([modelId, { mode }]) => mode === "pay_per_use" && !isLocalOllamaCloudModel(store, profileId, modelId),
+  );
+}
+
 /**
- * Whether such a model still waits for the operator's yes for a use. Where nobody set the model's billing, a yes to the
- * account's use that was given to uses that bill covers it.
+ * Whether such a model still waits for the operator's yes for a use: on an account that isn't on for it, and one a local
+ * Ollama passes on to Ollama Cloud. Where nobody set the model's billing, a yes to the account's use that was given to
+ * uses that bill covers it.
  */
 export function modelWaitsForYes(
   store: AuthProfileStore,
@@ -157,6 +200,9 @@ export function modelWaitsForYes(
   provider?: string,
 ): boolean {
   if (!modelBillsApart(store, profileId, modelId, provider) || modelYesOf(store, profileId, modelId, kind)) {
+    return false;
+  }
+  if (!isLocalOllamaCloudModel(store, profileId, modelId) && accountIsOnFor(store, profileId, kind, provider)) {
     return false;
   }
   const yes = readAccountYes(store, profileId, kind);
@@ -217,7 +263,8 @@ function placeBeforeYes(
   }
   return placeOfUnstoredKind({
     hasStoredPlaces: true,
-    canBill: storedProfileConservativeCanBill(store, profileId, modelId),
+    canBill:
+      !planSaysItChargesPast(store, profileId, kind) && storedProfileConservativeCanBill(store, profileId, modelId),
   });
 }
 
@@ -1267,6 +1314,8 @@ export type AccountUsedForRow = {
   phrase: BillingPhrase;
   /** The phrase can add to a bill. */
   canBill: boolean;
+  /** Models of the account set to Pay per use start with the use ({@link startsPerUseModels}). */
+  startsPerUseModels?: true;
   /** What the default proposes for the kind, for the last step of adding while its uses that can bill are held. */
   proposed?: AccountPlace;
   /** The use is held off until the last step of adding confirms it. */
@@ -1427,6 +1476,7 @@ export function accountUsedFor(params: {
       routable: verdict.routable,
       phrase,
       canBill,
+      ...(startsPerUseModels(store, profileId) ? { startsPerUseModels: true as const } : {}),
       ...(proposed ? { proposed } : {}),
       ...(held ? { held: true as const } : {}),
       ...(endsTrial && kind === "chat" && place === "not_routable" ? { endsTrial: true as const } : {}),

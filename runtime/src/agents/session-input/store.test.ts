@@ -858,3 +858,91 @@ describe("claiming expired leases", () => {
     ).toEqual([]);
   });
 });
+
+describe("earlier messages of one sender that wait", () => {
+  const CHAT = "agent:main:subagent:a2a-worker";
+  const LEAD = "agent:arc-manager:subagent:a2a-lead";
+  const OTHER = "agent:ops-manager:subagent:a2a-other";
+  const from = (sourceSessionKey: string, extra: Record<string, unknown> = {}) => ({
+    kind: "user" as const,
+    text: "message",
+    inputProvenance: { kind: "inter_session" as const, sourceSessionKey, sourceTool: "teammate", ...extra },
+  });
+  const put = (store: ReturnType<typeof createStore>["store"], key: string, at: number, sender = LEAD) =>
+    store.enqueue({ sessionKey: CHAT, idempotencyKey: key, input: from(sender) }, { now: at, deliveryId: `d-${key}` });
+  const read = (store: ReturnType<typeof createStore>["store"], key: string, sender = LEAD, now = 1_000) =>
+    store.earlierWaitingFromSender({ deliveryId: `d-${key}`, senderKey: sender, now });
+
+  it("counts the earlier ones of the same sender and names the oldest send time", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    put(store, "a1", 10);
+    put(store, "a2", 20);
+    put(store, "b", 30);
+    put(store, "later", 40);
+
+    expect(read(store, "b")).toEqual({ count: 2, oldestAtMs: 10 });
+    expect(read(store, "a2")).toEqual({ count: 1, oldestAtMs: 10 });
+    expect(read(store, "a1")).toBeUndefined();
+  });
+
+  it("does not count another sender's message or a message of another chat", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    put(store, "other", 10, OTHER);
+    store.enqueue(
+      { sessionKey: "agent:main:subagent:a2a-elsewhere", idempotencyKey: "x", input: from(LEAD) },
+      { now: 11 },
+    );
+    put(store, "b", 30);
+
+    expect(read(store, "b")).toBeUndefined();
+  });
+
+  it("does not count a leased message or a held one", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    put(store, "leased", 10);
+    put(store, "held", 11);
+    put(store, "waits", 12);
+    put(store, "b", 30);
+    store.claimForInterrupt({ deliveryId: "d-leased", owner: "interrupt-worker", now: 500, leaseMs: 10_000 });
+    db.prepare("UPDATE session_input_queue SET delivery_issue = 'held' WHERE delivery_id = 'd-held'").run();
+
+    expect(read(store, "b")).toEqual({ count: 1, oldestAtMs: 12 });
+    // Once the lease has run out the message waits again.
+    expect(read(store, "b", LEAD, 20_000)).toEqual({ count: 2, oldestAtMs: 10 });
+  });
+
+  it("does not count a tools_load continuation, which the delayed-message banner does not treat as a team message", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue(
+      {
+        sessionKey: CHAT,
+        idempotencyKey: "tools-load",
+        input: {
+          kind: "user",
+          text: "continue",
+          inputProvenance: { kind: "internal_system", sourceSessionKey: LEAD, sourceTool: "tools_load" },
+          teamChat: {
+            record: {
+              threadId: "thread-1",
+              fromAgentId: "arc-manager",
+              fromSessionKey: LEAD,
+              toAgentId: "main",
+              toSessionKey: CHAT,
+              deliveryMode: "wake",
+              direction: "incoming",
+              replyId: "reply-1",
+            },
+          },
+        },
+      },
+      { now: 10, deliveryId: "d-tools-load" },
+    );
+    put(store, "b", 30);
+
+    expect(read(store, "b")).toBeUndefined();
+  });
+});

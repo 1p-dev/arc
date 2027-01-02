@@ -37,6 +37,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } fr
 import { FileNotUtf8Error, isFileNotUtf8Error } from "../../infra/utf8-text-edit.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { flowProjectEntityId } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { type AcceptanceSmokeResult } from "../builds/acceptance.js";
 import { type FlowArtifactSpec } from "../builds/artifact-spec.js";
@@ -62,6 +63,11 @@ import {
 import { resolveWorkspaceId, resolveWorkspaceRoot, withFlowBuildAcceptanceCopy } from "./build-run.js";
 import { isPlainObject, requiredString, resolveAcceptedBuildTriggerState } from "./build-shared.js";
 import {
+  findUngrantedFlowConnections,
+  requestFlowConnectionApprovals,
+  resolveFlowAllowedProjectIds,
+} from "./flow-connection-facts.js";
+import {
   copyIntoNewFlowFolder,
   flowEntryExistsSync,
   listContainedFlowDirSync,
@@ -77,6 +83,7 @@ import {
   validateRecipientResolution,
   validateRecipientShapes,
 } from "./recipient-gate.js";
+import { readFlowBuildVaultBindings } from "./vault-binding-defs.js";
 
 // ---------------------------------------------------------------------------
 // Cheap patch (Piece 3 — config re-accept, no recompile).
@@ -481,6 +488,10 @@ export async function runFlowInstantiate(params: {
   smokeTimeoutMs?: number;
   /** The turn asking for the new flow, as its run holds it; with the source flow's maker, the new build's. */
   patchingTurn?: TurnOrigin;
+  requesterAgentId?: string;
+  sessionKey?: string;
+  sandboxed?: boolean;
+  passthrough?: boolean;
 }): Promise<{
   build: ReturnType<typeof createFlowBuild>;
   acceptance: AcceptanceSmokeResult;
@@ -729,6 +740,34 @@ export async function runFlowInstantiate(params: {
     assertFlowSourceHash(newFlowPath, expectedSourceHash);
     artifact = stagedBuildArtifact.promote();
 
+    const declaredConnections = readFlowBuildVaultBindings(artifact).filter((def) => Boolean(def.connectionRef));
+    const instantiateProjectId =
+      prior.executionProjectId?.trim() ||
+      resolveFlowAllowedProjectIds({
+        workspaceId,
+        flowName: sourceFlowName,
+        executionProjectId: prior.executionProjectId,
+      })[0] ||
+      DEFAULT_PROJECT_ID;
+    let instantiateTriggerState = resolveAcceptedBuildTriggerState(undefined, prior.compileReport);
+    if (declaredConnections.length > 0) {
+      const missing = await findUngrantedFlowConnections({
+        workspaceId,
+        flowName: newFlowName,
+        projectId: instantiateProjectId,
+        definitions: declaredConnections,
+      }).catch(() =>
+        declaredConnections.map((d) => ({
+          itemId: d.connectionRef!.id,
+          adapter: d.connectionRef!.adapter,
+          names: [d.name],
+        })),
+      );
+      if (missing.length > 0) {
+        instantiateTriggerState = "disabled";
+      }
+    }
+
     const { build, triggers } = commitAcceptedFlowBuild({
       build: {
         workspaceId,
@@ -750,13 +789,34 @@ export async function runFlowInstantiate(params: {
         workspaceId,
         flowName: newFlowName,
         flowPath: newFlowPath,
-        state: resolveAcceptedBuildTriggerState(undefined, prior.compileReport),
+        state: instantiateTriggerState,
       },
     });
     stagedBuildArtifact.retain();
     accepted = true;
     if (build.executionProjectId) {
       ensureProjectEntityLinked("flow", flowProjectEntityId(workspaceId, newFlowName), [build.executionProjectId]);
+    }
+
+    const instantiateSandboxed = params.sandboxed === true;
+    const instantiatePassthrough = params.passthrough === true;
+    if (
+      declaredConnections.length > 0 &&
+      nextMakerOrigin === "operator" &&
+      !instantiateSandboxed &&
+      !instantiatePassthrough
+    ) {
+      await requestFlowConnectionApprovals({
+        workspaceId,
+        flowName: newFlowName,
+        projectId: build.executionProjectId?.trim() || instantiateProjectId,
+        definitions: declaredConnections,
+        requesterAgentId: params.requesterAgentId,
+        sessionKey: params.sessionKey,
+        sandboxed: instantiateSandboxed,
+        passthrough: instantiatePassthrough,
+        reason: `Let the flow ${newFlowName} use this connected account`,
+      }).catch(() => undefined);
     }
 
     writeFlowBuildInfo(newDir, build, acceptance, "flow.instantiate", smokeCases, workspaceRoot);

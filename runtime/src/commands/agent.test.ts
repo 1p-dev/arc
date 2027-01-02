@@ -19,7 +19,7 @@ import { resolveSession } from "../agents/command/session.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
-import { ModelFallbackFailureError } from "../agents/model-fallback-failure.js";
+import { ModelFallbackFailureError, NO_ROUTABLE_MODEL_TITLE } from "../agents/model-fallback-failure.js";
 import * as modelFallbackModule from "../agents/model-fallback.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import * as compactModule from "../agents/pi-embedded-runner/compact.js";
@@ -4487,6 +4487,107 @@ describe("agentCommand", () => {
     });
   });
 
+  async function runGonePlayerOnePinWithAccountPlace(
+    accountPlace: "not_routable" | "routable",
+    verify: (params: { store: string; key: string; callsBefore: number; error: unknown }) => void,
+  ): Promise<void> {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const key = `agent:main:subagent:player-one-ai-${accountPlace}`;
+      writeSessionStoreSeed(store, {
+        [key]: {
+          sessionId: `session-player-one-ai-${accountPlace}`,
+          updatedAt: Date.now(),
+          providerOverride: "player-one-trial",
+          modelOverride: "player-one-ai",
+        },
+      });
+      const cfg = mockConfig(home, store, {
+        models: { "anthropic/claude-haiku-5-5": {} },
+      });
+      const accountId = "anthropic:work";
+      const authStore: authProfilesModule.AuthProfileStore = {
+        version: 1,
+        profiles: {
+          [accountId]: { type: "api_key", provider: "anthropic", key: "gone-plan-key" }, // secret-scan-ok: inert fixture
+        },
+        accountPlace: { [accountId]: accountPlace },
+        arcUse: { [accountId]: { allowed: true, by: "operator", at: "2026-12-30T10:00:00Z" } },
+      };
+      applyPlayerOnePlanModel(undefined);
+      setProvidersDbPathForTests(path.join(home, "gone-plan-providers.db"));
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+      seedRoutingDefaultChain([]);
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: [accountId],
+        strategy: { kind: "inherit" },
+      });
+      vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue(authStore);
+      authProfilesModule.saveAuthProfileStore(authStore);
+      authProfilesModule.saveAuthProfileStore(authStore, resolveAgentDir(cfg, "main"));
+      flushRouterCaches();
+      routerModule._routerInternals.primedCatalogForTests = {
+        known: new Set(["anthropic/claude-haiku-5-5"]),
+        capabilities: new Map(),
+        contextWindows: new Map(),
+        inputs: new Map(),
+        firstModelByProvider: new Map([["anthropic", "claude-haiku-5-5"]]),
+        signature: "gone-plan-account-place-fixture",
+      };
+      try {
+        vi.mocked(loadModelCatalog).mockResolvedValueOnce([
+          { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "anthropic" },
+        ]);
+        const callsBefore = vi.mocked(runEmbeddedPiAgent).mock.calls.length;
+        const error = await agentCommand({ message: "hello", sessionKey: key }, runtime).then(
+          () => undefined,
+          (err: unknown) => err,
+        );
+        verify({ store, key, callsBefore, error });
+      } finally {
+        vi.mocked(authProfilesModule.ensureAuthProfileStore).mockImplementation(() => ({ version: 1, profiles: {} }));
+        routerModule._routerInternals.primedCatalogForTests = null;
+        setProvidersDbPathForTests(null);
+        flushRouterCaches();
+      }
+    });
+  }
+
+  it("refuses before dispatch and keeps the pin when Player One AI is gone and the only account is only when picked", async () => {
+    await runGonePlayerOnePinWithAccountPlace("not_routable", ({ store, key, callsBefore, error }) => {
+      expect(error).toBeInstanceOf(ModelFallbackFailureError);
+      const failure = error as ModelFallbackFailureError;
+      expect(failure.attempts).toEqual([]);
+      expect(failure.presentation.title).toBe(NO_ROUTABLE_MODEL_TITLE);
+      expect(failure.presentation.noAnswer?.cause).toEqual({ reason: "all_only_when_picked" });
+      expect(vi.mocked(runEmbeddedPiAgent).mock.calls.length).toBe(callsBefore);
+      const saved = readSessionStore<{ providerOverride?: string; modelOverride?: string }>(store)[key];
+      expect(saved?.providerOverride).toBe("player-one-trial");
+      expect(saved?.modelOverride).toBe("player-one-ai");
+    });
+  });
+
+  it("answers on the connected account and keeps the pin when Player One AI is gone and the account is on for Chat", async () => {
+    await runGonePlayerOnePinWithAccountPlace("routable", ({ store, key, callsBefore, error }) => {
+      expect(error).toBeUndefined();
+      expect(vi.mocked(runEmbeddedPiAgent).mock.calls.length).toBe(callsBefore + 1);
+      expectLastRunProviderModel("anthropic", "claude-haiku-5-5");
+      expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toMatchObject({
+        fromProvider: "player-one-trial",
+        fromModel: "player-one-ai",
+        toProvider: "anthropic",
+        toModel: "claude-haiku-5-5",
+        reason: "Player One AI is no longer on this install",
+      });
+      const saved = readSessionStore<{ providerOverride?: string; modelOverride?: string }>(store)[key];
+      expect(saved?.providerOverride).toBe("player-one-trial");
+      expect(saved?.modelOverride).toBe("player-one-ai");
+    });
+  });
+
   it("persists cleared model and auth override fields when a stored model leaves the catalogue", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
@@ -4849,6 +4950,38 @@ describe("agentCommand", () => {
           fromModel: "gpt-4.1-mini",
           reason: "Its provider is switched off",
         });
+      });
+    });
+
+    it("goes round Auto's choice the same way, says it once, never as a pin, and keeps the choice", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:subagent:provider-off-auto";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-provider-off-auto",
+            updatedAt: Date.now(),
+            providerOverride: "openai",
+            modelOverride: "gpt-4.1-mini",
+            modelInitiatedBy: "auto",
+          },
+        });
+        mockConfig(home, store, { models: {} });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue as never);
+        switchOff(home, "openai", false);
+
+        await agentCommand({ message: "hello", sessionKey }, runtime);
+        const first = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
+        expect(first?.provider).toBe("anthropic");
+        expect(first?.preDispatchFallbackTransition?.detail).toContain("You've switched off the provider");
+        expect(first?.preDispatchFallbackTransition?.why).not.toContain("You pinned");
+
+        await agentCommand({ message: "again", sessionKey }, runtime);
+        const second = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
+        expect(second?.provider).toBe("anthropic");
+        expect(second?.preDispatchFallbackTransition).toBeUndefined();
+        const saved = readSessionStore<{ modelOverride?: string; modelInitiatedBy?: string }>(store)[sessionKey];
+        expect(saved).toMatchObject({ modelOverride: "gpt-4.1-mini", modelInitiatedBy: "auto" });
       });
     });
 
@@ -7090,7 +7223,7 @@ describe("agentCommand: a user_prompt answer", () => {
             provider: "anthropic",
             key: "router-test-key", // secret-scan-ok: inert fixture
             accountKind: "subscription",
-            servedModels: ["claude-sonnet-5-5"],
+            servedModels: ["claude-sonnet-5-6"],
             servedKinds: ["chat"],
             via: {
               adapter: "cliproxy",
@@ -7105,7 +7238,7 @@ describe("agentCommand: a user_prompt answer", () => {
             provider: "anthropic",
             key: "router-test-key", // secret-scan-ok: inert fixture
             accountKind: "subscription",
-            servedModels: ["claude-sonnet-5-5"],
+            servedModels: ["claude-sonnet-5-6"],
             servedKinds: ["chat"],
             via: {
               adapter: "cliproxy",
@@ -7145,8 +7278,8 @@ describe("agentCommand: a user_prompt answer", () => {
       };
       vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue(authStore);
       const cfg = mockConfig(home, storePath, {
-        model: { primary: "anthropic/claude-sonnet-5-5" },
-        models: { "anthropic/claude-sonnet-5-5": {} },
+        model: { primary: "anthropic/claude-sonnet-5-6" },
+        models: { "anthropic/claude-sonnet-5-6": {} },
       });
       authProfilesModule.saveAuthProfileStore(authStore);
       authProfilesModule.saveAuthProfileStore(authStore, resolveAgentDir(cfg, "main"));
@@ -7159,7 +7292,7 @@ describe("agentCommand: a user_prompt answer", () => {
         strategy: { kind: "inherit" },
       });
       writeRoutingTable({
-        default: { models: [`anthropic/claude-sonnet-5-5@${d3Profile}`] },
+        default: { models: [`anthropic/claude-sonnet-5-6@${d3Profile}`] },
       });
       flushRouterCaches();
       const fallbackSpy = vi.spyOn(modelFallbackModule, "runWithModelFallback");

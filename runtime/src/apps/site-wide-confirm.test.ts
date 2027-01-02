@@ -340,6 +340,7 @@ describe("one-time site-wide confirmation store, RPC, agent card, and live revoc
 
     // Operator explicitly approves on card -> recorded with card provenance and logged.
     let seenLine = "";
+    let seenOperatorOnly: boolean | undefined;
     const approved = await askOperatorForAppSiteWide(baseAsk, {
       db,
       log,
@@ -348,6 +349,7 @@ describe("one-time site-wide confirmation store, RPC, agent card, and live revoc
       takeOnCard: {
         askOperator: async (ask) => {
           seenLine = ask.line;
+          seenOperatorOnly = ask.operatorOnly;
           return true;
         },
       },
@@ -355,6 +357,7 @@ describe("one-time site-wide confirmation store, RPC, agent card, and live revoc
     expect(approved.ok).toBe(true);
     expect(seenLine).toContain("Harness Testing");
     expect(seenLine).toContain("whole-site");
+    expect(seenOperatorOnly).toBe(true);
     expect(hasAppSiteWideConfirm(PROJ_APP, db)).toBe(true);
     expect(getAppSiteWideConfirm(PROJ_APP, db)?.deviceId).toBe("approval-card:agent:main:dashboard:owner-chat");
   });

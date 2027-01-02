@@ -56,7 +56,7 @@ export function isTypedSystemEntry(message: unknown): boolean {
 }
 
 /** The metadata a system entry carries, as stored or as the reader surfaces it. */
-function readSystemEntryMeta(message: unknown): Record<string, unknown> | undefined {
+export function readSystemEntryMeta(message: unknown): Record<string, unknown> | undefined {
   const record = asRecord(message);
   return (
     asRecord(record?.playerOneSystem ?? record?.[LEGACY_TRANSCRIPT_KEYS.system]) ??

@@ -4,7 +4,8 @@ import { resolveStateDir } from "../config/paths.js";
 import { GATEWAY_CLIENT_IDS } from "../gateway/protocol/client-info.js";
 import { readDeviceIdentityId } from "./device-identity.js";
 import { getPairedDevice, isDeviceRevoked, type PairedDevice } from "./device-pairing.js";
-import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
+import { normalizeDeviceSignInMethod, type DeviceSignInMethod } from "./device-sign-in-method.js";
+import { createAsyncLock, readJsonFileStrict, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
 
 /**
  * Renewal keys for a signed-in desktop companion (Sidekick).
@@ -56,6 +57,8 @@ export type CompanionKeyRecord = {
    * their own, so its keys stay unbound.
    */
   deviceBound?: true;
+  /** How the sign-in that minted this renewal key took place. */
+  signInMethod?: DeviceSignInMethod;
 };
 
 /** Digest of the key -> what it names. The key itself is never a value here. */
@@ -101,17 +104,19 @@ function normalizeRecord(entry: unknown): CompanionKeyRecord | null {
     return null;
   }
   const createdAtMs = typeof record.createdAtMs === "number" ? record.createdAtMs : 0;
+  const signInMethod = normalizeDeviceSignInMethod(record.signInMethod);
   return {
     userId: record.userId,
     deviceId,
     createdAtMs,
     lastUsedAtMs: typeof record.lastUsedAtMs === "number" ? record.lastUsedAtMs : createdAtMs,
     ...(record.deviceBound === true ? { deviceBound: true as const } : {}),
+    ...(signInMethod ? { signInMethod } : {}),
   };
 }
 
 async function loadState(baseDir?: string): Promise<CompanionKeyStateFile> {
-  const raw = (await readJsonFile<CompanionKeyStateFile>(resolveCompanionKeysPath(baseDir))) ?? {};
+  const raw = (await readJsonFileStrict<CompanionKeyStateFile>(resolveCompanionKeysPath(baseDir))) ?? {};
   const state: CompanionKeyStateFile = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return state;
@@ -180,6 +185,8 @@ export async function issueCompanionKey(params: {
   deviceId: string;
   /** Bind the bootstrap tokens the key mints to this device (`CompanionKeyRecord.deviceBound`). */
   deviceBound?: boolean;
+  /** How the sign-in that minted this renewal key took place. */
+  signInMethod?: DeviceSignInMethod;
   baseDir?: string;
   now?: () => number;
 }): Promise<string> {
@@ -212,12 +219,14 @@ export async function issueCompanionKey(params: {
     }
     const key = `${COMPANION_KEY_PREFIX}${randomBytes(COMPANION_KEY_BYTES).toString("base64url")}`; // secret-scan-ok: generated renewal key
     const issuedAtMs = now();
+    const signInMethod = normalizeDeviceSignInMethod(params.signInMethod);
     state[hashCompanionKey(key)] = {
       userId,
       deviceId,
       createdAtMs: issuedAtMs,
       lastUsedAtMs: issuedAtMs,
       ...(params.deviceBound ? { deviceBound: true as const } : {}),
+      ...(signInMethod ? { signInMethod } : {}),
     };
     await persistState(state, params.baseDir);
     return key;
@@ -253,7 +262,7 @@ export async function lookupCompanionKey(
   key: string,
   baseDir?: string,
   now: () => number = Date.now,
-): Promise<{ userId: string; deviceId: string; deviceBound?: true } | null> {
+): Promise<{ userId: string; deviceId: string; deviceBound?: true; signInMethod?: DeviceSignInMethod } | null> {
   const normalized = normalizeKey(key);
   if (!normalized) {
     return null;
@@ -272,6 +281,7 @@ export async function lookupCompanionKey(
       userId: record.userId,
       deviceId: record.deviceId,
       ...(record.deviceBound ? { deviceBound: true as const } : {}),
+      ...(record.signInMethod ? { signInMethod: record.signInMethod } : {}),
     };
   });
 }

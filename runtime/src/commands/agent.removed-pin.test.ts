@@ -1349,4 +1349,103 @@ describe("agentCommand removed user pin preservation and live pin source fidelit
       });
     },
   );
+
+  it.each([
+    {
+      what: "keeps the picked model when the pool's other account serves it",
+      other: "anthropic:other-key",
+      route: "anthropic/claude-opus-5-6",
+      runs: { provider: "anthropic", model: "claude-sonnet-5-6" },
+      card: undefined,
+    },
+    {
+      what: "says once in the chat why another model answers when no other account serves the picked one",
+      other: "openai:other-key",
+      route: "openai/gpt-5.5",
+      runs: { provider: "openai", model: "gpt-5.5" },
+      card: {
+        fromProvider: "anthropic",
+        fromModel: "claude-sonnet-5-6",
+        toProvider: "openai",
+        toModel: "gpt-5.5",
+        reason: expect.stringContaining("the router doesn't list the account picked for this chat right now"),
+      },
+    },
+  ])("while the router doesn't list the picked account, $what", async ({ other, route, runs, card }) => {
+    await withTempHome(async (home) => {
+      const stateDir = process.env.PLAYER_ONE_STATE_DIR ?? path.join(home, ".1p");
+      fs.mkdirSync(stateDir, { recursive: true });
+      setPlayerOneDbPathForTests(path.join(stateDir, "1p.db"));
+      setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
+      setProvidersDbPathForTests(path.join(home, "providers.db"));
+      const storePath = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:aa:unlisted-model";
+      const picked = "anthropic:via:cliproxy:a1";
+      const seed: Record<string, SessionEntry> = {
+        [sessionKey]: {
+          sessionId: "s-unlisted-model",
+          updatedAt: Date.now(),
+          providerOverride: "anthropic",
+          modelOverride: "claude-sonnet-5-6",
+          authProfileOverride: picked,
+          authProfileOverrideSource: "user",
+        },
+      };
+      fs.writeFileSync(storePath, JSON.stringify(seed, null, 2));
+      const cfg = {
+        agents: { defaults: { workspace: path.join(home, "player-one") } },
+        session: { store: storePath, mainKey: "main" },
+      } as PlayerOneConfig;
+      const provider = other.split(":")[0];
+      if (!getProvider(provider)) {
+        upsertProvider({ id: provider, type: provider, enabled: true, discovery: false }, "operator");
+      }
+      vi.spyOn(configModule, "loadConfig").mockReturnValue(cfg);
+      const authStore: authProfilesModule.AuthProfileStore = {
+        version: 1,
+        profiles: { [other]: { type: "api_key", provider, key: "sk-other" } }, // secret-scan-ok
+        accountPlace: { [other]: "routable" },
+      };
+      vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue(authStore);
+      authProfilesModule.saveAuthProfileStore(authStore);
+      authProfilesModule.saveAuthProfileStore(authStore, resolveAgentDir(cfg, "main"));
+      writeAccountPool({
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: [other],
+        strategy: { kind: "inherit" },
+      });
+      writeRoutingTable({ default: { models: [route] } });
+      flushRouterCaches();
+      reconcilePendingRouterDrops({
+        connectionProfileId: "cliproxy:default",
+        liveProfileIds: new Set(),
+        listedIdentities: new Set(),
+        newlyMissing: [{ profileId: picked, identityHash: "identity of a1" }],
+      });
+      vi.mocked(runEmbeddedPiAgent).mockReset();
+      vi.mocked(runEmbeddedPiAgent).mockResolvedValue({
+        payloads: [{ text: "ok" }],
+        meta: { durationMs: 5, agentMeta: { sessionId: "s-unlisted-model", ...runs } },
+      });
+
+      await agentCommand({ message: "hello", sessionKey }, runtime);
+      await agentCommand({ message: "again", sessionKey }, runtime);
+
+      const [first, second] = vi.mocked(runEmbeddedPiAgent).mock.calls.map(([run]) => run);
+      expect(first).toMatchObject(runs);
+      expect(second).toMatchObject(runs);
+      if (card) {
+        expect(first?.preDispatchFallbackTransition).toMatchObject(card);
+      } else {
+        expect(first?.preDispatchFallbackTransition).toBeUndefined();
+      }
+      expect(second?.preDispatchFallbackTransition).toBeUndefined();
+      expect(loadSessionStore(storePath, "test")[sessionKey]).toMatchObject({
+        modelOverride: "claude-sonnet-5-6",
+        authProfileOverride: picked,
+      });
+    });
+  });
 });

@@ -510,6 +510,7 @@ const ADVERTISED = [
   "onboard.auth.remove",
   "onboard.oauth.refresh",
   "onboarding.kickoff",
+  "onboarding.ownAccount",
   "onboarding.status",
   "prompt-config.assemble",
   "prompt-config.copy",
@@ -745,6 +746,12 @@ const ADVERTISED = [
   "update.run",
   "update.skip",
   "update.status",
+  "updates.applyModels",
+  "updates.checkNow",
+  "updates.dismissChoicePrompt",
+  "updates.previewModels",
+  "updates.setPolicy",
+  "updates.status",
   "usage.apiKeys",
   "usage.clients",
   "usage.cost",
@@ -854,6 +861,21 @@ describe("the gateway hello frame", () => {
     // control plane's answer moves (`platform/platform-link.ts`).
     expect(listGatewayMethods()).toEqual(expect.arrayContaining(["platform.upgrade.status", "platform.upgrade.start"]));
     expect(GATEWAY_EVENTS).toContain("platform.upgrade.changed");
+  });
+
+  it("advertises the signed updates RPC family beside its status change event", () => {
+    expect(listGatewayMethods()).toEqual(
+      expect.arrayContaining([
+        "updates.status",
+        "updates.checkNow",
+        "updates.dismissChoicePrompt",
+        "updates.setPolicy",
+        "updates.previewModels",
+        "updates.applyModels",
+      ]),
+    );
+    expect(GATEWAY_EVENTS).toContain("updates.status.changed");
+    expect(GATEWAY_EVENTS).not.toContain("update.available");
   });
 
   it("keeps the six ws-layer extraHandlers in the frame", () => {

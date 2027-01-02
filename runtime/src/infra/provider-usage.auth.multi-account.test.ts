@@ -11,9 +11,13 @@ const resolveProviderUsageAuthWithPluginMock = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]): Promise<unknown> => null),
 );
 
-vi.mock("../plugins/provider-runtime.js", () => ({
-  resolveProviderUsageAuthWithPlugin: resolveProviderUsageAuthWithPluginMock,
-}));
+vi.mock("../plugins/provider-runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../plugins/provider-runtime.js")>();
+  return {
+    ...actual,
+    resolveProviderUsageAuthWithPlugin: resolveProviderUsageAuthWithPluginMock,
+  };
+});
 
 // Static import (no vi.resetModules) so this file and provider-usage.auth.js
 // share ONE auth-profile store module instance -- otherwise the runtime
@@ -324,5 +328,84 @@ describe("resolveProviderAuths multi-account fan-out", () => {
       refreshFailure: { kind: "terminal" },
       resolutionIssue: { reason: "auth_permanent", action: "reconnect" },
     });
+  });
+
+  it("scopes resolveProviderAuths to one named profileId without resolving sibling accounts", async () => {
+    seedStore({
+      version: 1,
+      profiles: {
+        "anthropic:default": { type: "token", provider: "anthropic", token: "tkn-default" },
+        "anthropic:work": { type: "token", provider: "anthropic", token: "tkn-work" },
+      },
+      accounts: {
+        "anthropic:default": { email: "primary@example.com" },
+        "anthropic:work": { email: "work@example.com" },
+      },
+    } as AuthProfileStore);
+
+    const auths = await resolveProviderAuths({
+      providers: ["anthropic"],
+      profileId: "anthropic:work",
+      config: pluginsOff,
+    });
+
+    expect(auths).toHaveLength(1);
+    expect(auths[0]).toMatchObject({
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      token: "tkn-work",
+      account: { email: "work@example.com" },
+    });
+  });
+
+  it("never refreshes an expired OAuth token when readOnly is true, while keeping valid OAuth tokens", async () => {
+    seedStore({
+      version: 1,
+      profiles: {
+        "anthropic:valid": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "valid-access-fixture", // secret-scan-ok: inert fixture
+          refresh: "valid-refresh-fixture", // secret-scan-ok: inert fixture
+          expires: Date.now() + 3_600_000,
+        },
+        "anthropic:expired": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "expired-access-fixture", // secret-scan-ok: inert fixture
+          refresh: "expired-refresh-fixture", // secret-scan-ok: inert fixture
+          expires: Date.now() - 60_000,
+        },
+      },
+    } as AuthProfileStore);
+
+    const valid = await resolveProviderAuths({
+      providers: ["anthropic"],
+      profileId: "anthropic:valid",
+      readOnly: true,
+      config: pluginsOff,
+    });
+    expect(valid).toEqual([
+      expect.objectContaining({
+        provider: "anthropic",
+        profileId: "anthropic:valid",
+        token: "valid-access-fixture", // secret-scan-ok: inert fixture
+      }),
+    ]);
+
+    const expired = await resolveProviderAuths({
+      providers: ["anthropic"],
+      profileId: "anthropic:expired",
+      readOnly: true,
+      config: pluginsOff,
+    });
+    expect(expired).toEqual([
+      expect.objectContaining({
+        provider: "anthropic",
+        profileId: "anthropic:expired",
+        token: "",
+        resolutionIssue: expect.objectContaining({ title: "Needs refresh" }),
+      }),
+    ]);
   });
 });

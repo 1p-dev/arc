@@ -6,8 +6,9 @@
  * - Owning `connId` check on every audio/stop/cancel call.
  * - Immediate upstream WebSocket teardown on browser disconnect (`closeDictationSessionsForConn`),
  *   30 s audio idle timeout (`idle_timeout`), or 5-minute hard cap (`max_duration`).
- * - Chunked fallback runs encoded chunks sequentially through `transcribeWithRecordingChain`
- *   using temporary files deleted immediately; nothing is written to any workspace.
+ * - Chunked fallback decodes chunks to PCM16 in memory, joins them, and settles completed pauses
+ *   through `transcribeWithRecordingChain` using temporary files deleted immediately;
+ *   nothing is written to any workspace.
  * - Zero transcript text or credential values ever reach logs.
  */
 
@@ -19,8 +20,15 @@ import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { AccountUseRefusal } from "../../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { prepareAudioForTranscription } from "../../media-understanding/audio-silence.js";
+import {
+  analyzePcm16Silence,
+  decodeAudioFileToPcm16,
+  encodePcm16Wav,
+  prepareAudioForTranscription,
+  splitDictationPcm16,
+} from "../../media-understanding/audio-silence.js";
 import { isMediaUnderstandingSkipError } from "../../media-understanding/errors.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
@@ -106,6 +114,11 @@ interface ActiveDictationSession {
   openLive?: (candidate: LiveDictationCandidate) => LiveSttSession;
   chunkedChain?: RecordingTranscriber[];
   chunkQueue: Promise<void>;
+  openPcm?: Buffer;
+  openTranscribed?: boolean;
+  openTranscribedBytes?: number;
+  resetEpoch?: number;
+  pendingChunks?: number;
   idleTimer?: ReturnType<typeof setTimeout>;
   maxDurationTimer?: ReturnType<typeof setTimeout>;
   stopResolve?: () => void;
@@ -143,6 +156,7 @@ export interface DictationManagerDeps {
   resolveLanguage?: typeof operatorLanguageForTurn;
   transcribeFile?: typeof transcribeAudioFileWithProvider;
   prepareAudio?: typeof prepareAudioForTranscription;
+  decodePcm16?: (filePath: string) => Promise<Buffer>;
   idleTimeoutMs?: number;
   maxDurationMs?: number;
   stopFlushTimeoutMs?: number;
@@ -177,8 +191,20 @@ function finalizeSession(
     } catch {
       // Ignore flush errors during teardown.
     }
+    if (session.openPcm && !session.openTranscribed && reason !== "max_duration") {
+      session.emit({
+        dictationId: session.dictationId,
+        kind: "error",
+        code: "chunk_transcription_failed",
+        message: "Some of your last words couldn't be turned into text.",
+        fatal: true,
+      });
+    }
   }
   session.closed = true;
+  session.openPcm = undefined;
+  session.openTranscribed = false;
+  session.openTranscribedBytes = 0;
   const store = getStore();
   store.byId.delete(session.dictationId);
   if (store.byConn.get(session.connId) === session.dictationId) {
@@ -194,7 +220,7 @@ function finalizeSession(
   const durationMs = Date.now() - session.startedAtMs;
   const silenceMeta =
     session.mode === "chunked"
-      ? session.finalCount === 0 && session.skippedNoSpeechCount > 0
+      ? session.finalCount === 0 && session.interimCount === 0 && session.skippedNoSpeechCount > 0
         ? ` skipped=no_speech skippedChunks=${session.skippedNoSpeechCount}`
         : ` trimmedMs=${session.trimmedMsTotal}${session.skippedNoSpeechCount > 0 ? ` skippedChunks=${session.skippedNoSpeechCount}` : ""}`
       : "";
@@ -670,12 +696,66 @@ export async function startDictationSession(
   );
 }
 
+const CHUNK_ERROR_REASON_MAX_CHARS = 160;
+
+function readChunkErrorField(
+  error: unknown,
+  keys: readonly string[],
+  kind: "number" | "string",
+): string | number | undefined {
+  if (!error || typeof error !== "object") {
+    return undefined;
+  }
+  const obj = error as Record<string, unknown>;
+  for (const key of keys) {
+    const val = obj[key];
+    if (kind === "number" && typeof val === "number" && Number.isInteger(val) && val > 0) {
+      return val;
+    }
+    if (kind === "string" && typeof val === "string" && val.trim()) {
+      return val.trim();
+    }
+  }
+  return obj.cause !== undefined && obj.cause !== error ? readChunkErrorField(obj.cause, keys, kind) : undefined;
+}
+
+function formatDictationChunkErrorLog(
+  session: Pick<ActiveDictationSession, "dictationId" | "provider" | "model">,
+  error: unknown,
+): string {
+  const provider = (readChunkErrorField(error, ["provider"], "string") as string | undefined) || session.provider;
+  const status = readChunkErrorField(error, ["status", "statusCode"], "number");
+  const code = readChunkErrorField(error, ["code", "reason", "connectionReason"], "string");
+  const rawReason = error instanceof Error ? error.message : typeof error === "string" ? error : "unknown error";
+  const reason = redactSensitiveText(rawReason, { mode: "tools" })
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, CHUNK_ERROR_REASON_MAX_CHARS);
+  return [
+    "evt=dictation.chunk_error",
+    `id=${session.dictationId}`,
+    `provider=${provider}`,
+    ...(session.model ? [`model=${session.model}`] : []),
+    ...(status !== undefined ? [`status=${status}`] : []),
+    ...(code ? [`code=${code}`] : []),
+    `reason=${JSON.stringify(reason || "unknown error")}`,
+  ].join(" ");
+}
+
+function trimTranscribedOpen(session: ActiveDictationSession, pcm: Buffer | undefined, bytes: number): void {
+  const kept = pcm?.subarray(bytes);
+  session.openPcm = kept && kept.byteLength > 0 ? kept : undefined;
+  session.openTranscribed = false;
+  session.openTranscribedBytes = 0;
+}
+
 export async function pushDictationAudio(
   params: {
     connId: string;
     dictationId: string;
     audio: Buffer;
     mimeType?: string;
+    resetBuffer?: boolean;
   },
   deps: DictationManagerDeps = {},
 ): Promise<void> {
@@ -688,13 +768,20 @@ export async function pushDictationAudio(
   resetIdleTimer(session, idleTimeoutMs);
 
   if (session.mode === "live") {
+    if (params.audio.length === 0) {
+      return;
+    }
     rememberForReplay(session, params.audio);
     session.live?.sendPcm16(params.audio);
     return;
   }
 
+  if (params.resetBuffer) {
+    session.resetEpoch = (session.resetEpoch ?? 0) + 1;
+    trimTranscribedOpen(session, session.openPcm, session.openTranscribedBytes ?? 0);
+  }
   const chain = session.chunkedChain ?? [];
-  if (chain.length === 0 || params.audio.length === 0) {
+  if (chain.length === 0 || (params.audio.length === 0 && !params.resetBuffer)) {
     return;
   }
 
@@ -703,20 +790,23 @@ export async function pushDictationAudio(
   const mime = params.mimeType || "audio/webm";
   const ext = mime.includes("mp4") ? "m4a" : "webm";
 
+  session.pendingChunks = (session.pendingChunks ?? 0) + 1;
   const job = session.chunkQueue.then(async () => {
+    session.pendingChunks = Math.max(0, (session.pendingChunks ?? 1) - 1);
     if (session.closed) {
       return;
     }
+    let keepOnError: Buffer | undefined;
+    let runEpoch = session.resetEpoch ?? 0;
+    let priorTranscribed = 0;
     try {
-      let chunkTrimmedMs = 0;
-      let skippedNoSpeech = false;
-      const runChunk = () =>
-        withTempDownloadPath({ prefix: "dictation-chunk", fileName: `chunk.${ext}` }, async (filePath) => {
-          await fs.writeFile(filePath, params.audio);
-          const prepared = await prepareAudio({ filePath, fileName: `chunk.${ext}` });
-          if (prepared.kind === "silence") {
-            skippedNoSpeech = true;
-            return { text: undefined };
+      type ChunkOut = { text?: string; provider?: string; model?: string; trimmedMs: number; skipped: boolean };
+      const runChunk = (audio: Buffer, chunkMime: string, fileExt: string): Promise<ChunkOut> =>
+        withTempDownloadPath({ prefix: "dictation-chunk", fileName: `chunk.${fileExt}` }, async (filePath) => {
+          await fs.writeFile(filePath, audio);
+          const prepared = await prepareAudio({ filePath, fileName: `chunk.${fileExt}` });
+          if (prepared.kind === "silence" || session.closed) {
+            return { trimmedMs: 0, skipped: true };
           }
           const runChain = (targetPath: string, targetMime: string) =>
             transcribeWithRecordingChain(
@@ -736,42 +826,119 @@ export async function pushDictationAudio(
               },
             );
           if (prepared.kind === "trimmed") {
-            chunkTrimmedMs = prepared.trimmedMs;
-            return await withTempDownloadPath(
+            const r = await withTempDownloadPath(
               { prefix: "dictation-chunk-trim", fileName: prepared.fileName },
               async (trimmedPath) => {
                 await fs.writeFile(trimmedPath, prepared.buffer);
                 return await runChain(trimmedPath, prepared.mime);
               },
             );
+            return { ...r, trimmedMs: prepared.trimmedMs, skipped: false };
           }
-          return await runChain(filePath, mime);
+          return { ...(await runChain(filePath, chunkMime)), trimmedMs: 0, skipped: false };
         });
-      const result = session.turnContext ? await runInTurnUseScope(session.turnContext, runChunk) : await runChunk();
+
+      const chunkPcm =
+        params.audio.length === 0
+          ? Buffer.alloc(0)
+          : await withTempDownloadPath({ prefix: "dictation-chunk", fileName: `chunk.${ext}` }, async (p) => {
+              await fs.writeFile(p, params.audio);
+              return await (deps.decodePcm16 ?? decodeAudioFileToPcm16)(p).catch(() => null);
+            });
       if (session.closed) {
         return;
       }
-      if (skippedNoSpeech) {
+      if (
+        chunkPcm &&
+        (chunkPcm.byteLength < 640 || analyzePcm16Silence(chunkPcm).kind === "silence") &&
+        (!session.openPcm || session.openTranscribed)
+      ) {
+        if (session.openPcm) {
+          session.openPcm = Buffer.concat([session.openPcm, chunkPcm.subarray(-32_000)]);
+          session.openTranscribedBytes = session.openPcm.byteLength;
+        }
         session.skippedNoSpeechCount += 1;
         logVoice.info(
           `evt=dictation.chunk_skipped id=${session.dictationId} bytes=${params.audio.length} skipped=no_speech`,
         );
         return;
       }
-      session.trimmedMsTotal += chunkTrimmedMs;
-      const text = result.text?.trim();
-      if (text) {
-        session.finalCount += 1;
-        logVoice.info(
-          `evt=dictation.chunk_transcribed id=${session.dictationId} bytes=${params.audio.length} chars=${text.length} trimmedMs=${chunkTrimmedMs} provider=${result.provider ?? session.provider} model=${result.model ?? session.model}`,
-        );
-        session.emit({ dictationId: session.dictationId, kind: "final", text });
+      const joined = chunkPcm ? (session.openPcm ? Buffer.concat([session.openPcm, chunkPcm]) : chunkPcm) : undefined;
+      if (joined && session.pendingChunks) {
+        session.openPcm = joined;
+        session.openTranscribed = false;
+        return;
       }
+      const open = joined ?? session.openPcm;
+      runEpoch = session.resetEpoch ?? 0;
+      priorTranscribed = session.openTranscribedBytes ?? 0;
+      keepOnError = open;
+      const split = splitDictationPcm16(open ?? Buffer.alloc(0));
+      const wavCall = (p: Buffer, kind: "interim" | "final") => ({
+        audio: encodePcm16Wav(p),
+        mime: "audio/wav",
+        ext: "wav",
+        kind,
+        bytes: p.byteLength,
+      });
+      const calls = [
+        ...split.parts.map((p) => wavCall(p, "final")),
+        ...(split.rest.byteLength > 0 ? [wavCall(split.rest, joined ? "interim" : "final")] : []),
+        ...(!joined ? [{ audio: params.audio, mime, ext, kind: "final" as const, bytes: params.audio.length }] : []),
+      ];
+      const results: Array<{ kind: "interim" | "final"; bytes: number; res: ChunkOut }> = [];
+      for (const call of calls) {
+        if (session.closed || (session.resetEpoch ?? 0) !== runEpoch) {
+          break;
+        }
+        const exec = () => runChunk(call.audio, call.mime, call.ext);
+        const res = session.turnContext ? await runInTurnUseScope(session.turnContext, exec) : await exec();
+        results.push({ kind: call.kind, bytes: call.bytes, res });
+      }
+      if (session.closed) {
+        return;
+      }
+      if ((session.resetEpoch ?? 0) !== runEpoch) {
+        trimTranscribedOpen(session, open, priorTranscribed);
+        return;
+      }
+      for (const { kind, bytes, res } of results) {
+        if (res.skipped) {
+          session.skippedNoSpeechCount += 1;
+          logVoice.info(`evt=dictation.chunk_skipped id=${session.dictationId} bytes=${bytes} skipped=no_speech`);
+          continue;
+        }
+        session.trimmedMsTotal += res.trimmedMs;
+        const text = res.text?.trim();
+        if (text) {
+          if (kind === "final") {
+            session.finalCount += 1;
+          } else {
+            session.interimCount += 1;
+          }
+          logVoice.info(
+            `evt=dictation.chunk_${kind === "final" ? "transcribed" : "interim"} id=${session.dictationId} bytes=${bytes} chars=${text.length} trimmedMs=${res.trimmedMs} provider=${res.provider ?? session.provider} model=${res.model ?? session.model}`,
+          );
+          session.emit({ dictationId: session.dictationId, kind, text });
+        }
+      }
+      session.openPcm = joined && split.rest.byteLength > 0 ? split.rest : undefined;
+      session.openTranscribed = Boolean(session.openPcm);
+      session.openTranscribedBytes = session.openPcm?.byteLength ?? 0;
     } catch (error) {
       if (session.closed) {
         return;
       }
-      logVoice.warn(`evt=dictation.chunk_error id=${session.dictationId}`);
+      const keep = (session.resetEpoch ?? 0) !== runEpoch ? keepOnError?.subarray(priorTranscribed) : keepOnError;
+      if (keep && keep.byteLength > 0) {
+        session.openPcm = keep;
+        session.openTranscribed = false;
+      }
+      logVoice.warn(formatDictationChunkErrorLog(session, error));
+      if (keep && keep.byteLength > 60 * 32_000) {
+        finalizeSession(session, "upstream_closed");
+        return;
+      }
       let message = error instanceof Error ? error.message : "Could not transcribe audio chunk.";
       if (isMediaUnderstandingSkipError(error) && error.connectionReason === "not-in-pool" && !error.lacksKind) {
         const readLack = () => transcriptionPoolLack(session.cfg);
@@ -807,8 +974,14 @@ export async function stopDictationSession(
     return;
   }
 
-  // Wait for any in-flight chunk transcription to land before closing.
-  await session.chunkQueue.catch(() => {});
+  // Wait for every queued chunk transcription (including any arriving while waiting) to finish.
+  while (!session.closed) {
+    const pending = session.chunkQueue;
+    await pending.catch(() => {});
+    if (session.chunkQueue === pending) {
+      break;
+    }
+  }
   finalizeSession(session, "stopped");
 }
 

@@ -164,7 +164,7 @@ function walkFlowFiles(dir: string): string[] {
       const full = nodePath.join(current, e.name);
       if (e.isFile() && e.name === "FLOW.md") {
         out.push(full);
-      } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts") {
+      } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts" && e.name !== "node_modules") {
         visit(full);
       }
     }

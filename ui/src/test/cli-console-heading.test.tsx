@@ -12,11 +12,10 @@ describe("the console panel's heading", () => {
   });
 
   it.each([
-    ["whole", `deploy ${KEY} now`, "deploy ****** now"],
-    ["where the heading is cut", `deploy ${"x ".repeat(30)}${KEY}`, `deploy ${"x ".repeat(30)}******`],
-  ])("masks a key, %s, in its words and its tooltip", (_where, command, shown) => {
-    const { container } = render(<CliConsole command={command} result="ok" />);
+    ["whole", `deploy ${KEY} now`, `deploy ${KEY} now`],
+    ["where the heading is cut", `deploy ${"x ".repeat(30)}${KEY}`, `deploy ${"x ".repeat(30)}${KEY.slice(0, 13)}`],
+  ])("shows a key as it is, %s, in its words and its tooltip", (_where, command, shown) => {
+    render(<CliConsole command={command} result="ok" />);
     expect(screen.getByTitle(shown).textContent).toBe(shown);
-    expect(container.innerHTML).not.toContain("ghp_");
   });
 });

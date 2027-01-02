@@ -29,6 +29,7 @@ import {
   maskCommandTextForResponse,
   maskFlowTriggerForResponse,
 } from "../../../flowdown/runtime/artifact-response-mask.js";
+import { assertFlowTriggerConnectionsApproved } from "../../../flowdown/runtime/flow-connection-facts.js";
 import {
   setFlowTriggerState,
   unregisterFlowTriggerStatesForFlow,
@@ -293,6 +294,14 @@ export function createFlowTriggersSetStateTool(_workspaceDir: string, context: W
           state,
           readinessReportId: params.readinessReportId,
           ingress: params.ingress,
+        });
+        await assertFlowTriggerConnectionsApproved({
+          workspaceId: subscription.workspaceId,
+          flowName: subscription.flowName,
+          state,
+          requesterAgentId: context.agentId,
+          sessionKey: context.sessionKey,
+          sandboxed: context.sandboxed,
         });
         const next = setFlowTriggerState({ subscription, state });
         logTriggerAdmin(

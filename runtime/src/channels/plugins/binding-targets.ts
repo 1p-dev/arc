@@ -1,11 +1,12 @@
 import type { PlayerOneConfig } from "../../config/config.js";
-import type { ConfiguredBindingResolution } from "./binding-types.js";
+import type { ConfiguredBindingInboundSender, ConfiguredBindingResolution } from "./binding-types.js";
 import { ensureStatefulTargetBuiltinsRegistered } from "./stateful-target-builtins.js";
 import { getStatefulBindingTargetDriver, resolveStatefulBindingTargetBySessionKey } from "./stateful-target-drivers.js";
 
 export async function ensureConfiguredBindingTargetReady(params: {
   cfg: PlayerOneConfig;
   bindingResolution: ConfiguredBindingResolution | null;
+  inboundSender?: ConfiguredBindingInboundSender;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   ensureStatefulTargetBuiltinsRegistered();
   if (!params.bindingResolution) {
@@ -21,6 +22,7 @@ export async function ensureConfiguredBindingTargetReady(params: {
   return await driver.ensureReady({
     cfg: params.cfg,
     bindingResolution: params.bindingResolution,
+    ...(params.inboundSender ? { inboundSender: params.inboundSender } : {}),
   });
 }
 

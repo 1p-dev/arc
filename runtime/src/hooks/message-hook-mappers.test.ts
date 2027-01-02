@@ -291,6 +291,122 @@ describe("message hook mappers", () => {
     });
   });
 
+  it("derives WhatsApp inbound_claim conversationId from OriginatingTo rather than To", () => {
+    const separatePhoneDm = deriveInboundMessageHookContext(
+      makeInboundCtx({
+        Provider: "whatsapp",
+        Surface: "whatsapp",
+        OriginatingChannel: "whatsapp",
+        From: "+15550000001",
+        To: "+15550001111",
+        OriginatingTo: "+15550000001",
+        SenderId: "+15550000001",
+        ChatType: "direct",
+        GroupSubject: undefined,
+        GroupChannel: undefined,
+      }),
+    );
+    expect(toPluginInboundClaimContext(separatePhoneDm).conversationId).toBe("+15550000001");
+    expect(toPluginInboundClaimEvent(separatePhoneDm).conversationId).toBe("+15550000001");
+
+    const otherPeerDm = deriveInboundMessageHookContext(
+      makeInboundCtx({
+        Provider: "whatsapp",
+        Surface: "whatsapp",
+        OriginatingChannel: "whatsapp",
+        From: "+447700900111",
+        To: "+15550000001",
+        OriginatingTo: "+447700900111",
+        SenderId: "+447700900111",
+        ChatType: "direct",
+        GroupSubject: undefined,
+        GroupChannel: undefined,
+      }),
+    );
+    expect(toPluginInboundClaimEvent(otherPeerDm).conversationId).toBe("+447700900111");
+
+    const groupMsg = deriveInboundMessageHookContext(
+      makeInboundCtx({
+        Provider: "whatsapp",
+        Surface: "whatsapp",
+        OriginatingChannel: "whatsapp",
+        From: "120363000000000001@g.us",
+        To: "+15550000001",
+        OriginatingTo: "120363000000000001@g.us",
+        SenderId: "+447700900111",
+        ChatType: "group",
+        GroupSubject: "Ops",
+        GroupChannel: undefined,
+      }),
+    );
+    expect(toPluginInboundClaimEvent(groupMsg).conversationId).toBe("120363000000000001@g.us");
+
+    const tlonDm = deriveInboundMessageHookContext(
+      makeInboundCtx({
+        Provider: "tlon",
+        Surface: "tlon",
+        OriginatingChannel: "tlon",
+        From: "tlon:~zod",
+        To: "tlon:~bot",
+        OriginatingTo: "tlon:~zod",
+        SenderId: "~zod",
+        ChatType: "direct",
+        GroupSubject: undefined,
+        GroupChannel: undefined,
+      }),
+    );
+    expect(toPluginInboundClaimEvent(tlonDm).conversationId).toBe("~zod");
+
+    const nostrDm = deriveInboundMessageHookContext(
+      makeInboundCtx({
+        Provider: "nostr",
+        Surface: "nostr",
+        OriginatingChannel: "nostr",
+        From: "nostr:peer-pubkey",
+        To: "nostr:bot-pubkey",
+        OriginatingTo: "nostr:peer-pubkey",
+        SenderId: "peer-pubkey",
+        ChatType: "direct",
+        GroupSubject: undefined,
+        GroupChannel: undefined,
+      }),
+    );
+    expect(toPluginInboundClaimEvent(nostrDm).conversationId).toBe("peer-pubkey");
+
+    const telegramSlash = deriveInboundMessageHookContext(
+      makeInboundCtx({
+        Provider: "telegram",
+        Surface: "telegram",
+        OriginatingChannel: "telegram",
+        From: "telegram:5551212",
+        To: "slash:5551212",
+        OriginatingTo: "telegram:5551212",
+        SenderId: "5551212",
+        ChatType: "direct",
+        MessageThreadId: undefined,
+        GroupSubject: undefined,
+        GroupChannel: undefined,
+      }),
+    );
+    expect(toPluginInboundClaimEvent(telegramSlash).conversationId).toBe("slash:5551212");
+
+    const slackSlash = deriveInboundMessageHookContext(
+      makeInboundCtx({
+        Provider: "slack",
+        Surface: "slack",
+        OriginatingChannel: "slack",
+        From: "slack:U0OPER",
+        To: "slash:U0OPER",
+        OriginatingTo: "user:U0OPER",
+        SenderId: "U0OPER",
+        ChatType: "direct",
+        GroupSubject: undefined,
+        GroupChannel: undefined,
+      }),
+    );
+    expect(toPluginInboundClaimEvent(slackSlash).conversationId).toBe("slash:U0OPER");
+  });
+
   it("maps transcribed and preprocessed internal payloads", () => {
     const cfg = {} as PlayerOneConfig;
     const canonical = deriveInboundMessageHookContext(makeInboundCtx({ Transcript: undefined }));

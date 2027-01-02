@@ -107,7 +107,8 @@ const GAINED = [
 const DARK = ["--uc-hair", "--uc-hair-strong", "--uc-scrim", "--uc-sh-inner", "--uc-sh-chip", "--uc-sh-input", "--uc-brand-soft", ...["success", "warning", "info", "danger"].flatMap((tone) => [`--uc-${tone}-fg`, `--uc-${tone}-soft`])];
 /** Custom properties a rule may set on its own element: the backing's colour and inset, the thumb colour on the scrim, a grid's narrowest cell, a card body's gap. */
 // --uc-aspect: the shape a card names on a picture (Image.aspect), set on its figure and read by the box.
-const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb", "--uc-grid-floor", "--uc-col-gap", "--uc-aspect"];
+// --uc-place-reach: how far left the press of the icon over a card's corner reaches (chat-items/ItemPlaceMenu.tsx).
+const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb", "--uc-grid-floor", "--uc-col-gap", "--uc-aspect", "--uc-place-reach"];
 
 describe("the stylesheet family", () => {
   it("gives a feature picture a definite width beside text in a row and in a horizontal list, so the box never draws 0 by 0", () => {
@@ -362,6 +363,35 @@ describe("the faults from the live run on mai", () => {
     expect(room?.body).toMatch(/padding-inline-end:/);
     const mount = readFileSync(path.join(uiCardsDir, "chat", "UiCardEntry.tsx"), "utf8");
     expect(mount).not.toMatch(/data-ui-cards="footer"[\s\S]*LazyAnsweredTag[\s\S]*<\/CardEntrance>/);
+  });
+
+  it("keeps as much of a card's own first line free as a long word in the tag can take, on a phone and wider", () => {
+    const px = (body: string | undefined, name: string) => Number(new RegExp(`${name}:\\s*(\\d+)px`).exec(body ?? "")?.[1]);
+    const long = rules().filter((rule) => rule.file === "chat.css" && rule.selector.includes("[data-tag-long]") && rule.selector.endsWith("::before"));
+    const room = (phone: boolean, icon: boolean) =>
+      px(long.find((rule) => rule.context.startsWith("@container") === phone && rule.selector.includes('[data-place-icon="line"]') === icon)?.body, "width");
+    const cap = px(rules().find((rule) => rule.file === "components.css" && rule.context.startsWith("@container uic") && rule.selector === ".ui-card .uc-answered")?.body, "max-width");
+    expect(room(true, false)).toBeGreaterThanOrEqual(cap);
+    // The icon stands to the tag's right, 28px and the 8px between them.
+    for (const phone of [true, false]) expect(room(phone, true) - room(phone, false)).toBe(28 + 8);
+    expect(room(false, false)).toBeGreaterThan(cap);
+  });
+
+  it("keeps that room on every line of a heading held to a number of lines, where not every engine floats it", () => {
+    expect(block(stripped["components.css"], '.ui-card .uc-text[data-clamp="true"] {')).toMatch(/display:\s*-webkit-box/);
+    const px = (body: string | undefined, name: string) => Number(new RegExp(`${name}:\\s*(\\d+)px`).exec(body ?? "")?.[1]);
+    const long = rules().filter((rule) => rule.file === "chat.css" && rule.selector.includes("[data-tag-long]"));
+    const held = long.filter((rule) => rule.selector.includes('[data-clamp="true"]'));
+    expect(held.find((rule) => rule.selector.endsWith("::before"))?.body).toMatch(/content:\s*none/);
+    const gap = px(long.find((rule) => rule.selector.endsWith("::before"))?.body, "margin-inline-start");
+    for (const phone of [true, false]) {
+      for (const icon of [true, false]) {
+        const at = (rule: Rule) => rule.context.startsWith("@container") === phone && rule.selector.includes('[data-place-icon="line"]') === icon;
+        const floated = long.find((rule) => at(rule) && rule.selector.endsWith("::before"));
+        const padded = held.find((rule) => at(rule) && !rule.selector.endsWith("::before"));
+        expect(px(padded?.body, "padding-inline-end"), `phone ${phone}, icon ${icon}`).toBe(px(floated?.body, "width") + gap);
+      }
+    }
   });
 
   it("puts the square backing under every tinted pill's text, the vault badge and the answer bubble included, on an opaque fill", () => {

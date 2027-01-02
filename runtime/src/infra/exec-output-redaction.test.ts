@@ -613,6 +613,56 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
       // Narrow template interpolations on non-secret keys
       '`runId=${runId} sessionKey=${params.sessionKey ?? "?"}`',
       '`teammate(action="send", sessionKey=${JSON.stringify(partner.sessionKey)})`',
+      // GitHub Actions expression references (names and dots only)
+      "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}",
+      "+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}",
+      "token: ${{ env.MY_TOKEN }}",
+      "password: ${{ vars.DB_PASS_NAME }}",
+      "API_KEY: ${{ github.token }}",
+      "API_KEY: ${{ inputs.api-token }}",
+      "API_KEY: ${{ steps.auth-step.outputs.token }}",
+      'GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"',
+      '{"token": "${{ secrets.GITHUB_TOKEN }}"}',
+      // Printf format placeholder after Bearer and NAME=
+      `printf 'header = "Authorization: Bearer %s"\\n' "$ADMIN_TOKEN"`,
+      `printf 'header = "Authorization: Bearer %s\\n"' "$ADMIN_TOKEN"`,
+      String.raw`Authorization: Bearer %s\r\n`,
+      "BREVO_API_KEY=%s",
+      'BREVO_API_KEY="%s"',
+      "BREVO_API_KEY='%s'",
+      String.raw`printf 'BREVO_API_KEY=%s\n' "$BREVO_API_KEY"`,
+      String.raw`printf 'BREVO_API_KEY="%s"\n' "$BREVO_API_KEY"`,
+      String.raw`printf "BREVO_API_KEY='%s'\n" "$BREVO_API_KEY"`,
+      String.raw`printf "BREVO_API_KEY=\"%s\"\n" "$BREVO_API_KEY"`,
+      String.raw`printf 'DB_PASSWORD=%s\r\n' "$DB_PASSWORD"`,
+      '{"apiKey": "%s"}',
+      'api_key: "%s"',
+      // Quoted yes/no/true/false/0/1 values under "no password" flag names
+      'SUDO_NOPASSWD="yes"',
+      'SUDO_NOPASSWD="no"',
+      "SUDO_NOPASSWD='yes'",
+      "SUDO_NOPASSWD='no'",
+      'SUDO_NOPASSWD="true"',
+      'SUDO_NOPASSWD="false"',
+      'SUDO_NOPASSWD="0"',
+      'SUDO_NOPASSWD="1"',
+      'SUDO_NOPASSWD="YES"',
+      'NO_PASSWORD="yes"',
+      'SUDO_NO_PASSWORD="1"',
+      'Environment="SUDO_NOPASSWD=yes"',
+      '{"sudoNoPassword": "yes"}',
+      'sudo_nopasswd: "no"',
+      "sudo_nopasswd: 'yes'",
+      // Bare ALL-CAPS PASS: check-result sentences stay readable
+      "PASS: all five checks are green",
+      "PASS: All five checks are green.",
+      "PASS: A check is green",
+      "PASS: the service is healthy",
+      "  PASS: backup verified on host",
+      "- PASS: checks are green",
+      "PASS all five checks are green",
+      "FAIL: one check is red",
+      "RESULT: all five checks are green",
     ];
     for (const line of lines) {
       expect(redactCredentialAssignments(line, { flush: true }).text, line).toBe(line);
@@ -722,6 +772,79 @@ describe("redacting secret-named KEY=value assignments in command output", () =>
       ["<Input tokenForms={correct horse battery staple} />", "correct horse"], // secret-scan-ok -- fixture
       ["<Input tokenForms={(alpha) beta} />", "alpha"], // secret-scan-ok -- fixture
       ["<Input tokenForms={(alpha) (beta)} />", "alpha"], // secret-scan-ok -- fixture
+      // Real secrets of the same shapes as GitHub expressions, Bearer %s, and *Key JSX/template forms
+      ["GH_TOKEN: ${{ secrets.GITHUB_TOKEN || 'real-secret-99' }}", "real-secret-99"], // secret-scan-ok -- fixture
+      ["GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}real-secret-99", "real-secret-99"], // secret-scan-ok -- fixture
+      ["GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} extra-secret-99", "extra-secret-99"], // secret-scan-ok -- fixture
+      ["GH_TOKEN: ${{ secrets['real-secret-99'] }}", "real-secret-99"], // secret-scan-ok -- fixture
+      ["API_KEY: ${{ custom.real_secret_99 }}", "real_secret_99"], // secret-scan-ok -- fixture
+      ["password: ${{ secrets }}", "secrets"], // secret-scan-ok -- fixture
+      ["Authorization: Bearer %20realToken123", "realToken123"], // secret-scan-ok -- fixture
+      ["Authorization: Bearer %sRealToken123", "RealToken123"], // secret-scan-ok -- fixture
+      ["Authorization: Bearer %2Fsecret99", "secret99"], // secret-scan-ok -- fixture
+      [String.raw`Authorization: Bearer %s\nrealSecret99`, "realSecret99"], // secret-scan-ok -- fixture
+      ["Authorization: Bearer %", "Bearer %"], // secret-scan-ok -- fixture
+      ["<Row stripeKey={correct(horse,battery,staple)} />", "correct(horse"], // secret-scan-ok -- fixture
+      ["<Row stripeKey={correct?.horse} />", "correct?.horse"], // secret-scan-ok -- fixture
+      ["<Row openaiKey={correct => horse} />", "{correct"], // secret-scan-ok -- fixture
+      ["<Row adminKey={correct ?? horse ?? battery} />", "{correct"], // secret-scan-ok -- fixture
+      ["<Row clientKey={correct ? horse ? battery} />", "{correct"], // secret-scan-ok -- fixture
+      ["<Row stripeKey={correct()} />", "correct("], // secret-scan-ok -- fixture
+      ["<Row stripeKey={key} />", "{key}"], // secret-scan-ok -- fixture
+      ["  stripeKey: `${correct(horse, battery, staple)}`,", "correct(horse, battery, staple)"], // secret-scan-ok -- fixture
+      ["  openaiKey: `${correct ? horse ? battery}`,", "correct ? horse ? battery"], // secret-scan-ok -- fixture
+      // Values that merely contain %s, non-flag values under NOPASSWD, and flag values under real password keys stay masked
+      ["BREVO_API_KEY=%sRealSecret99", "RealSecret99"], // secret-scan-ok -- fixture
+      ['BREVO_API_KEY="%sRealSecret99"', "RealSecret99"], // secret-scan-ok -- fixture
+      ["BREVO_API_KEY=RealSecret%s", "RealSecret"], // secret-scan-ok -- fixture
+      ["BREVO_API_KEY=%20realSecret99", "realSecret99"], // secret-scan-ok -- fixture
+      [String.raw`printf 'BREVO_API_KEY=%s\nRealSecret99'`, "RealSecret99"], // secret-scan-ok -- fixture
+      [String.raw`printf 'BREVO_API_KEY="%s"RealSecret99'`, "RealSecret99"], // secret-scan-ok -- fixture
+      [String.raw`printf 'BREVO_API_KEY=%s\nAPI_KEY=RealSecret99\n'`, "RealSecret99"], // secret-scan-ok -- fixture
+      ['DB_PASSWORD="%s!"', "%s!"], // secret-scan-ok -- fixture
+      ['{"apiKey": "%sRealSecret99"}', "RealSecret99"], // secret-scan-ok -- fixture
+      ['SUDO_NOPASSWD="hunter2"', "hunter2"], // secret-scan-ok -- fixture
+      ["SUDO_NOPASSWD=hunter2", "hunter2"], // secret-scan-ok -- fixture
+      ['SUDO_NOPASSWD="yes-secret99"', "yes-secret99"], // secret-scan-ok -- fixture
+      ['SUDO_NOPASSWD="yes mySecret"', "mySecret"], // secret-scan-ok -- fixture
+      ['SUDO_NOPASSWD="2"', '"2"'], // secret-scan-ok -- fixture
+      ['SUDO_NOPASSWD="enabled"', "enabled"], // secret-scan-ok -- fixture
+      ['Environment="SUDO_NOPASSWD=yes mySecret"', "mySecret"], // secret-scan-ok -- fixture
+      ['DB_PASSWORD="yes"', '"yes"'], // secret-scan-ok -- fixture
+      ['SUDO_PASSWORD="yes"', '"yes"'], // secret-scan-ok -- fixture
+      ['SUDO_PASSWORD="no"', '"no"'], // secret-scan-ok -- fixture
+      ['PASSWORD="1"', '"1"'], // secret-scan-ok -- fixture
+      ['PASSWD="0"', '"0"'], // secret-scan-ok -- fixture
+      ['PIANO_PASSWORD="yes"', '"yes"'], // secret-scan-ok -- fixture
+      ['NOPASSWD_SECRET="yes"', '"yes"'], // secret-scan-ok -- fixture
+      ['{"sudoNoPassword": "hunter2"}', "hunter2"], // secret-scan-ok -- fixture
+      ['{"password": "yes"}', '"yes"'], // secret-scan-ok -- fixture
+      ['sudo_nopasswd: "hunter2"', "hunter2"], // secret-scan-ok -- fixture
+      ['password: "yes"', '"yes"'], // secret-scan-ok -- fixture
+      // Non-sentence values after PASS:, sentences containing keys, and other pass/PASS forms stay masked
+      ["PASS: hunter2", "hunter2"], // secret-scan-ok -- fixture
+      ["PASS: supersecret", "supersecret"], // secret-scan-ok -- fixture
+      ["PASS: two words", "two words"], // secret-scan-ok -- fixture
+      ["PASS: correct horse battery staple", "horse battery"], // secret-scan-ok -- fixture
+      ["PASS: Correct Horse Battery Staple", "Horse Battery"], // secret-scan-ok -- fixture
+      ["PASS: the is a", "the is a"], // secret-scan-ok -- fixture
+      ["PASS: all five checks are MySecret", "MySecret"], // secret-scan-ok -- fixture
+      ["PASS: all five checks are xkcdqwrtplmn", "xkcdqwrtplmn"], // secret-scan-ok -- fixture
+      ["PASS: my pin is 1234", "1234"], // secret-scan-ok -- fixture
+      ["PASS: all five checks are green, API_KEY=fake-secret-99", "fake-secret-99"], // secret-scan-ok -- fixture
+      ["PASS: all five checks are sk-proj-abc123XYZ7890abcdef1234", "sk-proj-abc123"], // secret-scan-ok -- fixture
+      ['PASS="all five checks are green"', "all five"], // secret-scan-ok -- fixture
+      ['Environment="PASS=all five checks are green"', "all five"], // secret-scan-ok -- fixture
+      ["PASS=five checks are green", "five"], // secret-scan-ok -- fixture
+      ["PASS=hunter2", "hunter2"], // secret-scan-ok -- fixture
+      ["pass: all five checks are green", "all five"], // secret-scan-ok -- fixture
+      ["Pass: all five checks are green", "all five"], // secret-scan-ok -- fixture
+      ["DB_PASS: all five checks are green", "all five"], // secret-scan-ok -- fixture
+      ["DB_PASS: hunter2", "hunter2"], // secret-scan-ok -- fixture
+      ['"pass": "all five checks are green"', "all five"], // secret-scan-ok -- fixture
+      ['"PASS": "all five checks are green"', "all five"], // secret-scan-ok -- fixture
+      ['PASS: "all five checks are green"', "all five"], // secret-scan-ok -- fixture
+      ["PASS: 'all five checks are green'", "all five"], // secret-scan-ok -- fixture
     ] as const) {
       const { text } = redactCredentialAssignments(line, { flush: true });
       expect(text, line).not.toContain(secret);

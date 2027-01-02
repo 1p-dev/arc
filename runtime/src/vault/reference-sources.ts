@@ -1,8 +1,21 @@
 import { findProvidersByRouterManagementKey } from "../agents/providers/store.js";
 import { dynamicToolSecretSlotOf } from "../agents/tools/dynamic/secret-slot-alias.js";
+import { getVaultManagedOidcClientSecretId } from "../canon/platform-oidc-custody-state.js";
 import { listManualFoldSources } from "../context-sources/store.js";
 import { getAllFlowTriggerSubscriptions } from "../flowdown/list.js";
+import { readJsonFileStrict } from "../infra/pairing-files.js";
+import { resolvePlatformSessionsPath } from "../infra/platform-sessions.js";
 import { findStoredMemoryAccountsByVaultItemId } from "../memory-providers/accounts/store.js";
+import {
+  MANAGED_INFRASTRUCTURE_SOURCE_TYPE,
+  MANAGED_OIDC_CLIENT_SECRET_ENV_NAME,
+  PLATFORM_SIGN_IN_SESSION_SOURCE_TYPE,
+} from "./managed-items.js";
+import {
+  MANAGED_OIDC_CLIENT_SECRET_SOURCE_ID,
+  PLATFORM_OIDC_INTEGRATION_PRINCIPAL,
+  PLATFORM_SIGN_IN_SESSION_INTEGRATION_PRINCIPAL,
+} from "./platform-sign-in-custody.js";
 import {
   findNativePlayerOneVaultReferencePaths,
   registerVaultItemReferenceSource,
@@ -43,6 +56,8 @@ export type VaultReferenceSourceDependencies = {
   listFlowTriggers: () => Promise<readonly FlowTriggerReferenceRecord[]>;
   findProvidersByRouterManagementKey?: (itemId: string) => readonly RouterManagementKeyProviderRecord[];
   findMemoryAccountsByVaultItemId?: (itemId: string) => readonly MemoryAccountReferenceRecord[];
+  readPlatformSessionsIndex?: () => Promise<Record<string, unknown> | null>;
+  isManagedOidcClientSecretInUse?: (itemId: string) => boolean;
 };
 
 function nativeReference(
@@ -144,6 +159,47 @@ export function createPlayerOneVaultReferenceSource(
             "Authenticate a connected memory account",
           ),
         );
+      }
+
+      const provenance = item.metadata.provenance;
+      if (
+        provenance?.sourceType === MANAGED_INFRASTRUCTURE_SOURCE_TYPE &&
+        (provenance.sourceId === MANAGED_OIDC_CLIENT_SECRET_SOURCE_ID ||
+          provenance.sourceName === MANAGED_OIDC_CLIENT_SECRET_ENV_NAME)
+      ) {
+        const activeOidcSecret =
+          dependencies.isManagedOidcClientSecretInUse?.(item.id) ??
+          (getVaultManagedOidcClientSecretId() === item.id ||
+            Boolean(process.env.PLAYER_ONE_OIDC_ISSUER?.trim() && process.env.PLAYER_ONE_OIDC_CLIENT_ID?.trim()));
+        if (activeOidcSecret) {
+          references.push(
+            nativeReference(
+              "platform-sign-in:oidc-client-secret",
+              "platform-sign-in",
+              "Sign in with Player One · instance OIDC client secret",
+              PLATFORM_OIDC_INTEGRATION_PRINCIPAL,
+              "Authenticate Sign in with Player One and platform instance tokens",
+              "integration-link",
+            ),
+          );
+        }
+      }
+
+      if (provenance?.sourceType === PLATFORM_SIGN_IN_SESSION_SOURCE_TYPE && item.status === "active") {
+        const rawSessions = dependencies.readPlatformSessionsIndex
+          ? await dependencies.readPlatformSessionsIndex()
+          : await readJsonFileStrict<Record<string, unknown>>(resolvePlatformSessionsPath());
+        if (rawSessions && findNativePlayerOneVaultReferencePaths(rawSessions, item.id).length > 0) {
+          references.push(
+            nativeReference(
+              `platform-sign-in-session:${item.id}`,
+              "platform-sessions",
+              "Active Sign in with Player One browser session",
+              PLATFORM_SIGN_IN_SESSION_INTEGRATION_PRINCIPAL,
+              "Maintain an active Sign in with Player One browser session",
+            ),
+          );
+        }
       }
 
       return references;

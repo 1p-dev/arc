@@ -21,6 +21,14 @@ async function shot(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
 
+async function openInboxPanel(page: Page) {
+  await page.evaluate(async () => {
+    const path = "/src/lib/inbox/inbox-open.ts";
+    const { openInbox } = (await import(/* @vite-ignore */ path)) as { openInbox: () => void };
+    openInbox();
+  });
+}
+
 test.describe("a toast over a modal layer can be pressed", () => {
   test.setTimeout(120_000);
 
@@ -28,7 +36,8 @@ test.describe("a toast over a modal layer can be pressed", () => {
     const gateway = fakeInboxGateway(page);
     await gateway.install();
     await page.goto("/");
-    await page.locator("[data-inbox-tray]").first().click({ timeout: 60_000 });
+    await page.waitForSelector("[data-shell-corner-root]", { timeout: 60_000 });
+    await openInboxPanel(page);
     const panel = page.locator("[data-inbox-panel]");
     await expect(panel).toBeVisible();
     await panel.getByText(FIRST.question).first().click();
@@ -63,11 +72,11 @@ test.describe("a toast over a modal layer can be pressed", () => {
     expect(corner).toBe(true);
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
-    await page.locator("[data-inbox-tray]").first().click();
+    await openInboxPanel(page);
     await expect(panel).toBeVisible();
     await panel.getByRole("button", { name: "Close", exact: true }).click();
     await expect(panel).toHaveCount(0);
-    await page.locator("[data-inbox-tray]").first().click();
+    await openInboxPanel(page);
     await expect(panel).toBeVisible();
     await page.mouse.click(8, 8);
     await expect(panel).toHaveCount(0);

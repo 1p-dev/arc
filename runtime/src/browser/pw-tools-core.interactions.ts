@@ -224,9 +224,9 @@ export async function typeViaPlaywright(opts: {
   const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
   const markTokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
-  const tryMarkSecretField = async (pin: boolean): Promise<boolean | null> => {
-    const markTimeout = Math.min(timeout, 500);
-    const markArg = pin ? { tokens: markTokens, pin: true } : markTokens;
+  const tryMarkSecretField = async (pin: boolean, force = false): Promise<boolean | null> => {
+    const markTimeout = Math.min(timeout, force ? 1500 : 500);
+    const markArg = pin ? { tokens: markTokens, pin: true, ...(force ? { force: true } : {}) } : markTokens;
     const isolated = await evaluateLocatorInIsolatedWorld({
       page,
       locator,
@@ -257,7 +257,7 @@ export async function typeViaPlaywright(opts: {
       await locator.fill(text, { timeout });
     }
     if (preMarked !== false) {
-      await tryMarkSecretField(true);
+      await tryMarkSecretField(true, preMarked === null);
     }
     if (opts.submit) {
       await locator.press("Enter", { timeout });
@@ -304,9 +304,9 @@ export async function fillFormViaPlaywright(opts: {
       }
       continue;
     }
-    const tryMarkSecretField = async (pin: boolean): Promise<boolean | null> => {
-      const markTimeout = Math.min(timeout, 500);
-      const markArg = pin ? { tokens: markTokens, pin: true } : markTokens;
+    const tryMarkSecretField = async (pin: boolean, force = false): Promise<boolean | null> => {
+      const markTimeout = Math.min(timeout, force ? 1500 : 500);
+      const markArg = pin ? { tokens: markTokens, pin: true, ...(force ? { force: true } : {}) } : markTokens;
       const isolated = await evaluateLocatorInIsolatedWorld({
         page,
         locator,
@@ -332,7 +332,7 @@ export async function fillFormViaPlaywright(opts: {
     try {
       await locator.fill(value, { timeout });
       if (preMarked !== false) {
-        await tryMarkSecretField(true);
+        await tryMarkSecretField(true, preMarked === null);
       }
     } catch (err) {
       const friendly = toAIFriendlyError(err, ref);

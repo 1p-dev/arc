@@ -185,8 +185,8 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
     }
 
     const cutoffSeq = typeof p.transcriptSeq === "number" && p.transcriptSeq > 0 ? p.transcriptSeq : Infinity;
-    const laneKey = loadSessionEntry(sourceSessionKey).canonicalKey;
-    const harnessRefusal = harnessChatMutationRefusal(laneKey);
+    const { canonicalKey: laneKey, entry: sourceEntry } = loadSessionEntry(sourceSessionKey);
+    const harnessRefusal = harnessChatMutationRefusal(laneKey, sourceEntry);
     if (harnessRefusal) {
       respond(false, harnessRefusal);
       return;
@@ -343,8 +343,8 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const laneKey = loadSessionEntry(sessionKey).canonicalKey;
-    const harnessRefusal = harnessChatMutationRefusal(laneKey);
+    const { canonicalKey: laneKey, entry: deleteEntry } = loadSessionEntry(sessionKey);
+    const harnessRefusal = harnessChatMutationRefusal(laneKey, deleteEntry);
     if (harnessRefusal) {
       respond(false, harnessRefusal);
       return;
@@ -488,8 +488,8 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const laneKey = loadSessionEntry(sessionKey).canonicalKey;
-    const harnessRefusal = harnessChatMutationRefusal(laneKey);
+    const { canonicalKey: laneKey, entry: rewindEntry } = loadSessionEntry(sessionKey);
+    const harnessRefusal = harnessChatMutationRefusal(laneKey, rewindEntry);
     if (harnessRefusal) {
       respond(false, harnessRefusal);
       return;

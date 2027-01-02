@@ -1,4 +1,6 @@
 import type { GatewayClient } from "../gateway/client";
+import { normalizeInitialsAvatarValue } from "../lib/initials-avatar";
+import { preparePictureBlob } from "../lib/picture-upload";
 import { ResourceMonitor } from "./resource-monitor";
 
 export const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
@@ -27,7 +29,7 @@ export interface ProjectCounts {
 
 export type ProjectAvatar =
   | { kind: "default" }
-  | { kind: "initials" }
+  | { kind: "initials"; value?: string }
   | { kind: "icon"; value: string }
   | { kind: "image"; value: string };
 
@@ -104,11 +106,17 @@ type ProjectWire = Omit<Project, "avatar" | "defaultWorkspaceId" | "parentId"> &
 };
 
 function normalizeProject(project: ProjectWire): Project {
-  const avatar = project.avatar ?? (
+  const rawAvatar = project.avatar ?? (
     project.icon
       ? { kind: "icon" as const, value: `lucide:${project.icon}` }
       : { kind: "default" as const }
   );
+  const avatar: ProjectAvatar = rawAvatar.kind === "initials"
+    ? (() => {
+        const value = normalizeInitialsAvatarValue(rawAvatar.value);
+        return value ? { kind: "initials", value } : { kind: "initials" };
+      })()
+    : rawAvatar;
   // The wire boundary: the one place outside lib/project-tree.ts that reads
   // a project's parent, to parse it.
   const parentId = typeof project.parentId === "string" && project.parentId ? project.parentId : null;
@@ -331,15 +339,34 @@ export async function setProjectAvatar(
   )).project);
 }
 
+function projectAvatarErrorMessage(error: string | undefined): string {
+  const trimmed = error?.trim() ?? "";
+  if (!trimmed) return "The project image could not be saved.";
+  if (
+    trimmed === "project_avatar_must_be_webp"
+    || trimmed === "invalid_project_avatar_image"
+    || trimmed === "project_avatar_too_large"
+  ) {
+    return "The picture must be a PNG, JPEG or WebP image of at most 2 MB.";
+  }
+  if (trimmed === "project_not_found") {
+    return "That project could not be found.";
+  }
+  if (/^[a-z0-9_]+$/.test(trimmed)) {
+    return "The project image could not be saved.";
+  }
+  return trimmed;
+}
+
 export async function uploadProjectAvatar(
   gw: GatewayClient,
   projectId: string,
   image: Blob,
 ): Promise<Project> {
-  if (image.type !== "image/webp") throw new Error("project_avatar_must_be_webp");
+  const sent = await preparePictureBlob(image);
   const base = gw.httpBaseUrl;
   const token = gw.token;
-  if (!base || !token) throw new Error("Runtime not connected");
+  if (!base || !token) throw new Error("Not connected to the runtime. Try again in a moment.");
   const url = new URL(
     `/__avatars__/projects/${encodeURIComponent(projectId)}.webp`,
     base,
@@ -348,15 +375,15 @@ export async function uploadProjectAvatar(
     method: "PUT",
     headers: {
       Authorization: `Bearer ${token}`,
-      "Content-Type": "image/webp",
+      "Content-Type": sent.type,
     },
-    body: image,
+    body: sent,
   });
   const payload = await response.json().catch(() => null) as
     | { project?: Project; error?: string }
     | null;
   if (!response.ok || !payload?.project) {
-    throw new Error(payload?.error ?? "Project avatar upload failed");
+    throw new Error(projectAvatarErrorMessage(payload?.error));
   }
   return normalizeProject(payload.project);
 }

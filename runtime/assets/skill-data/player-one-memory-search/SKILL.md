@@ -103,7 +103,7 @@ Use `context_connections` or Project Knowledge to inspect and change shared proj
 Agents call `save_memory` to find where a memory belongs. For Memory Spaces it is a **guide tool**: `READ.md` confirms when the target fits, `WRITE.md` says where and how to write, and the guarded Workspace target supplies the exact boundary. The agent then uses `workspace_write_file` or `workspace_edit_file`. New ordinary notes go only to the inbox; intact retained source/reference files go only to `memory/library/`. A small, clear edit to an existing durable memory file is allowed. Agents do not create elsewhere, move or delete files, invent folders, or edit SUMMARY/RECALL/READ/WRITE/NOTES/system. Engram owns all wider maintenance. `save_memory` does not write Memory Space files directly.
 
 ```
-save_memory({})                                  # each writable space: its ref, what it holds, and a Save: line with its target
+save_memory({})                                  # each writable space: its ref and what it holds, with how to save said once
 save_memory({ target_slug: "<ref or slug>" })    # requires write; returns the space's guide, headed by its ref: READ.md + WRITE.md + guarded inbox/library target
 save_memory({ skill: "<name>", lesson: "<one-liner>" })   # writes to the skill's NOTES.md (only direct-write route)
 ```
@@ -171,7 +171,7 @@ A metadata index of chat sessions — token counts, message counts, pins, last-u
 ## Invariants
 
 - `context_search` is the first-call read tool — it covers recall.
-- For Memory Space saves, `save_memory` is a **guide**: `save_memory({})` lists what is writable, each space with its ref, what it holds and its guarded inbox target, then you use guarded Workspace file tools. Do not guess a slug. The only direct-write route inside the tool itself is `save_memory({ skill, lesson })` to a skill's NOTES.md. There is no engram-core fallback.
+- For Memory Space saves, `save_memory` is a **guide**: `save_memory({})` lists what is writable, each space with its ref and what it holds, and the guarded inbox target once, then you use guarded Workspace file tools. Do not guess a slug. The only direct-write route inside the tool itself is `save_memory({ skill, lesson })` to a skill's NOTES.md. There is no engram-core fallback.
 - Memory Spaces use canonical primary ownership and project/global connection policy. Existing named ACL rows remain additive compatibility only.
 - The engram agent consolidates inboxes on a schedule, following its base prompt and the Space's zone policy while keeping READ.md and WRITE.md useful for other agents.
 - Sandboxed agents never write directly — they use `suggestion_record` (see `sandbox-remember`).

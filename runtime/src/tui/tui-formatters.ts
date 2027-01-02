@@ -1,4 +1,7 @@
 import { stripLeadingInboundMetadata } from "../auto-reply/reply/strip-inbound-meta.js";
+import { ATTACHMENT_ONLY_TITLE, stripValidAttachmentManifests } from "../sessions/chat-attachment-manifest-codec.js";
+import { stripLargeTranscriptReferenceFromText } from "../sessions/large-transcript-reference-strip.js";
+import { isTypedSystemEntry } from "../sessions/system-entry-reader.js";
 import { formatRawAssistantErrorForUi } from "../shared/assistant-error-format.js";
 import { stripAnsi } from "../terminal/ansi.js";
 import { formatTokenCount } from "../utils/usage-format.js";
@@ -250,6 +253,51 @@ export function extractThinkingFromMessage(message: unknown): string {
   return parts.join("\n").trim();
 }
 
+function cleanTextBlockForDisplay(
+  raw: string,
+  record: Record<string, unknown>,
+): { text: string; strippedManifest: boolean } {
+  const withoutLarge = record.role === "user" ? stripLargeTranscriptReferenceFromText(record, raw) : raw;
+  // Strip valid `<chat-attachments>` manifests before `sanitizeRenderableText`,
+  // because long-token chunking would otherwise insert spaces inside the tags/JSON.
+  const manifest = stripValidAttachmentManifests(withoutLarge);
+  return {
+    text: sanitizeRenderableText(manifest.text),
+    strippedManifest: manifest.stripped,
+  };
+}
+
+function extractCleanTextContent(
+  record: Record<string, unknown>,
+  content: unknown,
+): { text: string; strippedManifest: boolean } {
+  if (typeof content === "string") {
+    const cleaned = cleanTextBlockForDisplay(content, record);
+    return { text: cleaned.text.trim(), strippedManifest: cleaned.strippedManifest };
+  }
+  if (!Array.isArray(content)) {
+    return { text: "", strippedManifest: false };
+  }
+  const parts: string[] = [];
+  let strippedManifest = false;
+  for (const block of content) {
+    if (!block || typeof block !== "object") {
+      continue;
+    }
+    const rec = block as Record<string, unknown>;
+    if (rec.type !== "text" || typeof rec.text !== "string") {
+      continue;
+    }
+    const cleaned = cleanTextBlockForDisplay(rec.text, record);
+    strippedManifest ||= cleaned.strippedManifest;
+    if (cleaned.strippedManifest && !cleaned.text.trim()) {
+      continue;
+    }
+    parts.push(cleaned.text);
+  }
+  return { text: parts.join("\n").trim(), strippedManifest };
+}
+
 /**
  * Extract ONLY text content blocks from message (excludes thinking).
  * Model-agnostic: works for any model with text content blocks.
@@ -260,49 +308,36 @@ export function extractContentFromMessage(message: unknown): string {
     return "";
   }
   const { record, content } = resolved;
-
-  if (typeof content === "string") {
-    return sanitizeRenderableText(content).trim();
+  if (record.role === "user" && !isCommandMessage(record) && isInternalSystemMessage(record)) {
+    return "";
   }
-
-  const parts = collectSanitizedBlockStrings({
-    content,
-    blockType: "text",
-    valueKey: "text",
-  });
-  if (parts.length > 0) {
-    return parts.join("\n").trim();
+  const { text, strippedManifest } = extractCleanTextContent(record, content);
+  if (text) {
+    return text;
+  }
+  if (strippedManifest) {
+    return ATTACHMENT_ONLY_TITLE;
   }
   return formatAssistantErrorFromRecord(record);
 }
 
-function extractTextBlocks(content: unknown, opts?: { includeThinking?: boolean }): string {
-  if (typeof content === "string") {
-    return sanitizeRenderableText(content).trim();
+/**
+ * True when a history row is an internal runtime/system entry stored under
+ * `role: "user"` rather than something a person wrote (`playerOneSystem`,
+ * legacy `openclawSystem`, `chat.history`'s `__playerOne.system` /
+ * `__playerOne.kind === "system"`, or `provenance.kind === "internal_system"`
+ * excluding flow conversation turns).
+ */
+export function isInternalSystemMessage(message: unknown): boolean {
+  if (isTypedSystemEntry(message)) {
+    return true;
   }
-  if (!Array.isArray(content)) {
-    return "";
+  const record = asMessageRecord(message);
+  if (!record || Array.isArray(record)) {
+    return false;
   }
-
-  const textParts = collectSanitizedBlockStrings({
-    content,
-    blockType: "text",
-    valueKey: "text",
-  });
-  const thinkingParts =
-    opts?.includeThinking === true
-      ? collectSanitizedBlockStrings({
-          content,
-          blockType: "thinking",
-          valueKey: "thinking",
-        })
-      : [];
-
-  return composeThinkingAndContent({
-    thinkingText: thinkingParts.join("\n").trim(),
-    contentText: textParts.join("\n").trim(),
-    showThinking: opts?.includeThinking ?? false,
-  });
+  const meta = asMessageRecord(record.__playerOne);
+  return Boolean(meta && !Array.isArray(meta) && meta.kind === "system");
 }
 
 export function extractTextFromMessage(message: unknown, opts?: { includeThinking?: boolean }): string {
@@ -310,12 +345,28 @@ export function extractTextFromMessage(message: unknown, opts?: { includeThinkin
   if (!record) {
     return "";
   }
-  const text = extractTextBlocks(record.content, opts);
-  if (text) {
-    if (record.role === "user") {
-      return stripLeadingInboundMetadata(text);
-    }
-    return text;
+  if (record.role === "user" && !isCommandMessage(record) && isInternalSystemMessage(record)) {
+    return "";
+  }
+  const { text: rawContentText, strippedManifest } = extractCleanTextContent(record, record.content);
+  const contentText =
+    record.role === "user" && rawContentText ? stripLeadingInboundMetadata(rawContentText).trim() : rawContentText;
+  const finalContentText = contentText || (strippedManifest ? ATTACHMENT_ONLY_TITLE : "");
+  const thinkingParts =
+    opts?.includeThinking === true && Array.isArray(record.content)
+      ? collectSanitizedBlockStrings({
+          content: record.content,
+          blockType: "thinking",
+          valueKey: "thinking",
+        })
+      : [];
+  const composed = composeThinkingAndContent({
+    thinkingText: thinkingParts.join("\n").trim(),
+    contentText: finalContentText,
+    showThinking: opts?.includeThinking ?? false,
+  });
+  if (composed) {
+    return composed;
   }
 
   const errorText = formatAssistantErrorFromRecord(record);

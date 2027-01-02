@@ -52,6 +52,21 @@ describe("formatAssistantErrorText", () => {
     expect(result).toContain("/think minimal");
     expect(result).not.toContain("Context overflow");
   });
+  it("surfaces the provider reason for max_tokens output-limit refusals instead of context overflow", () => {
+    const anthropicStyle = makeAssistantError(
+      '400 {"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 177658 > 128000, which is the maximum allowed number of output tokens for claude-haiku-5-5"}}',
+    );
+    expect(formatAssistantErrorText(anthropicStyle)).toBe(
+      "LLM request rejected: max_tokens: 177658 > 128000, which is the maximum allowed number of output tokens for claude-haiku-5-5",
+    );
+
+    const openAiStyle = makeAssistantError(
+      '400 {"error":{"message":"max_tokens: 177658 > 128000, which is the maximum allowed number of output tokens for claude-haiku-5-5","type":"invalid_request_error"}}',
+    );
+    expect(formatAssistantErrorText(openAiStyle)).toBe(
+      "HTTP 400 invalid_request_error: max_tokens: 177658 > 128000, which is the maximum allowed number of output tokens for claude-haiku-5-5",
+    );
+  });
   it("returns a friendly message for Anthropic role ordering", () => {
     const msg = makeAssistantError('messages: roles must alternate between "user" and "assistant"');
     expect(formatAssistantErrorText(msg)).toContain("Message ordering conflict");

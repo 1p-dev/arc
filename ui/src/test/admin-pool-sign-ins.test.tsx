@@ -1348,4 +1348,81 @@ describe("ProvidersSection step 2 integration", () => {
     expect(within(onStudio).queryByText(/Nothing yet/i)).toBeNull();
     expect(within(onStudio).getByText("No projects, API keys or other harnesses use Studio Pool.")).toBeInTheDocument();
   });
+
+  it("treats a harness with poolUnreadable as unreadable in Used by instead of listing it under Default Pool", async () => {
+    const poolRow = (id: string, name: string) => ({
+      id,
+      name,
+      isDefault: id === "default",
+      accountOrder: ["anthropic:work"],
+      accountCount: 1,
+      strategy: { kind: "inherit" },
+      allowedHarnessesPolicy: { mode: "all-compatible" },
+    });
+    state.request.mockImplementation(async (method: string, params?: { harness?: string }) => {
+      switch (method) {
+        case "onboard.status":
+          return {
+            ok: true,
+            payload: {
+              providers: [
+                { id: "anthropic:work", provider: "anthropic", source: "profile", account: { email: "a@example.com" } },
+              ],
+            },
+          };
+        case "pools.list":
+          return {
+            ok: true,
+            payload: {
+              defaultPoolId: "default",
+              agentPools: {},
+              unpooledProfileIds: [],
+              pools: [poolRow("default", "Default Pool"), poolRow("studio", "Studio Pool")],
+            },
+          };
+        case "harnesses.signIns.list":
+          return { ok: true, payload: { now: Date.now(), harness: "antigravity", signIns: [] } };
+        case "harnesses.quota.get":
+          return { ok: true, payload: { harness: "antigravity", now: Date.now(), hold: { thresholdPercent: 3 }, machines: [] } };
+        case "harnesses.pool.get": {
+          const harness = params?.harness ?? "";
+          if (harness === "claude") {
+            return {
+              ok: true,
+              payload: {
+                harness,
+                transportMode: "endpoint-routed",
+                storedSettings: { state: "ok" },
+                poolUnreadable: true,
+              },
+            };
+          }
+          return {
+            ok: true,
+            payload: {
+              harness,
+              transportMode: "endpoint-routed",
+              storedSettings: { state: "ok" },
+              poolId: "studio",
+            },
+          };
+        }
+        default:
+          return { ok: true, payload: {} };
+      }
+    });
+    render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    const onDefault = await waitFor(() => {
+      const section = document.querySelector<HTMLElement>('[data-pool-used-by="default"]');
+      expect(section?.querySelector("[data-used-by-harnesses-error]")).toBeTruthy();
+      return section!;
+    });
+    expect(onDefault.querySelector('[data-used-by-harness="claude"]')).toBeNull();
+    expect(onDefault.textContent).toContain("Harnesses could not be read.");
+  });
 });

@@ -16,6 +16,7 @@ import path from "node:path";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GatewayRequestError } from "@/gateway/requestError";
 import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
 import UiSurface from "../UiSurface";
@@ -184,6 +185,7 @@ async function typeSecret() {
 
 beforeEach(() => {
   window.localStorage.clear();
+  window.sessionStorage.clear();
   mocks.toastError.mockReset();
   composer.current = null;
   resetCardRecordsForTest();
@@ -331,6 +333,38 @@ describe("the chat mount with a vault field", () => {
     expect(input).toBeEnabled();
     expect(input.value).toBe("");
     expect(screen.queryByText(/Stored in the vault/)).toBeNull();
+  });
+
+  it("asks for the secret again when the answer that carried it could not be sent, and a second press carries it", async () => {
+    const gateway = new FakeGateway();
+    const answer = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") throw new GatewayRequestError("connection closed", "connection_lost");
+      return answer(method, params);
+    });
+    const route = captureRoute();
+    mount(gateway);
+    const submit = async () => {
+      await typeSecret();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      });
+      await act(async () => {
+        route.answer(200, { staged: { ticketId: TICKET_ID, name: "deploy_pw", expiresAt: Date.now() + 120_000 } });
+      });
+    };
+    await submit();
+    expect(await screen.findByText(/may not have arrived/)).toHaveAttribute("data-ui-cards", "refusal");
+    const input = (await screen.findByLabelText("Server root password")) as HTMLInputElement;
+    expect(input).toBeEnabled();
+    expect(input.value).toBe("");
+    expect(screen.queryByText(/Stored in the vault/)).toBeNull();
+
+    gateway.request.mockImplementation(answer);
+    const before = gateway.calls("agent").length;
+    await submit();
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(before + 1));
+    expect(gateway.calls("agent").at(-1)!.uiResponse).toMatchObject({ values: { "__vault/deploy_pw": TICKET_ID } });
   });
 
   it("keeps what was typed in the other fields when the answer that carried a secret is refused", async () => {

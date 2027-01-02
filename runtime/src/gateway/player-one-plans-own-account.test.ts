@@ -15,6 +15,7 @@ function hookDeps(remove: OwnAccountHookDeps["remove"]) {
     remove: vi.fn(remove),
     append: vi.fn(async () => ({ ok: true })),
     resolveSessionKey: () => "agent:main:main",
+    noteTrialGoesOn: vi.fn(async () => {}),
   };
 }
 
@@ -50,6 +51,7 @@ describe("afterChatUseMayHaveStarted", () => {
     afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: true }, deps);
     await settle();
     expect(deps.remove).not.toHaveBeenCalled();
+    expect(deps.noteTrialGoesOn).not.toHaveBeenCalled();
     afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: false }, deps);
     await settle();
     expect(deps.remove).toHaveBeenCalledWith("openai:default");

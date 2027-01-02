@@ -190,6 +190,7 @@ describe("the startup confirm", () => {
       outcome: "cache",
       revision: bundledCatalogue().revision,
     });
+    expect(currentCatalogue().origin).toBe("bundled");
 
     // The same layout, unsigned, at a revision this build did not ship.
     const forged = publish(sourcesAt(bundledCatalogue().revision + 1), keys.privateKey);
@@ -259,6 +260,24 @@ describe("the startup confirm", () => {
     confirmCatalogueCache({ dir, publicKey: keyPair().publicKey });
     expect(fs.existsSync(path.join(dir, catalogueCacheProviderFile("retired-provider")))).toBe(false);
     expectBundledSeed(dir);
+  });
+
+  it("keeps bundled origin across restarts after re-seeding over an older signed cache", () => {
+    const keys = keyPair();
+    const revision = bundledCatalogue().revision;
+
+    const upgraded = tempDir("catalogue-cache-");
+    writeDownloaded(upgraded, publish(sourcesAt(revision - 1), keys.privateKey));
+    expect(confirmCatalogueCache({ dir: upgraded, publicKey: keys.publicKey }).outcome).toBe("seeded");
+    expect(currentCatalogue().origin).toBe("bundled");
+    expect(fs.existsSync(path.join(upgraded, CATALOGUE_SIGNATURE_FILE))).toBe(false);
+
+    // Restarting on the re-seeded bundled copy keeps origin bundled.
+    expect(confirmCatalogueCache({ dir: upgraded, publicKey: keys.publicKey })).toEqual({
+      outcome: "cache",
+      revision,
+    });
+    expect(currentCatalogue().origin).toBe("bundled");
   });
 
   it("never throws: an unwritable cache keeps this build's catalogue", () => {

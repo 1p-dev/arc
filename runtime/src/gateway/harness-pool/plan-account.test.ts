@@ -6,9 +6,8 @@ import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
 import { harnessPoolRoutingAccount } from "./plan-account.js";
 
 // Whether Arc holds an account to route a harness through its endpoint (`acp/control-plane/harness-endpoint.ts`): an
-// account of its own list that cannot bill, resting or not. A key that can bill never routes a harness onto its own
-// family's model by itself, not even one the operator put in the list; for a model outside its family (OpenCode on
-// anything) one the operator put there with their yes does.
+// account of its own list that may serve the model, resting or not. One that can bill does while it is on for chat, or
+// with the operator's yes for that harness, on any model, its own maker's included.
 
 const HOUR = 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;
@@ -54,15 +53,20 @@ describe("a harness's plan account", () => {
     ).toBe(true);
   });
 
-  it("is never a key that can bill, so a harness with only such keys keeps its own login", () => {
-    expect(has(store({ "anthropic:key": apiKey }))).toBe(false);
-    // Not even one the operator put in the list with their yes: it serves a session already routed, in its place.
-    const withYes = {
-      accounts: [
-        { profileId: "anthropic:key", yes: { at: NOW, via: "page" as const, phrase: "pay_per_use" as const } },
-      ],
-    };
-    expect(has(store({ "anthropic:key": apiKey }), ["anthropic"], withYes)).toBe(false);
+  it("is a key that can bill, on its own maker's models, once it is on for chat or has a yes for the harness", () => {
+    const off = store({ "anthropic:key": apiKey }, { accountPlace: { "anthropic:key": "not_routable" } });
+    expect(has(off)).toBe(false);
+    expect(has(off, ["anthropic"], { accounts: [{ profileId: "anthropic:key" }] })).toBe(false);
+    expect(has(store({ "anthropic:key": apiKey }, { accountPlace: { "anthropic:key": "routable" } }))).toBe(true);
+    const fingerprint = credentialIdentity(off, "anthropic:key");
+    const yes = { at: NOW, via: "page" as const, phrase: "pay_per_use" as const, fingerprint };
+    expect(has(off, ["anthropic"], { accounts: [{ profileId: "anthropic:key", yes }] })).toBe(true);
+  });
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("is a sign-in that reports paid extra usage", () => {
+    const extra = { "anthropic:work": { ...signIn, metadata: { paidExtra: "on" } } };
+    expect(has(store(extra, { accountYesSince: 1 }))).toBe(true);
+    expect(has(store(extra, { accountYesSince: 1, accountPlace: { "anthropic:work": "not_routable" } }))).toBe(false);
   });
 
   it("is not a sign-in someone took out of the harness's list", () => {
@@ -181,20 +185,7 @@ describe("a harness's plan account", () => {
         ],
       };
       expect(has(keyStore, ["anthropic"], withYes, "opencode")).toBe(true);
-      // The same yes on Claude Code's own family's model routes nothing: it would move Claude Code off its own login.
-      expect(has(keyStore, ["anthropic"], withYes, "claude")).toBe(false);
-      // Not even when the provider's plugin cannot be read and names no family: Claude Code's own provider is its family.
-      expect(
-        harnessPoolRoutingAccount({
-          harness: "claude",
-          store: keyStore,
-          now: NOW,
-          readProviders: () => ["anthropic"],
-          readList: (name, st) =>
-            harnessPoolList({ harness: name, record: withYes, store: st, familyHarnessesOf: () => [] }),
-          familyHarnessesOf: () => [],
-        }),
-      ).toBe("no-account");
+      expect(has(keyStore, ["anthropic"], withYes, "claude")).toBe(true);
       // Not without the yes: the list holds it as needing the operator's OK, and it serves nothing.
       expect(
         has(

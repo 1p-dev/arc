@@ -140,6 +140,8 @@ const BASE_RELOAD_RULES_TAIL: ReloadRule[] = [
   { prefix: "signedRequests", kind: "none" },
   // The pretend projects are read from the live snapshot on every app call (`arc-live/pretend.ts`).
   { prefix: "arc", kind: "none" },
+  // Update choices are reloaded live by the updates coordinator without restarting the gateway.
+  { prefix: "update", kind: "none" },
   { prefix: "plugins", kind: "restart" },
   { prefix: "ui", kind: "none" },
   { prefix: "gateway", kind: "restart" },

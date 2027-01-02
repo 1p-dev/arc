@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { TOOLS_CODING } from "../agents/tools/policy/agent-tool-groups.js";
+import { resolveOcToolAlias } from "../agents/tools/registry/tool-name-alias.js";
 import {
   ACCOUNT_ID_HEADER,
   MESSAGE_CHANNEL_HEADER,
@@ -223,7 +224,8 @@ export async function handleToolsInvokeHttpRequest(
     return true;
   }
 
-  const tool = door.tools.find((t) => t.name === toolName);
+  const resolvedToolName = resolveOcToolAlias(toolName, (candidate) => door.tools.some((t) => t.name === candidate));
+  const tool = resolvedToolName ? door.tools.find((t) => t.name === resolvedToolName) : undefined;
   if (!tool) {
     sendJson(res, 404, {
       ok: false,

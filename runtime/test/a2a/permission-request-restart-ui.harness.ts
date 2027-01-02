@@ -21,7 +21,12 @@ import {
   routeDefaultToHarness,
   waitForResponsiveInstance,
 } from "./harness-provider.js";
-import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance } from "./player-one-instance.js";
+import {
+  markModelNewsSeen,
+  startPlayerOneInstance,
+  waitForProvisionedAgent,
+  type PlayerOneInstance,
+} from "./player-one-instance.js";
 
 const START_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -189,6 +194,7 @@ async function main(): Promise<void> {
 
   try {
     await waitForProvisionedAgent(instance, { agentId: "main" });
+    await markModelNewsSeen(instance);
     await waitForResponsiveInstance(instance);
     await giveLocalProvider(instance);
     await routeDefaultToHarness(instance);

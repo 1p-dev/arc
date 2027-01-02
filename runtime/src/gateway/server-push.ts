@@ -10,7 +10,7 @@ import {
   peekRunPushTargets,
   prunePushToken,
 } from "../infra/push-registrations.js";
-import { listVoipTokens, pruneVoipToken } from "../infra/push-voip-tokens.js";
+import { listVoipTokens, peekCallKeyCount, pruneVoipToken } from "../infra/push-voip-tokens.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   createPhoneNotificationChannel,
@@ -288,6 +288,7 @@ export function startGatewayPush(params: GatewayPushParams): { service: PushServ
   registerNotificationChannel(
     createPhoneNotificationChannel({
       hasPhone: () => (peekPushRegistrationCount() ?? 0) > 0,
+      hasCallPhone: () => (peekCallKeyCount() ?? 0) > 0,
       ring: async (ring) => await ringForPhoneChannel(calls, ring),
       notify: async (input) =>
         await service.operatorRequest(
@@ -296,8 +297,8 @@ export function startGatewayPush(params: GatewayPushParams): { service: PushServ
     }),
   );
   // One line per start saying what can be sent and why not; it also reads the
-  // registrations once, so the router knows whether a phone is there.
-  void Promise.all([service.logProviders(), service.hasRegistrations()]).catch((err: unknown) => {
+  // registrations and the VoIP tokens once, so the router knows whether a phone is there.
+  void Promise.all([service.logProviders(), service.hasRegistrations(), listVoipTokens()]).catch((err: unknown) => {
     log.warn("phone notification start check failed", {
       evt: "push-start-failed",
       error: err instanceof Error ? err.message : String(err),

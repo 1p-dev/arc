@@ -6,7 +6,7 @@ import { recordDevFakeListeningPort } from "../../dev-fake/gate.js";
 
 vi.mock("../../agents/model-catalog.runtime.js", () => ({
   loadModelCatalog: vi.fn(async () => [
-    { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "anthropic" },
+    { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", provider: "anthropic" },
     { id: "gpt-5", name: "GPT-5", provider: "openai" },
     { id: "echo-error", name: "echo-error", provider: "player-one-dev-fake" },
   ]),
@@ -231,16 +231,16 @@ describe("reply-path pin admission: fixture provider and the pool payer fence", 
         seedPools(otherPool);
         process.env.PLAYER_ONE_DEV_FAKE_PROVIDER = "1";
         process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
-        const state = await selectFor(poolId, { provider: "anthropic", model: "claude-sonnet-5-5" });
+        const state = await selectFor(poolId, { provider: "anthropic", model: "claude-sonnet-5-6" });
         expect(state.provider).toBe("openai");
         expect(state.model).toBe("gpt-5");
       });
 
       it("control: the same real-provider pin is admitted when its account is in the turn's pool", async () => {
         seedPools(poolId === "g1" ? "g1" : "default");
-        const state = await selectFor(poolId, { provider: "anthropic", model: "claude-sonnet-5-5" });
+        const state = await selectFor(poolId, { provider: "anthropic", model: "claude-sonnet-5-6" });
         expect(state.provider).toBe("anthropic");
-        expect(state.model).toBe("claude-sonnet-5-5");
+        expect(state.model).toBe("claude-sonnet-5-6");
       });
     });
   }

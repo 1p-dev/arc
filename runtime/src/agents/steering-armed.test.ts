@@ -273,4 +273,43 @@ describe("armed steer sweeping", () => {
     expect(push.mock.calls.length).toBe(offers);
     expect(__testingArmedSteers.hasSweeper()).toBe(false);
   });
+
+  it("keeps the head entry in front when its max_wait expiry re-arms it synchronously", () => {
+    const pushed: string[] = [];
+    let accepting = false;
+    const secondPush = vi.fn(() => {
+      if (!accepting) {
+        return false;
+      }
+      pushed.push("second");
+      return true;
+    });
+    const armFirst = (armedAt: number): void => {
+      armSteerForNextRun(
+        entry({
+          steerId: "first",
+          sessionId: "session-a",
+          armedAt,
+          push: () => {
+            if (!accepting) {
+              return false;
+            }
+            pushed.push("first");
+            return true;
+          },
+          onExpired: () => armFirst(armedAt + ARMED_STEER_MAX_WAIT_MS),
+        }),
+      );
+    };
+    armFirst(0);
+    armSteerForNextRun(entry({ steerId: "second", sessionId: "session-a", armedAt: 10_000, push: secondPush }));
+
+    __testingArmedSteers.sweep(ARMED_STEER_MAX_WAIT_MS);
+    expect(pushed).toEqual([]);
+    expect(secondPush).not.toHaveBeenCalled();
+
+    accepting = true;
+    __testingArmedSteers.sweep(ARMED_STEER_MAX_WAIT_MS + 1);
+    expect(pushed).toEqual(["first", "second"]);
+  });
 });

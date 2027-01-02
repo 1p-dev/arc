@@ -3,9 +3,12 @@
  * the call (rule 2 of D-1127; the Arc lead, 27 Nov 2026 13:22), and the words the operator's card shows for it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { createSessionTarget } from "../../sessions/session-target.js";
 
 const hoisted = vi.hoisted(() => ({
   row: undefined as undefined | Record<string, unknown> | "throws",
+  sessionEntry: undefined as undefined | SessionEntry,
 }));
 
 vi.mock("../agent-harness/store.js", async (importOriginal) => ({
@@ -16,6 +19,11 @@ vi.mock("../agent-harness/store.js", async (importOriginal) => ({
     }
     return hoisted.row;
   },
+}));
+
+vi.mock("../../acp/runtime/session-meta.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../acp/runtime/session-meta.js")>()),
+  readAcpSessionEntry: () => (hoisted.sessionEntry ? { entry: hoisted.sessionEntry } : null),
 }));
 
 const { harnessTakeOnCardLine, harnessTakeOnTarget } = await import("./take-over.js");
@@ -31,6 +39,7 @@ const row = (reach: "folder" | "computer", readOnly: boolean, machine: string | 
 
 afterEach(() => {
   hoisted.row = undefined;
+  hoisted.sessionEntry = undefined;
 });
 
 describe("what a harness agent may change, for a take-on", () => {
@@ -54,6 +63,40 @@ describe("what a harness agent may change, for a take-on", () => {
     hoisted.row = "throws";
     expect(harnessTakeOnTarget(KEY).readOnly).toBe(false);
     expect(harnessTakeOnTarget("not-a-session-key").readOnly).toBe(false);
+  });
+
+  it("reads the paired computer from the session target for an ordinary-key harness session", () => {
+    const ordinaryKey = "agent:planner:main";
+    const created = createSessionTarget({
+      sessionKey: ordinaryKey,
+      kind: "harness",
+      harness: "claude",
+      place: { kind: "sidekick", name: "studio-pc", nodeId: "node-1" },
+      recordedAt: 1,
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      return;
+    }
+    hoisted.row = undefined;
+    hoisted.sessionEntry = {
+      sessionId: "s-1",
+      updatedAt: 1,
+      sessionTarget: created.target,
+      acp: {
+        backend: "acpx",
+        agent: "claude",
+        runtimeSessionName: "run-1",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+      },
+    };
+    expect(harnessTakeOnTarget(ordinaryKey)).toEqual({
+      agentId: "planner",
+      readOnly: false,
+      machine: "studio-pc",
+    });
   });
 });
 

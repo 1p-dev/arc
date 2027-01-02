@@ -15,9 +15,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const flowBuildMocks = vi.hoisted(() => ({ getFlowBuild: vi.fn((_id: string) => null as null | { status: string }) }));
 vi.mock("../../flowdown/builds/registry.js", () => ({ getFlowBuild: flowBuildMocks.getFlowBuild }));
 
+import { createJobCloseTool } from "../../agents/tools/jobs/job-close.js";
 import { createRunCompleteTool } from "../../agents/tools/jobs/run-complete.js";
 import { createRunCreateTool } from "../../agents/tools/jobs/run-create.js";
 import { createRunStartTool } from "../../agents/tools/jobs/run-start.js";
+import { createTaskCompleteTool } from "../../agents/tools/jobs/task-complete.js";
 import { createTaskFailTool } from "../../agents/tools/jobs/task-fail.js";
 import {
   getOperatorRequest,
@@ -25,16 +27,21 @@ import {
   notifyOperator,
   updateOperatorQuestionText,
 } from "../../channels/operator/registry.js";
+import { createTaggedLogger } from "../../logging/tagged-log.js";
 import type { Job } from "../../orchestration/types.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
+import { cancelJob } from "../lifecycle/cancel.js";
+import { rearmJobForResume } from "../lifecycle/resume.js";
 import { getJob } from "../store/jobs.js";
 import { listMessages } from "../store/mailbox.js";
+import { updateRun } from "../store/runs.js";
 import { alertOperator } from "./attention.js";
-import { jobInboxDedupeKey, postJobInboxEntry } from "./job-inbox-entry.js";
+import { checkJob } from "./health-check.js";
+import { jobInboxDedupeKey, postJobInboxEntry, withdrawJobInboxEntrySafely } from "./job-inbox-entry.js";
 
 const JOB = "job-inbox-alerts";
 const RUN = "run-inbox-alerts";
@@ -289,12 +296,20 @@ describe("run_complete on a dirty close", () => {
     expect(rows).toHaveLength(1);
     expectJobEntry(rows[0]);
     expect(rows[0]).toMatchObject({
+      status: "pending",
       question: "Job needs review: Ship it",
       urgency: "normal",
       expectsReply: 0,
       dedupeKey: jobInboxDedupeKey(JOB),
     });
+    expect(JSON.parse(rows[0].action ?? "null")).toMatchObject({ kind: "open_path", path: `/jobs/${JOB}` });
     expect(JSON.parse(rows[0].source)).toMatchObject({ runId });
+
+    // Reading the review ask clears unread but keeps it pending in Waiting until the job is acted on.
+    markOperatorNoticesRead([rows[0].id]);
+    const afterRead = getOperatorRequest(rows[0].id);
+    expect(afterRead).toMatchObject({ status: "pending" });
+    expect(afterRead?.unread).toBeUndefined();
   });
 
   it("folds a later orchestrator alert for the same job into the same entry", async () => {
@@ -396,5 +411,99 @@ describe("registry opt-ins stay opt-in", () => {
     });
     expect(sent.requestId).toBe(ask.requestId);
     expect(getOperatorRequest(ask.requestId)?.status).toBe("pending");
+  });
+});
+
+describe("withdrawing an open job ask on resume or close", () => {
+  it("cancels an open job ask without disturbing another job's ask", async () => {
+    const ask = await postJobInboxEntry({ jobId: JOB, title: "Waiting on you", kind: "ask" });
+    const other = await postJobInboxEntry({ jobId: "job-other", title: "Other job", kind: "ask" });
+
+    await withdrawJobInboxEntrySafely(JOB, "job_resumed");
+
+    expect(getOperatorRequest(ask.requestId)?.status).toBe("cancelled");
+    expect(getOperatorRequest(other.requestId)?.status).toBe("pending");
+  });
+
+  it("succeeds quietly when no job ask is open", async () => {
+    await expect(withdrawJobInboxEntrySafely("job-missing", "job_closed")).resolves.toBeUndefined();
+  });
+
+  it("job_resume withdraws an open job ask", async () => {
+    const ask = await postJobInboxEntry({ jobId: JOB, title: "Waiting on you", kind: "ask" });
+    const resumed = await rearmJobForResume({ jobId: JOB, reason: "operator answered in chat" });
+    expect(resumed).toMatchObject({ status: "ok", resumed: true });
+    expect(getOperatorRequest(ask.requestId)?.status).toBe("cancelled");
+  });
+
+  it("job_close withdraws an open job ask", async () => {
+    const ask = await postJobInboxEntry({ jobId: JOB, title: "Waiting on you", kind: "ask" });
+    await createJobCloseTool().execute("id", { jobId: JOB, summary: "done" });
+    expect(getOperatorRequest(ask.requestId)?.status).toBe("cancelled");
+  });
+
+  it("cancelJob withdraws the cancelled job's open ask without touching another job's ask", async () => {
+    const ask = await postJobInboxEntry({ jobId: JOB, title: "Waiting on you", kind: "ask" });
+    const other = await postJobInboxEntry({ jobId: "job-other", title: "Other job", kind: "ask" });
+
+    const cancelled = await cancelJob({ jobId: JOB, reason: "no longer needed" });
+    expect(cancelled.status).toBe("ok");
+    expect(getOperatorRequest(ask.requestId)?.status).toBe("cancelled");
+    expect(getOperatorRequest(other.requestId)?.status).toBe("pending");
+  });
+
+  it("run_complete on a clean finish withdraws the job's open ask without touching another job's ask", async () => {
+    const created = (await createRunCreateTool().execute("id", { jobId: JOB, instruction: "compile it" })) as {
+      content: Array<{ text: string }>;
+    };
+    const runId = (JSON.parse(created.content[0].text) as { runId: string }).runId;
+    await createRunStartTool().execute("id", { jobId: JOB, runId });
+    seedTask(runId, "done");
+    const ask = await postJobInboxEntry({ jobId: JOB, title: "Waiting on you", kind: "ask" });
+    const other = await postJobInboxEntry({ jobId: "job-other", title: "Other job", kind: "ask" });
+
+    await createRunCompleteTool().execute("id", { jobId: JOB, runId, summary: "all green" });
+    expect((await job()).status).toBe("completed");
+    expect(getOperatorRequest(ask.requestId)?.status).toBe("cancelled");
+    expect(getOperatorRequest(other.requestId)?.status).toBe("pending");
+  });
+
+  it("task_complete on a clean finish withdraws the job's open ask without touching another job's ask", async () => {
+    const created = (await createRunCreateTool().execute("id", { jobId: JOB, instruction: "compile it" })) as {
+      content: Array<{ text: string }>;
+    };
+    const runId = (JSON.parse(created.content[0].text) as { runId: string }).runId;
+    await createRunStartTool().execute("id", { jobId: JOB, runId });
+    seedTask(runId, "claimed");
+    await updateRun(runId, { status: "done" });
+    const ask = await postJobInboxEntry({ jobId: JOB, title: "Waiting on you", kind: "ask" });
+    const other = await postJobInboxEntry({ jobId: "job-other", title: "Other job", kind: "ask" });
+
+    await createTaskCompleteTool("agent:worker:subagent:x").execute("id", {
+      taskId: TASK,
+      jobId: JOB,
+      result: "retried and passed",
+    });
+    expect((await job()).status).toBe("completed");
+    expect(getOperatorRequest(ask.requestId)?.status).toBe("cancelled");
+    expect(getOperatorRequest(other.requestId)?.status).toBe("pending");
+  });
+
+  it("health-check auto-completion withdraws the job's open ask without touching another job's ask", async () => {
+    const created = (await createRunCreateTool().execute("id", { jobId: JOB, instruction: "compile it" })) as {
+      content: Array<{ text: string }>;
+    };
+    const runId = (JSON.parse(created.content[0].text) as { runId: string }).runId;
+    await createRunStartTool().execute("id", { jobId: JOB, runId });
+    seedTask(runId, "done");
+    await updateRun(runId, { status: "done" });
+    const ask = await postJobInboxEntry({ jobId: JOB, title: "Waiting on you", kind: "ask" });
+    const other = await postJobInboxEntry({ jobId: "job-other", title: "Other job", kind: "ask" });
+
+    const log = createTaggedLogger({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }, "orch");
+    await checkJob(await job(), log);
+    expect((await job()).status).toBe("completed");
+    expect(getOperatorRequest(ask.requestId)?.status).toBe("cancelled");
+    expect(getOperatorRequest(other.requestId)?.status).toBe("pending");
   });
 });

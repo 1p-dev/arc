@@ -216,6 +216,32 @@ describe("T-1209: outside turns on unjailed once-public agent cannot read or pos
     expect(gatewaySpy).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps keys hidden in history and reports on an outside turn, and gives an inside turn the text as written", async () => {
+    const text = `The vendor key is ${["sk", "fixture0006abcdef"].join("-")}.`;
+    const callGateway = vi.fn(async () => ({
+      found: true,
+      messages: [{ role: "user", content: text }],
+      reports: [{ sessionKey: OWN_CHILD_SESSION, operationId: "op-1", report: text }],
+    })) as never;
+    holdRunTurnOrigin("run-keys-outside", { origin: "direct", passedOn: false }, VISITOR_SESSION);
+    holdRunTurnOrigin("run-keys-inside", { origin: "operator", passedOn: false }, VISITOR_SESSION);
+    const read = async (runId: string) => {
+      const options = { agentSessionKey: VISITOR_SESSION, runId, sandboxed: false, config, callGateway };
+      const args = { sessionKey: OWN_CHILD_SESSION };
+      const history = (await createSessionsHistoryTool(options).execute("c1", args)).details;
+      const reports = (await createSessionReportsTool(options).execute("c2", args)).details;
+      return [JSON.stringify(history), JSON.stringify(reports)];
+    };
+
+    for (const shown of await read("run-keys-outside")) {
+      expect(shown).toContain("The vendor key is ");
+      expect(shown).not.toContain(text);
+    }
+    for (const shown of await read("run-keys-inside")) {
+      expect(shown).toContain(text);
+    }
+  });
+
   it("fences sessions_list on an outside turn so scope=instance is refused and tree excludes operator chats", async () => {
     holdRunTurnOrigin("run-list-outside", { origin: "contact", passedOn: false }, VISITOR_SESSION);
     const gatewaySpy = vi.fn(async () => ({

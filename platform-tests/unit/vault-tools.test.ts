@@ -1380,4 +1380,101 @@ describe("secure vault agent tools", () => {
       ].map((entry) => entry.name),
     ).not.toContain("oc_vault_manage");
   });
+
+  it("filters access_request_status by ref, names the item either way, and refuses malformed refs", async () => {
+    const service = await getVaultService();
+    const operator = createVaultOperatorContext(operatorContext(), {
+      consumer: "test-operator",
+      purpose: "seed operator-managed items for access_request_status test",
+    });
+    const itemA = await service.createItem(operator, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: { kind: "api-key", title: "Billing API key", description: "first item", tags: [], aliases: [] },
+      material: Buffer.from("billing-secret-value"),
+    });
+    const itemB = await service.createItem(operator, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: { kind: "api-key", title: "Shipping API key", description: "second item", tags: [], aliases: [] },
+      material: Buffer.from("shipping-secret-value"),
+    });
+    const itemC = await service.createItem(operator, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: { kind: "api-key", title: "Analytics API key", description: "unrequested item", tags: [], aliases: [] },
+      material: Buffer.from("analytics-secret-value"),
+    });
+
+    const refA = { source: "vault", provider: "player-one", id: itemA.id } as const;
+    const refB = { source: "vault", provider: "player-one", id: itemB.id } as const;
+    const refC = { source: "vault", provider: "player-one", id: itemC.id } as const;
+
+    const notifyOperator = vi.fn(async () => ({ requestId: "notif-1", deduplicated: false }));
+    const workerA = requireTool(createOcVaultTool(context("worker-a"), { notifyOperator, resolveProjectId }));
+    const workerB = requireTool(createOcVaultTool(context("worker-b"), { notifyOperator, resolveProjectId }));
+
+    await workerA.execute("req-a", { action: "access_request", ref: refA, access: "use", reason: "need billing" });
+    await workerA.execute("req-b", { action: "access_request", ref: refB, access: "use", reason: "need shipping" });
+    await workerB.execute("req-other", { action: "access_request", ref: refA, access: "use", reason: "bob needs billing" });
+
+    // Asked about one item: returns only that item's own request, naming the item.
+    const onlyA = payload(
+      (await workerA.execute("status-a", { action: "access_request_status", ref: refA })) as ToolResult,
+    );
+    expect(onlyA).toMatchObject({ ok: true, ref: refA });
+    expect(onlyA.requests).toHaveLength(1);
+    expect(onlyA.requests[0]).toMatchObject({ itemId: itemA.id, ref: refA, status: "pending" });
+
+    // Asked about an item with no requests: returns none and still names the item.
+    const noneC = payload(
+      (await workerA.execute("status-c", { action: "access_request_status", ref: refC })) as ToolResult,
+    );
+    expect(noneC).toMatchObject({ ok: true, ref: refC, requests: [] });
+
+    // Combines ref and status filters cleanly.
+    const approvedA = payload(
+      (await workerA.execute("status-a-approved", {
+        action: "access_request_status",
+        ref: refA,
+        status: "approved",
+      })) as ToolResult,
+    );
+    expect(approvedA).toMatchObject({ ok: true, ref: refA, requests: [] });
+
+    // Without ref: returns all of worker-a's own requests, each naming its item, and none of worker-b's.
+    const allOwn = payload(
+      (await workerA.execute("status-all", { action: "access_request_status" })) as ToolResult,
+    );
+    expect(allOwn.ok).toBe(true);
+    expect(allOwn.ref).toBeUndefined();
+    expect(allOwn.requests).toHaveLength(2);
+    expect(allOwn.requests.map((entry: { itemId: string; ref: unknown }) => ({ itemId: entry.itemId, ref: entry.ref }))).toEqual(
+      expect.arrayContaining([
+        { itemId: itemA.id, ref: refA },
+        { itemId: itemB.id, ref: refB },
+      ]),
+    );
+
+    // Malformed ref is refused rather than silently returning every request.
+    for (const badRef of [
+      `vault:{${itemA.id}}`,
+      "",
+      null,
+      {},
+      { source: "vault", provider: "other", id: itemA.id },
+      { source: "vault", provider: "player-one", id: "   " },
+    ]) {
+      const res = (await workerA.execute("status-bad", {
+        action: "access_request_status",
+        ref: badRef,
+      })) as ToolResult;
+      expect(res.isError, JSON.stringify(badRef)).toBe(true);
+      expect(payload(res), JSON.stringify(badRef)).toMatchObject({
+        ok: false,
+        error: "invalid_request",
+        reason: "invalid_ref",
+      });
+    }
+  });
 });

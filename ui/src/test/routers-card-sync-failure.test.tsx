@@ -67,6 +67,7 @@ describe("Routers card: why accounts are not listed", () => {
     ["unreachable", "Management not reachable."],
     ["client_key_refused", "Client key refused. Models could not be listed."],
     ["client_key_missing", "Router needs a client key. Models could not be listed."],
+    ["models_unreadable", "Router did not return a model list."],
   ])("%s", async (syncFailure, text) => {
     const line = await cardLine({ syncFailure });
     expect(line).toContain("0 synced accounts");

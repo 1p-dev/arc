@@ -145,6 +145,27 @@ describe("deploy/start.sh persistent tool ownership", () => {
     expect(npmReclaim).toBeGreaterThan(gateEnd);
   });
 
+  it("reclaims devices and nodes under VAULT_STATE_DIR on every boot without following symlinks", async () => {
+    const startSh = await readStartSh();
+    const gateStart = startSh.indexOf("if ownership_markers_present; then");
+    const gateEnd = startSh.indexOf("\nfi\n", gateStart);
+    const blockStart = startSh.indexOf('if is_real_dir "$VAULT_STATE_DIR"; then');
+    const blockEnd = startSh.indexOf("\nfi\n", blockStart);
+
+    expect(gateStart).toBeGreaterThan(-1);
+    expect(gateEnd).toBeGreaterThan(gateStart);
+    expect(blockStart).toBeGreaterThan(gateEnd);
+    expect(blockEnd).toBeGreaterThan(blockStart);
+
+    const block = startSh.slice(blockStart, blockEnd);
+    expect(block).toContain("for pairing_state_dir in devices nodes; do");
+    expect(block).toContain('is_real_dir "$VAULT_STATE_DIR/$pairing_state_dir"');
+    expect(block).toContain(
+      'reclaim_gateway_files "$VAULT_STATE_DIR/$pairing_state_dir" -xdev \\( -type d -o -links 1 \\)',
+    );
+    expect(block).toContain('log "WARNING: could not reclaim ownership under $VAULT_STATE_DIR/$pairing_state_dir."');
+  });
+
   it("owns every persistent tool prefix the Dockerfile declares", async () => {
     const [startSh, dockerfile] = await Promise.all([readStartSh(), readFile(dockerfilePath, "utf8")]);
     const chownBlock = toolsChownBlock(startSh);

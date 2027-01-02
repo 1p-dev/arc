@@ -1,16 +1,20 @@
-import { sniffRasterImageType } from "../agents/avatar-http-image.js";
-import { PROJECT_PICTURE_MAX_EDGE } from "../agents/avatar-sizes.js";
 import { AVATAR_UPLOAD_MAX_BYTES, decodeAvatarUploadDataUrl } from "../agents/avatar-upload.js";
-import { encodeAvatarWebp } from "../branding/transcode.js";
+import {
+  checkAndEncodePictureImage,
+  PICTURE_IMAGE_INVALID_MESSAGE,
+  PictureImageError,
+  type PictureImageReader,
+} from "../agents/picture-image.js";
+import { normalizeInitialsAvatarValue } from "../canon/initials-avatar.js";
 import { ACTIVE_SESSION_INDEX_WHERE } from "../chat-catalog/live-row.js";
 import { resolveStateDir } from "../config/paths.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
-import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { configureProjectAvatarStorage, ensureProjectIconAssets } from "../projects/avatars.js";
 import { normalizeProjectAvatar } from "../projects/store.js";
 import { chatPictureFields, type SidebarChatPicture } from "./chat-picture-fields.js";
 import {
+  holdChatPictureFile,
   removeUnneededChatPictureFile,
   scheduleChatPictureSweep,
   settleChatPictureFile,
@@ -18,11 +22,11 @@ import {
 } from "./chat-picture-files.js";
 
 /** Answers an image's bytes, or null when there are more than `maxBytes`. */
-export type ImageReader = (maxBytes: number) => Promise<Buffer | null>;
+export type ImageReader = PictureImageReader;
 
-/** What somebody picks. `initials` takes a chosen picture off again. */
+/** What somebody picks. `initials` with no value takes a chosen picture off again. */
 export type ChatPictureChoice =
-  | { kind: "initials" }
+  | { kind: "initials"; value?: string | null }
   | { kind: "icon"; value: string }
   /** A person's image: a base64 `data:image/...` address, as the crop dialog makes it. */
   | { kind: "image"; dataUrl: string }
@@ -32,15 +36,27 @@ export type ChatPictureChoice =
 /** A refusal in words for the person or the agent who asked. */
 export class ChatPictureError extends Error {}
 
-type Stored = { avatarKind: "icon" | "image" | null; avatarValue: string | null };
+export type StoredChatPicture = { avatarKind: "initials" | "icon" | "image" | null; avatarValue: string | null };
+
+type Stored = StoredChatPicture;
+
+/** Validated icon name by the project's rule (`lucide:`, `mdi:`, `ph:`, `tabler:`), or null when not one. */
+export function normalizeChatIconName(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  try {
+    const icon = normalizeProjectAvatar({ kind: "icon", value });
+    return icon.kind === "icon" ? icon.value : null;
+  } catch {
+    return null;
+  }
+}
 
 /** An icon by the project's rule: one of Arc's own, or one from its icon sets that this instance could fetch. */
 async function iconOf(value: string): Promise<Stored> {
-  let name: string;
-  try {
-    const icon = normalizeProjectAvatar({ kind: "icon", value });
-    name = icon.kind === "icon" ? icon.value : "";
-  } catch {
+  const name = normalizeChatIconName(value);
+  if (!name) {
     throw new ChatPictureError("That is not an icon name. Use lucide:<name>, mdi:<name>, ph:<name> or tabler:<name>.");
   }
   if (!name.startsWith("lucide:")) {
@@ -53,10 +69,20 @@ async function iconOf(value: string): Promise<Stored> {
   return { avatarKind: "icon", avatarValue: name };
 }
 
-/** The types an image may have, by its bytes: never by a file's name, nor by what a data address says of itself. */
-const IMAGE_TYPES: ReadonlySet<string | undefined> = new Set(["image/png", "image/jpeg", "image/webp"]);
+function initialsOf(value: string | null | undefined): Stored {
+  if (value === undefined || value === null || !value.trim()) {
+    return { avatarKind: null, avatarValue: null };
+  }
+  const normalized = normalizeInitialsAvatarValue(value);
+  if (!normalized) {
+    throw new ChatPictureError(
+      "Letters must be one or two letters or digits, and colors must be a named pair or two #rrggbb hex values.",
+    );
+  }
+  return { avatarKind: "initials", avatarValue: normalized };
+}
 
-const notAnImage = () => new ChatPictureError("The picture must be a PNG, JPEG or WebP image of at most 2 MB.");
+const notAnImage = () => new ChatPictureError(PICTURE_IMAGE_INVALID_MESSAGE);
 
 const DATA_URL_PREFIX = /^data:image\/(?:png|jpeg|webp);base64,/;
 const BASE64_MAX_CHARS = Math.ceil(AVATAR_UPLOAD_MAX_BYTES / 3) * 4;
@@ -75,34 +101,19 @@ function bytesOfDataUrl(dataUrl: string): Buffer {
   return decoded.bytes;
 }
 
-/** Images are converted one after another, and only so many may wait: each holds its bytes until its turn. */
-const conversions = new KeyedAsyncQueue();
-const CONVERSIONS_MAX = 8;
-let conversionsHeld = 0;
-
 /**
- * THE ONE CHECK of an image, a person's or an agent's: its size, its type, and
- * its pixels, which the encoder asks of the header before it decodes anything.
- * What is kept is always written again, as a small WebP without metadata.
+ * Checks and re-encodes an image through the shared picture pipeline, then
+ * stores the resulting WebP under a random file name.
  */
 async function imageOf(read: ImageReader): Promise<Stored> {
-  if (conversionsHeld >= CONVERSIONS_MAX) {
-    throw new ChatPictureError("Too many pictures are being set at once. Try again in a moment.");
-  }
-  conversionsHeld += 1;
   try {
-    const bytes = await read(AVATAR_UPLOAD_MAX_BYTES);
-    if (!bytes || bytes.length > AVATAR_UPLOAD_MAX_BYTES || !IMAGE_TYPES.has(sniffRasterImageType(bytes))) {
-      throw notAnImage();
+    const webp = await checkAndEncodePictureImage(read);
+    return { avatarKind: "image" as const, avatarValue: await writeChatPictureFile(webp) };
+  } catch (error) {
+    if (error instanceof PictureImageError) {
+      throw new ChatPictureError(error.message);
     }
-    return await conversions.enqueue("image", async () => {
-      const webp = await encodeAvatarWebp(bytes, PROJECT_PICTURE_MAX_EDGE).catch(() => {
-        throw notAnImage();
-      });
-      return { avatarKind: "image" as const, avatarValue: await writeChatPictureFile(webp) };
-    });
-  } finally {
-    conversionsHeld -= 1;
+    throw error;
   }
 }
 
@@ -156,6 +167,94 @@ export function dropPictureOfReplacedChat(sessionKey: string, nextSessionId: str
   scheduleChatPictureSweep();
 }
 
+function normalizeStoredRow(row: { avatarKind?: string | null; avatarValue?: string | null } | undefined): Stored {
+  if (
+    (row?.avatarKind === "icon" || row?.avatarKind === "image") &&
+    typeof row.avatarValue === "string" &&
+    row.avatarValue
+  ) {
+    return { avatarKind: row.avatarKind, avatarValue: row.avatarValue };
+  }
+  if (row?.avatarKind === "initials") {
+    const value = normalizeInitialsAvatarValue(row.avatarValue);
+    if (value) {
+      return { avatarKind: "initials", avatarValue: value };
+    }
+  }
+  return { avatarKind: null, avatarValue: null };
+}
+
+/** The chat's stored picture columns, or nulls when it wears its letters or does not exist. */
+export function readStoredChatPicture(sessionKey: string): StoredChatPicture {
+  const row = getPlayerOneDb()
+    .prepare("SELECT avatarKind, avatarValue FROM session_index WHERE sessionKey = ?")
+    .get(sessionKey) as { avatarKind?: string | null; avatarValue?: string | null } | undefined;
+  return normalizeStoredRow(row);
+}
+
+function sameStoredPicture(a: Stored, b: Stored): boolean {
+  return a.avatarKind === b.avatarKind && a.avatarValue === b.avatarValue;
+}
+
+/**
+ * Save a restored chat's validated picture onto its row, answering what stood
+ * there before and whether the columns changed. When `options.expected` is set,
+ * updates only if the row still holds `expected` (so an import undo never
+ * overwrites a picture a person set while the import ran). When
+ * `options.holdReplaced` is true, holds any replaced image file against
+ * sweeping before committing the update and returns its idempotent release
+ * callback. Leaves every other column (times included) untouched.
+ */
+export async function restoreChatPictureOnRow(
+  sessionKey: string,
+  next: StoredChatPicture,
+  options: { emit?: boolean; expected?: StoredChatPicture; holdReplaced?: boolean } = {},
+): Promise<{ before: StoredChatPicture; changed: boolean; releaseReplaced?: () => void }> {
+  const nextNormalized = normalizeStoredRow(next);
+  const result = await runPlayerOneDbWrite(() => {
+    const db = getPlayerOneDb();
+    db.exec("BEGIN IMMEDIATE");
+    let releaseReplaced: (() => void) | undefined;
+    try {
+      const row = db
+        .prepare("SELECT avatarKind, avatarValue FROM session_index WHERE sessionKey = ?")
+        .get(sessionKey) as { avatarKind?: string | null; avatarValue?: string | null } | undefined;
+      const before = normalizeStoredRow(row);
+      const matchesExpected =
+        options.expected === undefined || sameStoredPicture(before, normalizeStoredRow(options.expected));
+      const changed = Boolean(row) && matchesExpected && !sameStoredPicture(before, nextNormalized);
+      if (changed) {
+        if (
+          options.holdReplaced &&
+          before.avatarKind === "image" &&
+          before.avatarValue &&
+          before.avatarValue !== nextNormalized.avatarValue
+        ) {
+          releaseReplaced = holdChatPictureFile(before.avatarValue);
+        }
+        db.prepare("UPDATE session_index SET avatarKind = ?, avatarValue = ? WHERE sessionKey = ?").run(
+          nextNormalized.avatarKind,
+          nextNormalized.avatarValue,
+          sessionKey,
+        );
+      }
+      db.exec("COMMIT");
+      return { before, changed, ...(releaseReplaced ? { releaseReplaced } : {}) };
+    } catch (error) {
+      try {
+        db.exec("ROLLBACK");
+      } finally {
+        releaseReplaced?.();
+      }
+      throw error;
+    }
+  });
+  if (result.changed && options.emit !== false) {
+    emitSessionIndexUpdated(sessionKey, { action: "picture" });
+  }
+  return result;
+}
+
 export const noSuchChat = () => new ChatPictureError("There is no such chat.");
 
 const imageNameOf = (stored: Stored | null): string | null =>
@@ -176,7 +275,7 @@ export async function setChatPicture(sessionKey: string, choice: ChatPictureChoi
       ? await iconOf(choice.value)
       : choice.kind === "image"
         ? await imageOf("read" in choice ? choice.read : async () => bytesOfDataUrl(choice.dataUrl))
-        : { avatarKind: null, avatarValue: null };
+        : initialsOf(choice.value);
   const added = imageNameOf(next);
   let before: Stored | null = null;
   try {

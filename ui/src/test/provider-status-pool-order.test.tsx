@@ -15,9 +15,16 @@ vi.mock("@/lib/harness-chat", () => ({ useIsHarnessChat: () => chat.onHarness })
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => chat.agents }));
 
 import { ChatPoolOnScreen, chatPoolInForce } from "@/components/pools/ChatPoolOnScreen";
-import type { HeaderChip } from "@/components/shell/provider-status/header-chips";
-import { orderChipsActiveFirst } from "@/components/shell/provider-status/tile-order";
+import {
+  buildHeaderChips,
+  sortHeaderChipsByProviderOrder,
+  type HeaderChip,
+} from "@/components/shell/provider-status/header-chips";
+import { orderChipsActiveFirst, tileOrderParts } from "@/components/shell/provider-status/tile-order";
+import { headerChipTileState } from "@/components/shell/provider-status/tile-state";
 import { poolTileOrder, useHeldPoolTileOrder, type PoolTileOrder } from "@/components/shell/provider-status/usePoolTileOrder";
+import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
+import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
 import { useChatPoolOnScreen } from "@/lib/chat-pool-on-screen";
 
 const pool = (id: string, accountOrder: string[], rest: Partial<AccountPool> = {}): AccountPool => ({
@@ -107,6 +114,174 @@ describe("the order of the tiles", () => {
 
   it("is as it was with no pool", () => {
     expect(keys()).toEqual(["work", "busy", "local-2", "local-1"]);
+  });
+});
+
+describe("pool order for tiles without a single profileId", () => {
+  const NOW = Date.UTC(2026, 11, 30, 8, 0, 0);
+
+  function rankChips(
+    accounts: ProviderAccountsMap,
+    poolOrder: string[],
+    defaultPoolOrder: string[] = [],
+    providers: ProviderUsageSnapshot[] = [],
+  ) {
+    const built = buildHeaderChips({ providers, accounts, now: NOW });
+    const usual = sortHeaderChipsByProviderOrder(built, [], accounts.accountOrder, defaultPoolOrder);
+    const states = Object.fromEntries(usual.map((c) => [c.key, headerChipTileState(c, null, null)]));
+    const parts = tileOrderParts(usual, states);
+    return orderChipsActiveFirst(usual, parts, poolOrder);
+  }
+
+  it("places keyless config-defined providers (e.g. Dev Fake, Ollama, LM Studio, Bedrock) where their pool puts them", () => {
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:other": { provider: "anthropic", profileId: "anthropic:other", profileSource: "oauth", fetchedAt: 0 },
+      },
+      profiles: {
+        "anthropic:other": { id: "anthropic:other", provider: "anthropic", type: "oauth" },
+      },
+      configAccountIds: {
+        "dev-fake": ["dev-fake:config"],
+        ollama: ["ollama:config"],
+        lmstudio: ["lmstudio:config"],
+        "amazon-bedrock": ["amazon-bedrock:config"],
+      },
+      providerIds: ["anthropic", "dev-fake", "ollama", "lmstudio", "amazon-bedrock"],
+      headerChipModes: {
+        anthropic: "usage",
+        "dev-fake": "token-count",
+        ollama: "token-count",
+        lmstudio: "token-count",
+        "amazon-bedrock": "token-count",
+      },
+    };
+
+    const ordered = rankChips(accounts, ["lmstudio:config", "dev-fake:config", "amazon-bedrock:config"]);
+    expect(ordered.map((c) => c.providerId)).toEqual([
+      "lmstudio",
+      "dev-fake",
+      "amazon-bedrock",
+      "anthropic",
+      "ollama",
+    ]);
+    // Order only: keyless config tiles keep profileId undefined so tooltip/detail words do not change.
+    expect(ordered.find((c) => c.providerId === "dev-fake")?.profileId).toBeUndefined();
+  });
+
+  it("places an unnamed xAI key where its pool puts it and leaves an env-only xAI key behind", () => {
+    const baseAccounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:outside": { provider: "anthropic", profileId: "anthropic:outside", profileSource: "oauth", fetchedAt: 0 },
+      },
+      profiles: {
+        "anthropic:outside": { id: "anthropic:outside", provider: "anthropic", type: "oauth" },
+        "xai:default": { id: "xai:default", provider: "xai", type: "api_key" },
+      },
+      providerIds: ["anthropic", "xai"],
+      headerChipModes: { anthropic: "usage", xai: "token-count" },
+    };
+
+    const unnamed = rankChips(baseAccounts, ["xai:default"]);
+    expect(unnamed.map((c) => c.family)).toEqual(["Grok", "Claude"]);
+    expect(unnamed[0]?.profileId).toBeUndefined();
+
+    const outside = rankChips(baseAccounts, ["anthropic:outside"]);
+    expect(outside.map((c) => c.family)).toEqual(["Claude", "Grok"]);
+
+    // Env-only xAI has no profile row and no configAccountIds entry: stays outside every pool.
+    const envOnly: ProviderAccountsMap = {
+      ...baseAccounts,
+      profiles: { "anthropic:outside": { id: "anthropic:outside", provider: "anthropic", type: "oauth" } },
+    };
+    expect(rankChips(envOnly, ["xai:config", "anthropic:outside"]).map((c) => c.family)).toEqual(["Claude", "Grok"]);
+  });
+
+  it("ranks a multi-account token-count tile by its earliest live account in the pool and ignores disabled siblings", () => {
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "xai:a": { provider: "xai", profileId: "xai:a", customName: "A", profileSource: "api_key", fetchedAt: 0 },
+        "xai:b": { provider: "xai", profileId: "xai:b", customName: "B", profileSource: "api_key", fetchedAt: 0 },
+        "cloud-ollama:work": { provider: "cloud-ollama", profileId: "cloud-ollama:work", customName: "Cloud", profileSource: "api_key", fetchedAt: 0 },
+      },
+      profiles: {
+        "xai:a": { id: "xai:a", provider: "xai", type: "api_key", customName: "A" },
+        "xai:b": { id: "xai:b", provider: "xai", type: "api_key", customName: "B" },
+        "cloud-ollama:work": { id: "cloud-ollama:work", provider: "cloud-ollama", type: "api_key", customName: "Cloud" },
+      },
+      configAccountIds: { ollama: ["ollama:config"] },
+      providerIds: ["xai", "ollama", "cloud-ollama"],
+      headerChipModes: { xai: "token-count", ollama: "token-count", "cloud-ollama": "token-count" },
+    };
+
+    // xai:b is first in pool (index 0), ollama:config is index 1, xai:a is index 2 -> Grok ahead of Ollama.
+    expect(rankChips(accounts, ["xai:b", "ollama:config", "xai:a"]).map((c) => c.family)).toEqual(["Grok", "Ollama"]);
+    // cloud-ollama:work is index 0, xai:b is index 1 -> Ollama ahead of Grok.
+    expect(rankChips(accounts, ["cloud-ollama:work", "xai:b"]).map((c) => c.family)).toEqual(["Ollama", "Grok"]);
+
+    // If the only xAI account in the pool is disabled, Grok stays behind the pool's live Ollama tile.
+    const disabledInPool: ProviderAccountsMap = {
+      ...accounts,
+      byProfile: {
+        ...accounts.byProfile,
+        "xai:a": { ...accounts.byProfile["xai:a"], disabled: { until: null, setAt: NOW - 1000 } },
+      },
+      profiles: {
+        ...accounts.profiles,
+        "xai:a": { ...accounts.profiles!["xai:a"], disabled: { until: null, setAt: NOW - 1000 } },
+      },
+    };
+    expect(rankChips(disabledInPool, ["xai:a", "ollama:config"]).map((c) => c.family)).toEqual(["Ollama", "Grok"]);
+  });
+
+  it("places a key tile before its first usage reading where its pool puts it", () => {
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:outside": { provider: "anthropic", profileId: "anthropic:outside", profileSource: "oauth", fetchedAt: 0 },
+      },
+      profiles: {
+        "anthropic:outside": { id: "anthropic:outside", provider: "anthropic", type: "oauth" },
+        "kimi:default": { id: "kimi:default", provider: "kimi", type: "api_key" },
+        "moonshot:a": { id: "moonshot:a", provider: "moonshot", type: "api_key" },
+        "moonshot:b": { id: "moonshot:b", provider: "moonshot", type: "api_key" },
+      },
+      providerIds: ["anthropic", "kimi", "moonshot"],
+      headerChipModes: { anthropic: "usage", kimi: "usage", moonshot: "usage" },
+    };
+
+    const ordered = rankChips(accounts, ["moonshot:b", "kimi:default", "moonshot:a"]);
+    expect(ordered.map((c) => c.family)).toEqual(["Kimi API", "Kimi Code", "Claude"]);
+    expect(ordered[0]?.profileId).toBeUndefined();
+    expect(ordered[1]?.profileId).toBeUndefined();
+    // Accounts outside the pool stay behind.
+    expect(rankChips(accounts, ["anthropic:outside"]).map((c) => c.family)).toEqual(["Claude", "Kimi Code", "Kimi API"]);
+  });
+
+  it("keeps a profile-less sibling tile behind the pool when an in-pool sibling already owns its own tile", () => {
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:other": { provider: "anthropic", profileId: "anthropic:other", profileSource: "oauth", fetchedAt: 0 },
+      },
+      profiles: {
+        "anthropic:other": { id: "anthropic:other", provider: "anthropic", type: "oauth" },
+        "kimi:in-pool": { id: "kimi:in-pool", provider: "kimi", type: "api_key" },
+      },
+      providerIds: ["anthropic", "kimi"],
+      headerChipModes: { anthropic: "usage", kimi: "usage" },
+    };
+    const providers: ProviderUsageSnapshot[] = [
+      { provider: "kimi", displayName: "Kimi Code", profileId: "kimi:in-pool", windows: [] },
+      { provider: "kimi", displayName: "Kimi Code", windows: [] },
+    ];
+
+    const ordered = rankChips(accounts, ["kimi:in-pool"], [], providers);
+    expect(ordered.map((c) => c.key)).toEqual(["kimi:in-pool", "anthropic:other", "kimi:1"]);
+    expect(ordered[2]?.poolMemberIds).toBeUndefined();
   });
 });
 

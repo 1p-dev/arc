@@ -858,6 +858,7 @@ export function createSessionsHistoryTool(opts?: {
       const sanitizeOptions: HistorySanitizeOptions = {
         includeReasoning: Boolean(params.includeReasoning),
         includeTurnInfo: Boolean(params.includeTurnInfo),
+        hideKeys: opts?.sandboxed === true || outsideTurn,
       };
       const result = await gatewayCall<{
         messages: Array<unknown>;
@@ -932,7 +933,7 @@ export function createSessionsHistoryTool(opts?: {
       const nonOwnerReader = outsideTurn || opts?.senderIsOwner === false;
       const resultMessages = Array.isArray(result?.messages) ? result.messages : [];
       const transcriptMessages = nonOwnerReader
-        ? filterTranscriptMessagesForNonOwner(resultMessages)
+        ? filterTranscriptMessagesForNonOwner(resultMessages, { omitOutsideTurnNotices: true })
         : resultMessages.filter((message) => !isCardOnlyFailureEntry(message));
       // A sandboxed reader never reads what the operator's card alone shows, nor the names a system entry's data holds.
       const rawMessages =

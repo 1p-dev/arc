@@ -15,7 +15,8 @@
  * The copy holds everything in the phones' list. It adds one thing: the
  * `schema` and `note` of `cron.list`, which theirs does not name. Without a
  * schema only the method's name is checked, so keep both when the list is
- * copied again. What the operator's Inbox answers with is held in
+ * copied again. It also holds one `push.register` send with `callKey`, until
+ * theirs does. What the operator's Inbox answers with is held in
  * `sidekick-mobile-contract.inbox.test.ts`.
  *
  * The protocol changes only by adding. If this fails, the change breaks
@@ -131,6 +132,9 @@ describe("the Sidekick phone contract", () => {
     expect(problems).toEqual([]);
     const connect = methods.find((entry) => entry.method === "connect");
     expect(connect?.sends.some((example) => (example.auth as { platformToken?: unknown })?.platformToken)).toBe(true);
+    const upload = methods.find((entry) => entry.method === "workspace.files.upload");
+    expect(upload?.sends.some((example) => typeof example.baseHash === "string")).toBe(true);
+    expect(upload?.sends.some((example) => example.baseHash === null)).toBe(true);
   });
 
   it("answers and announces with the fields the phones read", () => {
@@ -141,7 +145,14 @@ describe("the Sidekick phone contract", () => {
     for (const entry of events.filter((candidate) => candidate.schema)) {
       problems.push(...checkReads(entry.event, entry.schema as string, entry.reads));
     }
-    for (const read of ["features.methods", "features.events", "server.version", "auth.deviceToken", "snapshot"]) {
+    for (const read of [
+      "features.methods",
+      "features.events",
+      "features.capabilities",
+      "server.version",
+      "auth.deviceToken",
+      "snapshot",
+    ]) {
       if (!fieldSchema(schemas.HelloOk as Schema, read.split("."))) {
         problems.push(`hello: the phones read ${read}, which HelloOk does not have`);
       }

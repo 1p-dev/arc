@@ -71,4 +71,27 @@ describe("memory_system_sleep_trigger coordinator delegation", () => {
       message: "memory system not found: nope",
     });
   });
+
+  it("explains in its description that triggering does not lift a per-Space cooldown pause", () => {
+    const tool = createMemorySystemSleepTriggerTool();
+
+    expect(tool.description).toContain("permanent fault switched sleep off");
+    expect(tool.description).toMatch(/does not lift a per-Space.*cooldown/i);
+    expect(tool.description).toContain("Dashboard or Engram Settings");
+  });
+
+  it("preserves the per-Space cooldown deadline and resume guidance when the coordinator refuses a trigger", async () => {
+    const cooldownMessage =
+      'engram_memory_space_cooldown: Sleep for Memory Space "work" is paused until 2026-12-26T06:38:00.000Z after completion/completion_no_progress. Triggering sleep does not lift a per-Space cooldown; wait for the pause to expire or have the operator resume this Memory Space on the Dashboard or Engram Settings.';
+    bridge.trigger.mockRejectedValue(new Error(cooldownMessage));
+    const tool = createMemorySystemSleepTriggerTool();
+
+    const response = await tool.execute("call-3", { slug: "work" });
+
+    expect(response).toMatchObject({
+      status: "error",
+      error: "sleep_failed",
+      message: cooldownMessage,
+    });
+  });
 });

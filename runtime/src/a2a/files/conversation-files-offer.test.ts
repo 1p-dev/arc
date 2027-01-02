@@ -7,12 +7,18 @@
  * authority, what the crossing text says, and that one assistant row is one set.
  */
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  invalidateAgentLocalResourcePrincipalCache,
+  readAgentJailStatus,
+} from "../../agents/policy/local-resource-principal.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import { TransferStore } from "../../instance-transfer/store.js";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
@@ -28,6 +34,7 @@ import type { A2aContext } from "../store/types.js";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
 import {
   a2aFilesNamedInText,
+  a2aHostedReplyMayOfferFiles,
   a2aOfferedFilesFor,
   prepareA2aOutgoingFiles,
   resetA2aConversationFileOffersForTests,
@@ -35,10 +42,12 @@ import {
   rewriteA2aWorkspaceLinksForCrossing,
 } from "./conversation-files-offer.js";
 import { getA2aInstanceTransfer, resetA2aInstanceTransferForTests } from "./instance-transfer-adapter.js";
+import { a2aTransferPurpose } from "./transfer-authority.js";
 import { a2aTransferTag } from "./transfer-contract.js";
 import { readA2aTransferNotices } from "./transfer-notice.test-helpers.js";
 
 const HOST_AGENT = "files-offer-host";
+const JAILED_AGENT = "files-offer-jailed";
 const OTHER_AGENT = "files-offer-other";
 /** An agent whose turns run on a peer, so it holds nothing on this instance. */
 const PEER_RUN_AGENT = "files-offer-peer-run";
@@ -55,7 +64,7 @@ let chatNumber = 0;
 const records: string[] = [];
 let logDirectory: string;
 let unregisterLog: () => void;
-const workspaceOf = new Map<string, { id: string; localPath: string }>();
+const workspaceOf = new Map<string, { id: string; slug: string; localPath: string }>();
 const previousEnv = new Map<string, string | undefined>();
 
 beforeAll(() => {
@@ -89,6 +98,7 @@ beforeEach(async () => {
   env.writeAgentsConfig([
     { id: "main", default: true },
     { id: HOST_AGENT },
+    { id: JAILED_AGENT, sandbox: { mode: "all" } },
     { id: OTHER_AGENT },
     { id: PEER_RUN_AGENT, runtime: { type: "a2a" } },
   ]);
@@ -98,14 +108,14 @@ beforeEach(async () => {
   if (!tempRoots.some((temp) => workspaces.startsWith(`${temp}${path.sep}`))) {
     throw new Error("the workspaces root is not under the temp directory; refusing to provision anything here");
   }
-  for (const agentId of [HOST_AGENT, OTHER_AGENT]) {
+  for (const agentId of [HOST_AGENT, JAILED_AGENT, OTHER_AGENT]) {
     const made = await workspaceCreate({
       name: `${agentId} workspace`,
       localPath: path.join(env.directory, "workspaces", agentId),
       agentId,
       projectLinkMode: "owner-managed",
     });
-    workspaceOf.set(agentId, { id: made.id, localPath: made.localPath });
+    workspaceOf.set(agentId, { id: made.id, slug: made.slug, localPath: made.localPath });
   }
   for (const name of ENV_NAMES) {
     previousEnv.set(name, process.env[name]);
@@ -130,12 +140,62 @@ afterEach(async () => {
   env.dispose();
 });
 
-function write(agentId: string, relativePath: string, bytes: string): { id: string; link: string } {
+function write(agentId: string, relativePath: string, bytes: string): { id: string; slug: string; link: string } {
   const workspace = workspaceOf.get(agentId)!;
   const absolute = path.join(workspace.localPath, relativePath);
   fs.mkdirSync(path.dirname(absolute), { recursive: true });
   fs.writeFileSync(absolute, bytes);
-  return { id: workspace.id, link: `workspace://${workspace.id}/${relativePath}` };
+  return { id: workspace.id, slug: workspace.slug, link: `workspace://${workspace.id}/${relativePath}` };
+}
+
+async function recordArrivedInboundFile(params: {
+  contextKey: string;
+  setHexChar: string;
+  workspaceId: string;
+  relativePath: string;
+  bytes: string;
+}): Promise<void> {
+  await getA2aInstanceTransfer();
+  const setId = params.setHexChar.repeat(64);
+  const sha = createHash("sha256").update(params.bytes).digest("hex");
+  const store = new TransferStore();
+  await store.insert(
+    {
+      setId,
+      direction: "inbound",
+      peerId: "peer-importer",
+      purpose: a2aTransferPurpose(params.contextKey),
+      state: "arrived",
+      offer: {
+        v: 1,
+        setId,
+        manifestUrl: `http://127.0.0.1:9/__files__/xfer_${setId}/manifest`,
+        manifestSha256: sha,
+        fileCount: 1,
+        totalBytes: params.bytes.length,
+      },
+      expiresAt: Date.now() + 60_000,
+      attempts: 1,
+      nextAttemptAt: Date.now(),
+      receiptState: "confirmed",
+      receiptAttempts: 1,
+      receiptNextAt: Date.now(),
+      revision: 0,
+    },
+    [
+      {
+        index: 0,
+        relativePath: path.posix.basename(params.relativePath),
+        length: params.bytes.length,
+        sha256: sha,
+        mediaType: "application/octet-stream",
+        state: "arrived",
+        bytesDone: params.bytes.length,
+        publishedRef: JSON.stringify({ workspaceId: params.workspaceId, path: params.relativePath }),
+        outcome: "received",
+      },
+    ],
+  );
 }
 
 async function hostedConversation(agentId = HOST_AGENT): Promise<A2aContext> {
@@ -218,6 +278,7 @@ describe("a hosted agent's reply", () => {
     const reply = {
       entryId: "row-1",
       parts: [{ kind: "text" as const, text: `Done: ${mine.link} and also ${theirs.link}` }],
+      turnOrigin: "operator" as const,
     };
     const first = await a2aOfferedFilesFor(conversation, reply);
     expect(first.crossing).toEqual([{ kind: "text", text: "Done: report.pdf and also secret.txt (not sent)" }]);
@@ -249,7 +310,11 @@ describe("a hosted agent's reply", () => {
   it("offers the same row as the same set after a restart: the component holds the row's reference", async () => {
     const conversation = await hostedConversation();
     const mine = write(HOST_AGENT, "out/report.pdf", "the report");
-    const reply = { entryId: "row-restart", parts: [{ kind: "text" as const, text: `Done: ${mine.link}` }] };
+    const reply = {
+      entryId: "row-restart",
+      parts: [{ kind: "text" as const, text: `Done: ${mine.link}` }],
+      turnOrigin: "operator" as const,
+    };
     const first = await a2aOfferedFilesFor(conversation, reply);
     expect(first.sets).toHaveLength(1);
     // A RESTART forgets this module's memory of the row; only the component's record is left.
@@ -265,6 +330,7 @@ describe("a hosted agent's reply", () => {
     const files = await a2aOfferedFilesFor(conversation, {
       entryId: "row-2",
       parts: [{ kind: "text", text: `Take ${theirs.link}` }],
+      turnOrigin: "operator",
     });
     expect(files).toEqual({ sets: [], crossing: [{ kind: "text", text: "Take secret.txt (not sent)" }] });
     expect(await setsOf(conversation.contextKey)).toEqual([]);
@@ -290,6 +356,7 @@ describe("a hosted agent's reply", () => {
     const files = await a2aOfferedFilesFor(conversation, {
       entryId: "row-peer-run",
       parts: [{ kind: "text", text: `Take workspace://${defaults.id}/out/default.pdf` }],
+      turnOrigin: "operator",
     });
     expect(files).toEqual({ sets: [], crossing: [{ kind: "text", text: "Take default.pdf (not sent)" }] });
     expect(await setsOf(conversation.contextKey)).toEqual([]);
@@ -309,6 +376,120 @@ describe("a hosted agent's reply", () => {
     });
     expect(plain).toEqual({ sets: [], crossing: [{ kind: "text", text: "No files." }] });
     expect(await setsOf(conversation.contextKey)).toEqual([]);
+  });
+
+  it("offers host files only for the owner's turn or a sandboxed agent, and keeps unknown and remote rows unsent", async () => {
+    const conversation = await hostedConversation();
+    const mine = write(HOST_AGENT, "out/report.pdf", "the report");
+
+    const fromRemote = await a2aOfferedFilesFor(conversation, {
+      entryId: "row-remote",
+      parts: [{ kind: "text", text: `See ${mine.link}` }],
+      turnOrigin: "remote",
+    });
+    expect(fromRemote).toEqual({ sets: [], crossing: [{ kind: "text", text: "See report.pdf (not sent)" }] });
+
+    const withoutOrigin = await a2aOfferedFilesFor(conversation, {
+      entryId: "row-legacy",
+      parts: [{ kind: "text", text: `See ${mine.link}` }],
+    });
+    expect(withoutOrigin).toEqual({ sets: [], crossing: [{ kind: "text", text: "See report.pdf (not sent)" }] });
+    expect(await setsOf(conversation.contextKey)).toEqual([]);
+
+    const jailedConversation = await hostedConversation(JAILED_AGENT);
+    const jailedFile = write(JAILED_AGENT, "out/summary.txt", "jailed output");
+    const fromJailed = await a2aOfferedFilesFor(jailedConversation, {
+      entryId: "row-jailed",
+      parts: [{ kind: "text", text: `See ${jailedFile.link}` }],
+      turnOrigin: "remote",
+    });
+    expect(fromJailed.crossing).toEqual([{ kind: "text", text: "See summary.txt" }]);
+    expect(fromJailed.sets).toHaveLength(1);
+
+    // The shared rule agrees with every case above, including scheduled jobs.
+    expect(a2aHostedReplyMayOfferFiles(conversation, { turnOrigin: "operator" })).toBe(true);
+    expect(a2aHostedReplyMayOfferFiles(conversation, { turnOrigin: "operator", scheduledJobs: ["job-1"] })).toBe(false);
+    expect(a2aHostedReplyMayOfferFiles(conversation, { turnOrigin: "remote" })).toBe(false);
+    expect(a2aHostedReplyMayOfferFiles(conversation, {})).toBe(false);
+    expect(a2aHostedReplyMayOfferFiles(jailedConversation, { turnOrigin: "remote" })).toBe(true);
+  });
+
+  it("does not offer a file that arrived in this conversation on a turn that is not the owner's", async () => {
+    const conversation = await hostedConversation();
+    const arrivedPath = "inbox/abcd1234/upload.txt";
+    const arrived = write(HOST_AGENT, arrivedPath, "from peer");
+
+    await recordArrivedInboundFile({
+      contextKey: conversation.contextKey,
+      setHexChar: "1",
+      workspaceId: arrived.id,
+      relativePath: arrivedPath,
+      bytes: "from peer",
+    });
+
+    const slugLink = `workspace://${arrived.slug}/${arrivedPath}`;
+    const reply = {
+      entryId: "row-arrived-remote",
+      parts: [{ kind: "text" as const, text: `Back: ${arrived.link} and ${slugLink}` }],
+      turnOrigin: "remote" as const,
+    };
+    const first = await a2aOfferedFilesFor(conversation, reply);
+    expect(first).toEqual({
+      sets: [],
+      crossing: [{ kind: "text", text: "Back: upload.txt (not sent) and upload.txt (not sent)" }],
+    });
+
+    // Same row after a restart gives the same answer and makes no outbound offer.
+    resetA2aConversationFileOffersForTests();
+    const afterRestart = await a2aOfferedFilesFor(conversation, reply);
+    expect(afterRestart).toEqual(first);
+    expect((await setsOf(conversation.contextKey)).filter((set) => set.direction === "outbound")).toEqual([]);
+  });
+
+  it("keeps unreadable jail status fail-closed, ignores outbound sets as arrived, and preserves open owner offers", async () => {
+    const conversation = await hostedConversation();
+    const mine = write(HOST_AGENT, "out/report.pdf", "owner report");
+    const second = write(HOST_AGENT, "out/other.pdf", "second file");
+
+    // An earlier owner turn offers `mine`; that outbound set stays open and does not count as an inbound arrived file.
+    const ownerOffer = await a2aOfferedFilesFor(conversation, {
+      entryId: "row-owner-first",
+      parts: [{ kind: "text", text: `Owner: ${mine.link}` }],
+      turnOrigin: "operator",
+    });
+    expect(ownerOffer.sets).toHaveLength(1);
+
+    const remoteAfterOwner = await a2aOfferedFilesFor(conversation, {
+      entryId: "row-remote-after-owner",
+      parts: [{ kind: "text", text: `Repeat: ${mine.link} and ${second.link}` }],
+      turnOrigin: "remote",
+    });
+    expect(remoteAfterOwner.crossing).toEqual([
+      { kind: "text", text: "Repeat: report.pdf (not sent) and other.pdf (not sent)" },
+    ]);
+    // The earlier owner offer stays open in `sets`, and no second set is created.
+    expect(remoteAfterOwner.sets).toEqual(ownerOffer.sets);
+    expect(await setsOf(conversation.contextKey)).toHaveLength(1);
+
+    // Unreadable config yields `unknown` jail status and fails closed on a remote turn.
+    const configPath = process.env.PLAYER_ONE_CONFIG_PATH!;
+    const savedConfig = fs.readFileSync(configPath, "utf8");
+    try {
+      fs.writeFileSync(configPath, "{ not valid json\n");
+      invalidateAgentLocalResourcePrincipalCache();
+      expect(readAgentJailStatus(HOST_AGENT, { sessionKey: conversation.localSessionKey })).toBe("unknown");
+
+      const unknownJail = await a2aOfferedFilesFor(conversation, {
+        entryId: "row-unknown-jail",
+        parts: [{ kind: "text", text: `See ${second.link}` }],
+        turnOrigin: "remote",
+      });
+      expect(unknownJail.crossing).toEqual([{ kind: "text", text: "See other.pdf (not sent)" }]);
+      expect(unknownJail.sets).toEqual(ownerOffer.sets);
+    } finally {
+      fs.writeFileSync(configPath, savedConfig);
+      invalidateAgentLocalResourcePrincipalCache();
+    }
   });
 });
 
@@ -379,6 +560,7 @@ describe("the journal, on the sending side", () => {
     const files = await a2aOfferedFilesFor(conversation, {
       entryId: "row-journal",
       parts: [{ kind: "text", text: `Done: ${mine.link} and ${theirs.link}` }],
+      turnOrigin: "operator",
     });
     const set = a2aTransferTag(files.sets[0]?.artifactId ?? "none");
     const lines = journal("a2a_conversation_file");

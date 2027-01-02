@@ -1049,7 +1049,7 @@ export const Composer = ({ extra, belowLeading, footnote, placeholder, compact, 
     autoSubmitSensitivity: voiceSettings.autoSubmitSensitivity,
     speakBackPending,
     getTextAndSelection: () => {
-      const text = (composerRuntime?.getState() ?? aui.composer().getState()).text;
+      const text = (composerRuntime?.getState() ?? aui.composer().getState()).text.replace(/\r\n?/g, "\n");
       const el = textareaRef.current;
       const pending = pendingDictationSelRef.current;
       if (pending && pending.text === text && el && el.value !== text) {
@@ -1061,18 +1061,8 @@ export const Composer = ({ extra, belowLeading, footnote, placeholder, compact, 
       return { text, selection: { start, end } };
     },
     setTextAndSelection: (text, selection) => {
-      pendingDictationSelRef.current = { text, selection };
+      pendingDictationSelRef.current = textareaRef.current && textareaRef.current.value !== text ? { text, selection } : null;
       aui.composer().setText(text);
-      const el = textareaRef.current;
-      if (el && document.activeElement === el) {
-        requestAnimationFrame(() => {
-          try {
-            el.setSelectionRange(selection.start, selection.end);
-          } catch {
-            // Ignore selection errors if textarea blurred.
-          }
-        });
-      }
     },
     onSubmitText: handleSend,
     onTabHiddenStop: () => {
@@ -1096,6 +1086,23 @@ export const Composer = ({ extra, belowLeading, footnote, placeholder, compact, 
   });
   const dictationOpen = liveDictation.state.phase !== "idle";
   dictationPhaseRef.current = liveDictation.state.phase;
+  useLayoutEffect(() => {
+    const pending = pendingDictationSelRef.current;
+    if (!pending) return;
+    const el = textareaRef.current;
+    if (el && el.value === pending.text) {
+      pendingDictationSelRef.current = null;
+      if (document.activeElement === el) {
+        try {
+          el.setSelectionRange(pending.selection.start, pending.selection.end);
+        } catch {
+          // Ignore selection errors if textarea blurred.
+        }
+      }
+    } else if ((composerRuntime?.getState() ?? aui.composer().getState()).text !== pending.text) {
+      pendingDictationSelRef.current = null;
+    }
+  }, [composerText, composerRuntime, aui]);
   startDictationRef.current = (opts) => {
     void liveDictation.start(opts);
   };
@@ -1866,7 +1873,7 @@ export const Composer = ({ extra, belowLeading, footnote, placeholder, compact, 
           !flat && queuedCount > 0 && cn(
             "relative z-[60] overflow-hidden",
             sheet
-              ? "rounded-xl border border-border bg-transparent shadow-none"
+              ? "rounded-xl border border-border bg-background shadow-none"
               : cn(
                   "border border-transparent bg-card shadow-raised transition-[border-radius] duration-200 ease-out motion-reduce:transition-none",
                   queueClosing ? "rounded-[40px]" : "queue-frame-in rounded-t-2xl rounded-b-[40px]",
@@ -1892,7 +1899,7 @@ export const Composer = ({ extra, belowLeading, footnote, placeholder, compact, 
         className={
           sheet
             ? cn(
-                "composer-root flex bg-transparent",
+                "composer-root flex bg-background",
                 !flat && "relative z-[60]",
                 COMPOSER_FRAME_HANDOFF_CLASS,
                 recorderOpen && "overflow-hidden",

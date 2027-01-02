@@ -1,5 +1,5 @@
-/* While the desktop app rail is holding a deferred middle-group change (such as
-   a departing passing project), out-of-process tab iframes swallow pointer exit
+/* While the desktop app rail is holding a deferred change (such as a departing
+   project-scoped page), out-of-process tab iframes swallow pointer exit
    without firing pointerout on the parent document. Lower iframes out of
    pointer hit-testing only while a deferred change is actively held; the very
    first pointer move off the rail settles the rail and lifts this attribute

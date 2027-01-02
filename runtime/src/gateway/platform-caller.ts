@@ -345,6 +345,7 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "tools.catalog": KEEP_READ,
   "tts.providers": KEEP_READ,
   "tts.status": KEEP_READ,
+  "updates.status": KEEP_READ,
   "usage.apiKeys": KEEP_READ,
   "usage.clients": KEEP_READ,
   "usage.cost": KEEP_READ,
@@ -481,7 +482,7 @@ export const PLATFORM_CALLER_EVENT_POLICY: Readonly<Record<string, PlatformCalle
   "system.resources.pressure": "keep",
   "teams.changed": "keep",
   tick: "keep",
-  "update.available": "keep",
+  "updates.status.changed": "keep",
 
   // --- Session-bound events: OWN-SESSION ---
   agent: "own-session",
@@ -513,6 +514,7 @@ export const PLATFORM_CALLER_EVENT_POLICY: Readonly<Record<string, PlatformCalle
   "node.pair.requested": "fence",
   "node.pair.resolved": "fence",
   "notification.web.alert": "fence",
+  "permission.request.changed": "fence",
   "projects.updated": "fence",
   "routing.event": "fence",
   sentry: "fence",

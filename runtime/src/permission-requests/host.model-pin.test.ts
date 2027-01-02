@@ -465,7 +465,7 @@ describe("the host and a model-pin request on an account kept out of chat", () =
       },
       {
         name: "gave way to another one that is on",
-        places: { "my-router:two": "routable" },
+        places: { "ollama:two": "routable" },
         off: true,
         what: "uses",
         says: "would no longer run on the account this card names",
@@ -480,13 +480,13 @@ describe("the host and a model-pin request on an account kept out of chat", () =
     ] as const)(
       "writes nothing when the account a Pay per use model's card names $name",
       async ({ places, off, what, says }) => {
-        const ONE = "my-router:one";
-        const TWO = "my-router:two";
+        const ONE = "ollama:one";
+        const TWO = "ollama:two";
         const at = "2026-12-01T00:00:00.000Z";
         const by = "operator" as const;
-        const key = { type: "api_key" as const, provider: "my-router", key: "fixture-router" }; // secret-scan-ok
+        const key = { type: "api_key" as const, provider: "ollama", key: "ollama-local" }; // secret-scan-ok
         const flat = { default: { mode: "flat_rate" as const, by, at } };
-        const paid = { ...flat, models: { "paid-y": { mode: "pay_per_use" as const, by, at } } };
+        const paid = { ...flat, models: { "paid-y:cloud": { mode: "pay_per_use" as const, by, at } } };
         saveAuthProfileStore({
           version: 1,
           accountYesSince: 1,
@@ -496,12 +496,12 @@ describe("the host and a model-pin request on an account kept out of chat", () =
           ownerBilling: { [ONE]: paid, [TWO]: flat },
         });
         const named = { profileId: ONE, label: "One", setAt: off ? at : "2026-11-01T00:00:00.000Z" };
-        const paidCard = { ...card, provider: "my-router", rowKey: "my-router/paid-y", label: "Paid Y" };
+        const paidCard = { ...card, provider: "ollama", rowKey: "ollama/paid-y:cloud", label: "Paid Y" };
         await expect(
           host.apply(record({ ...paidCard, accounts: [named], modelSwitch: "always" } as PermissionRequestChange)),
         ).rejects.toMatchObject({ name: "PermissionRequestStaleError", what, message: expect.stringContaining(says) });
         expect(readModelSwitches("chat").allowed).toEqual([]);
-        expect(stored().ownerBilling?.[ONE]?.models?.["paid-y"]?.yes).toBeUndefined();
+        expect(stored().ownerBilling?.[ONE]?.models?.["paid-y:cloud"]?.yes).toBeUndefined();
       },
     );
 
@@ -512,14 +512,14 @@ describe("the host and a model-pin request on an account kept out of chat", () =
       { name: "was removed", third: "gone", place: "routable", named: true },
       { name: "joined since, and was not named", third: "paid", place: "routable", named: false },
     ] as const)("gives the yes to the card's other account when one $name", async ({ third, place, named }) => {
-      const [ONE, TWO] = ["my-router:one", "my-router:two"];
+      const [ONE, TWO] = ["ollama:one", "ollama:two"];
       const at = "2026-12-01T00:00:00.000Z";
       const by = "operator" as const;
-      const key = { type: "api_key" as const, provider: "my-router", key: "fixture-router" }; // secret-scan-ok
+      const key = { type: "api_key" as const, provider: "ollama", key: "ollama-local" }; // secret-scan-ok
       const flat = { default: { mode: "flat_rate" as const, by, at } };
       const paidSet = (setAt: string) => ({
         ...flat,
-        models: { "paid-y": { mode: "pay_per_use" as const, by, at: setAt } },
+        models: { "paid-y:cloud": { mode: "pay_per_use" as const, by, at: setAt } },
       });
       const billing = { flat, paid: paidSet(at), again: paidSet("2026-12-02T00:00:00.000Z") };
       saveAuthProfileStore({
@@ -530,10 +530,10 @@ describe("the host and a model-pin request on an account kept out of chat", () =
         ownerBilling: { [ONE]: billing.paid, ...(third === "gone" ? {} : { [TWO]: billing[third] }) },
       });
       const accounts = [ONE, ...(named ? [TWO] : [])].map((profileId) => ({ profileId, label: profileId, setAt: at }));
-      const rowKey = "my-router/paid-y";
-      const paidCard = { ...card, provider: "my-router", rowKey, label: "Paid Y", accounts, modelSwitch: "always" };
+      const rowKey = "ollama/paid-y:cloud";
+      const paidCard = { ...card, provider: "ollama", rowKey, label: "Paid Y", accounts, modelSwitch: "always" };
       await host.apply(record(paidCard as PermissionRequestChange));
-      const yes = (id: string) => stored().ownerBilling?.[id]?.models?.["paid-y"]?.yes?.chat;
+      const yes = (id: string) => stored().ownerBilling?.[id]?.models?.["paid-y:cloud"]?.yes?.chat;
       expect(yes(ONE)).toBeDefined();
       expect(yes(TWO)).toBeUndefined();
       expect(readModelSwitches("chat").allowed).toEqual([rowKey]);

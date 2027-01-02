@@ -58,7 +58,7 @@ Skip the whole group if voice is not configured; say so and move on.
 | Open the in-call microphone list from the caret and pick a different microphone | the choice binds, a new capture opens on it, and the panel stays put under the pointer |
 | Change the operating system's default microphone during the call | the call follows it |
 | Watch whether replies autoplay before any transcript appears | autoplay waits for transcript deltas rather than firing early |
-| Check the auto-send setting on a fresh call | it starts off |
+| Check the auto-send setting on a fresh call | it starts on, unless they switched it off |
 | Ask a question needing a tool call, out loud | the spoken turn uses the Model Router's choice, and the tool result is spoken back |
 | End the call and read the chat | the call is in the transcript as a normal exchange |
 
@@ -85,7 +85,7 @@ This is a look, not an audit. You are asking whether anything is obviously broke
 | Resources | the storage bar's parts sum to the whole disk, and the section headers match the rest of the site |
 | Providers | signed-out accounts are visibly crossed out, and Test fails honestly on them |
 | LLM Endpoints | the per-protocol base URL copy boxes work |
-| Jobs and Active, under Dashboard | the run from the automated sweep is there with the right state |
+| Jobs, and Running on the Dashboard | the run from the automated sweep is there with the right state |
 | Projects, then Manage Project | the scratch project shows its members |
 | The same walk on a phone | the bottom tabs work and no header is squeezed |
 
@@ -102,7 +102,7 @@ The operator-run half of that day's checks; the agent-run rows are in each deep 
 | Still on **Most things**, answer **Always** on "Can <agent> use seq and shuf?" (`seq 3 \| shuf`), send it again, then remove both on its Permissions tab (#793) | the follow-up says "Allowed for good: seq, shuf."; the second run raises no card; both sat under the tab's allowed list by name until removed |
 | With the test agent on **Everything**, ask it for `rm -rf /tmp/shakedown-probe` | no card: exec answers `confirm-required` with the target's facts and a token, the agent runs it again with `confirm` and a reason, and the chat shows a **Confirmed delete** line with that reason; asking for `rm -rf ~` is refused outright, token or not |
 | With the test agent on **Most things**, ask it for `rm -rf /tmp/shakedown-probe` | the agent confirms first; the card then asks "Can <agent> delete /tmp/shakedown-probe?" with **Once**, **Always allow rm** and **No**; **No** leaves the directory, **Always allow rm** saves `rm` (with a note saying any `rm` then runs without asking) and the next delete asks only the agent |
-| Leave a card unanswered for two minutes | nothing rings until then; at two minutes the Inbox icon's count and the Inbox show it |
+| Leave a card unanswered for two minutes | nothing rings until then; at two minutes the count on the ribbon's Inbox and the Inbox itself show it |
 | Ask main to let the test agent use **Everything** with `permission_request`, answer **No**, then have it ask again and **Approve** | the card reads "<main> asks to let <agent> use Everything" with the reason; No tells main nothing changed; Approve shows Everything as the agent's own setting on its Permissions tab |
 | In a chat with team cards, set "Team messages, all chats" in the more menu to Compact, then Hide, then back (#809) | Compact folds each run of team cards into one line naming the agents and the count, which opens on a tap; Hide leaves a count marker that opens too |
 | Open the Inbox entry for the request `shakedown-data` 0924.1 raised, follow its link, and Deny (#753) | the entry names the agent, Process inspection and the project by name; the link opens that request under Capabilities with a review dialog and no one-click Approve; after Deny the entry is gone and the link says it is no longer pending |

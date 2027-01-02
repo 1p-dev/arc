@@ -18,7 +18,7 @@
 //    behaviour that latch exists to protect.
 
 import { type ReactNode } from "react";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -284,5 +284,133 @@ describe("kickoff auto-send survives the history-state rewrite", () => {
     }
 
     expect(state.sendMessage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("kickoff auto-send onAccepted callback", () => {
+  it("calls onAccepted with the session key once the first send resolves as accepted", async () => {
+    const onAccepted = vi.fn();
+    const autoSend = {
+      ...resolveChatKickoffAutoSend({ kickoff: { text: "Check my email please" } })!,
+      onAccepted,
+    };
+    render(
+      <AgentRuntimeProvider
+        agentName="main"
+        sessionKey={SESSION_KEY}
+        autoSendMessage={autoSend}
+      >
+        <div />
+      </AgentRuntimeProvider>,
+    );
+    await runAutoSendWindow();
+
+    expect(onAccepted).toHaveBeenCalledTimes(1);
+    expect(onAccepted).toHaveBeenCalledWith(SESSION_KEY);
+  });
+
+  it("does not call onAccepted and calls onRefused when the send is refused or rejects pre-accept", async () => {
+    const onRefusedAccepted = vi.fn();
+    const onRefused = vi.fn();
+    state.sendMessage.mockResolvedValueOnce("refused");
+    render(
+      <AgentRuntimeProvider
+        agentName="main"
+        sessionKey={SESSION_KEY}
+        autoSendMessage={{
+          ...resolveChatKickoffAutoSend({ kickoff: { text: "Check my email please" } })!,
+          onAccepted: onRefusedAccepted,
+          onRefused,
+        }}
+      >
+        <div />
+      </AgentRuntimeProvider>,
+    );
+    await runAutoSendWindow();
+    expect(state.sendMessage).toHaveBeenCalledTimes(1);
+    expect(onRefusedAccepted).not.toHaveBeenCalled();
+    expect(onRefused).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    const onRejectedAccepted = vi.fn();
+    const onRejected = vi.fn();
+    state.sendMessage.mockRejectedValueOnce(new Error("offline"));
+    render(
+      <AgentRuntimeProvider
+        agentName="main"
+        sessionKey={SESSION_KEY}
+        autoSendMessage={{
+          ...resolveChatKickoffAutoSend({ kickoff: { text: "Check my email please" } })!,
+          onAccepted: onRejectedAccepted,
+          onRefused: onRejected,
+        }}
+      >
+        <div />
+      </AgentRuntimeProvider>,
+    );
+    await runAutoSendWindow();
+    expect(state.sendMessage).toHaveBeenCalledTimes(2);
+    expect(onRejectedAccepted).not.toHaveBeenCalled();
+    expect(onRejected).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not drop auto-send when effectiveKey changes inside the 150ms window", async () => {
+    const SECOND_KEY = "agent:main:aa:22222222-2222-4222-8222-222222222222";
+    const onAccepted = vi.fn();
+    const autoSend = {
+      ...resolveChatKickoffAutoSend({ kickoff: { text: "Check my email please" } })!,
+      onAccepted,
+    };
+    const kickoffView = render(
+      <AgentRuntimeProvider
+        agentName="main"
+        sessionKey={SESSION_KEY}
+        autoSendMessage={autoSend}
+      >
+        <div />
+      </AgentRuntimeProvider>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    kickoffView.rerender(
+      <AgentRuntimeProvider
+        agentName="main"
+        sessionKey={SECOND_KEY}
+        autoSendMessage={autoSend}
+      >
+        <div />
+      </AgentRuntimeProvider>,
+    );
+    await runAutoSendWindow();
+    expect(state.sendMessage).toHaveBeenCalledTimes(1);
+    expect(onAccepted).toHaveBeenCalledWith(SECOND_KEY);
+
+    cleanup();
+    state.sendMessage.mockClear();
+    const plainView = render(
+      <AgentRuntimeProvider
+        agentName="main"
+        sessionKey={SESSION_KEY}
+        autoSendMessage="Hello, where do I begin?"
+      >
+        <div />
+      </AgentRuntimeProvider>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    plainView.rerender(
+      <AgentRuntimeProvider
+        agentName="main"
+        sessionKey={SECOND_KEY}
+        autoSendMessage="Hello, where do I begin?"
+      >
+        <div />
+      </AgentRuntimeProvider>,
+    );
+    await runAutoSendWindow();
+    expect(state.sendMessage).toHaveBeenCalledTimes(1);
+    expect(state.sendMessage.mock.calls[0]?.[0]).toBe("Hello, where do I begin?");
   });
 });

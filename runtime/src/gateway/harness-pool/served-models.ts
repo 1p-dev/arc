@@ -24,7 +24,7 @@ import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { resolvePayerAffinityProfilesForSet } from "../../agents/auth-profiles/payer-affinity.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { harnessRunsOnPlan, routableHarnessRef } from "../../agents/harness-model.js";
+import { harnessProviderOf, routableHarnessRef } from "../../agents/harness-model.js";
 import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-model-source.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
 import { resolveEffectiveEffortSpec } from "../../agents/providers/delegated-effort.js";
@@ -226,7 +226,6 @@ function createPoolLookup(params: {
     | {
         store: AuthProfileStore;
         list: HarnessListedAccount[];
-        familyHarnessesOf: HarnessFamilyReader;
         now: number;
       }
     | null
@@ -249,7 +248,7 @@ function createPoolLookup(params: {
             ...(params.cfg ? { cfg: params.cfg } : {}),
             familyHarnessesOf,
           });
-      state = { store, list, familyHarnessesOf, now: Date.now() };
+      state = { store, list, now: Date.now() };
       return state;
     } catch (error) {
       log.warn(`evt=harness-profile-standing-unread harness=${params.harness} error=${String(error)}`);
@@ -274,7 +273,6 @@ function createPoolLookup(params: {
         store: loaded.store,
         cfg: params.cfg,
         now: loaded.now,
-        familyHarnessesOf: loaded.familyHarnessesOf,
       });
       standingCache.set(provider, result);
       return result;
@@ -312,7 +310,6 @@ function createPoolLookup(params: {
             store,
             cfg: params.cfg,
             now,
-            familyHarnessesOf: loaded.familyHarnessesOf,
             named: personNamedAccounts([entry]),
           });
         const own = serves([entry.profileId]);
@@ -364,7 +361,6 @@ function createPoolLookup(params: {
             store: loaded.store,
             cfg: params.cfg,
             now: loaded.now,
-            familyHarnessesOf: loaded.familyHarnessesOf,
           }) === "ready"
         );
       } catch (error) {
@@ -616,7 +612,7 @@ export async function readHarnessEndpointModels(params: {
   // that picks by role names only the recommended row).
   // The held row stands in only where the operator lets it run by itself; else the provider's most capable row that
   // costs no more, is allowed, served and not waiting.
-  const routable = routableHarnessRef();
+  const routable = routableHarnessRef(params.store ? { store: params.store } : undefined);
   const heldFor = (candidate: HarnessModelCandidate): HarnessModelCandidate[] => {
     const { provider } = candidate;
     const usable = (id: string) =>
@@ -660,15 +656,10 @@ export async function readHarnessEndpointModels(params: {
       : {};
   const namedByPerson = personNamedAccounts(candidates.pinned ? [candidates.pinned] : start.entries);
   const byPerson = namedByPerson.length > 0 ? { personNamedAccounts: namedByPerson } : {};
-  if (!main && !start.stoppedAt && !candidates.pinned && candidates.builtIn && harnessRunsOnPlan(params.harness)) {
-    // A harness's own built-in profile is its family's coding rows, which may hold no model its accounts are served: a
-    // GitHub Copilot Free account is served GPT-4.1 alone (lane W's live check, 23 Nov 2026). A harness on a plan falls
-    // to the first of its family's other rows, in the catalogue's order, that the endpoint serves it (it lists only what
-    // each account may use: a model that bills past an allowance only where the account allows it,
-    // `agents/providers/github-copilot-models.ts`) and that the one rule lets run by itself, so the default works with
-    // no pin. A per-token harness gets no model nobody chose (no silent spend), and a profile someone named holds to its
-    // own models.
-    const routable = routableHarnessRef();
+  if (!main && !start.stoppedAt && !candidates.pinned && candidates.builtIn && harnessProviderOf(params.harness)) {
+    // A built-in profile for a harness with a provider of its own falls to the first served non-manualOnly catalogue
+    // row that the one rule lets run by itself (`routable`), so any switched-on account starts it with no pin while a
+    // switched-off account is not used; a harness with no provider of its own or a named profile holds to its own.
     const fallen = candidates.providers
       .flatMap((provider) =>
         curatedRowsForProvider(provider)

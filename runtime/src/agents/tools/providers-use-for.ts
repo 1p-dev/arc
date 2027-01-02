@@ -4,7 +4,7 @@
  * it used for automatically.
  *
  * - A use that cannot bill (in a plan, included, free) is switched on at once, as the account's Used for switch does,
- *   unless it is Chat and ends the operator's free trial.
+ *   unless it is Chat and ends the operator's free trial, or models of the account set to Pay per use start with it.
  * - A use that can bill, one held for the operator, or Chat where it ends the free trial, is the operator's yes, once,
  *   on a screen that shows what it will be used for and how it bills: the agent raises the `account-place` card in the chat, which shows the account, the kinds, the billing
  *   phrase, a typical cost from the catalogue, what the account receives and the provider's pages on its terms and
@@ -36,6 +36,7 @@ type Row = {
   routable: boolean;
   phrase: string;
   canBill: boolean;
+  startsPerUseModels?: true;
   proposed?: string;
   held?: boolean;
 };
@@ -203,7 +204,7 @@ export async function executeUseFor(
       });
     }
     const endsTrial = usedFor?.chatEndsTrial === true && toSwitch.some((row) => row.kind === "chat");
-    if (!endsTrial && !toSwitch.some((row) => row.canBill || row.held)) {
+    if (!endsTrial && !toSwitch.some((row) => row.canBill || row.held || row.startsPerUseModels)) {
       // Nothing here can add to a bill: switched on at once, as the Used for switch does.
       for (const row of toSwitch) {
         await client.request("providers.setAccountPlace", { profileId, kind: row.kind, place: "routable" });

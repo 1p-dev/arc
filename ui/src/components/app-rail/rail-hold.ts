@@ -5,8 +5,8 @@ import "./rail-hold.css";
 
 /**
  * How long after a chat press (e.g. from the chat list) a leftward pointer move
- * toward the ribbon keeps the middle group still before settling if the pointer
- * stops outside the strip.
+ * toward the ribbon keeps entries still before settling if the pointer stops
+ * outside the strip.
  */
 const APPROACH_WINDOW_MS = 1_500;
 const APPROACH_IDLE_MS = 350;
@@ -18,69 +18,72 @@ function setIframeShield(on: boolean): void {
 }
 
 /**
- * Holds the vertical places of entries in the rail's middle group while a mouse
- * pointer rests on (or is actively approaching) the strip, so a passing
- * (unpinned) project or project-scoped page appearing or leaving cannot shift
- * pinned entries ±70 px under the pointer.
+ * Holds the vertical places of entries in one zone while a mouse pointer rests
+ * on (or is actively approaching) the strip, so a project-scoped page coming or
+ * going with a project switch cannot shift neighbouring entries under the
+ * pointer.
  *
  * Returns `live` itself when nothing needs to be deferred.
  *
  * - Entries still present in `live` update in place (`here`, `current`, counts,
  *   names, looks) without changing slot.
- * - Pure reorders (identical key set, e.g. drag drop) apply at once.
- * - A departing `passing` entry is replaced in place if another `passing` entry
- *   replaces it (0 px shift), or kept unlit (`here: false, current: false`) in
- *   its slot until the pointer leaves; pressing it still selects that project.
  * - A departing `page` entry (hidden by a project switch) holds its slot unlit
- *   until the pointer leaves; explicit edits happen outside `<nav>` (in a
- *   portalled menu) or clear the hold directly.
- * - A new entry inserted above existing entries waits until the pointer leaves;
- *   an entry appended at the end shows at once.
+ *   (`here: false, current: false`) until the pointer leaves.
+ * - In the top zone (`fillFromBottom = false`), a new entry inserted above
+ *   existing entries waits until the pointer leaves; one appended at the end
+ *   shows at once.
+ * - In the bottom zone (`fillFromBottom = true`, anchored on the foot), a new
+ *   entry inserted below existing entries waits until the pointer leaves; one
+ *   prepended at the top shows at once.
  */
-export function holdRailMiddle(
+export function holdRailZone(
   shown: readonly AppRailEntry[],
   live: readonly AppRailEntry[],
+  fillFromBottom = false,
 ): readonly AppRailEntry[] {
   if (shown.length === 0) return live;
   const liveByKey = new Map(live.map((entry) => [appRailEntryKey(entry), entry]));
   const shownKeys = new Set(shown.map(appRailEntryKey));
 
-  // Same set of entries (for example an explicit drag reorder): apply at once.
+  // Same set of entries (for example an explicit reorder): apply at once.
   if (shown.length === live.length && live.every((entry) => shownKeys.has(appRailEntryKey(entry)))) {
     return live;
   }
 
-  const incomingPassing = live.find((entry) => entry.passing && !shownKeys.has(appRailEntryKey(entry))) ?? null;
-  let swappedPassing = false;
-  const result: AppRailEntry[] = [];
-
+  const kept: AppRailEntry[] = [];
   for (const prev of shown) {
     const key = appRailEntryKey(prev);
     const next = liveByKey.get(key);
-    if (next) {
-      result.push(next);
-    } else if (prev.passing) {
-      if (incomingPassing && !swappedPassing) {
-        swappedPassing = true;
-        result.push(incomingPassing);
-      } else {
-        result.push({ ...prev, here: false, current: false });
-      }
-    } else if (prev.kind === "page") {
-      result.push({ ...prev, here: false, current: false });
-    }
+    if (next) kept.push(next);
+    else if (prev.kind === "page") kept.push({ ...prev, here: false, current: false });
   }
 
-  const keptKeys = new Set(result.map(appRailEntryKey));
-  const lastKeptLiveIndex = live.reduce(
-    (last, entry, index) => (keptKeys.has(appRailEntryKey(entry)) ? index : last),
-    -1,
-  );
-  for (let i = lastKeptLiveIndex + 1; i < live.length; i += 1) {
-    const entry = live[i]!;
-    if (!keptKeys.has(appRailEntryKey(entry))) {
-      result.push(entry);
-      keptKeys.add(appRailEntryKey(entry));
+  const keptKeys = new Set(kept.map(appRailEntryKey));
+  const result = [...kept];
+
+  if (fillFromBottom) {
+    const firstKeptLiveIndex = live.findIndex((entry) => keptKeys.has(appRailEntryKey(entry)));
+    const prepend: AppRailEntry[] = [];
+    const limit = firstKeptLiveIndex < 0 ? live.length : firstKeptLiveIndex;
+    for (let i = 0; i < limit; i += 1) {
+      const entry = live[i]!;
+      if (!keptKeys.has(appRailEntryKey(entry))) {
+        prepend.push(entry);
+        keptKeys.add(appRailEntryKey(entry));
+      }
+    }
+    result.unshift(...prepend);
+  } else {
+    const lastKeptLiveIndex = live.reduce(
+      (last, entry, index) => (keptKeys.has(appRailEntryKey(entry)) ? index : last),
+      -1,
+    );
+    for (let i = lastKeptLiveIndex + 1; i < live.length; i += 1) {
+      const entry = live[i]!;
+      if (!keptKeys.has(appRailEntryKey(entry))) {
+        result.push(entry);
+        keptKeys.add(appRailEntryKey(entry));
+      }
     }
   }
 
@@ -90,33 +93,42 @@ export function holdRailMiddle(
   return unchanged ? live : result;
 }
 
+export interface HeldRailZones {
+  top: readonly AppRailEntry[];
+  bottom: readonly AppRailEntry[];
+}
+
+/** Holds project-scoped pages across both zones; pure reorders (including cross-zone) apply at once. */
+export function holdRailZones(shown: HeldRailZones, live: HeldRailZones): HeldRailZones {
+  const shownAll = [...shown.top, ...shown.bottom];
+  const liveAll = [...live.top, ...live.bottom];
+  if (shownAll.length === liveAll.length) {
+    const shownKeys = new Set(shownAll.map(appRailEntryKey));
+    if (liveAll.every((entry) => shownKeys.has(appRailEntryKey(entry)))) return live;
+  }
+  const top = holdRailZone(shown.top, live.top, false);
+  const bottom = holdRailZone(shown.bottom, live.bottom, true);
+  return top === live.top && bottom === live.bottom ? live : { top, bottom };
+}
+
 /**
- * Keeps the desktop app rail's middle group vertically stable while a mouse
- * pointer is on the strip, or is moving leftward toward it right after a chat
- * press from the chat list while project adoption is in flight.
+ * Keeps the desktop app rail's two movable zones vertically stable while a
+ * mouse pointer is on the strip, or is moving leftward toward it right after a
+ * chat press from the chat list while project adoption is in flight.
  *
- * Nothing is held until a rail with everything read (`loaded`) has been on screen. The entries come from several
- * reads that answer one by one, and a pointer resting on the strip through a load or reload would otherwise keep the
- * first few and leave out all that arrives above them, though nobody has seen them in any place yet.
- *
- * Touch pointers and the phone drawer (`enabled === false`) do not hold: touch
- * has no resting cursor travelling across the strip, and drawer actions update
- * or close the drawer directly.
- *
- * Settles immediately when the pointer leaves the strip (including onto a
- * sandboxed/out-of-process tab iframe or outside the viewport), moves away to
- * the right, stops outside the strip, clicks outside the strip (e.g. closing a
- * portalled menu), presses a key, or the window blurs or hides.
+ * Nothing is held until a rail with everything read (`loaded`) has been on
+ * screen. Touch pointers and the phone drawer (`enabled === false`) do not
+ * hold.
  */
 export function useRailHold(
   navRef: RefObject<HTMLElement | null>,
-  live: readonly AppRailEntry[],
+  live: HeldRailZones,
   enabled: boolean,
   loaded: boolean,
-): { entries: AppRailEntry[]; flush: () => void } {
+): { top: AppRailEntry[]; bottom: AppRailEntry[]; flush: () => void } {
   const [holding, setHolding] = useState(false);
   const [flushVersion, setFlushVersion] = useState(0);
-  const onScreenRef = useRef<readonly AppRailEntry[]>(live);
+  const onScreenRef = useRef<HeldRailZones>(live);
   const lastFlushRef = useRef(0);
   // Set after the draw, not during it: what the last read brings must itself be drawn, not held.
   const drawnWholeRef = useRef(false);
@@ -275,21 +287,21 @@ export function useRailHold(
     setFlushVersion((version) => version + 1);
   }, []);
 
-  const entries = useMemo<readonly AppRailEntry[]>(() => {
+  const zones = useMemo<HeldRailZones>(() => {
     if (!enabled || !holding || !drawnWholeRef.current || lastFlushRef.current !== flushVersion) return live;
-    return holdRailMiddle(onScreenRef.current, live);
+    return holdRailZones(onScreenRef.current, live);
   }, [enabled, flushVersion, holding, live]);
 
-  const deferred = enabled && holding && entries !== live;
+  const deferred = enabled && holding && zones !== live;
 
   useLayoutEffect(() => {
     lastFlushRef.current = flushVersion;
-    onScreenRef.current = entries;
+    onScreenRef.current = zones;
     if (loaded) drawnWholeRef.current = true;
     setIframeShield(deferred);
-  }, [deferred, entries, flushVersion, loaded]);
+  }, [deferred, flushVersion, loaded, zones]);
 
   useEffect(() => () => setIframeShield(false), []);
 
-  return { entries: entries as AppRailEntry[], flush };
+  return { top: zones.top as AppRailEntry[], bottom: zones.bottom as AppRailEntry[], flush };
 }

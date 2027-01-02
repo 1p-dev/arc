@@ -533,6 +533,57 @@ describe("reconcileSessionModelPin", () => {
     expect(onlyPickedEntry.repinNotice?.newModel).toBe("cliproxy/claude-sonnet-5-5");
   });
 
+  it.each([
+    { what: "may be used by itself", automatic: true, model: "claude-haiku-5-5" },
+    { what: "is used only when picked", automatic: false, model: "claude-sonnet-5-5" },
+  ])(
+    "a pin whose router account is gone goes on as $model when the provider's other account $what",
+    ({ automatic, model }) => {
+      const other = "anthropic:work";
+      const entry = makeEntry({ modelOverride: "claude-haiku-5-5@anthropic:via:cliproxy:a1" });
+      const askedPools: Array<string | undefined> = [];
+      const result = reconcileSessionModelPinDetailed({
+        entry,
+        cfg: {},
+        poolId: "team",
+        deps: {
+          now: () => 70_000,
+          evaluateDeps: {
+            store: { version: 1, profiles: { [other]: { type: "api_key", provider: "anthropic", key: "k" } } }, // secret-scan-ok
+          },
+          evaluate: (query) => {
+            askedPools.push(query.poolId);
+            // The pin itself is asked with the accounts it may use, which are gone.
+            return query.allowedProfileIds
+              ? makeVerdict({
+                  automatic: false,
+                  pickable: false,
+                  enabled: false,
+                  reason: "not_connected",
+                  explanation: "No connected account serves anthropic/claude-haiku-5-5.",
+                  readyProfiles: [],
+                  accounts: [],
+                })
+              : makeVerdict({
+                  automatic,
+                  readyProfiles: [other],
+                  accounts: [{ profileId: other, status: "ready", canBill: false }],
+                });
+          },
+          resolveDefaultRoute: () => ({
+            source: "platform",
+            primary: { provider: "anthropic", model: "claude-sonnet-5-5" },
+            fallbacks: [],
+          }),
+        },
+      });
+      expect(result.repinned).toBe(true);
+      expect(entry).toMatchObject({ providerOverride: "anthropic", modelOverride: model });
+      expect(entry.repinNotice?.accountOnly).toBe(automatic ? true : undefined);
+      expect(new Set(askedPools)).toEqual(new Set(["team"]));
+    },
+  );
+
   describe("a repin keeps who chose the pin", () => {
     // The same-model repin onto the router connection (Case 1 above): an automatic move, never a new pick.
     const routerStore = {

@@ -15,12 +15,19 @@ import type { ExecConfirmClass, UnresolvedOperand } from "./types.js";
 /** How many targets the result lists in full; the rest are counted. */
 const LISTED_TARGETS = 25;
 
+/** Plain text check for commands that may run on another machine or inside a container. */
+const REMOTE_EXEC_RE = /\b(?:ssh|(?:docker|podman|kubectl)\b[^\n;|&]*\s+exec)\b/u;
+const LOCAL_ONLY_NOTICE =
+  "Part of this command may run on another machine or in a container, and what is said about folders below was looked up on Arc's own machine only.";
+const NOT_FOUND_LOCALLY = "not found on Arc's own machine; may exist where the command runs";
+
 const TOKEN_REFUSAL_WORDS: Readonly<Record<TokenRefusal, string>> = {
   "unknown-or-used": "that token is unknown or was already used; a token works once",
   expired: "that token expired; a token lasts about two minutes",
   "other-run": "that token was issued to another run",
   "other-command": "that token was issued for a different command",
   "other-cwd": "that token was issued for a different working directory",
+  "other-computer": "that token was issued for a different computer",
   "other-class": "that token was issued for a different kind of command",
   "targets-changed": "the targets changed since that token was issued, so check them again",
 };
@@ -28,7 +35,9 @@ const TOKEN_REFUSAL_WORDS: Readonly<Record<TokenRefusal, string>> = {
 export type ConfirmRequiredTarget = {
   operand: string;
   path: string;
-  exists: boolean;
+  exists?: boolean;
+  /** Shown instead of `exists: false` when the command may run on another machine or in a container. */
+  localLookup?: string;
   type?: string;
   symlinkTo?: string;
   resolvesTo?: string;
@@ -46,6 +55,8 @@ export type ConfirmRequiredPayload = {
   classLabel: string;
   command: string;
   cwd: string;
+  /** Present when the command's text names `ssh` or a container `exec`. */
+  localLookupNote?: string;
   targets: ConfirmRequiredTarget[];
   moreTargets?: number;
   unresolved: UnresolvedOperand[];
@@ -69,11 +80,11 @@ export type PermissionFileWritePayload = {
   confirm: { token: string; expiresAtMs: number; expiresInSeconds: number; how: string };
 };
 
-function describeTarget(target: TargetFacts): ConfirmRequiredTarget {
+function describeTarget(target: TargetFacts, remote: boolean): ConfirmRequiredTarget {
   return {
     operand: target.operand,
     path: target.path,
-    exists: target.exists,
+    ...(target.exists ? { exists: true } : remote ? { localLookup: NOT_FOUND_LOCALLY } : { exists: false }),
     ...(target.kind ? { type: target.kind } : {}),
     ...(target.symlink ? { symlinkTo: target.symlink.destination } : {}),
     ...(target.symlink?.resolves ? { resolvesTo: target.symlink.resolves } : {}),
@@ -99,13 +110,15 @@ export function buildConfirmRequiredPayload(params: {
   const { token } = params;
   const listed = params.facts.targets.slice(0, LISTED_TARGETS);
   const more = params.facts.targets.length - listed.length;
+  const remote = REMOTE_EXEC_RE.test(params.command);
   return {
     status: "confirm-required",
     class: params.cls.id,
     classLabel: params.label,
     command: params.command,
     cwd: params.cwd,
-    targets: listed.map(describeTarget),
+    ...(remote ? { localLookupNote: LOCAL_ONLY_NOTICE } : {}),
+    targets: listed.map((target) => describeTarget(target, remote)),
     ...(more > 0 ? { moreTargets: more } : {}),
     unresolved: params.facts.unresolved,
     extraCare: params.facts.extraCare,
@@ -145,8 +158,9 @@ function heldCommandResult(
   payload: ConfirmRequiredPayload | PermissionFileWritePayload,
   leadEnd = "",
 ): AgentToolResult<ExecToolDetails> {
+  const remoteNote = "localLookupNote" in payload && payload.localLookupNote ? ` ${payload.localLookupNote}` : "";
   const lead =
-    `This is a ${payload.classLabel}, so it did not run and nobody was asked. ` +
+    `This is a ${payload.classLabel}, so it did not run and nobody was asked.${remoteNote} ` +
     "Check the facts below, then confirm it yourself or change the command." +
     leadEnd;
   return {

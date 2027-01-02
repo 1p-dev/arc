@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { appendAttachmentManifestToText } from "../sessions/chat-attachment-manifest-codec.js";
 import type { GatewayChatClient } from "./gateway-chat.js";
 import { createSessionActions } from "./tui-session-actions.js";
 import type { TuiStateAccess } from "./tui-types.js";
@@ -335,5 +336,199 @@ describe("tui session actions", () => {
     expect(state.sessionInfo.modelProvider).toBe("openai");
     expect(state.sessionInfo.updatedAt).toBe(50);
     expect(btw.clear).toHaveBeenCalled();
+  });
+
+  it("omits runtime system entries from user messages during loadHistory while keeping pasted text, flows, and commands", async () => {
+    const loadHistory = vi.fn().mockResolvedValue({
+      sessionId: "session-3",
+      messages: [
+        { role: "user", content: "Is the deploy finished?" },
+        {
+          role: "user",
+          content: "[system] [Active surfaces: web chat]",
+          playerOneSystem: { type: "agent-turn-context", severity: "info" },
+        },
+        {
+          role: "user",
+          content: "[system] Model fell back.",
+          openclawSystem: { type: "model-fallback", severity: "warn" },
+        },
+        {
+          role: "user",
+          content: "[system] The operator attached an audio recording. Use `summarise_file`.",
+          __playerOne: {
+            kind: "system",
+            system: {
+              type: "audio-transcript-ready",
+              severity: "info",
+              data: { path: "attachments/transcripts/a.txt" },
+            },
+          },
+        },
+        {
+          role: "user",
+          content: "[[oc:tools-loaded]] ready",
+          provenance: { kind: "internal_system" },
+        },
+        {
+          role: "user",
+          content: "Daily digest ready.",
+          provenance: {
+            kind: "internal_system",
+            sourceChannel: "flow",
+            flow: { name: "Daily digest", runId: "flow-run-1" },
+          },
+        },
+        { role: "user", content: "[system] Model fell back." },
+        { role: "user", command: true, content: "model set to gpt-5.4" },
+        { role: "assistant", content: "Yes, it is live." },
+      ],
+    });
+    const listSessions = vi.fn().mockResolvedValue({
+      ts: Date.now(),
+      path: "/tmp/sessions.json",
+      count: 1,
+      defaults: {},
+      sessions: [{ key: "agent:main:main" }],
+    });
+    const addUser = vi.fn();
+    const addSystem = vi.fn();
+    const finalizeAssistant = vi.fn();
+    const state: TuiStateAccess = {
+      agentDefaultId: "main",
+      sessionMainKey: "agent:main:main",
+      sessionScope: "global",
+      agents: [],
+      currentAgentId: "main",
+      currentSessionKey: "agent:main:main",
+      currentSessionId: null,
+      activeChatRunId: null,
+      historyLoaded: false,
+      sessionInfo: {},
+      initialSessionApplied: true,
+      isConnected: true,
+      autoMessageSent: false,
+      toolsExpanded: false,
+      showThinking: false,
+      connectionStatus: "connected",
+      activityStatus: "idle",
+      statusTimeout: null,
+      lastCtrlCAt: 0,
+    };
+
+    const { loadHistory: runLoadHistory } = createSessionActions({
+      client: { listSessions, loadHistory } as unknown as GatewayChatClient,
+      chatLog: {
+        addUser,
+        addSystem,
+        finalizeAssistant,
+        clearAll: vi.fn(),
+      } as unknown as import("./components/chat-log.js").ChatLog,
+      btw: createBtwPresenter(),
+      tui: { requestRender: vi.fn() } as unknown as import("@earendil-works/pi-tui").TUI,
+      opts: {},
+      state,
+      agentNames: new Map(),
+      initialSessionInput: "",
+      initialSessionAgentId: null,
+      resolveSessionKey: vi.fn((raw?: string) => raw ?? "agent:main:main"),
+      updateHeader: vi.fn(),
+      updateFooter: vi.fn(),
+      updateAutocompleteProvider: vi.fn(),
+      setActivityStatus: vi.fn(),
+    });
+
+    await runLoadHistory();
+
+    expect(addUser.mock.calls.map(([text]) => text)).toEqual([
+      "Is the deploy finished?",
+      "Daily digest ready.",
+      "[system] Model fell back.",
+    ]);
+    expect(addSystem.mock.calls.map(([text]) => text)).toEqual(["session agent:main:main", "model set to gpt-5.4"]);
+    expect(finalizeAssistant).toHaveBeenCalledWith("Yes, it is live.");
+  });
+
+  it("strips raw <chat-attachments> manifests in loadHistory for both user and assistant messages", async () => {
+    const pdfRef = {
+      workspaceId: "ws-main",
+      path: "uploads/budget.pdf",
+      fileName: "budget.pdf",
+      mimeType: "application/pdf",
+      size: 3200,
+    };
+    const chartRef = {
+      workspaceId: "ws-main",
+      path: "media/generated/chart.png",
+      fileName: "chart.png",
+      mimeType: "image/png",
+      size: 6400,
+    };
+    const loadHistory = vi.fn().mockResolvedValue({
+      sessionId: "session-4",
+      messages: [
+        { role: "user", content: appendAttachmentManifestToText("Check page two.", [pdfRef]) },
+        { role: "user", content: appendAttachmentManifestToText("", [pdfRef]) },
+        { role: "assistant", content: appendAttachmentManifestToText("Summary ready.", [chartRef]) },
+        { role: "assistant", content: [{ type: "text", text: appendAttachmentManifestToText("", [chartRef]) }] },
+      ],
+    });
+    const listSessions = vi.fn().mockResolvedValue({
+      ts: Date.now(),
+      path: "/tmp/sessions.json",
+      count: 1,
+      defaults: {},
+      sessions: [{ key: "agent:main:main" }],
+    });
+    const addUser = vi.fn();
+    const finalizeAssistant = vi.fn();
+    const state: TuiStateAccess = {
+      agentDefaultId: "main",
+      sessionMainKey: "agent:main:main",
+      sessionScope: "global",
+      agents: [],
+      currentAgentId: "main",
+      currentSessionKey: "agent:main:main",
+      currentSessionId: null,
+      activeChatRunId: null,
+      historyLoaded: false,
+      sessionInfo: {},
+      initialSessionApplied: true,
+      isConnected: true,
+      autoMessageSent: false,
+      toolsExpanded: false,
+      showThinking: false,
+      connectionStatus: "connected",
+      activityStatus: "idle",
+      statusTimeout: null,
+      lastCtrlCAt: 0,
+    };
+
+    const { loadHistory: runLoadHistory } = createSessionActions({
+      client: { listSessions, loadHistory } as unknown as GatewayChatClient,
+      chatLog: {
+        addUser,
+        addSystem: vi.fn(),
+        finalizeAssistant,
+        clearAll: vi.fn(),
+      } as unknown as import("./components/chat-log.js").ChatLog,
+      btw: createBtwPresenter(),
+      tui: { requestRender: vi.fn() } as unknown as import("@earendil-works/pi-tui").TUI,
+      opts: {},
+      state,
+      agentNames: new Map(),
+      initialSessionInput: "",
+      initialSessionAgentId: null,
+      resolveSessionKey: vi.fn((raw?: string) => raw ?? "agent:main:main"),
+      updateHeader: vi.fn(),
+      updateFooter: vi.fn(),
+      updateAutocompleteProvider: vi.fn(),
+      setActivityStatus: vi.fn(),
+    });
+
+    await runLoadHistory();
+
+    expect(addUser.mock.calls.map(([text]) => text)).toEqual(["Check page two.", "Attached file"]);
+    expect(finalizeAssistant.mock.calls.map(([text]) => text)).toEqual(["Summary ready.", "Attached file"]);
   });
 });

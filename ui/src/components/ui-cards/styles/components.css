@@ -3069,7 +3069,22 @@
   height: 22px;
   white-space: nowrap;
 }
+.ui-card .uc-answered-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ui-card .uc-answered > .uc-icon {
+  flex: none;
+}
+/* On a phone the tag takes a word such as "Review requested" whole, and a longer one is cut */
+@container uic (max-width: 440px) {
+  .ui-card .uc-answered {
+    max-width: 154px;
+  }
+}
 .ui-card .uc-answered-change {
+  flex: none;
   border: 0;
   background: var(--uc-muted);
   color: var(--uc-muted-fg);

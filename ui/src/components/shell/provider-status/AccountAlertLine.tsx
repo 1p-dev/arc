@@ -120,13 +120,16 @@ export function AccountAlertLine({
     );
   }
   if (alert.kind === "error") {
+    const routerAccountName = chip.account?.email?.trim() || chip.account?.via?.prefix?.trim() || undefined;
     return line(
       icon(X),
       alert.error === "Signed out" ? (
         <>
           <span className="font-semibold">Signed out:</span> the sign-in has expired.{" "}
           {chip.viaLabel
-            ? `Reconnect it in ${chip.viaLabel}.`
+            ? routerAccountName
+              ? `Pick ${routerAccountName} in ${chip.viaLabel} to sign in again.`
+              : `Reconnect it in ${chip.viaLabel}.`
             : "Reconnect it on the Accounts page."}
         </>
       ) : (

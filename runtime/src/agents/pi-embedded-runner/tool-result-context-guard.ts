@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { toolResultNotesForModel } from "../../sessions/tool-result-note.js";
 import {
   type MessageCharEstimateCache,
   createMessageCharEstimateCache,
@@ -161,7 +162,8 @@ export function installToolResultContextGuard(params: {
       : messages;
 
     const contextMessages = capToolResultsForProvider({
-      messages: Array.isArray(transformed) ? transformed : messages,
+      // Before the cap, as a replay has them (`sanitizeSessionHistory`).
+      messages: toolResultNotesForModel(Array.isArray(transformed) ? transformed : messages),
       maxSingleToolResultChars,
       estimateCache,
     });

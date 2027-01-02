@@ -10,6 +10,7 @@
  * no write path can clear the lock without holding pre-loss accounts out.
  */
 
+import { redactIdentifier } from "../../logging/redact-identifier.js";
 import { isPoolMembershipCandidate, listPoolMemberCandidates } from "../auth-profiles/pool-members.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
@@ -146,6 +147,15 @@ function collectExistingAccountIds(store: AuthProfileStore | null): string[] {
     // Fall back to auth-store profile IDs if onboard status cannot be read.
   }
   return [...ids];
+}
+
+export function formatPoolLogId(value: string | undefined): string | undefined {
+  const clean = value?.trim().replace(/[\s\r\n]+/g, "_");
+  return !clean ? undefined : clean.includes("@") ? redactIdentifier(clean) : clean;
+}
+
+export function formatPoolLogOrder(order: readonly string[]): string {
+  return order.length > 0 ? order.map((id) => formatPoolLogId(id) ?? "-").join(",") : "-";
 }
 
 export function finishOperatorPoolsWrite(store?: AuthProfileStore | null): void {

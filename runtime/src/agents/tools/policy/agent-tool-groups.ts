@@ -526,6 +526,9 @@ export const TOOLS_ANY_ACTIVE = [
   // Read-only Engram coordinator diagnostics for ordinary agents and heal
   // flows. Recovery remains operator-owned through the Engram page.
   "engram_status",
+  // Read-only updates status (versions, model list date, settings, pending updates).
+  // Changing choices or applying updates remains operator-only.
+  "updates_status",
   // Avatar self-serve: any active agent can browse the spare pool and change
   // its OWN avatar (avatar_set defaults to the caller; retargeting another
   // agent is refused in-tool unless the caller is the main/default agent).

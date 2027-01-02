@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createSessionInputQueueStore } from "../agents/session-input/store.js";
 import {
   sessionIndexGet,
   sessionIndexSetHarnessMode,
@@ -9,8 +10,13 @@ import {
 import { importChats } from "../chat-catalog/store.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { ARC_APP_SOURCE_CHANNEL, PLATFORM_CALLER_SOURCE_CHANNEL } from "../sessions/remote-author.js";
+import { CHAT_TRASH_TYPE } from "../trash/types.js";
 import { patchUiPrefs } from "../ui-prefs/store.js";
+import { readSidebarChat } from "./chat-row.js";
+import { recordOperatorParticipation } from "./operator-participation.js";
 import { listSidebarChats } from "./store.js";
+import { readSidebarUnreadSummary } from "./unread-summary.js";
 
 const PROJECT_ID = DEFAULT_PROJECT_ID;
 const OTHER_PROJECT = "cdb9f4d5-13ee-4c6d-8cd1-33676e4bf37f";
@@ -961,5 +967,278 @@ describe("the last reply on a chat's row", () => {
     expect(page.folderPages?.[0].sessions).toMatchObject([
       { sessionKey: "agent:main:aa:filed", lastReply: "Done.", lastReplyAt: at },
     ]);
+  });
+});
+
+describe("empty chats with a person's waiting message in the queue", () => {
+  function emptyChat(
+    sessionKey: string,
+    minute: number,
+    options: { agentId?: string; archived?: boolean; deleted?: boolean; trashed?: boolean } = {},
+  ) {
+    const timestamp = new Date(Date.UTC(2026, 6, 29, 12, 0, 0) + minute * 60_000).toISOString();
+    const sessionId = `${sessionKey}-id`;
+    importChats([
+      {
+        sessionKey,
+        sessionId,
+        agentId: options.agentId ?? "main",
+        title: sessionKey,
+        messageCount: 0,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+    ]);
+    const db = getPlayerOneDb();
+    if (options.archived) {
+      db.prepare("UPDATE session_index SET isArchived = 1 WHERE sessionKey = ?").run(sessionKey);
+    }
+    if (options.deleted) {
+      db.prepare("UPDATE session_index SET deletedAt = ? WHERE sessionKey = ?").run(timestamp, sessionKey);
+    }
+    if (options.trashed) {
+      db.prepare(
+        `INSERT INTO trash_index (entityType, entityKey, projectId, deletedAt, snapshotVersion, snapshotJson)
+         VALUES (?, ?, ?, ?, 1, ?)`,
+      ).run(CHAT_TRASH_TYPE, sessionKey, PROJECT_ID, timestamp, JSON.stringify({ currentSessionId: sessionId }));
+    }
+  }
+
+  it("lists an empty chat with a waiting composer, hosted-owner, or Inbox reply message, and stays listed once answered", async () => {
+    const db = getPlayerOneDb();
+    const queue = createSessionInputQueueStore(db);
+    const composerKey = "agent:main:aa:waiting-voice";
+    const hostedKey = "agent:main:a2a:peer-1:hosted-wait";
+    const inboxTextKey = "agent:main:aa:waiting-inbox-text";
+    const inboxFileKey = "agent:main:aa:waiting-inbox-file";
+    emptyChat(composerKey, 4);
+    emptyChat(hostedKey, 3);
+    emptyChat(inboxTextKey, 2);
+    emptyChat(inboxFileKey, 1);
+
+    queue.enqueueComposerMessage({
+      delivery: { sessionKey: composerKey, idempotencyKey: "k-voice", input: { kind: "user", text: "voice note" } },
+      steerMode: "defer",
+    });
+    queue.enqueue({
+      sessionKey: hostedKey,
+      idempotencyKey: "k-hosted",
+      input: {
+        kind: "user",
+        text: "private owner message",
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", localAuthor: { kind: "owner" } },
+      },
+      steerMode: "interrupt",
+    });
+    queue.enqueue({
+      sessionKey: inboxTextKey,
+      idempotencyKey: "k-inbox-text",
+      input: {
+        kind: "system",
+        type: "operator-request",
+        text: "Operator reply: hello",
+        inboxThread: { requestId: "req-1", start: 0, end: 0 },
+      },
+      steerMode: "defer",
+    });
+    queue.enqueue({
+      sessionKey: inboxFileKey,
+      idempotencyKey: "k-inbox-file",
+      input: {
+        kind: "user",
+        text: "See file",
+        inboxThread: { requestId: "req-2", start: 0, end: 0 },
+        inputProvenance: { kind: "external_user", sourceChannel: "in-app", origin: "operator" },
+      },
+      steerMode: "defer",
+    });
+
+    for (const key of [composerKey, hostedKey, inboxTextKey, inboxFileKey]) {
+      await recordOperatorParticipation({ sessionKey: key, agentId: "main", operatorId: "alice", emitEvent: false });
+    }
+
+    const allKeys = listSidebarChats({ projectId: PROJECT_ID, folder: null }).sessions.map((row) => row.sessionKey);
+    expect(allKeys).toEqual([composerKey, hostedKey, inboxTextKey, inboxFileKey]);
+
+    const aliceKeys = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      participatedByOperatorId: "alice",
+    }).sessions.map((row) => row.sessionKey);
+    expect(aliceKeys).toEqual(expect.arrayContaining([composerKey, hostedKey, inboxTextKey, inboxFileKey]));
+
+    // Another person's My chats never shows Alice's waiting chats, and unread stays 0.
+    expect(listSidebarChats({ projectId: PROJECT_ID, folder: null, participatedByOperatorId: "bob" }).sessions).toEqual(
+      [],
+    );
+    expect(readSidebarChat({ sessionKey: composerKey, participatedByOperatorId: "alice" })?.sessionKey).toBe(
+      composerKey,
+    );
+    expect(readSidebarChat({ sessionKey: composerKey, participatedByOperatorId: "bob" })).toBeNull();
+    expect(readSidebarUnreadSummary({ operatorId: "alice" })).toEqual({ all: 0, byProject: {} });
+
+    // Once the message is answered (messageCount >= 1, queue row gone), the chat stays listed.
+    db.prepare("UPDATE session_index SET messageCount = 1 WHERE sessionKey = ?").run(composerKey);
+    queue.removeComposerItem({
+      sessionKey: composerKey,
+      idempotencyKey: "k-voice",
+      editor: { ownerAuthority: true },
+    });
+    expect(listSidebarChats({ projectId: PROJECT_ID, folder: null }).sessions.map((row) => row.sessionKey)).toContain(
+      composerKey,
+    );
+    expect(readSidebarChat({ sessionKey: composerKey, participatedByOperatorId: "alice" })?.sessionKey).toBe(
+      composerKey,
+    );
+  });
+
+  it("never lists an empty chat for agent, system, sandbox nudge, remote peer, settings-only, software, non-owner app, trashed, or archived rows", () => {
+    const db = getPlayerOneDb();
+    const queue = createSessionInputQueueStore(db);
+    const agentMsg = "agent:main:aa:agent-only";
+    const systemMsg = "agent:main:aa:system-only";
+    const sandboxNudge = "agent:main:aa:sandbox-nudge";
+    const remotePeer = "agent:main:a2a:peer-1:remote-only";
+    const settingsOnly = "agent:main:aa:settings-only";
+    const softwareMsg = "agent:main:aa:software-only";
+    const outsideAppMsg = "agent:main:aa:outside-app-only";
+    const archivedWaiting = "agent:main:aa:archived-waiting";
+    const trashedWaiting = "agent:main:aa:trashed-waiting";
+    const deletedWaiting = "agent:main:aa:deleted-waiting";
+
+    [agentMsg, systemMsg, sandboxNudge, remotePeer, settingsOnly, softwareMsg, outsideAppMsg].forEach((key, idx) =>
+      emptyChat(key, idx + 1),
+    );
+    emptyChat(archivedWaiting, 20, { archived: true });
+    emptyChat(trashedWaiting, 21, { trashed: true });
+    emptyChat(deletedWaiting, 22, { deleted: true });
+
+    queue.enqueue({
+      sessionKey: agentMsg,
+      idempotencyKey: "k-agent",
+      input: {
+        kind: "user",
+        text: "teammate note",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:lead:main" },
+      },
+      steerMode: "interrupt",
+    });
+    queue.enqueue({
+      sessionKey: systemMsg,
+      idempotencyKey: "k-sys",
+      input: { kind: "system", type: "job-completion", text: "tick" },
+      steerMode: "defer",
+    });
+    queue.enqueue({
+      sessionKey: sandboxNudge,
+      idempotencyKey: "k-nudge",
+      input: {
+        kind: "user",
+        text: "nudge",
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", localAuthor: { kind: "owner" } },
+      },
+      delivery: { deliver: true, channel: "telegram", to: "123" },
+      steerMode: "defer",
+    });
+    queue.enqueue({
+      sessionKey: remotePeer,
+      idempotencyKey: "k-peer",
+      input: {
+        kind: "user",
+        text: "remote hello",
+        inputProvenance: { kind: "remote_peer" },
+      },
+      steerMode: "defer",
+    });
+    queue.upsertComposerSessionSettings({
+      sessionKey: settingsOnly,
+      idempotencyKey: "k-settings",
+      patch: { model: "gpt-5" },
+      author: { ownerAuthority: true },
+    });
+    queue.enqueueComposerMessage({
+      delivery: {
+        sessionKey: softwareMsg,
+        idempotencyKey: "k-sw",
+        input: {
+          kind: "user",
+          text: "software msg",
+          inputProvenance: { kind: "external_user", sourceChannel: PLATFORM_CALLER_SOURCE_CHANNEL, origin: "api" },
+        },
+      },
+      steerMode: "defer",
+    });
+    queue.enqueueComposerMessage({
+      delivery: {
+        sessionKey: outsideAppMsg,
+        idempotencyKey: "k-app",
+        input: {
+          kind: "user",
+          text: "outside app msg",
+          inputProvenance: { kind: "external_user", sourceChannel: ARC_APP_SOURCE_CHANNEL, origin: "api" },
+        },
+      },
+      steerMode: "defer",
+    });
+    for (const key of [archivedWaiting, trashedWaiting, deletedWaiting]) {
+      queue.enqueueComposerMessage({
+        delivery: { sessionKey: key, idempotencyKey: `k-${key}`, input: { kind: "user", text: "waiting" } },
+        steerMode: "defer",
+      });
+    }
+
+    expect(listSidebarChats({ projectId: PROJECT_ID, folder: null }).sessions).toEqual([]);
+  });
+
+  it("hides an empty ordinary or shared chat once its waiting message is removed even when session_operator_last stays behind, and never counts it as unread", async () => {
+    const db = getPlayerOneDb();
+    const queue = createSessionInputQueueStore(db);
+    const ownKey = "agent:main:aa:removed-wait";
+    const sharedKey = "agent:main:a2a:peer-1:removed-shared";
+    emptyChat(ownKey, 2);
+    emptyChat(sharedKey, 1);
+
+    queue.enqueueComposerMessage({
+      delivery: { sessionKey: ownKey, idempotencyKey: "k-own", input: { kind: "user", text: "nevermind" } },
+      steerMode: "defer",
+    });
+    queue.enqueue({
+      sessionKey: sharedKey,
+      idempotencyKey: "k-shared",
+      input: {
+        kind: "user",
+        text: "shared nevermind",
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", localAuthor: { kind: "owner" } },
+      },
+      steerMode: "interrupt",
+    });
+    await recordOperatorParticipation({ sessionKey: ownKey, agentId: "main", operatorId: "alice", emitEvent: false });
+    await recordOperatorParticipation({
+      sessionKey: sharedKey,
+      agentId: "main",
+      operatorId: "alice",
+      emitEvent: false,
+    });
+
+    expect(
+      listSidebarChats({ projectId: PROJECT_ID, folder: null, participatedByOperatorId: "alice" }).sessions.map(
+        (row) => row.sessionKey,
+      ),
+    ).toEqual(expect.arrayContaining([ownKey, sharedKey]));
+
+    // Remove both waiting messages while leaving session_operator_last rows in place.
+    queue.removeComposerItem({ sessionKey: ownKey, idempotencyKey: "k-own", editor: { ownerAuthority: true } });
+    queue.cancel({ sessionKey: sharedKey, idempotencyKey: "k-shared" });
+
+    expect(listSidebarChats({ projectId: PROJECT_ID, folder: null }).sessions).toEqual([]);
+    expect(
+      listSidebarChats({ projectId: PROJECT_ID, folder: null, participatedByOperatorId: "alice" }).sessions,
+    ).toEqual([]);
+    expect(listSidebarChats({ projectId: PROJECT_ID, folder: null, participatedByOperatorId: "bob" }).sessions).toEqual(
+      [],
+    );
+    expect(readSidebarChat({ sessionKey: ownKey, participatedByOperatorId: "alice" })).toBeNull();
+    expect(readSidebarChat({ sessionKey: sharedKey, participatedByOperatorId: "alice" })).toBeNull();
+    expect(readSidebarUnreadSummary({ operatorId: "alice" })).toEqual({ all: 0, byProject: {} });
   });
 });

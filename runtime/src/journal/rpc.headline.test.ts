@@ -18,7 +18,13 @@ function harness() {
     await handlers[method]?.({
       params,
       respond,
-      client: { connect: { role: "operator", scopes: ["operator.write"] } },
+      client: {
+        connect: {
+          role: "operator",
+          scopes: ["operator.admin", "operator.write"],
+          client: { id: "player-one-control-ui", mode: "ui" },
+        },
+      },
     } as never);
     const [ok, result, error] = respond.mock.calls[0] ?? [];
     return { ok: ok === true, result, error };

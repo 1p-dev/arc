@@ -73,6 +73,7 @@ export type SnapshotResult = (
       targetId: string;
       url: string;
       nodes: SnapshotAriaNode[];
+      note?: string;
     }
   | {
       ok: true;

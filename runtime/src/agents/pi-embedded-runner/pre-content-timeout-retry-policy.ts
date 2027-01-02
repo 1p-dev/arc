@@ -277,6 +277,16 @@ export function isPreContentTransientNetworkError(params: {
   return isTransientNetworkOrStreamDropMessage(message);
 }
 
+export function assistantMessageHasVisibleOutputOrToolCall(message: AssistantMessage | undefined): boolean {
+  return Boolean(
+    message?.content?.some(
+      (block) =>
+        Boolean(block && typeof block === "object") &&
+        (block.type === "toolCall" || (block.type === "text" && block.text.length > 0)),
+    ),
+  );
+}
+
 export function assistantMessageHasOutputOrToolCall(message: AssistantMessage | undefined): boolean {
   if (!message || !Array.isArray(message.content)) {
     return false;

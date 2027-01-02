@@ -224,7 +224,9 @@ describe("voice on the provider's connection", () => {
     );
     expect(refused).toBeInstanceOf(VoiceConnectionError);
     expect(refused).toMatchObject({ provider: "openai", reason: "unavailable" });
-    expect((refused as Error).message).toContain("names an endpoint of its own");
+    expect((refused as Error).message).toBe(
+      "OpenAI is connected through an address of its own, and live calls work only at OpenAI's public address. For calls, connect OpenAI without that address in Accounts & Pools.",
+    );
     expect((refused as Error).message).not.toContain(OPENAI_KEY);
 
     // The public address, with or without its version, serves as before.
@@ -253,7 +255,7 @@ describe("voice on the provider's connection", () => {
       provider: "openai",
       connected: true,
       liveCalls: false,
-      liveCallsMessage: expect.stringContaining("Live calls need OpenAI connected without an endpoint of its own"),
+      liveCallsMessage: expect.stringContaining("For calls, connect OpenAI without that address in Accounts & Pools."),
     });
     expect(connectedVoiceProviders({}, proxied)).toEqual(["elevenlabs", "openai"]);
     // The sentence is the one a call is refused with, and it carries no key.
@@ -286,7 +288,7 @@ describe("voice on the provider's connection", () => {
       "http://api.openai.com/v1",
       "https://api.openai.com:8443/v1",
     ]) {
-      expect(liveCallEndpointRefusal("openai", hostile), hostile).toContain("endpoint of its own");
+      expect(liveCallEndpointRefusal("openai", hostile), hostile).toContain("address of its own");
     }
     // A provider live calls do not use has no rule here.
     expect(liveCallEndpointRefusal("deepgram", "https://api.eu.deepgram.com/v1")).toBeUndefined();
@@ -300,7 +302,7 @@ describe("voice on the provider's connection", () => {
       "http://api.x.ai/v1",
       "https://gateway.example/xai/v1",
     ]) {
-      expect(liveCallEndpointRefusal("xai", hostile), hostile).toContain("endpoint of its own");
+      expect(liveCallEndpointRefusal("xai", hostile), hostile).toContain("address of its own");
     }
     const xai = deps({ "xai:default": apiKey("xai", XAI_KEY) });
     expect(connectedVoiceProviders({}, xai)).toEqual(["xai"]);

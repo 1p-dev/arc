@@ -100,7 +100,7 @@ async function startCall(provider: string = VOICE): Promise<Record<string, unkno
   } as never);
   expect(error).toBeUndefined();
   expect(ok).toBe(true);
-  return startVoiceSession.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+  return startVoiceSession.mock.results.at(-1)?.value as Record<string, unknown>;
 }
 
 function withVoiceModels(voiceModels: NonNullable<NonNullable<PlayerOneConfig["agents"]>["defaults"]>["voiceModels"]) {
@@ -120,6 +120,7 @@ beforeEach(() => {
     ...input,
     sessionKey: "agent:main:aa:voice-models",
     callId: "call-1",
+    transport: "pipecat",
   }));
 });
 afterEach(() => {

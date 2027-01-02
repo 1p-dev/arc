@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { VoiceConnectionStatus } from "@/gateway/voiceSettingsApi";
 import { fixtureModelPurposes } from "@/test/helpers/model-purposes";
 
 // Where an agent's voice shows outside the Voice page: Chat settings › All chats › Voice, and the agent's own page. Each
@@ -33,8 +34,8 @@ const state = vi.hoisted(() => {
   };
 });
 const connections = vi.hoisted(() => ({
-  connections: [{ provider: "elevenlabs", connected: true as const, liveCalls: true as const }],
-  connected: ["elevenlabs"],
+  connections: [{ provider: "elevenlabs", connected: true, liveCalls: true }] as VoiceConnectionStatus[],
+  connected: ["elevenlabs"] as string[],
   api: {
     listProviderVoices: async () => [
       { voiceId: "aria", name: "Aria", category: "premade" },
@@ -70,6 +71,8 @@ const agent = (id: string, name: string, over: Record<string, unknown> = {}) => 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  connections.connections = [{ provider: "elevenlabs", connected: true, liveCalls: true }];
+  connections.connected = ["elevenlabs"];
   state.agents = [
     agent("main", "Ada"),
     agent("nova", "Nova"),
@@ -88,7 +91,15 @@ beforeEach(() => {
     const config = state.configs[params?.agentId] ?? {};
     if (method === "voice.config.get") {
       if (state.refused) return { ok: false, error: { message: "refused" } };
-      return { ok: true, payload: { config, ownVoice: Boolean(config.ttsProvider), voiceEnabled: true, route: state.routes[params.agentId] } };
+      return {
+        ok: true,
+        payload: {
+          config,
+          ownVoice: Boolean(config.ttsProvider || config.ttsVoiceId || config.ttsModel),
+          voiceEnabled: true,
+          route: state.routes[params.agentId],
+        },
+      };
     }
     if (method === "voice.config.set") {
       state.configs[params.agentId] = { ...config, ...params.config };
@@ -224,5 +235,84 @@ describe("the agent page's Voice section", () => {
     renderSection(state.agents[3]);
     expect(document.querySelector('[data-voice-not-voiced="remote"]')).not.toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("names an own voice's provider and says Calls can't start without a voice account, on both Chat settings and the agent page", async () => {
+    const off = (provider: string, reason: "not-connected" | "switched-off" = "not-connected"): VoiceConnectionStatus => ({
+      provider,
+      connected: false,
+      reason,
+      message: "Not connected.",
+    });
+    const coordinator = agent("coordinator", "Coordinator");
+    state.agents = [coordinator, ...state.agents];
+    state.configs.coordinator = { ttsVoiceId: "onwK4e9ZLuTAKqWW03F9", ttsVoiceName: "Daniel" };
+    state.routes.coordinator = {
+      answers: {
+        call: {
+          steps: [
+            { step: "listening", provider: "openai", decidedBy: "list" },
+            { step: "speaking", provider: "elevenlabs", voice: "onwK4e9ZLuTAKqWW03F9", decidedBy: "agent" },
+          ],
+        },
+        "spoken-reply": { steps: [{ step: "speaking", provider: "microsoft", decidedBy: "list" }] },
+      },
+    };
+    state.routes.nova = {
+      answers: {
+        call: {
+          steps: [
+            { step: "listening", provider: "openai", decidedBy: "list" },
+            { step: "speaking", provider: "openai", decidedBy: "list" },
+          ],
+        },
+        "spoken-reply": { steps: [{ step: "speaking", provider: "microsoft", decidedBy: "list" }] },
+      },
+    };
+
+    // No voice account connected: own voice without stored provider, own voice with stored provider, and standard voice.
+    connections.connections = [off("elevenlabs"), off("openai")];
+    connections.connected = [];
+    renderSection(coordinator);
+    await waitFor(() => expect(row("agent-voice")).toHaveTextContent("Daniel, on ElevenLabs. Calls can’t start."));
+    expect(row("agent-voice")).not.toHaveTextContent("Microsoft");
+    expect(row("agent-voice")).not.toHaveTextContent("Standard calls");
+    cleanup();
+
+    renderPage("agent:coordinator:chat-1");
+    await waitFor(() => expect(row("agent-voice")).toHaveTextContent("Daniel, on ElevenLabs. Calls can’t start."));
+    cleanup();
+
+    renderPage("agent:main:chat-1");
+    await waitFor(() => expect(row("agent-voice")).toHaveTextContent("Aria, on ElevenLabs. Calls can’t start."));
+    cleanup();
+
+    renderPage("agent:nova:chat-1");
+    await waitFor(() => expect(row("agent-voice")).toHaveTextContent("Standard voice, on Microsoft. Calls can’t start."));
+    cleanup();
+
+    // Unusable: account exists but cannot serve now.
+    connections.connections = [off("elevenlabs", "switched-off"), off("openai")];
+    connections.connected = [];
+    renderSection(coordinator);
+    await waitFor(() => expect(row("agent-voice")).toHaveTextContent("Daniel, on ElevenLabs. Calls can’t start."));
+    cleanup();
+
+    // Twin with one difference: ElevenLabs connected keeps today's words (reply provider and Standard calls).
+    connections.connections = [{ provider: "elevenlabs", connected: true, liveCalls: true }, off("openai")];
+    connections.connected = ["elevenlabs"];
+    renderSection(coordinator);
+    await waitFor(() => expect(row("agent-voice")).toHaveTextContent("Daniel, on Microsoft. Standard calls."));
+    cleanup();
+
+    renderPage("agent:nova:chat-1");
+    await waitFor(() => expect(row("agent-voice")).toHaveTextContent("Standard voice, on Microsoft. Standard calls."));
+    cleanup();
+
+    // Before connections are known, "Calls can't start" does not flash up.
+    connections.connections = [];
+    connections.connected = [];
+    renderPage("agent:main:chat-1");
+    await waitFor(() => expect(row("agent-voice")).toHaveTextContent("Aria, on ElevenLabs. Standard calls."));
   });
 });

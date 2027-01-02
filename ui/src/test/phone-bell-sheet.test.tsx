@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Cpu, Briefcase, Plug } from "lucide-react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,11 +49,14 @@ vi.mock("@/contexts/ProjectContext", () => ({
 vi.mock("@/lib/inbox/useInboxList", async () => ({
   useInboxList: (await import("./helpers/inbox-fake-list")).useFakeInboxList,
 }));
+vi.mock("@/components/inbox-unified/InboxEntryView", () => ({
+  InboxEntryView: ({ entryId }: { entryId: string }) => <div data-testid="inbox-entry-view" data-entry-id={entryId} />,
+}));
 
 import OperatorInbox from "@/components/OperatorInbox";
 import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
 import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
-import { resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
+import { openInbox, resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
 import { resetFakeInboxList, setInboxEntries } from "./helpers/inbox-fake-list";
 import type { BellStatus } from "@/mobile/BellSheet";
 
@@ -124,16 +127,21 @@ function renderBell(bellStatus: BellStatus = status()) {
 const bell = () => document.querySelector<HTMLButtonElement>("[data-shell-bell]")!;
 const sheet = () => document.querySelector<HTMLElement>("[data-bell-sheet]");
 const row = (key: string) => document.querySelector<HTMLButtonElement>(`[data-bell-readout='${key}']`)!;
+const originalScrollIntoView = Element.prototype.scrollIntoView;
 
 beforeEach(() => {
   mocks.phone = true;
   resetInboxPanelForTests();
   resetFakeInboxList();
   providerPanel.mockClear();
+  // jsdom has no scrollIntoView; returning to the list marks the opened row and scrolls it into view.
+  Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
   cleanup();
+  if (originalScrollIntoView) Element.prototype.scrollIntoView = originalScrollIntoView;
+  else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 });
 
 describe("the bell on a phone", () => {
@@ -244,6 +252,67 @@ describe("the bell on a phone", () => {
     await waitFor(() => expect(bell()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you"));
     expect(bell().querySelector("[data-inbox-badge]")).toHaveTextContent(/^1$/);
     expect(bell().querySelector("[data-inbox-status-alert]")).toBeNull();
+  });
+
+  it("bounds the sheet and hides the Status rows while an entry is open, and restores both on Back", async () => {
+    setInboxEntries([waitingAsk("a1", "Keep the old build?")]);
+    renderBell();
+    fireEvent.click(bell());
+    await waitFor(() => expect(sheet()).not.toBeNull());
+
+    const body = () => sheet()!.querySelector<HTMLElement>("[data-bell-sheet-body]")!;
+    expect(sheet()).toHaveClass("h-auto", "max-h-[85%]");
+    expect(sheet()).not.toHaveClass("h-[85%]");
+    expect(body()).toHaveAttribute("data-bell-sheet-body", "scroll");
+    expect(body()).toHaveClass("overflow-y-auto");
+    expect(sheet()!.querySelector("[data-bell-sheet-status]")).not.toBeNull();
+
+    const entryRow = sheet()!.querySelector<HTMLButtonElement>('[data-inbox-row="entry:a1"] button')!;
+    fireEvent.click(entryRow);
+    const entryView = await screen.findByTestId("inbox-entry-view");
+    expect(entryView).toHaveAttribute("data-entry-id", "a1");
+
+    expect(sheet()).toHaveClass("h-[85%]", "max-h-[85%]");
+    expect(sheet()).not.toHaveClass("h-auto");
+    expect(body()).toHaveAttribute("data-bell-sheet-body", "bounded");
+    expect(body()).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
+    expect(body()).not.toHaveClass("overflow-y-auto");
+    expect(body()).not.toHaveClass("h-full");
+    expect(body().firstElementChild).toHaveClass("flex", "flex-col", "min-h-0", "flex-1");
+    expect(sheet()!.querySelector("[data-bell-sheet-status]")).toBeNull();
+    expect(sheet()!.lastElementChild).toHaveAttribute("data-sheet-foot");
+    expect(screen.getByRole("button", { name: "Back to the Inbox" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to the Inbox" }));
+    await waitFor(() => expect(screen.queryByTestId("inbox-entry-view")).toBeNull());
+    expect(sheet()).toHaveClass("h-auto", "max-h-[85%]");
+    expect(sheet()).not.toHaveClass("h-[85%]");
+    expect(body()).toHaveAttribute("data-bell-sheet-body", "scroll");
+    expect(body()).toHaveClass("overflow-y-auto");
+    expect(sheet()!.querySelector("[data-bell-sheet-status]")).not.toBeNull();
+    expect(row("providers")).toBeInTheDocument();
+    expect(row("jobs")).toBeInTheDocument();
+  });
+
+  it("leaves an open readout panel and bounds the sheet when openInbox opens an entry directly", async () => {
+    setInboxEntries([waitingAsk("a1", "Keep the old build?")]);
+    renderBell();
+    fireEvent.click(bell());
+    await waitFor(() => expect(sheet()).not.toBeNull());
+    fireEvent.click(row("providers"));
+    expect(screen.getByTestId("provider-panel")).toBeInTheDocument();
+    expect(providerPanel).toHaveBeenLastCalledWith(true);
+
+    act(() => openInbox("a1"));
+    expect(await screen.findByTestId("inbox-entry-view")).toHaveAttribute("data-entry-id", "a1");
+    await waitFor(() => expect(providerPanel).toHaveBeenLastCalledWith(false));
+    expect(screen.queryByTestId("provider-panel")).toBeNull();
+    expect(sheet()).toHaveClass("h-[85%]");
+    expect(sheet()!.querySelector("[data-bell-sheet-status]")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(bell()).toHaveAttribute("aria-expanded", "false"));
   });
 
   it("on the desktop opens the Inbox panel, with no readouts counted", () => {

@@ -4,6 +4,8 @@ import path from "node:path";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import { getActiveEmbeddedRunPassiveWriter } from "../agents/pi-embedded-runner/runs.js";
+import { flushSessionManagerWithoutAssistant } from "../agents/pi-embedded-runner/session-manager-init.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import { REFUSAL_STAYS_SENTENCE } from "../canon/displacement.js";
 import {
@@ -27,10 +29,12 @@ import {
   type SystemSeverity,
   systemForwardingPolicy,
 } from "../sessions/system-entry.js";
+import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import {
   findClientMessageInTranscriptTail,
   findIdempotentEntryInTranscriptTailSync,
 } from "../sessions/transcript-idempotency.js";
+import { getSessionTranscriptSeqForEntry } from "../sessions/transcript-seq.js";
 import { damagedChatOf } from "./damaged-chat-refusal.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
@@ -108,6 +112,10 @@ export type AppendSystemEntryToSessionManagerParams = Omit<AppendSystemEntryPara
   sessionManager: SessionManager;
   /** Keep the live agent state aligned with the transcript during an active run. */
   agent?: Agent;
+  /** Unguarded appendMessage for mid-turn passive cards that must not flush pending tool calls. */
+  rawAppendMessage?: SessionManager["appendMessage"];
+  /** When set, flush if needed and emit the live transcript update for this session. */
+  broadcastSessionKey?: string;
 };
 
 function findSystemEntryByIdempotencyKey(
@@ -151,7 +159,26 @@ export function appendSystemEntryToSessionManager(
       ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
       ...(params.now !== undefined ? { now: params.now } : {}),
     });
-    const appended = params.sessionManager.appendMessage(message);
+    const appended = params.rawAppendMessage
+      ? params.rawAppendMessage(message)
+      : params.sessionManager.appendMessage(message);
+    const messageId = typeof appended === "string" ? appended : undefined;
+    if (params.broadcastSessionKey) {
+      const sessionFile = params.sessionManager.getSessionFile();
+      if (sessionFile) {
+        const seqBefore = messageId ? getSessionTranscriptSeqForEntry(params.sessionManager, messageId) : undefined;
+        flushSessionManagerWithoutAssistant(params.sessionManager);
+        const messageSeq =
+          seqBefore ?? (messageId ? getSessionTranscriptSeqForEntry(params.sessionManager, messageId) : undefined);
+        emitSessionTranscriptUpdate({
+          sessionFile,
+          sessionKey: params.broadcastSessionKey,
+          message,
+          ...(messageId ? { messageId } : {}),
+          ...(messageSeq === undefined ? {} : { messageSeq }),
+        });
+      }
+    }
     if (params.agent) {
       try {
         params.agent.state.messages = [...params.agent.state.messages, message];
@@ -431,6 +458,8 @@ export function appendSystemEntryInSessionLane(
      * `beforeTranscriptWrite`.
      */
     afterTranscriptWrite?: () => Promise<void>;
+    /** Re-checked right before writing; returning false skips the write and `afterTranscriptWrite`. */
+    shouldWrite?: () => boolean;
     /**
      * Write even though the runtime is draining. For the notices that exist
      * BECAUSE of the drain: without it they queue behind the very shutdown
@@ -438,14 +467,38 @@ export function appendSystemEntryInSessionLane(
      * was lost on its first live run.
      */
     allowWhileDraining?: boolean;
+    /** Write directly through an active embedded run's live SessionManager when one owns this session. */
+    allowActiveRun?: boolean;
   },
 ): Promise<AppendSystemEntryResult> {
+  if (options?.allowActiveRun && !options.beforeTranscriptWrite) {
+    const direct = getActiveEmbeddedRunPassiveWriter(params.sessionKey);
+    const canonicalKey = direct ? undefined : loadSessionEntry(params.sessionKey).canonicalKey;
+    const liveWriter = direct ?? (canonicalKey ? getActiveEmbeddedRunPassiveWriter(canonicalKey) : undefined);
+    if (liveWriter) {
+      if (options.shouldWrite && !options.shouldWrite()) {
+        return Promise.resolve({ ok: true });
+      }
+      const broadcastSessionKey = direct ? params.sessionKey : canonicalKey;
+      const written = appendSystemEntryToSessionManager({ ...params, broadcastSessionKey, ...liveWriter });
+      return written.ok && options.afterTranscriptWrite
+        ? options.afterTranscriptWrite().then(() => written)
+        : Promise.resolve(written);
+    }
+  }
   const laneOptions = options?.allowWhileDraining ? { allowWhileDraining: true } : undefined;
   return enqueueCommandInLane(
     resolveSessionLane(params.sessionKey),
     async () => {
       if (!options?.beforeTranscriptWrite) {
-        const written = await appendSystemEntryWarm(params);
+        const transcriptPath = resolveTranscriptPathForWarm(params.sessionKey);
+        if (transcriptPath) {
+          await prepareTranscriptForSystemEntryAppend(transcriptPath);
+        }
+        if (options?.shouldWrite && !options.shouldWrite()) {
+          return { ok: true };
+        }
+        const written = appendSystemEntry(params);
         if (written.ok) {
           await options?.afterTranscriptWrite?.();
         }

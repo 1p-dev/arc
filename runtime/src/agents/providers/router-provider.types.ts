@@ -373,6 +373,8 @@ export type RouterManagementRead =
       modelsByRef: Record<string, unknown>;
       /** Per channel, that channel's model definitions answer (B-4), when the plugin read it. */
       modelDefinitions?: Record<string, unknown>;
+      /** Account refs whose model list failed to load (malformed or all enabled accounts empty). */
+      unreadableModelRefs?: string[];
     }
   | {
       ok: false;

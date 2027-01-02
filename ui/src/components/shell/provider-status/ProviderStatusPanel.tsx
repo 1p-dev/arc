@@ -463,6 +463,7 @@ export function ProviderStatusDetails({ status }: { status: ProviderStatus }) {
       fallbackUses={usesFor(detailsChip.profileId)}
       cooldown={chipCooldown(cooldowns, detailsChip, nowTick)}
       healthIssue={healthIssues[profileId] ?? null}
+      usageSnapshot={detailsChip.provider}
       nowMs={nowTick}
       onChanged={refreshLocalProviderStatus}
     />

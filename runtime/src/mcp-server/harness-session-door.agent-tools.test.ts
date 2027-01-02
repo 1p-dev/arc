@@ -154,6 +154,9 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
                 id: "whk_door_mcp",
                 name: SYNTHETIC_RUN_NOTICE_SLUG,
               }) as unknown as WebhookEndpoint,
+            // The file itself is the url-file tests'; this one is about the answer's shape over MCP.
+            writeUrlFile: (id) => `/state/run-notices/${id}.url`,
+            revoke: () => {},
           },
         ),
         // A name the session tools already hold: the session's own wins.
@@ -387,10 +390,9 @@ describe("a harness session's credential with its agent's own tools", () => {
     expect(state.ran).toEqual([{ name: "workspace_read_file", args: { path: "README.md" } }]);
   });
 
-  // T-6a3d8f1c2e95: `run_notice` attaches a Symbol-keyed `SENSITIVE_TOOL_RESULT`
-  // marker onto `details` for embedded transcript redaction; MCP's
-  // `CallToolResultSchema` rejects Symbol keys on `structuredContent`.
-  it("runs run_notice through tools_call and directly, returning a schema-valid live URL with no Symbol keys", async () => {
+  // MCP's `CallToolResultSchema` rejects Symbol keys on `structuredContent`.
+  // The answer holds the URL file's path and never the URL.
+  it("runs run_notice through tools_call and directly, returning a schema-valid path, no URL and no Symbol keys", async () => {
     const client = await connect();
     const through = await client.callTool({
       name: "tools_call",
@@ -407,8 +409,11 @@ describe("a harness session's credential with its agent's own tools", () => {
       expect(validated.isError).toBeFalsy();
       const first = validated.content.find((part) => part.type === "text");
       const firstText = first?.type === "text" ? first.text : "";
-      expect(JSON.parse(firstText)).toMatchObject({ status: "ok", url: SYNTHETIC_RUN_NOTICE_URL });
-      expect(validated.structuredContent).toMatchObject({ status: "ok", url: SYNTHETIC_RUN_NOTICE_URL });
+      const answer = { status: "ok", id: "whk_door_mcp", path: "/state/run-notices/whk_door_mcp.url" };
+      expect(JSON.parse(firstText)).toMatchObject(answer);
+      expect(validated.structuredContent).toMatchObject(answer);
+      expect(JSON.stringify(result)).not.toContain(SYNTHETIC_RUN_NOTICE_SLUG);
+      expect(JSON.stringify(result)).not.toContain(SYNTHETIC_RUN_NOTICE_URL);
       expect(Object.getOwnPropertySymbols(validated.structuredContent ?? {})).toEqual([]);
     }
   });

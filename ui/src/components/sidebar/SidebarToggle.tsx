@@ -109,7 +109,12 @@ export const SidebarToggle = forwardRef<HTMLButtonElement, SidebarToggleProps>(
         aria-label={label}
         title={label}
         aria-expanded={out}
-        className={cn(overrideHidden && !onRail ? FLOATING_TOGGLE_CLASS : TOGGLE_CLASS, idle && "pointer-events-none opacity-40", className)}
+        className={cn(
+          overrideHidden && !onRail ? FLOATING_TOGGLE_CLASS : TOGGLE_CLASS,
+          onRail && "md:mt-px",
+          idle && "pointer-events-none opacity-40",
+          className,
+        )}
       >
         <PanelLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         {/* A tablet wide enough for the column gets the same reach. */}

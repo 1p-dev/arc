@@ -222,6 +222,28 @@ export type SurfaceEnv = Partial<Record<SurfaceEnvKey, string>>;
  *  into a paragraph, and seven of them still fit on one line. */
 export const SURFACE_ENV_VALUE_MAX = 64;
 
+/** Strip ASCII control characters (including CR/LF) so surface fields stay single-line. */
+function sanitizeSurfaceField(raw: unknown, maxLength: number): string {
+  if (typeof raw !== "string") {
+    return "";
+  }
+  let cleaned = "";
+  let inControlRun = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      if (!inControlRun) {
+        cleaned += " ";
+        inControlRun = true;
+      }
+      continue;
+    }
+    inControlRun = false;
+    cleaned += raw[i];
+  }
+  return cleaned.trim().slice(0, maxLength);
+}
+
 /** Trim, cap and drop everything that is not an allowlisted string value.
  *  Returns undefined when nothing survives, so callers can skip the line. */
 export function sanitizeSurfaceEnv(input: unknown): SurfaceEnv | undefined {
@@ -232,11 +254,7 @@ export function sanitizeSurfaceEnv(input: unknown): SurfaceEnv | undefined {
   const env: SurfaceEnv = {};
   let kept = 0;
   for (const key of SURFACE_ENV_KEYS) {
-    const value = source[key];
-    if (typeof value !== "string") {
-      continue;
-    }
-    const trimmed = value.trim().slice(0, SURFACE_ENV_VALUE_MAX);
+    const trimmed = sanitizeSurfaceField(source[key], SURFACE_ENV_VALUE_MAX);
     if (!trimmed) {
       continue;
     }

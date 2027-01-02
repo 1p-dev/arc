@@ -203,4 +203,117 @@ describe("handleDirectiveOnly harness account visibility wiring", () => {
       expect.objectContaining({ hideAccount: true }),
     );
   });
+
+  it("keeps owner view with production accountChat for web, named-owner plain/thread DMs under sandbox, cron, and closed unowned DMs; hides on open DMs", async () => {
+    // 1. Web app turn with production accountChat.
+    mocks.maybeHandleHarnessModelDirective.mockClear();
+    await handleDirectiveOnly(
+      makeParams({
+        cfg: { agents: { defaults: { sandbox: { mode: "all" } } } } as PlayerOneConfig,
+        surface: "webchat",
+        senderIsOwner: true,
+        fromOperator: true,
+        sessionKey: KEY,
+        accountChat: { forOwner: true, sandboxed: true, sessionKey: KEY, isGroup: false },
+      }),
+    );
+    expect(mocks.maybeHandleHarnessModelDirective).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ hideAccount: true }),
+    );
+
+    // 2. Named-owner plain direct chat under sandbox.mode: "all" with production accountChat.
+    mocks.maybeHandleHarnessModelDirective.mockClear();
+    const namedDmKey = "agent:robin:telegram:default:direct:owner-1";
+    await handleDirectiveOnly(
+      makeParams({
+        cfg: {
+          commands: { ownerAllowFrom: ["telegram:owner-1"] },
+          channels: { telegram: { dmPolicy: "open" } },
+          agents: { defaults: { sandbox: { mode: "all" } } },
+        } as PlayerOneConfig,
+        surface: "telegram",
+        senderIsOwner: true,
+        fromOperator: true,
+        sessionKey: namedDmKey,
+        accountChat: { forOwner: true, sandboxed: true, sessionKey: namedDmKey, isGroup: false, chatType: "direct" },
+      }),
+    );
+    expect(mocks.maybeHandleHarnessModelDirective).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ hideAccount: true }),
+    );
+
+    // 3. Scheduled job (cron) with production accountChat.
+    mocks.maybeHandleHarnessModelDirective.mockClear();
+    const cronKey = "agent:robin:cron:daily";
+    await handleDirectiveOnly(
+      makeParams({
+        cfg: { agents: { defaults: { sandbox: { mode: "all" } } } } as PlayerOneConfig,
+        surface: "webchat",
+        senderIsOwner: true,
+        sessionKey: cronKey,
+        accountChat: { forOwner: true, sandboxed: true, sessionKey: cronKey, isGroup: false },
+      }),
+    );
+    expect(mocks.maybeHandleHarnessModelDirective).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ hideAccount: true }),
+    );
+
+    // 4. Closed unnamed-owner local DM with canonical account-scoped key keeps account details.
+    mocks.maybeHandleHarnessModelDirective.mockClear();
+    const closedDmKey = "agent:robin:telegram:default:direct:12345";
+    await handleDirectiveOnly(
+      makeParams({
+        cfg: { channels: { telegram: { dmPolicy: "pairing" } } } as PlayerOneConfig,
+        surface: "telegram",
+        senderIsOwner: false,
+        sessionKey: closedDmKey,
+        accountChat: { forOwner: false, sandboxed: false, sessionKey: closedDmKey, isGroup: false, chatType: "direct" },
+      }),
+    );
+    expect(mocks.maybeHandleHarnessModelDirective).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ hideAccount: true }),
+    );
+
+    // 5. Open-DM unnamed-owner local channels (top-level, Telegram direct["*"], Discord mixed merge, Google Chat default) hide account details.
+    for (const [surface, sessionKey, cfg] of [
+      [
+        "telegram",
+        "agent:robin:telegram:default:direct:visitor-1",
+        { channels: { telegram: { dmPolicy: "open" } } } as PlayerOneConfig,
+      ],
+      [
+        "telegram",
+        "agent:robin:telegram:default:direct:visitor-2",
+        { channels: { telegram: { dmPolicy: "pairing", direct: { "*": { dmPolicy: "open" } } } } } as PlayerOneConfig,
+      ],
+      [
+        "discord",
+        "agent:robin:discord:bot1:direct:visitor-3",
+        {
+          channels: { discord: { dmPolicy: "open", accounts: { bot1: { dm: { policy: "pairing" } } } } },
+        } as PlayerOneConfig,
+      ],
+      [
+        "googlechat",
+        "agent:robin:googlechat:support:direct:visitor-4",
+        {
+          channels: { googlechat: { accounts: { default: { dm: { policy: "open" } }, support: {} } } },
+        } as PlayerOneConfig,
+      ],
+    ] as const) {
+      mocks.maybeHandleHarnessModelDirective.mockClear();
+      await handleDirectiveOnly(
+        makeParams({
+          cfg,
+          surface,
+          senderIsOwner: false,
+          sessionKey,
+          accountChat: { forOwner: false, sandboxed: false, sessionKey, isGroup: false, chatType: "direct" },
+        }),
+      );
+      expect(mocks.maybeHandleHarnessModelDirective).toHaveBeenLastCalledWith(
+        expect.objectContaining({ hideAccount: true }),
+      );
+    }
+  });
 });

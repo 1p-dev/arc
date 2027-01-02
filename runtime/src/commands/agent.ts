@@ -6,12 +6,15 @@ import { readHarnessLockNote } from "../acp/harness-lock-note.js";
 import {
   buildHarnessSystemNoticeMarker,
   buildHarnessSystemNoticeText,
+  cliSystemEntryRefusal,
   harnessSystemEntryRefusal,
 } from "../acp/harness-system-notice.js";
 import { isArcMcpMissingMessage } from "../acp/runtime/arc-mcp-missing.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { RESUME_HELD_LEAD } from "../acp/runtime/resume-held.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
+import { resolveRuntimeResumeSessionId, resolveSessionIdentityFromMeta } from "../acp/runtime/session-identity.js";
+import { RESTART_BEFORE_SESSION_LEAD } from "../agents/acp-spawn-parent-stream.js";
 import {
   harnessAgentUseRefusal,
   harnessTurnOutsideRefusal,
@@ -53,6 +56,7 @@ import {
   GatewayDrainingError,
   isCommandLaneCancelled,
   isGatewayDraining,
+  isGatewayDrainingError,
 } from "../process/command-queue.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { tellOperatorChatIsDamaged } from "../sessions/damaged-chat-notice.js";
@@ -113,10 +117,11 @@ import { clearSessionAuthProfileOverride, isOverrideInActivePool } from "../agen
 import { askAutoBeforeTurn } from "../agents/auto-model/ask.js";
 import { autoMayAsk } from "../agents/auto-model/due.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
+import { clearStoppedCliTurn } from "../agents/cli-active-runs.js";
 import { cliRunWasRefused } from "../agents/cli-owner-runs.js";
 import { type CliRunTurn, cliRunMayStartForTurn, OUTSIDE_TURN_NO_ANSWER_MESSAGE } from "../agents/cli-owner-turn.js";
-import { runCliAgent } from "../agents/cli-runner.js";
 import { cliSessionIsMarked, getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
+import { readPendingStoppedCliTurn, runCliTurnWithLifecycle } from "../agents/cli-turn-lifecycle.js";
 import { resolveContextTokensForModel } from "../agents/context.js";
 import { buildAgentRequestTimeContext, buildAgentTurnPromptWithTimeContext } from "../agents/current-time.js";
 import {
@@ -172,6 +177,7 @@ import {
   resolveConfiguredModelRef,
   resolveModelRefFromString,
 } from "../agents/model-selection.js";
+import { poolRefusalCard, refusalCard, withRefusalCard } from "../agents/no-answer/refusal-card.js";
 import {
   noModelToRunOnFailure,
   poolWithoutChatAccountReason,
@@ -180,11 +186,14 @@ import {
 import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../agents/pi-embedded-runner/compact.js";
 import { turnCarriesImageInput } from "../agents/pi-embedded-runner/run/images.js";
+import { readChatAccountAt } from "../agents/pi-embedded-runner/run/keep-account.js";
 import { sessionCacheColdAt } from "../agents/pi-embedded-runner/run/session-cache-cold.js";
 import { isEmbeddedPiRunActive } from "../agents/pi-embedded-runner/runs.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
-import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
+import { isOpenChannelDm, operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
+import { chatProviderOffFailure, switchedOffProviderOf } from "../agents/provider-off.js";
+import { switchedOffRouterOf } from "../agents/providers/switched-off.js";
 import { sessionRowAccountInput } from "../agents/routing/chat-context.js";
 import { isOperatorModelPin } from "../agents/routing/chosen-by.js";
 import { logModelRouteDecision } from "../agents/routing/decision-log.js";
@@ -264,6 +273,13 @@ import {
 } from "../canon/displacement.js";
 import { curatedSuccessor } from "../catalog/curated-models.js";
 import { resolveModelPickRefusal } from "../sessions/model-pick-refusal.js";
+import {
+  noteRouterOffMove,
+  settleAutoWayRound,
+  toldWayRound,
+  wasToldWayRound,
+  wayRoundTold,
+} from "../sessions/provider-off-notice.js";
 
 /** Compile drops as explainer trace rows, in chain order (the walk's first leg). */
 function routeDroppedTraceSteps(
@@ -278,6 +294,7 @@ import { checksInOrder, storedTurnEndsUnsent } from "../agents/command/stored-tu
 import { turnMayHaveActed } from "../agents/no-answer/turn-acted.js";
 import { createHarnessPromptMark, isMessageHeldForNextProcess } from "../agents/session-input/drain-hold.js";
 import { isTurnGivenBack, TurnGivenBackError } from "../agents/session-input/given-back-turn.js";
+import { OUTAGE_FAILOVER_REASONS, reclaimRefused } from "../agents/session-input/outage-retry.js";
 import { watchTurnWorkStarted } from "../agents/session-input/stopped-partway-notice.js";
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
 import { checkAgentCommandUserPromptAnswer } from "../agents/tools/user-prompt-answer-check.js";
@@ -310,7 +327,11 @@ import {
   TURN_CUT_LIFECYCLE_FIELD,
   type TurnCut,
 } from "../infra/agent-events.js";
-import { isAgentRunWorkWatched, noteAgentRunWorkStarted } from "../infra/agent-run-work.js";
+import {
+  isAgentRunWorkWatched,
+  noteAgentRunWorkStarted,
+  readAgentRunRefusedBeforeWork,
+} from "../infra/agent-run-work.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { runErrorCode } from "../infra/run-error-code.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
@@ -350,6 +371,7 @@ import {
   takeQueuedTeamChatChain,
 } from "../sessions/team-chat-turn-chain.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
+import { findSystemEntryInTranscriptTail } from "../sessions/transcript-idempotency.js";
 import { shareFilesHooks } from "../sharing/files-hooks.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
@@ -359,12 +381,7 @@ import {
   resolveMessageChannel,
 } from "../utils/message-channel.js";
 import { isTelephonyRoutingScope } from "../voice/telephony/routing-scope.js";
-import {
-  announceExternalTurnTranscript,
-  createAcpTurnTranscriptWriter,
-  externalTurnUserMessage,
-  openExternalTurnSessionManager,
-} from "./acp-turn-writer.js";
+import { createAcpTurnTranscriptWriter } from "./acp-turn-writer.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
 import { persistFailedUserTurn } from "./agent/failed-turn-persistence.js";
 import { mayKeepFirstAccount, withChoiceOf } from "./agent/run-choice.js";
@@ -534,69 +551,14 @@ async function persistSessionEntry(params: PersistSessionEntryParams): Promise<v
   }
 }
 
-const EXTERNAL_TRANSCRIPT_USAGE = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  totalTokens: 0,
-  cost: {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    total: 0,
-  },
-} as const;
-
-async function persistExternalTurnTranscript(params: {
-  body: string;
-  finalText: string;
-  sessionId: string;
-  sessionKey: string;
-  sessionEntry: SessionEntry | undefined;
-  sessionStore?: Record<string, SessionEntry>;
-  storePath?: string;
-  sessionAgentId: string;
-  threadId?: string | number;
-  sessionCwd: string;
-  clientMessageId?: AgentCommandOpts["clientMessageId"];
-  uiResponse?: AgentCommandOpts["uiResponse"];
-  inputProvenance?: AgentCommandOpts["inputProvenance"];
-  teamChat?: AgentCommandOpts["teamChat"];
-  assistantProvider?: string;
-  assistantModel?: string;
-  expectedSessionId?: string | null;
-}): Promise<SessionEntry | undefined> {
-  const promptText = params.body;
-  const replyText = params.finalText;
-  if (!promptText && !replyText) {
-    return params.sessionEntry;
+// Walks `.cause` for wrapped ACP drain errors; `isGatewayDrainingError` stays direct so model-fallback failures keep `nothingRan`.
+function hasGatewayDrainingCause(error: unknown): boolean {
+  for (let cur: unknown = error, i = 0; cur && i < 6; i += 1, cur = (cur as { cause?: unknown }).cause) {
+    if (isGatewayDrainingError(cur)) {
+      return true;
+    }
   }
-
-  const { sessionManager, sessionFile, sessionEntry } = await openExternalTurnSessionManager(params);
-
-  if (promptText) {
-    sessionManager.appendMessage(externalTurnUserMessage(promptText, params) as never);
-  }
-
-  if (replyText) {
-    sessionManager.appendMessage({
-      role: "assistant",
-      content: [{ type: "text", text: replyText }],
-      api: "openai-responses",
-      provider: params.assistantProvider ?? "player-one",
-      model: params.assistantModel ?? "acp-runtime",
-      usage: EXTERNAL_TRANSCRIPT_USAGE,
-      stopReason: "stop",
-      timestamp: Date.now(),
-    });
-  }
-
-  if (!params.teamChat) {
-    announceExternalTurnTranscript(sessionFile, params.sessionKey);
-  }
-  return sessionEntry;
+  return false;
 }
 
 /**
@@ -651,7 +613,7 @@ function harnessTurnCut(params: { supersededBy?: string; signal?: AbortSignal })
     : undefined;
 }
 
-function runAgentAttempt(params: {
+async function runAgentAttempt(params: {
   providerOverride: string;
   modelOverride: string;
   candidateAbortSignal?: AbortSignal;
@@ -751,13 +713,27 @@ function runAgentAttempt(params: {
   if (cliProvider && (params.opts.inputProvenance?.origin === "trusted" || params.opts.teamChat?.record.toContact)) {
     throw new Error("A contact's message cannot run on a CLI-backed model. Select an API-backed model for this chat.");
   }
-  if (params.opts.inputSystemEntry && cliProvider) {
-    throw new Error("Live voice cannot start with a CLI-backed model. Select an API-backed model and try again.");
-  }
   if (cliProvider) {
+    const systemEntries =
+      params.opts.inputSystemEntries ?? (params.opts.inputSystemEntry ? [params.opts.inputSystemEntry] : undefined);
+    const systemRefusal = systemEntries ? cliSystemEntryRefusal(systemEntries) : undefined;
+    if (systemRefusal) {
+      throw new Error(systemRefusal);
+    }
+    let pendingSystemEntries = systemEntries;
+    if (systemEntries && !params.resumeFailedTurn && params.sessionFile) {
+      const checks = await Promise.all(
+        systemEntries.map((entry) => findSystemEntryInTranscriptTail(params.sessionFile, entry.idempotencyKey)),
+      );
+      pendingSystemEntries = systemEntries.filter((_, i) => !checks[i]);
+      if (pendingSystemEntries.length === 0) {
+        return { payloads: [], meta: { durationMs: 0 } };
+      }
+    }
     const cliSessionId = getCliSessionId(params.sessionEntry, params.providerOverride);
-    const cliPrompt =
-      params.opts.teamChat && !isToolsLoadContinuationInputProvenance(params.opts.inputProvenance)
+    const cliPrompt = pendingSystemEntries
+      ? buildHarnessSystemNoticeText(pendingSystemEntries)
+      : params.opts.teamChat && !isToolsLoadContinuationInputProvenance(params.opts.inputProvenance)
         ? buildTeamChatModelText(effectivePrompt, params.opts.teamChat.record)
         : effectivePrompt;
     const requestPrompt = buildAgentTurnPromptWithTimeContext({
@@ -780,35 +756,97 @@ function runAgentAttempt(params: {
         senderIsOwner: params.opts.senderIsOwner,
       }),
     });
-    const runCliWithSession = (nextCliSessionId: string | undefined, allowWithdraw: boolean) => {
-      return runCliAgent({
-        sessionId: params.sessionId,
-        sessionKey: params.sessionKey,
-        turn: cliTurnOfAgentCommand(params.opts, params.messageChannel, params.runContext),
-        agentId: params.sessionAgentId,
-        background: params.opts.teamChat !== undefined,
-        sessionFile: params.sessionFile,
-        workspaceDir: params.workspaceDir,
-        config: params.cfg,
-        prompt: requestPrompt,
-        provider: params.providerOverride,
-        model: params.modelOverride,
-        thinkLevel: params.resolvedThinkLevel,
-        timeoutMs: params.timeoutMs,
-        abortSignal: combineModelFallbackAbortSignals(params.opts.abortSignal, params.candidateAbortSignal),
-        ...(allowWithdraw && params.withdrawSignal ? { withdrawSignal: params.withdrawSignal } : {}),
-        ...(params.onRunStarted ? { onRunStarted: params.onRunStarted } : {}),
+    let cliLifecycleStarted = false;
+    const emitCliLifecycleStart = () => {
+      if (cliLifecycleStarted) {
+        return;
+      }
+      cliLifecycleStarted = true;
+      emitAgentEvent({
         runId: params.runId,
-        extraSystemPrompt: params.opts.extraSystemPrompt,
-        cliSessionId: nextCliSessionId,
-        cliSessionMarked: cliSessionIsMarked(params.sessionEntry, params.providerOverride, nextCliSessionId),
-        bootstrapPromptWarningSignaturesSeen,
-        bootstrapPromptWarningSignature,
-        images: params.resumeFailedTurn ? undefined : params.opts.images,
-        streamParams: params.opts.streamParams,
+        sessionKey: params.sessionKey,
+        stream: "lifecycle",
+        data: { phase: "start", startedAt: Date.now() },
       });
     };
-    const cliResult = runCliWithSession(cliSessionId, true).catch(async (err) => {
+    const runCliWithSession = (nextCliSessionId: string | undefined, allowWithdraw: boolean) => {
+      return runCliTurnWithLifecycle({
+        cli: {
+          sessionId: params.sessionId,
+          sessionKey: params.sessionKey,
+          turn: cliTurnOfAgentCommand(params.opts, params.messageChannel, params.runContext),
+          agentId: params.sessionAgentId,
+          background: params.opts.teamChat !== undefined,
+          sessionFile: params.sessionFile,
+          workspaceDir: params.workspaceDir,
+          config: params.cfg,
+          prompt: requestPrompt,
+          userRequestText: params.body,
+          allowOperatorStop:
+            params.opts.allowCliOperatorStop === true &&
+            params.opts.deliver !== true &&
+            params.opts.teamChat === undefined &&
+            params.opts.suppressAssistantDisplay !== true,
+          provider: params.providerOverride,
+          model: params.modelOverride,
+          thinkLevel: params.resolvedThinkLevel,
+          timeoutMs: params.timeoutMs,
+          abortSignal: combineModelFallbackAbortSignals(params.opts.abortSignal, params.candidateAbortSignal),
+          ...(allowWithdraw && params.withdrawSignal ? { withdrawSignal: params.withdrawSignal } : {}),
+          runId: params.runId,
+          extraSystemPrompt: params.opts.extraSystemPrompt,
+          cliSessionId: nextCliSessionId,
+          cliSessionMarked: cliSessionIsMarked(params.sessionEntry, params.providerOverride, nextCliSessionId),
+          bootstrapPromptWarningSignaturesSeen,
+          bootstrapPromptWarningSignature,
+          images: params.resumeFailedTurn ? undefined : params.opts.images,
+          streamParams: params.opts.streamParams,
+        },
+        storePath: params.storePath,
+        sessionStore: params.sessionStore,
+        getSessionEntry: () => params.sessionEntry,
+        onSessionEntryUpdated: (updatedEntry) => {
+          params.sessionEntry = updatedEntry;
+          params.sessionGenerationWriteGuard.expectedSessionId = updatedEntry.sessionId;
+        },
+        onRunStarted: () => {
+          emitCliLifecycleStart();
+          params.onRunStarted?.();
+        },
+        onBeforeAftermath: emitCliLifecycleStart,
+        onTurnPersisted: params.onTurnPersisted,
+        onAftermathError: (kind, error) => {
+          const label =
+            kind === "stopped"
+              ? "CLI stopped-turn persistence"
+              : kind === "session"
+                ? "CLI session-id persistence"
+                : "CLI transcript persistence";
+          log.warn(
+            `${label} failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        },
+        transcript: {
+          body: params.body,
+          sessionAgentId: params.sessionAgentId,
+          sessionCwd: params.workspaceDir,
+          sessionFile: params.sessionFile,
+          useStoreForTranscript: true,
+          threadId: params.opts.threadId,
+          userIdempotencyKey: params.runId,
+          skipUserMessage: params.resumeFailedTurn || params.opts.storedTurn !== undefined,
+          ...(pendingSystemEntries ? { systemEntries: pendingSystemEntries } : {}),
+          beforeTranscriptWrite: params.beforeSessionAccess,
+          clientMessageId: params.opts.clientMessageId,
+          uiResponse: params.opts.uiResponse,
+          inputProvenance: params.opts.inputProvenance,
+          teamChat: params.opts.teamChat,
+          suppressAssistantDisplay: params.opts.suppressAssistantDisplay,
+          expectedSessionId: params.sessionGenerationWriteGuard.expectedSessionId,
+        },
+      });
+    };
+    return runCliWithSession(cliSessionId, true).catch(async (err) => {
       // Handle CLI session expired error (skip re-spawning for queued session-input
       // turns where supervisor.spawn already marked unobservable work started).
       if (
@@ -854,7 +892,13 @@ function runAgentAttempt(params: {
         // Retry with no session ID (will create a new session)
         return runCliWithSession(undefined, false).then(async (result) => {
           // Update session store with new CLI session ID if available
-          if (result.meta.agentMeta?.sessionId && params.sessionKey && params.sessionStore && params.storePath) {
+          if (
+            result.meta.agentMeta?.sessionId &&
+            !result.meta.agentMeta.cliSessionPersisted &&
+            params.sessionKey &&
+            params.sessionStore &&
+            params.storePath
+          ) {
             const entry = params.sessionStore[params.sessionKey];
             if (entry) {
               const updatedEntry = { ...entry };
@@ -876,40 +920,6 @@ function runAgentAttempt(params: {
         });
       }
       throw err;
-    });
-    return cliResult.then(async (result) => {
-      if (!params.opts.teamChat || !params.sessionKey) {
-        return result;
-      }
-      const replyText = (result.payloads ?? [])
-        .map((payload) => payload.text?.trim())
-        .filter((text): text is string => Boolean(text))
-        .join("\n\n");
-      try {
-        await persistExternalTurnTranscript({
-          body: params.body,
-          finalText: replyText,
-          sessionId: params.sessionId,
-          sessionKey: params.sessionKey,
-          sessionEntry: params.sessionEntry,
-          sessionStore: params.sessionStore,
-          storePath: params.storePath,
-          sessionAgentId: params.sessionAgentId,
-          threadId: params.opts.threadId,
-          sessionCwd: params.workspaceDir,
-          clientMessageId: params.opts.clientMessageId,
-          uiResponse: params.opts.uiResponse,
-          inputProvenance: params.opts.inputProvenance,
-          teamChat: params.opts.teamChat,
-          assistantProvider: params.providerOverride,
-          assistantModel: params.modelOverride,
-        });
-      } catch (error) {
-        log.warn(
-          `CLI transcript persistence failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-      return result;
     });
   }
 
@@ -1589,7 +1599,7 @@ async function agentCommandInternalAdmitted(
         !isAgentJailed(sessionAgentId, { sessionKey }) &&
         !chatIsHosted({ sessionKey }) &&
         !ownerAllowFromConfigured(cfg.commands?.ownerAllowFrom) &&
-        Boolean(harnessDm && channelCanAnswerAsOperator(harnessDm.channel));
+        Boolean(harnessDm && channelCanAnswerAsOperator(harnessDm.channel) && !isOpenChannelDm(cfg, harnessDm));
       const hideHarnessAccount =
         !harnessUnownedLocalDm &&
         (isGroupTurn ||
@@ -1866,6 +1876,7 @@ async function agentCommandInternalAdmitted(
         sessionKey,
         clientMessageId: systemEntries ? undefined : opts.clientMessageId,
       });
+      let promptSent = false;
       harnessPrompt.set();
       try {
         const dispatchPolicyError = resolveAcpDispatchPolicyError(cfg);
@@ -1953,7 +1964,7 @@ async function agentCommandInternalAdmitted(
               startsTurn: { sessionKey },
             });
         // A lock passed on while it could not be reached is said here: it reads no entry of its own chat.
-        const lockNote = readHarnessLockNote(sessionKey);
+        const lockNote = readHarnessLockNote(sessionKey, systemEntries ? false : (opts.clientMessageId ?? true));
         const timedPrompt = buildAgentTurnPromptWithTimeContext({
           requestSystemContext,
           prompt: lockNote.withNote(acpPrompt),
@@ -1981,6 +1992,22 @@ async function agentCommandInternalAdmitted(
           } catch (relayError) {
             // The manager loses the word, never the turn.
             log.warn(`ACP restart relay unavailable for ${sessionKey}: ${String(relayError)}`);
+          }
+          if (
+            !inTrash() &&
+            !isSessionHalted(sessionKey) &&
+            systemEntries.some((entry) => entry.type === "gateway-restart" && entry.data?.resumedBy !== "reset") &&
+            acpResolution.meta.mode === "persistent" &&
+            resolveRuntimeResumeSessionId(resolveSessionIdentityFromMeta(acpResolution.meta)) === undefined
+          ) {
+            if (acpResolution.meta.state === "running") {
+              const of = { kind: "orphan" as const, since: acpResolution.meta.lastActivityAt };
+              await acpManager.giveUpCutOff?.({ cfg, sessionKey, of });
+            }
+            throw new AcpRuntimeError(
+              "ACP_SESSION_INIT_FAILED",
+              `${RESTART_BEFORE_SESSION_LEAD}, so it may never have got the message above, and nothing was resumed. If there is no work on it, send it again.`,
+            );
           }
         }
         // Who this prompt is from, for a turn of the harness it cuts short:
@@ -2040,6 +2067,7 @@ async function agentCommandInternalAdmitted(
                 // Once `session/prompt` leaves Arc for an out-of-process coding
                 // harness, Arc cannot guarantee zero side effects if the pipe
                 // or process fails mid-prompt, so the queue must not rerun it.
+                promptSent = true;
                 noteAgentRunWorkStarted(runId, "unobservable");
                 harnessPrompt.sent();
                 await lockNote.sent();
@@ -2057,7 +2085,7 @@ async function agentCommandInternalAdmitted(
                 releaseTurnChain?.();
                 return turnTranscript.settle({
                   interrupted: failed || cancelled || stopReason === "cancelled",
-                  failed,
+                  failed: failed || turnSkipped,
                 });
               },
             },
@@ -2133,14 +2161,26 @@ async function agentCommandInternalAdmitted(
           releaseTurnChain?.();
           throw new TurnGivenBackError(error);
         }
-        harnessPrompt.settle();
+        const isStopped = opts.abortSignal?.aborted === true;
+        // Keep the unsent mark when a queued message failed before the prompt went, so the queue retries it instead of
+        // treating the user row written at `onTurnStart` as delivery. Once `onPromptSending` ran, the mark is already off.
+        if (!(!promptSent && opts.sessionInputDispatch === true && !isStopped)) {
+          harnessPrompt.settle();
+        }
         // A turn that failed before it settled holds no chain past its end.
         releaseTurnChain?.();
-        const acpError = toAcpRuntimeError({
+        const rawAcpError = toAcpRuntimeError({
           error,
           fallbackCode: "ACP_TURN_FAILED",
           fallbackMessage: "ACP turn failed before completion.",
         });
+        const acpError =
+          !rawAcpError.failoverReason && isModelFallbackFailureError(error)
+            ? new AcpRuntimeError(rawAcpError.code, rawAcpError.message, {
+                cause: error,
+                failoverReason: error.presentation.reason,
+              })
+            : rawAcpError;
         // What the harness did before it failed or was stopped is written by the
         // turn's settled hook; a turn that never took the session wrote nothing.
         sessionEntry = turnTranscript.sessionEntry;
@@ -2159,9 +2199,8 @@ async function agentCommandInternalAdmitted(
               expectedSessionId,
             });
             sessionEntry = resolved.sessionEntry;
-            // Past lifecycle start: the turn may have run tools, so its input is
-            // written whatever ended it, a draining gateway included. The
-            // failure is deliberately not passed (`drain-hold.ts`).
+            // Before `onPromptSending`, a queued input stays out of the transcript so the queue retries it; once the
+            // prompt went, `workStarted` records it and prevents any replay.
             await persistFailedUserTurn({
               sessionFile: resolved.sessionFile,
               sessionId,
@@ -2175,6 +2214,9 @@ async function agentCommandInternalAdmitted(
               inputProvenance: opts.inputProvenance,
               teamChat: opts.teamChat,
               idempotencyKey: runId,
+              ...(promptSent ? { workStarted: true } : { failure: error }),
+              ...(opts.sessionInputDispatch ? { sessionInputDispatch: true } : {}),
+              ...(isStopped ? { stopped: true } : {}),
             });
           } catch (persistError) {
             log.warn(`failed to persist ACP user turn before terminal event: ${String(persistError)}`);
@@ -2206,8 +2248,10 @@ async function agentCommandInternalAdmitted(
           data: {
             phase: "error",
             error: acpError.message,
+            ...(hasGatewayDrainingCause(error) ? { aborted: true } : {}),
             // The harness client's own words for a mid-turn end, which the lead's notice carries.
             ...(acpError.endReason ? { harnessEndReason: acpError.endReason } : {}),
+            ...(acpError.failoverReason ? { failoverReason: acpError.failoverReason } : {}),
             ...(errorCode ? { errorCode } : {}),
             endedAt: Date.now(),
           },
@@ -2462,6 +2506,7 @@ async function agentCommandInternalAdmitted(
     let provider = defaultProvider;
     let model: string | undefined = defaultModel;
     let preDispatchFallbackTransition: ModelFallbackTransition | undefined;
+    let wayRoundAlreadyTold = false;
     const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
     // A chat started on Auto, or one whose route is an Auto pick, chooses its
     // model and effort before its turn, pinned as Auto's and read below like
@@ -2469,7 +2514,7 @@ async function agentCommandInternalAdmitted(
     // calls too). Auto never holds a turn up.
     // Auto asks before the run, outside its turn scope: the turn, read as the run reads it, judges the decision
     // accounts it uses (T-1207).
-    const autoTurnContext = readTurnUseContextOfRun({
+    const autoTurnFacts = {
       sessionKey,
       poolId: payingPoolIdOf(effectiveResolvedPool),
       inputProvenance: opts.inputProvenance,
@@ -2480,7 +2525,10 @@ async function agentCommandInternalAdmitted(
       ownerAuthoritySource: opts.ownerAuthoritySource,
       messageChannel,
       ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
-    });
+    };
+    const autoTurnContext = readTurnUseContextOfRun(autoTurnFacts);
+    // Asked only by a refusal below: whether its card may ask for the message again.
+    const refusedOwnMessage = () => runAnswersOwnersMessage({ ...autoTurnFacts, teamChat: opts.teamChat });
     const { thinking: autoThinking } =
       !isOnboardingKickoffTurn && autoMayAsk(reportChoice ?? sessionEntry, route)
         ? await runInTurnUseScope(autoTurnContext, () =>
@@ -2654,6 +2702,24 @@ async function agentCommandInternalAdmitted(
           // default with one plain sentence, and the pin is kept so it serves again if the plan comes back.
           const stickyKept =
             stickyIntent || stickyRefusal === "plan_model_gone" || stickyRefusal === "plan_hides_model";
+          // Auto chose this model, nobody pinned it: said once, and never as the reader's pin.
+          const autoWayRound =
+            stickyRefusal === "provider_switched_off" && defaultModel && autoPinOrigin(entry) !== undefined
+              ? { from: key, to: modelKey(defaultProvider, defaultModel) }
+              : undefined;
+          if (autoWayRound && !hasExplicitRunOverride) {
+            wayRoundAlreadyTold = wasToldWayRound(entry, autoWayRound.from, autoWayRound.to);
+            if (!wayRoundAlreadyTold && !savesNoChoice) {
+              Object.assign(entry, wayRoundTold(autoWayRound.from, autoWayRound.to));
+              await persistSessionEntry({
+                sessionStore,
+                sessionKey,
+                storePath,
+                entry,
+                generationGuard: sessionGenerationWriteGuard,
+              });
+            }
+          }
           const stickyDetail = formatDisplacementDetail({
             reason: stickyRefusal,
             from: key,
@@ -2696,7 +2762,7 @@ async function agentCommandInternalAdmitted(
               trace: stickyTrace,
               ...(() => {
                 const explained = explainDisplacement({
-                  selection: "pinned",
+                  selection: autoWayRound ? "runtime" : "pinned",
                   chosenRef: key,
                   pinKept: stickyKept,
                   steps: stickyTrace,
@@ -2802,6 +2868,7 @@ async function agentCommandInternalAdmitted(
           pick: pinEntry ?? {},
         }) &&
         resolveAuthProfileOrder({
+          keepSwitchedOffRouters: true,
           cfg,
           store: pinStore,
           provider: normalizedStored.provider,
@@ -2815,7 +2882,14 @@ async function agentCommandInternalAdmitted(
         }).length === 0;
       if (poolStoreUnreadable && !hasExplicitRunOverride && !voiceRouteOverridesSessionModel && storedPinNeedsSignIn) {
         poolStoreUnavailableRefusal = ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
-      } else if ((!storedRefusal || storedUserPinRemoved || storedUserPinMissingExt) && !storedPinOutsideHardPool) {
+      } else if (
+        (!storedRefusal ||
+          // Nothing to go round to: the pick stays the turn's, which ends with the switch and how to put it back on.
+          (storedRefusal === "provider_switched_off" && !model && !hasExplicitRunOverride && !poolRefused) ||
+          storedUserPinRemoved ||
+          storedUserPinMissingExt) &&
+        !storedPinOutsideHardPool
+      ) {
         provider = normalizedStored.provider;
         model = normalizedStored.model;
         if (!poolStoreUnreadable && !pickMaybeDeleted && !savesNoChoice) {
@@ -2859,6 +2933,11 @@ async function agentCommandInternalAdmitted(
       }
     }
     const usesOwnPick = !hasExplicitRunOverride && !voiceRouteOverridesSessionModel;
+    const pickPassedOver =
+      normalizedStored !== null &&
+      usesOwnPick &&
+      switchedOffProviderOf({ provider: normalizedStored.provider }) !== undefined &&
+      modelKey(provider, model ?? "") !== modelKey(normalizedStored.provider, normalizedStored.model);
     let waitingPickModel: ReturnType<typeof modelRefFor> = null;
     if (pickMaybeDeleted && model && usesOwnPick && !poolRefused) {
       const pickedModel = sessionEntry?.modelOverride?.trim();
@@ -2870,12 +2949,20 @@ async function agentCommandInternalAdmitted(
           )
         : null;
       waitingPickModel = pinned;
-      await recordPoolFenceFallback({
-        entry: sessionEntry,
-        storePath,
-        sessionKey,
-        fallback: buildUnlistedAccountFallback({ ...(pinned ? { pinned } : {}), route: { provider, model } }),
-      });
+      const unlisted = buildUnlistedAccountFallback({ ...(pinned ? { pinned } : {}), route: { provider, model } });
+      const isNews = await recordPoolFenceFallback({ entry: sessionEntry, storePath, sessionKey, fallback: unlisted });
+      if (isNews && pinned && unlisted.pinnedModel !== unlisted.fallbackModel) {
+        // Another model answers: the card in the chat says why, once.
+        preDispatchFallbackTransition ??= {
+          fromProvider: pinned.provider,
+          fromModel: pinned.model,
+          toProvider: provider,
+          toModel: model,
+          reason: unlisted.reason,
+          detail: `${unlisted.reason.charAt(0).toUpperCase()}${unlisted.reason.slice(1)}`,
+          attempt: 1,
+        };
+      }
     } else if (!pickMaybeDeleted && usesOwnPick && !poolStoreUnreadable && namedUserAccountPinOf(sessionEntry)) {
       // Only with a pick of its own: a thread's record may be about its parent's pick, which this path doesn't read.
       await clearUnlistedAccountFallback({ entry: sessionEntry, storePath, sessionKey });
@@ -2984,12 +3071,17 @@ async function agentCommandInternalAdmitted(
     }
     const directPoolRefusal = route.source === "none" && route.poolRefused ? route.reason : poolStoreUnavailableRefusal;
     if (directPoolRefusal) {
-      // Whoever ran the command at its own terminal is told why, though no origin was recorded for the turn.
-      const outside = autoTurnContext.outside === true && opts.printReply !== true;
+      // Whoever ran the command at its own terminal, and the operator on their own voice call, is told why, though the
+      // turn's recorded origin isn't the operator's.
+      const outside =
+        autoTurnContext.outside === true && opts.printReply !== true && opts.callerReadsPoolRefusal !== true;
       if (outside) {
         runtime.error?.(`Agent stopped by pool: ${directPoolRefusal}`);
       }
-      throw new Error(poolRefusalMessageForAudience(directPoolRefusal, outside));
+      throw withRefusalCard(
+        new Error(poolRefusalMessageForAudience(directPoolRefusal, outside)),
+        outside ? undefined : poolRefusalCard(route, directPoolRefusal, refusedOwnMessage()),
+      );
     }
     // Nothing names a model: no route (no provider connected), no usable pin
     // and no explicit override. Refuse here, before anything is dispatched,
@@ -2997,13 +3089,24 @@ async function agentCommandInternalAdmitted(
     // unconnected turn already reached, without trying a model first.
     if (!model) {
       if (sessionRemovedPin) {
-        throw new FailoverError(formatRemovedPinnedAccountRefusal(sessionRemovedPin.record), {
-          reason: "no_usable_account",
-          code: REMOVED_ACCOUNT_ERROR_CODE,
-          provider: provider || "unknown",
-          model: "",
-          profileId: sessionRemovedPin.profileId,
-        });
+        const removed = formatRemovedPinnedAccountRefusal(sessionRemovedPin.record);
+        throw withRefusalCard(
+          new FailoverError(removed, {
+            reason: "no_usable_account",
+            code: REMOVED_ACCOUNT_ERROR_CODE,
+            provider: provider || "unknown",
+            model: "",
+            profileId: sessionRemovedPin.profileId,
+          }),
+          autoTurnContext.outside === true
+            ? undefined
+            : refusalCard(
+                "Pinned account was removed",
+                removed,
+                { reason: "picked_account_removed", removedAt: sessionRemovedPin.record.removedAt },
+                refusedOwnMessage(),
+              ),
+        );
       }
       if (sessionMissingExtPin) {
         throw pickedAccountExtensionFailure(sessionMissingExtPin.credential, {
@@ -3013,7 +3116,17 @@ async function agentCommandInternalAdmitted(
         });
       }
       if (route.source === "none" && (route.poolRefused || route.removedAccountRefused)) {
-        throw new Error(route.reason);
+        throw withRefusalCard(
+          new Error(route.reason),
+          route.removedAccountRefused && autoTurnContext.outside !== true
+            ? refusalCard(
+                "The account in your routing was removed",
+                route.reason,
+                { reason: "route_account_removed" },
+                refusedOwnMessage(),
+              )
+            : undefined,
+        );
       }
       if (rowPendingRouterDrop && usesOwnPick) {
         // Whoever ran the command at its own terminal reads the owner's words, as for a pool's refusal above.
@@ -3030,7 +3143,7 @@ async function agentCommandInternalAdmitted(
         runtime.error?.(`Agent stopped by pool: ${emptyPoolReason}`);
         throw new Error(poolRefusalMessageForAudience(emptyPoolReason, true));
       }
-      throw noModelToRunOnFailure(cfg, route);
+      throw noModelToRunOnFailure(cfg, route, refusedOwnMessage());
     }
     if (
       !preDispatchFallbackTransition &&
@@ -3163,6 +3276,7 @@ async function agentCommandInternalAdmitted(
             !hasOffUserPin &&
             Boolean(profile && profile.provider === authProfileProvider && isPoolListFenced(effectiveTurnPoolId)) &&
             !resolveAuthProfileOrder({
+              keepSwitchedOffRouters: true,
               cfg,
               store,
               provider: authProfileProvider,
@@ -3180,6 +3294,8 @@ async function agentCommandInternalAdmitted(
             if (
               voiceRouteOverridesSessionModel ||
               savesNoChoice ||
+              // The picked model's provider is off for now: its account stays saved with it.
+              pickPassedOver ||
               outsideHardPool ||
               poolRefused ||
               poolStoreUnreadable
@@ -3428,6 +3544,10 @@ async function agentCommandInternalAdmitted(
         )
           ? { ...choiceEntry, sessionId: sessionEntry.sessionId, updatedAt: sessionEntry.updatedAt }
           : sessionEntry;
+      const placedBefore = placementEntry.authProfileOverride?.trim();
+      const leftRouter = placedBefore
+        ? switchedOffRouterOf(ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }), placedBefore)
+        : undefined;
       const placed = settleSessionAccountForTurn({
         entry: placementEntry,
         cfg,
@@ -3447,6 +3567,9 @@ async function agentCommandInternalAdmitted(
           };
         }
         if (placementEntry === sessionEntry) {
+          if (leftRouter && placed !== placedBefore) {
+            noteRouterOffMove(sessionEntry, { router: leftRouter, provider: authProfileProvider, modelId: model });
+          }
           await persistSessionEntry({
             entry: sessionEntry,
             sessionStore,
@@ -3661,6 +3784,15 @@ async function agentCommandInternalAdmitted(
     const turnEntryList = [systemEventsEntry, userPromptNote].filter((entry): entry is InboundSystemEntry => !!entry);
     const turnSystemEntries: InboundSystemEntry[] | undefined = turnEntryList.length > 0 ? turnEntryList : undefined;
 
+    const pendingStoppedCliTurn = readPendingStoppedCliTurn({
+      sessionKey,
+      sessionId,
+      isBackgroundOrHeartbeat: Boolean(opts.storedTurn),
+    });
+    const effectiveRequestSystemContext = [requestSystemContext, pendingStoppedCliTurn?.contextText]
+      .filter(Boolean)
+      .join("\n\n");
+
     const fallbackPromotionExpectedSelection = captureSessionSelectionSnapshot(sessionEntry);
     let postRunExpectedSelection = fallbackPromotionExpectedSelection;
     const startedAt = Date.now();
@@ -3668,6 +3800,9 @@ async function agentCommandInternalAdmitted(
     const markTurnStarted = () => {
       if (!runStarted) {
         runStarted = true;
+        if (sessionKey && pendingStoppedCliTurn) {
+          clearStoppedCliTurn(sessionKey, pendingStoppedCliTurn.stoppedTurn.stoppedAt);
+        }
         opts.onTurnStarted?.();
       }
     };
@@ -3679,6 +3814,14 @@ async function agentCommandInternalAdmitted(
     let turnPersisted = opts.storedTurn !== undefined;
     const terminalError = deferAgentTerminalError(runId);
     const turnWork = watchTurnWorkStarted(runId);
+    const reclaimKey =
+      opts.sessionInputDispatch && !opts.engramAdmission && !isEngramAgentId(sessionAgentId)
+        ? opts.clientMessageId
+        : undefined;
+    const reclaimRefusedTurn = (reason?: string) =>
+      reclaimKey && sessionKey && reason && turnPersisted && !opts.abortSignal?.aborted && !turnWork.started()
+        ? reclaimRefused(sessionFile, sessionKey, sessionAgentId, reclaimKey, runId, reason)
+        : Promise.resolve(false);
     // `failure` is what ended the turn, given only where the turn never
     // started: a refusal at admission by a draining gateway leaves a queue-held
     // input to the next process instead of writing it (`drain-hold.ts`).
@@ -3742,23 +3885,44 @@ async function agentCommandInternalAdmitted(
       // start (`withRoutePrimaryAhead`). Read only then; every other turn walks as before, Engram's, a trusted
       // contact's message or question, and a live voice call's first entry included, which no program model carries
       // (`runAgentAttempt`).
+      // The pick's accounts are all behind a switched-off router: the owner's list is tried from its start.
+      const modelOff =
+        pinRan || hasExplicitRunOverride
+          ? chatProviderOffFailure({
+              cfg,
+              store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+              provider,
+              model,
+              ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+              ...(primaryAllowedProfileIds ? { allowedProfileIds: primaryAllowedProfileIds } : {}),
+              ...(sessionEntryForRun?.authProfileOverride && sessionEntryForRun.authProfileOverrideSource === "user"
+                ? { named: sessionEntryForRun.authProfileOverride }
+                : {}),
+            })
+          : undefined;
+      if (modelOff && hasExplicitRunOverride) {
+        throw modelOff;
+      }
+      const pinIsOff = pinRan && modelOff !== undefined;
       const effectiveFallbacksOverride = onlyAccount
         ? []
-        : !autoPinFallbacks &&
-            isCliProvider(provider, cfg) &&
-            !isEngramAgentId(sessionAgentId) &&
-            opts.inputProvenance?.origin !== "trusted" &&
-            !opts.teamChat?.record.toContact &&
-            !opts.inputSystemEntry &&
-            !cliRunMayStartForTurn({
-              turn: cliTurnOfAgentCommand(opts, messageChannel, runContext),
-              sessionKey,
-              runId,
-              agentId: sessionAgentId,
-              cfg,
-            })
+        : !autoPinFallbacks && pinIsOff
           ? withRoutePrimaryAhead(routeFallbacks, route, provider, model)
-          : routeFallbacks;
+          : !autoPinFallbacks &&
+              isCliProvider(provider, cfg) &&
+              !isEngramAgentId(sessionAgentId) &&
+              opts.inputProvenance?.origin !== "trusted" &&
+              !opts.teamChat?.record.toContact &&
+              !opts.inputSystemEntry &&
+              !cliRunMayStartForTurn({
+                turn: cliTurnOfAgentCommand(opts, messageChannel, runContext),
+                sessionKey,
+                runId,
+                agentId: sessionAgentId,
+                cfg,
+              })
+            ? withRoutePrimaryAhead(routeFallbacks, route, provider, model)
+            : routeFallbacks;
 
       // Track whether the failed candidate reached session.prompt(). A
       // post-prompt fallback continues the stored turn; a pre-prompt fallback
@@ -3915,8 +4079,14 @@ async function agentCommandInternalAdmitted(
         ...(sessionSandboxedOrUnknown({ cfg, sessionKey, sessionId }) ? { sandboxed: true } : {}),
         // The chat's own pin rotates through every account that serves it before another model (T-15b94974f8f3).
         ...(pinRan ? { pickedModel: true } : {}),
+        ...(pickedByAuto ? { autoPick: { told: toldWayRound(sessionEntry) } } : {}),
         // Only the operator's own pick may use a router connection: never Auto's or an agent's pin.
-        ...(pinRan && isOperatorModelPin(sessionEntry) ? { operatorPickedModel: true } : {}),
+        ...(pinRan && isOperatorModelPin(sessionEntry)
+          ? {
+              operatorPickedModel: true,
+              chatAccountOf: readChatAccountAt({ config: cfg, sessionKey, agentId: sessionAgentId }),
+            }
+          : {}),
         ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
         ...(onlyAccount ? { onlyAccount } : {}),
         ...(namedAccounts?.inOrder ? { primaryAllowedInOrder: true } : {}),
@@ -4037,7 +4207,7 @@ async function agentCommandInternalAdmitted(
             sessionFile,
             workspaceDir,
             body,
-            requestSystemContext,
+            requestSystemContext: effectiveRequestSystemContext,
             ...(turnSystemEntries ? { inboundSystemEntries: turnSystemEntries } : {}),
             requestTimestampMs,
             isOpeningTurn: isNewSession,
@@ -4053,7 +4223,8 @@ async function agentCommandInternalAdmitted(
             ),
             // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
-            preDispatchFallbackTransition: isFirstDispatchedCandidate ? preDispatchFallbackTransition : undefined,
+            preDispatchFallbackTransition:
+              isFirstDispatchedCandidate && !wayRoundAlreadyTold ? preDispatchFallbackTransition : undefined,
             fallbackTransition: runOptions?.fallbackTransition,
             // An agent's mid-turn switch may have set this candidate's effort.
             resolvedThinkLevel:
@@ -4119,6 +4290,16 @@ async function agentCommandInternalAdmitted(
       result = withFallbackCompactions(fallbackResult.result, fallbackCompaction.compactionsBeforeCandidates());
       fallbackProvider = fallbackResult.provider;
       fallbackModel = fallbackResult.model;
+      if (pickedByAuto && !savesNoChoice) {
+        await settleAutoWayRound({
+          entry: sessionEntry,
+          storePath,
+          sessionKey,
+          asked: modelKey(provider, model),
+          served: modelKey(fallbackProvider, fallbackModel),
+          attempts: fallbackResult.attempts,
+        });
+      }
       await assertCurrentPassthroughGeneration();
       const resolvedTerminalFailure = !didAgentRunAnswerSuccessfully(result);
       // A model that runs as a program here was refused for this turn, and the model that took over failed with its
@@ -4128,12 +4309,16 @@ async function agentCommandInternalAdmitted(
       }
       if (terminalError.hasPending()) {
         if (resolvedTerminalFailure) {
+          const held = await reclaimRefusedTurn(readAgentRunRefusedBeforeWork(runId)?.reason);
           try {
             await ensureFailedTurnPersisted();
           } catch (persistErr) {
             log.warn(`failed to persist pre-prompt user turn before terminal event: ${String(persistErr)}`);
           }
           lifecycleEnded = terminalError.flush() || lifecycleEnded;
+          if (held) {
+            return { payloads: [], meta: result.meta };
+          }
         } else {
           // A failed candidate recovered under the same runId. Keep its
           // attempt/fallback diagnostics without ending the successful run.
@@ -4320,6 +4505,9 @@ async function agentCommandInternalAdmitted(
         throw new TurnGivenBackError(err);
       }
       if (!passthroughGenerationInvalidated) {
+        const errReason = isModelFallbackFailureError(err) ? err.presentation.reason : undefined;
+        const ok = !errReason || (errReason !== "unknown" && OUTAGE_FAILOVER_REASONS.has(errReason));
+        await reclaimRefusedTurn(ok ? readAgentRunRefusedBeforeWork(runId)?.reason : undefined);
         try {
           await assertCurrentPassthroughGeneration();
           await ensureFailedTurnPersisted(err);
@@ -4360,8 +4548,11 @@ async function agentCommandInternalAdmitted(
       terminalError.cancel();
     }
 
-    // Update token+model fields in the session store.
-    if (sessionStore && sessionKey) {
+    // Update token+model fields in the session store (a superseded CLI turn
+    // already persisted its session id and abortedLastRun before releasing).
+    const supersededCliTurn =
+      isCliProvider(fallbackProvider, cfg) && result.meta.aborted === true && result.meta.abortReason === "superseded";
+    if (sessionStore && sessionKey && !supersededCliTurn) {
       const incrementMemoryReminderReply =
         !opts.inputSystemEntry &&
         didAgentRunAnswerSuccessfully(result) &&

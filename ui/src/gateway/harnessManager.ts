@@ -562,7 +562,7 @@ export function buildFallbackCodersData(params: {
         };
       } else if (settingsFault) {
         effectivePool = { poolId: null, poolName: null, source: "harness", unreadable: true, settingsFault };
-      } else if (view) {
+      } else if (view && !view.poolUnreadable) {
         const harnessPoolId = view.poolId?.trim() || DEFAULT_POOL_ID;
         const harnessPoolName =
           poolNameById.get(harnessPoolId) ??

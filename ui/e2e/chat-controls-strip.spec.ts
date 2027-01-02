@@ -3,9 +3,9 @@
  * back to the top left bar, and leave this new control just for share and settings.. when share is on the share
  * button should be red (like alerts)"; private-repo/1p/tasks/chat-controls-strip-beside-the-input.md).
  *
- * - The top-left bar: information and the actions ⋮ as 26px circles on one floating pill, 10px down and 16px in, the
- *   chat list hidden or not; their panel and menu drop down from them. The "Live call" badge leads the pill during a
- *   call.
+ * - The top-left bar: information and the actions ⋮ as 26px circles on one floating pill, 10px down, 16px in while the
+ *   chat list is pinned and 50px in while it is hidden (clearing the sidebar icon); their panel and menu drop down from
+ *   them. The "Live call" badge leads the pill during a call.
  * - The strip: Share above the Chat settings gear, two 32px buttons in one column just outside the input's right edge,
  *   vertically centred on the input (Frank, 2026-11-13: "place in middle"), at rest and as the input grows. While the chat shares, Share is the alerts' red.
  * - Under 875px of thread (a 1024px window with the sidebar pinned) there is no strip: "Share…" and "Chat settings…"
@@ -92,7 +92,10 @@ for (const state of ["pinned", "hidden"] as const) {
       const left = await columnLeft(page);
       expect(b.y, "10px down").toBeCloseTo(10, 0);
       expect(b.height, "the floating row's 32px").toBeCloseTo(BUTTON_PX, 0);
-      expect(b.x - left, "16px in, the chat list hidden or not").toBeCloseTo(16, 0);
+      expect(
+        b.x - left,
+        state === "hidden" ? "50px in, clearing the sidebar icon while the chat list is hidden" : "16px in while the chat list is pinned",
+      ).toBeCloseTo(state === "hidden" ? 50 : 16, 0);
       for (const name of ["Chat information", "Chat actions"]) {
         const button = await boxOf(bar(page).getByRole("button", { name }));
         expect(button.width, `${name}: 26px`).toBeCloseTo(BAR_BUTTON_PX, 0);

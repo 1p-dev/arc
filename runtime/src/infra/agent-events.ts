@@ -69,6 +69,8 @@ export type AgentRunContext = {
    * own reply while that connection remains live.
    */
   initiatorConnId?: string;
+  /** Scheduled job id when a cron run owns this turn. */
+  cronJobId?: string;
 };
 
 type AgentEventState = {
@@ -128,6 +130,9 @@ export function registerAgentRunContext(runId: string, context: AgentRunContext)
   }
   if (context.initiatorConnId) {
     existing.initiatorConnId = context.initiatorConnId;
+  }
+  if (context.cronJobId !== undefined) {
+    existing.cronJobId = context.cronJobId;
   }
 }
 

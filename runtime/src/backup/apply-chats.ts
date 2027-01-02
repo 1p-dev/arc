@@ -34,6 +34,7 @@ import { restoreChatSession } from "../sessions/session-restore.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { assertUnder, mappedId, readJsonFromStaging } from "./apply-fs.js";
 import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import { restoreChatPicture, type ChatBundlePicture } from "./chat-picture-pack.js";
 import { flowArchiveSegment } from "./pack-flows.js";
 import { portableChatRuntime } from "./portable-chat-runtime.js";
 
@@ -68,6 +69,7 @@ export type ChatBundle = {
       missing?: boolean;
     }
   >;
+  picture?: ChatBundlePicture;
   transcript: { path: string; entryLines?: number; bytes?: number; redacted?: boolean };
 };
 
@@ -249,6 +251,7 @@ export const chatApplier: EntityApplier = {
     ctx.fsUndo?.push(restored.undo);
 
     await restoreAttachments(bundle, ctx);
+    await restoreChatPicture({ bundle, targetKey, ctx });
     return true;
   },
 };

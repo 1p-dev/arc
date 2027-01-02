@@ -16,7 +16,7 @@
  * Each part keeps the usual order. Background services is not an account and stays the strip's last tile. Pure, so
  * each rule is tested directly; the panel holds the parts still while it is open (./useHeldTileOrder.ts).
  */
-import { headerChipSuppliesUsage, type HeaderChip } from "./header-chips";
+import { headerChipPoolIds, headerChipSuppliesUsage, type HeaderChip } from "./header-chips";
 import type { HeaderTileState } from "./tile-state";
 
 /**
@@ -75,12 +75,11 @@ export function orderChipsActiveFirst(
   poolOrder: readonly string[] = [],
 ): HeaderChip[] {
   const partOf = (chip: HeaderChip): number => parts[chip.key] ?? 3;
-  const rankOf = (chip: HeaderChip): number => {
-    // A paired computer's sign-in has its account id on its usage alone (`HeaderChip.profileId` is absent there).
-    const profileId = chip.profileId ?? (chip.provider?.signIn ? chip.provider.profileId : undefined);
-    const index = profileId ? poolOrder.indexOf(profileId) : -1;
-    return index === -1 ? poolOrder.length : index;
-  };
+  const rankOf = (chip: HeaderChip): number =>
+    headerChipPoolIds(chip).reduce((best, id) => {
+      const index = poolOrder.indexOf(id);
+      return index === -1 ? best : Math.min(best, index);
+    }, poolOrder.length);
   const outside = (chip: HeaderChip): number => (rankOf(chip) < poolOrder.length ? 0 : 1);
   return chips
     .map((chip, index) => ({ chip, index }))

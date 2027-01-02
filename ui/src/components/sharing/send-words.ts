@@ -18,6 +18,7 @@ export function sendOutcomeWords(outcome: ShareSendOutcome): string {
       return "taken in";
     case "waiting":
       return "waiting for them";
+    case "unconfirmed":
     case "unreachable":
       return "not reached yet; tried again later";
     case "refused":

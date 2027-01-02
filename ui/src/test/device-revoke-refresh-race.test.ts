@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startSessionRenewal } from "@/gateway/sessionRefresh";
-import { isConfigured, loadConfig, saveConfig } from "@/gateway/settings";
+import { discardSessionAfterRevoke, startSessionRenewal } from "@/gateway/sessionRefresh";
+import { isConfigured, isSignedOut, loadConfig, saveConfig } from "@/gateway/settings";
 
 /**
  * Regression test for PR #779 P2-1 (adapted from the independent review probe):
@@ -9,7 +9,7 @@ import { isConfigured, loadConfig, saveConfig } from "@/gateway/settings";
  * refresh resolves.
  */
 
-const ids = vi.hoisted(() => ({ token: "dev-tok-1" as string | null }));
+const ids = vi.hoisted(() => ({ token: "dev-tok-1" as string | null, device: null as string | null }));
 vi.mock("@/gateway/device-identity", () => ({
   hasStoredDeviceToken: () => ids.token !== null,
   loadOrCreateDeviceIdentity: vi.fn(async () => ({
@@ -28,6 +28,8 @@ vi.mock("@/gateway/device-identity", () => ({
     ids.token = null;
   },
   clearDeviceIdentity: vi.fn(),
+  // The revoke has cleared it.
+  storedDeviceId: () => ids.device,
   TOKEN_STORAGE_KEY: "player-one-device-auth",
 }));
 vi.mock("@/components/ui/sonner", () => ({ toast: { warning: () => {} } }));
@@ -139,6 +141,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   FakeSocket.all = [];
   ids.token = "dev-tok-1";
+  ids.device = null;
   localStorage.clear();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -184,6 +187,8 @@ describe("DEVICE_REVOKED during parallel auth refresh", () => {
     expect(cfg.url).toBe("");
     expect(cfg.sidecarIssuedAtMs).toBeUndefined();
     expect(cfg.sidecarExpiresAtMs).toBeUndefined();
+    // The refresh wrote the server's address again: still as a person's own sign-out leaves it.
+    expect(isSignedOut()).toBe(true);
     expect(isConfigured()).toBe(false);
     expect(store.gatewayClient.status).toBe("pairing-required");
     expect(FakeSocket.all).toHaveLength(1);
@@ -282,5 +287,13 @@ describe("DEVICE_REVOKED during parallel auth refresh", () => {
     } finally {
       stop();
     }
+  });
+
+  it("does not take it for the sign-out of a person who has signed in since, as a new device", () => {
+    ids.device = "dev-2";
+    saveConfig({ ...loadConfig(), sidecarUrl: "https://gw.example.test" });
+    discardSessionAfterRevoke({ kind: "signed-out" });
+    expect(isConfigured()).toBe(false);
+    expect(isSignedOut()).toBe(false);
   });
 });

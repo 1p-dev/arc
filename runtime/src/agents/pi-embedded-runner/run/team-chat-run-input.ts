@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { applyInputProvenanceToUserMessage, type InputProvenance } from "../../../sessions/input-provenance.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../../sessions/team-chat.js";
+import { carriesSenderRecord } from "../../sender-record.js";
 
 /**
  * Give the run's own input the team-chat record it already earns on disk.
@@ -31,14 +32,14 @@ import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../
  * message that arrives carrying one. The marker itself is never written here:
  * it stays provider-copy-only (see `team-chat-model-context.ts`).
  *
- * A remote peer's message has the same gap and closes it the same way, one
- * carrier along: its author rides the input provenance, and pi's own copy of
- * the run input carried no provenance at all, so the FIRST provider request of
- * the turn that delivered it would have gone out unattributed and only the
- * replay would have been marked -- F8 exactly, from the other side. The same
- * function persistence uses is called here too, and it is idempotent on a
- * message that already has a provenance, so the persistence-side call becomes
- * the no-op its own guard provides.
+ * A message from a remote peer, an app or a flow, and the owner's own private
+ * one in a chat another instance opened, is named by its input provenance, so
+ * pi's own copy of the run input carries that too, and the turn's first request
+ * labels it as every later one does. The same function persistence uses is
+ * called here, and it is idempotent on a message that already has a
+ * provenance, so the persistence-side call becomes the no-op its own guard
+ * provides. It says whose the words are and nothing more: the turn's origin and
+ * its tools are read from the run's parameters (`agents/turn-origin.ts`).
  */
 
 type PromptCapableAgent = {
@@ -54,11 +55,13 @@ type PromptCapableAgent = {
 export function installIncomingTeamChatRunInputRecord(params: {
   agent: unknown;
   teamChat: TeamChatRunContext | undefined;
-  /** Stamped for a remote peer, whose author is the only thing that carries it. */
+  /** Stamped for every sender the label step names from it (`carriesSenderRecord`): a peer, an app, a flow. */
   inputProvenance?: InputProvenance | undefined;
 }): (() => void) | undefined {
   const teamChat = params.teamChat?.record.direction === "incoming" ? params.teamChat : undefined;
-  const inputProvenance = params.inputProvenance?.kind === "remote_peer" ? params.inputProvenance : undefined;
+  const inputProvenance = carriesSenderRecord({ role: "user", provenance: params.inputProvenance })
+    ? params.inputProvenance
+    : undefined;
   if (!teamChat && !inputProvenance) {
     return undefined;
   }

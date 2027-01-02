@@ -18,13 +18,14 @@
  * project went on listing the agent. What a delete leaves behind is what the
  * next agent of that id is given.
  *
- * NOT ALL OR NOTHING, and it cannot be: the places are four stores with no
- * transaction across them (the orchestration store, 1p.db, plugin-state.json
- * and exec-approvals.json, plus the card file), and the registration is already
- * gone when this runs, so there is nothing to roll back to. Within a store it
- * is as whole as the store allows: the five plugin-state sections go in one
- * write of the file, or none do. Across stores a place that fails is reported
- * by name and the rest still go. Nothing retries it: what it left stays until
+ * NOT ALL OR NOTHING, and it cannot be: the places are five stores with no
+ * transaction across them (the orchestration store, 1p.db, routing.db,
+ * plugin-state.json and exec-approvals.json, plus the card file), and the
+ * registration is already gone when this runs, so there is nothing to roll
+ * back to. Within a store it is as whole as the store allows: the five
+ * plugin-state sections go in one write of the file, or none do. Across stores
+ * a place that fails is reported by name and the rest still go. Nothing
+ * retries it: what it left stays until
  * a later delete of the id or a repair by hand.
  *
  * `store` is the orchestration store the caller opened, null when it could
@@ -81,6 +82,8 @@ export const STORED_PLACES = [
   "vault_harness_grants",
   /** Its memberships of teams (1p.db). */
   "team_memberships",
+  /** The account pool set as its own (routing.db `agent_pools`), so a new agent of the id does not pay from it. */
+  "account_pool",
   /** Its tool override, owner, title, preload list and usage count (plugin-state.json). */
   "plugin_state",
   /** Its permission mode and always-allow list (exec-approvals.json, under the config home). */
@@ -213,6 +216,16 @@ export async function removeAgentRecord(
     const { forgetAgentTeamMemberships } = await import("../../teams/forget.js");
     const { teamIds } = await forgetAgentTeamMemberships(agentId);
     return teamIds.length > 0 ? `removed from ${teamIds.length} team${teamIds.length === 1 ? "" : "s"}` : "no entry";
+  });
+  // A new agent of the id pays as its project says until somebody sets a pool for it.
+  await attempt("account_pool", async () => {
+    const { clearAgentPool } = await import("../routing/pools-store.js");
+    if (!clearAgentPool(agentId)) {
+      return "no entry";
+    }
+    const { emitRouteEvent } = await import("../routing/events.js");
+    emitRouteEvent({ type: "route.table_updated" });
+    return "removed";
   });
   // One write for the five sections. The stored override would give a new
   // agent of the id its predecessor's tool group and denied tools at the next

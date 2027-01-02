@@ -24,7 +24,7 @@ import {
 } from "../gateway/session-run-stop.js";
 import { logVerbose } from "../globals.js";
 import { lockNow } from "../locks/service-state.js";
-import { leaveLockQueues, listActiveLocksForResource } from "../locks/service.js";
+import { giveUpUnstartedLocks, leaveLockQueues, listActiveLocksForResource } from "../locks/service.js";
 import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey } from "../routing/session-key.js";
 import { cancelSessionRunNotices } from "../run-notice/cancel.js";
 import { endSeatKeysOfSession } from "../seat-keys/end.js";
@@ -849,6 +849,7 @@ async function haltStoppedBranch(params: {
       quiet: quietGatewaySession,
       markBackgroundCommands: markerForOneHalt(),
       leaveLockQueues,
+      giveUpUnstartedLocks,
       cancelRunNotices: (key) => cancelSessionRunNotices(key, "run_terminated"),
       recordStop: recordGatewaySessionStop,
       // Not awaited: the line queues behind the manager's own run, which a stop does not wait for.
@@ -1679,6 +1680,17 @@ export async function steerControlledSubagentRun(params: {
   const idempotencyKey = crypto.randomUUID();
   // Before the cut, which frees the session: the steer is what it reads next, not the oldest message in its queue.
   const letQueueGo = holdQueueForSteerRestart(params.entry.childSessionKey, idempotencyKey);
+  // Harness turns wait in the ACP manager's queue without a lane record, and the steer's own prompt cuts a running
+  // harness turn; calling the gateway stopper here would abort waiting harness turns.
+  if (!targetSession.entry?.acp) {
+    stopGatewaySessionRuns({
+      sessionKey: params.entry.childSessionKey,
+      stopReason: "restarted by steer",
+      abortReason: "superseded",
+      // Leave lane-queued turns unaborted so `clearSessionQueues({ forRestart: true })` gives them back to the queue.
+      skipQueuedRuns: true,
+    });
+  }
   if (sessionId) {
     abortEmbeddedPiRun(sessionId);
   }

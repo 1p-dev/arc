@@ -460,20 +460,19 @@ describe("ProgressLine", () => {
     expect(line).toHaveClass("w-full");
   });
 
-  it("masks a key in the step it shows, as the log's row does", async () => {
+  it("shows a key in a step as it is, as the log's row does", async () => {
     const sample = ["ghp", "a1B2c3D4e5F6".repeat(3)].join("_");
     const args = { command: `deploy ${"x ".repeat(30)}${sample}` };
     const entries = buildProgressEntries([{ type: "tool-call", toolCallId: "t1", toolName: "exec", args }], { isRunning: true });
-    const { container } = render(
+    render(
       <>
         <ProgressLine entries={entries} active sequenceKey={sequenceKey} />
-        <ProgressLog entries={entries} open id="log-masked" />
+        <ProgressLog entries={entries} open id="log-as-written" />
       </>,
     );
     await flush();
-    expect(words()?.textContent).toMatch(/^Running command · deploy .*\*{6}$/);
-    expect(screen.getByRole("button", { name: /Running command/ })).toHaveTextContent("******");
-    expect(container).not.toHaveTextContent("ghp_");
+    expect(words()?.textContent).toBe(`Running command · deploy ${"x ".repeat(30)}${sample.slice(0, 12)}…`);
+    expect(screen.getByRole("button", { name: /Running command/ })).toHaveTextContent(`${sample.slice(0, 12)}…`);
   });
 
   it("swaps the words only after the hold, in the one element", async () => {

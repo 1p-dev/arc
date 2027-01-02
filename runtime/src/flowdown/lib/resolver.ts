@@ -189,7 +189,7 @@ function walkFlowFiles(flowsDir: string): string[] {
       const full = nodePath.join(dir, e.name);
       if (e.isFile() && e.name === FLOW_FILENAME) {
         out.push(full);
-      } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts") {
+      } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts" && e.name !== "node_modules") {
         visit(full);
       }
     }

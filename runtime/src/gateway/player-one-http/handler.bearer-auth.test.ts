@@ -6,9 +6,8 @@
  * reads (`workspace-file`, `media-file`) and nothing else. Uploads, the vault
  * routes, the voice credential route and device-bootstrap issue read the
  * Authorization header only. A paired device's operator token is accepted for
- * uploads when the device holds the write scope, and for the vault when the
- * device holds the admin scope; device-bootstrap issue and the voice
- * credential route take the shared runtime token alone.
+ * uploads and the vault when the device holds the admin scope; device-bootstrap
+ * issue and the voice credential route take the shared runtime token alone.
  */
 import { createHmac } from "node:crypto";
 import fs from "node:fs";
@@ -130,16 +129,26 @@ describe("uploads", () => {
   const status = "/__jobs__/workspace-upload/status?uploadId=no-such-upload";
 
   it("refuse a signed file link", async () => {
-    expect((await call("GET", `${status}&${signedFileQuery(WRITER)}`)).status).toBe(401);
+    expect((await call("GET", `${status}&${signedFileQuery(ADMIN)}`)).status).toBe(401);
   });
 
-  it("refuse a paired device without the write scope", async () => {
+  it("refuse a paired device without the admin scope", async () => {
     expect((await call("GET", status, bearer(READER.token))).status).toBe(401);
+    expect((await call("GET", status, bearer(WRITER.token))).status).toBe(401);
+    expect(
+      (
+        await call("POST", "/__jobs__/workspace-upload/start", bearer(WRITER.token), {
+          workspaceId: "ws-1",
+          path: "uploads/test.txt",
+          totalBytes: 5,
+        })
+      ).status,
+    ).toBe(401);
   });
 
-  it("accept a paired device with the write scope, and the runtime token", async () => {
+  it("accept a paired device with the admin scope, and the runtime token", async () => {
     // Past auth, the unknown upload is the answer.
-    expect((await call("GET", status, bearer(WRITER.token))).status).not.toBe(401);
+    expect((await call("GET", status, bearer(ADMIN.token))).status).not.toBe(401);
     expect((await call("GET", status, bearer(RUNTIME_TOKEN))).status).not.toBe(401);
   });
 });

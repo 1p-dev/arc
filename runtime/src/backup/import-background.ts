@@ -678,19 +678,39 @@ export function startPreview(
     );
   }
   const previous = rec.status;
-  updateImportStatus(importId, "previewing", { error: null });
+  updateImportStatus(importId, "previewing", { error: null, diffJson: null });
   patchRestoreState(importId, { phase: "previewing", preview: null, plan: null, itemProblems: [] });
   runInBackground(importId, async () => {
     try {
-      const diff = await previewImport(importId);
+      const diff = await previewImport(importId, { commit: false });
+      if (getImport(importId)?.status !== "previewing") {
+        return;
+      }
       const preview = await buildPreviewSummary(importId, diff, options);
-      patchRestoreState(importId, {
-        phase: "previewing",
+      const current = getImport(importId);
+      if (!current || current.status !== "previewing") {
+        return;
+      }
+      const nextState = {
+        ...readRestoreState(current),
+        phase: "previewing" as const,
         preview,
         itemProblems: boundedItemProblems(diff.itemProblems),
+        v: 1 as const,
+      };
+      updateImportStatus(importId, "previewed", {
+        diffJson: JSON.stringify(diff.entities),
+        restoreJson: JSON.stringify(nextState),
+      });
+      writeAudit(current.createdBy, "import.preview", importId, {
+        entities: diff.entities.length,
+        ...(diff.itemProblems.length > 0 ? { unrestorable: diff.itemProblems.length } : {}),
       });
       emitImportEvent({ kind: "settled", importId, status: "previewed", phase: "previewing" });
     } catch (error) {
+      if (getImport(importId)?.status !== "previewing") {
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       const fallbackStatus = previous === "uploading" ? "uploading" : "staged";
       updateImportStatus(importId, fallbackStatus, { error: message });

@@ -21,6 +21,11 @@ describe("AnsweredTag", () => {
     expect(container.querySelector('[role="status"], [aria-live]')).toBeNull();
   });
 
+  it("has its whole word on hover, where a phone may cut a long one", () => {
+    render(<AnsweredTag {...host("tag")} text="Changes asked for today" />);
+    expect(screen.getByText("Changes asked for today")).toHaveAttribute("title", "Changes asked for today");
+  });
+
   it("takes the card's own word and drops the x when read-only or not reopenable", () => {
     const { rerender } = render(<AnsweredTag {...host("tag", { readOnly: true })} text="Booked" />);
     expect(screen.getByText("Booked")).toBeInTheDocument();

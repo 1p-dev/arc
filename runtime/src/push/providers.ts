@@ -1,5 +1,6 @@
 import type { GatewayConfig } from "../config/types.gateway.js";
 import type { DeviceIdentity } from "../infra/device-identity.js";
+import { getPairedDevice, type PairedDevice } from "../infra/device-pairing.js";
 import {
   type ApnsRequestSender,
   resolveApnsAuthConfigFromEnv,
@@ -15,7 +16,7 @@ import {
   sendFcmMessage,
 } from "../infra/push-fcm.js";
 import { resolveFcmRelayConfigFromEnv, sendFcmRelayPush } from "../infra/push-fcm.relay.js";
-import type { PushRegistration } from "../infra/push-registrations.js";
+import { platformDeviceIdOf, type PushRegistration } from "../infra/push-registrations.js";
 import type { ApnsPushMessage, BuiltPushMessage, FcmPushMessage } from "./notification.js";
 import { createPushRelayTokenSourceFromEnv, type PushRelayTokenSource } from "./relay-token.js";
 
@@ -83,6 +84,8 @@ export type PushProvidersDeps = {
   gatewayIdentity?: Pick<DeviceIdentity, "deviceId" | "privateKeyPem">;
   /** The relays' bearer (`relay-token.ts`); by default the instance's own token for the audience `push`. */
   relayToken?: PushRelayTokenSource;
+  /** Look up the target device's pairing record at send time (`device-pairing.ts`). */
+  getPairedDevice?: (deviceId: string) => Promise<Pick<PairedDevice, "platformSignIn" | "signInMethod"> | null>;
 };
 
 /** Apple's reason for a token that is gone, which a relay may pass on with a status of its own. */
@@ -96,13 +99,35 @@ export const APNS_LIVE_ACTIVITY_TOPIC_SUFFIX = ".push-type.liveactivity";
  * The platform relay's own refusals of a phone, answered with HTTP 410: the
  * platform ended the device (`device-ended`), its person may no longer use
  * this instance (`no-access`), or the platform does not know the device
- * (`unknown-device`). No later send to that phone can succeed, so its
- * registration goes as a gone token's does. Never a provider's words.
+ * (`unknown-device`). Never a provider's words. They refuse the send without
+ * dropping the registration, so a phone that signs in again keeps getting
+ * notifications without registering again.
  */
 export const PUSH_RELAY_DEVICE_REFUSALS: ReadonlySet<string> = new Set(["device-ended", "no-access", "unknown-device"]);
 
 function isRelayDeviceRefusal(transport: PushTransport, result: { status: number; reason?: string }): boolean {
   return transport === "relay" && result.status === 410 && PUSH_RELAY_DEVICE_REFUSALS.has(result.reason ?? "");
+}
+
+/**
+ * Resolve the platform device to name on a relayed send from the pairing record
+ * at send time, so existing registrations are covered and the record wins when
+ * it disagrees with the registration. A paired record whose sign-in method is no
+ * longer `platform-token` names no platform device; when no pairing record is
+ * present, the registration's own value is kept.
+ */
+async function resolveRelayedPlatformDeviceId(
+  registration: PushSendTarget,
+  readPairedDevice: (deviceId: string) => Promise<Pick<PairedDevice, "platformSignIn" | "signInMethod"> | null>,
+): Promise<string | undefined> {
+  const paired = await readPairedDevice(registration.deviceId);
+  if (paired !== null) {
+    if (paired.signInMethod && paired.signInMethod !== "platform-token") {
+      return undefined;
+    }
+    return platformDeviceIdOf(paired.platformSignIn?.deviceId);
+  }
+  return platformDeviceIdOf(registration.platformDeviceId);
 }
 
 function apnsMessage(message: BuiltPushMessage): ApnsPushMessage {
@@ -138,10 +163,10 @@ function apnsOutcome(
   if (result.ok) {
     return { ok: true, transport, providerId };
   }
+  // `shouldInvalidateApnsRegistration` treats any 410 as gone, so exclude the relay's device refusals first.
   const gone =
-    shouldInvalidateApnsRegistration(result) ||
-    result.reason === APNS_GONE_REASON ||
-    isRelayDeviceRefusal(transport, result);
+    !isRelayDeviceRefusal(transport, result) &&
+    (shouldInvalidateApnsRegistration(result) || result.reason === APNS_GONE_REASON);
   return { ok: false, transport, status: result.status, reason: result.reason, gone };
 }
 
@@ -157,7 +182,7 @@ function fcmOutcome(
         transport,
         status: result.status,
         reason: result.reason,
-        gone: isFcmTokenGone(result) || isRelayDeviceRefusal(transport, result),
+        gone: !isRelayDeviceRefusal(transport, result) && isFcmTokenGone(result),
       };
 }
 
@@ -167,6 +192,7 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
   const fcmAccessToken = createFcmAccessTokenSource({ fetchImpl: deps.fetchImpl, now: deps.now }); // secret-scan-ok: the caller's value passed on, no literal
   const relayToken =
     deps.relayToken ?? createPushRelayTokenSourceFromEnv(env, { fetchImpl: deps.fetchImpl, now: deps.now }); // secret-scan-ok: the caller's value passed on, no literal
+  const readPairedDevice = deps.getPairedDevice ?? ((deviceId: string) => getPairedDevice(deviceId));
 
   const resolveApns = async (): Promise<PushSenderResolution> => {
     const auth = await resolveApnsAuthConfigFromEnv(env);
@@ -213,7 +239,7 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
           const result = await sendApnsRelayTokenPush({
             relayConfig: relay.value,
             bearerToken: await relayToken(), // secret-scan-ok: the caller's value passed on, no literal
-            platformDeviceId: registration.platformDeviceId,
+            platformDeviceId: await resolveRelayedPlatformDeviceId(registration, readPairedDevice),
             token: registration.token, // secret-scan-ok: the caller's value passed on, no literal
             topic: apnsTopicFor(registration.appId, built),
             environment: registration.kind === "apns-sandbox" ? "sandbox" : "production",
@@ -262,7 +288,7 @@ export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders
           const result = await sendFcmRelayPush({
             relayConfig: relay.value,
             bearerToken: await relayToken(), // secret-scan-ok: the caller's value passed on, no literal
-            platformDeviceId: registration.platformDeviceId,
+            platformDeviceId: await resolveRelayedPlatformDeviceId(registration, readPairedDevice),
             message: fcmMessage(message).message,
             gatewayIdentity: deps.gatewayIdentity,
             fetchImpl: deps.fetchImpl,

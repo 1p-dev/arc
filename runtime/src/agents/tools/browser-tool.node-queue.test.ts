@@ -68,13 +68,267 @@ describe("calls to one browser node", () => {
       clock,
     );
     const refused = expect(waiting).rejects.toThrow(
-      /busy with another chat's calls for 31 seconds, so this call was not sent/,
+      /busy with earlier calls for 31 seconds, so this call was not sent/,
     );
     now = 31_000;
     release();
     await head;
     await refused;
     expect(sent).toBe(false);
+  });
+
+  it("says another chat's calls only when a different chat is holding the browser", async () => {
+    let now = 0;
+    const clock = { now: () => now, maxWaitMs: 30_000 };
+    let release = (): void => {};
+    const head = runOnBrowserNode(
+      "brave-other-chat",
+      () =>
+        new Promise<void>((done) => {
+          release = done;
+        }),
+      clock,
+      { sessionKey: "agent:main:aa:chat-1" },
+    );
+    await later(1);
+    const waiting = runOnBrowserNode("brave-other-chat", async () => "never", clock, {
+      sessionKey: "agent:main:aa:chat-2",
+    });
+    const refused = expect(waiting).rejects.toThrow(
+      /busy with another chat's calls for 31 seconds, so this call was not sent/,
+    );
+    now = 31_000;
+    release();
+    await head;
+    await refused;
+  });
+
+  it("does not blame another chat when earlier calls from the same chat hold the browser", async () => {
+    let now = 0;
+    const clock = { now: () => now, maxWaitMs: 30_000 };
+    let release = (): void => {};
+    const head = runOnBrowserNode(
+      "brave-same-chat",
+      () =>
+        new Promise<void>((done) => {
+          release = done;
+        }),
+      clock,
+      { sessionKey: "agent:main:aa:chat-1" },
+    );
+    await later(1);
+    const waiting = runOnBrowserNode("brave-same-chat", async () => "never", clock, {
+      sessionKey: "agent:main:aa:chat-1",
+    });
+    const refused = waiting.catch((err: unknown) => err);
+    now = 31_000;
+    release();
+    await head;
+    const error = await refused;
+    expect(error).toBeInstanceOf(Error);
+    const message = error instanceof Error ? error.message : "";
+    expect(message).toMatch(/busy with earlier calls from this chat for 31 seconds, so this call was not sent/);
+    expect(message).not.toMatch(/another chat/i);
+  });
+
+  it("says waiting for access when earlier calls in the same turn failed on SIDEKICK_TAKEOVER_REQUIRED", async () => {
+    let now = 0;
+    const clock = { now: () => now, maxWaitMs: 60_000 };
+    const takeoverError = () =>
+      new Error(
+        "SIDEKICK_TAKEOVER_REQUIRED: Arc asked to use the page in front of you and nobody answered. Ask them to allow it in the prompt, then try again.",
+      );
+    let rejectFirst = (): void => {};
+    let rejectSecond = (): void => {};
+    let firstStarted = (): void => {};
+    let secondStarted = (): void => {};
+    const onFirstStart = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    const onSecondStart = new Promise<void>((resolve) => {
+      secondStarted = resolve;
+    });
+    const chat = { sessionKey: "agent:main:aa:chat-1", clearsFailure: true };
+
+    // Five parallel snapshots in one turn while the permission prompt sits unanswered:
+    // the first two wait 30s each and fail with SIDEKICK_TAKEOVER_REQUIRED; the rest hit 60s.
+    const first = runOnBrowserNode(
+      "brave-prompt",
+      () => {
+        firstStarted();
+        return new Promise<never>((_resolve, reject) => {
+          rejectFirst = () => reject(takeoverError());
+        });
+      },
+      clock,
+      chat,
+    );
+    const second = runOnBrowserNode(
+      "brave-prompt",
+      () => {
+        secondStarted();
+        return new Promise<never>((_resolve, reject) => {
+          rejectSecond = () => reject(takeoverError());
+        });
+      },
+      clock,
+      chat,
+    );
+    const rest = [3, 4, 5].map(() => runOnBrowserNode("brave-prompt", async () => "not-sent", clock, chat));
+
+    const firstCatch = first.catch((err: unknown) => err);
+    const secondCatch = second.catch((err: unknown) => err);
+    const restCatches = rest.map((call) => call.catch((err: unknown) => err));
+
+    await onFirstStart;
+    now = 30_000;
+    rejectFirst();
+    await onSecondStart;
+    now = 60_001;
+    rejectSecond();
+
+    const firstErr = await firstCatch;
+    const secondErr = await secondCatch;
+    expect(firstErr instanceof Error ? firstErr.message : "").toContain("SIDEKICK_TAKEOVER_REQUIRED");
+    expect(secondErr instanceof Error ? secondErr.message : "").toContain("SIDEKICK_TAKEOVER_REQUIRED");
+    for (const settled of restCatches) {
+      const error = await settled;
+      expect(error).toBeInstanceOf(Error);
+      const message = error instanceof Error ? error.message : "";
+      expect(message).toMatch(
+        /waited 60 seconds while an earlier call was still waiting for the person to allow access/,
+      );
+      expect(message).toContain("so this call was not sent");
+      expect(message).not.toMatch(/another chat/i);
+    }
+  });
+
+  it("keeps the access-wait reason across a non-attaching call and clears it once a page call succeeds", async () => {
+    const structuredTakeover = Object.assign(new Error("nobody answered"), {
+      details: { nodeError: { code: "SIDEKICK_TAKEOVER_REQUIRED" } },
+    });
+    let releasePrompted = (): void => {};
+    let promptedStarted = (): void => {};
+    const onPromptedStart = new Promise<void>((resolve) => {
+      promptedStarted = resolve;
+    });
+    const chatPage = { sessionKey: "agent:main:aa:chat-1", clearsFailure: true };
+    const chatTabs = { sessionKey: "agent:main:aa:chat-1", clearsFailure: false };
+
+    const first = runOnBrowserNode(
+      "brave-prompt-clear",
+      async () => {
+        throw structuredTakeover;
+      },
+      { now: Date.now, maxWaitMs: 5_000 },
+      chatPage,
+    );
+    // A non-attaching call (such as GET /tabs) does not prove access was allowed.
+    const tabs = runOnBrowserNode(
+      "brave-prompt-clear",
+      async () => "tabs-ok",
+      { now: Date.now, maxWaitMs: 5_000 },
+      chatTabs,
+    );
+    const prompted = runOnBrowserNode(
+      "brave-prompt-clear",
+      () => {
+        promptedStarted();
+        return new Promise<string>((resolve) => {
+          releasePrompted = () => resolve("allowed-now");
+        });
+      },
+      { now: Date.now, maxWaitMs: 5_000 },
+      chatPage,
+    );
+
+    const firstCatch = first.catch((err: unknown) => err);
+    await onPromptedStart;
+    await firstCatch;
+    await expect(tabs).resolves.toBe("tabs-ok");
+
+    // Enqueued while `prompted` is still in flight; expires promptly at 25 ms with the access-wait message.
+    const timedOut = runOnBrowserNode(
+      "brave-prompt-clear",
+      async () => "not-sent",
+      { now: Date.now, maxWaitMs: 25 },
+      chatPage,
+    );
+    const timedOutErr = await timedOut.catch((err: unknown) => err);
+    expect(timedOutErr instanceof Error ? timedOutErr.message : "").toMatch(
+      /while an earlier call was still waiting for the person to allow access/i,
+    );
+
+    // Queue a slow call BEFORE releasing `prompted`, so `prompted` succeeding clears lastFailure mid-queue.
+    let releaseSlow = (): void => {};
+    let slowStarted = (): void => {};
+    const onSlowStart = new Promise<void>((resolve) => {
+      slowStarted = resolve;
+    });
+    const slow = runOnBrowserNode(
+      "brave-prompt-clear",
+      () => {
+        slowStarted();
+        return new Promise<string>((resolve) => {
+          releaseSlow = () => resolve("slow-ok");
+        });
+      },
+      { now: Date.now, maxWaitMs: 5_000 },
+      chatPage,
+    );
+    releasePrompted();
+    await expect(prompted).resolves.toBe("allowed-now");
+    await onSlowStart;
+
+    const laterWait = runOnBrowserNode(
+      "brave-prompt-clear",
+      async () => "not-sent",
+      { now: Date.now, maxWaitMs: 25 },
+      chatPage,
+    );
+    const laterErr = await laterWait.catch((err: unknown) => err);
+    releaseSlow();
+    await expect(slow).resolves.toBe("slow-ok");
+    const laterMessage = laterErr instanceof Error ? laterErr.message : "";
+    expect(laterMessage).toMatch(/busy with earlier calls from this chat/i);
+    expect(laterMessage).not.toMatch(/allow access|another chat/i);
+  });
+
+  it("does not leak the earlier chat or prompt details when another chat waits behind SIDEKICK_TAKEOVER_REQUIRED", async () => {
+    let now = 0;
+    const clock = { now: () => now, maxWaitMs: 30_000 };
+    let rejectFirst = (): void => {};
+    let firstStarted = (): void => {};
+    const onFirstStart = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    const first = runOnBrowserNode(
+      "brave-prompt-privacy",
+      () => {
+        firstStarted();
+        return new Promise<never>((_resolve, reject) => {
+          rejectFirst = () => reject(new Error('SIDEKICK_TAKEOVER_REQUIRED: denied on "Private Payroll Tab"'));
+        });
+      },
+      clock,
+      { sessionKey: "agent:main:aa:secret-chat-id", clearsFailure: true },
+    );
+    const other = runOnBrowserNode("brave-prompt-privacy", async () => "not-sent", clock, {
+      sessionKey: "agent:main:aa:other-chat",
+      clearsFailure: true,
+    });
+    const firstCatch = first.catch((err: unknown) => err);
+    const otherCatch = other.catch((err: unknown) => err);
+    await onFirstStart;
+    now = 31_000;
+    rejectFirst();
+    await firstCatch;
+    const error = await otherCatch;
+    const message = error instanceof Error ? error.message : "";
+    expect(message).toMatch(/waited 31 seconds while an earlier call was still waiting for the person to allow access/);
+    expect(message).not.toContain("Private Payroll Tab");
+    expect(message).not.toContain("secret-chat-id");
+    expect(message).not.toMatch(/another chat/i);
   });
 
   it("rejects a waiting caller promptly at maxWaitMs even while the head call is still running, and skips its task", async () => {

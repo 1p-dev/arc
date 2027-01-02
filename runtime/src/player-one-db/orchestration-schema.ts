@@ -794,6 +794,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       replyTurnAt   TEXT,
       replyTurnRunId TEXT,
       agentRepliedAt TEXT,
+      replyRefusedAt TEXT,
       thread        TEXT,
       pendingDismissAt TEXT,
       pendingDismissMeta TEXT,
@@ -1157,6 +1158,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // And their maker stamps, a JSON map by job id, written with the list
   // (sessions/turn-scheduled-jobs.ts); none on a row an older build wrote.
   migrateAddColumn(db, "jobs", "scheduledJobMakers", "TEXT");
+  // Whether the turn that created the job had owner authority withheld
+  // (for example, a waking harness-notice turn); written once with origin.
+  migrateAddColumn(db, "jobs", "ownerAuthorityWithheld", "INTEGER");
 
   migrateAddColumn(db, "runs", "dependsOn", "TEXT NOT NULL DEFAULT '[]'");
   if (!hasColumn(db, "runs", "dependsOn")) {
@@ -2006,6 +2010,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumnChecked(db, "operator_requests", "replyTurnAt", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "replyTurnRunId", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "agentRepliedAt", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "replyRefusedAt", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "thread", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "pendingDismissAt", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "pendingDismissMeta", "TEXT");

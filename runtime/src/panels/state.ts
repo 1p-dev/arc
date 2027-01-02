@@ -85,6 +85,9 @@ export function panelSourceKey(kind: PanelTabKind, source: PanelSourceByKind[Pan
       return `provider-approval:${String(s.providerId)}`;
     case "card":
       return `card:${String(s.uiId)}`;
+    case "todo":
+      // One tab per list, wherever in the chat it was moved from.
+      return typeof s.list === "string" ? `todo:${s.list}` : "todo";
     case "team":
       return `team:${String(s.teamId)}`;
     case "app":
@@ -345,6 +348,10 @@ export function describePanelTabTarget(tab: PanelTab): string {
       return `approval for provider ${quotedValue(tab.source.providerId)}`;
     case "card":
       return `the card ${quotedValue(tab.source.uiId)}`;
+    case "todo":
+      return tab.source.list === undefined
+        ? "this chat's to-do list, drawn live"
+        : `this chat's to-do list ${quotedValue(tab.source.list)}, drawn live`;
     case "team":
       return `the team ${quotedValue(tab.source.teamId)}, drawn live`;
     case "app":

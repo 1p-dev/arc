@@ -79,12 +79,12 @@ export function createSandboxFsBridgeFromResolver(
         throw error;
       }
     },
-    listFiles: async ({ dir, cwd, maxFiles }) => {
+    listFiles: async ({ dir, cwd, maxFiles, prune }) => {
       const target = resolvePath(dir ?? ".", cwd);
       if (!target.hostPath) {
         throw new Error(`Expected hostPath for ${target.containerPath}`);
       }
-      return listRegularFilesUnderHostPath(target.hostPath, maxFiles);
+      return listRegularFilesUnderHostPath(target.hostPath, maxFiles, prune);
     },
   };
 }

@@ -92,6 +92,7 @@ import {
   listFeatureStatuses as listFeatureStatusesV4,
 } from "../../flowdown/runtime/capabilities.js";
 import { bindEventBus as bindEventBusV4 } from "../../flowdown/runtime/event-bus.js";
+import { lookupFlowConnectionFacts } from "../../flowdown/runtime/flow-connection-facts.js";
 import { registerFlowRuntimeHealingHost } from "../../flowdown/runtime/healing-host.js";
 import { createPluginSubagentBackend } from "../../gateway/loopback/subagent-backend.js";
 import { installPassthroughHook } from "../../gateway/passthrough-hooks.js";
@@ -133,6 +134,7 @@ import { hasSessionBelow } from "../../sessions/session-subtree.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { installUiCardsAtBoot } from "../../ui-cards/boot.js";
 import { startVaultAuditTrimSweep } from "../../vault/audit-trim-sweep.js";
+import { registerVaultFlowConnectionLookup } from "../../vault/flow-connection-grant.js";
 import { registerVaultFlowWebhookLookup } from "../../vault/flow-webhook-grant.js";
 import { registerPlayerOneVaultReferenceSources } from "../../vault/reference-sources.js";
 import { registerPhoneLineAdminMethods } from "../../voice/telephony/admin-methods.js";
@@ -479,6 +481,7 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // The Vault checks a request for a webhook's grant against the flow it names,
   // and cannot import the flow catalogue itself (it sits under provider-auth).
   registerVaultFlowWebhookLookup(lookupFlowWebhookFacts);
+  registerVaultFlowConnectionLookup(lookupFlowConnectionFacts);
   // Phone lines: the rows persist, the process state does not. Re-arm each
   // line's webhook callback, the exit listener and the hang-up method, and
   // bring the calls table and the registry back into agreement.
@@ -620,7 +623,9 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // into flowdown-compiler-node/SKILL.md the hard way after several worker
   // sessions reinvented it). Exposing it as a plugin tool here means the
   // worker just calls it like flow_runs_start. See flowBuildTool.ts.
-  tools.registerTool((ctx) => createFlowBuildToolV4(ctx?.sessionKey, ctx?.agentId, undefined, ctx?.runId));
+  tools.registerTool((ctx) =>
+    createFlowBuildToolV4(ctx?.sessionKey, ctx?.agentId, undefined, ctx?.runId, { sandboxed: ctx?.sandboxed }),
+  );
 
   // flow_patch: the cheap-patch path for the review loop — edit bindings + re-
   // accept the existing artifact in seconds instead of a full recompile. See
@@ -631,7 +636,9 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // (the variant is its own first-class flow; source untouched, immutable).
   // Reuses the source artifact + the same re-accept smoke as flow_patch; no
   // compile LLM. See flowInstantiateTool.ts + runFlowInstantiate.
-  tools.registerTool((ctx) => createFlowInstantiateTool(ctx?.runId));
+  tools.registerTool((ctx) =>
+    createFlowInstantiateTool(ctx?.runId, ctx?.sessionKey, ctx?.agentId, { sandboxed: ctx?.sandboxed }),
+  );
 
   // complete_ask / fail_ask / touch / extend used to be mediator-LLM
   // verbs. Now that ask resolution doesn't route through an LLM

@@ -16,6 +16,7 @@ import {
   maskFlowTriggerForResponse,
 } from "../../flowdown/runtime/artifact-response-mask.js";
 import { publishEvent } from "../../flowdown/runtime/event-bus.js";
+import { assertFlowTriggerConnectionsApproved } from "../../flowdown/runtime/flow-connection-facts.js";
 import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
 import {
   disableFlowTriggers,
@@ -77,6 +78,11 @@ export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
         readinessReportId: params.readinessReportId,
         ingress: params.ingress,
       });
+      await assertFlowTriggerConnectionsApproved({
+        workspaceId: subscription.workspaceId,
+        flowName: subscription.flowName,
+        state,
+      });
       setFlowTriggerState({ subscription, state });
       api.logger.info(
         `[flowdown] trigger_admin action=set_state id=${subscription.id} workspaceId=${subscription.workspaceId} flowName=${subscription.flowName} state=${state}`,
@@ -99,6 +105,9 @@ export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
   api.registerGatewayMethod(
     "flowdown.triggers.testFire",
     withResponse(async (params, client) => {
+      if (client && !isOwnerOperatorCaller(client as GatewayClient | null | undefined)) {
+        throw new Error("flowdown.triggers.testFire requires an owner connection");
+      }
       const runtimeParams = gatewayRuntimeParams(params, client);
       const starterOrigin = flowRunStarterOrigin(runtimeParams);
       const subscription = await requireSubscription(requiredString(runtimeParams.id, "id"));

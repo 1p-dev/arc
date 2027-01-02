@@ -11,6 +11,9 @@ import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 export const KEPT_FOR_PICK_FIX =
   "Switch Chat on for that account in its Used for panel (Admin, Accounts & Pools). Arc's own chats can then use it by themselves too.";
 
+/** The answer to a request made with an API key. It names no account or pool: whoever holds the key reads it. */
+export const KEPT_FOR_PICK_API_KEY = `The account that could serve this request is used only when picked, so nothing was sent. ${KEPT_FOR_PICK_FIX}`;
+
 /** Added to a start's refusal. */
 export const KEPT_FOR_PICK_START = `One that could is used only when picked, because Chat is off for it. ${KEPT_FOR_PICK_FIX}`;
 

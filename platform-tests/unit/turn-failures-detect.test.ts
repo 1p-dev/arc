@@ -162,6 +162,69 @@ describe("detectToolFailure — envelope-absent fallback is unchanged", () => {
     });
   });
 
+  it("does not classify a completed exit-0 exec result as failed from words in its output", () => {
+    for (const sample of [
+      "grep match: 42: Permission denied\n",
+      "docs line: command not found\n",
+      "error: old log entry from yesterday\n",
+      "HTTP/1.1 500 Internal Server Error\n",
+      "unexpected EOF while reading fixture\n",
+      "connection refused in example output\n",
+    ]) {
+      expect(
+        detectToolFailure({
+          toolName: "exec",
+          isError: false,
+          details: { status: "completed", exitCode: 0, aggregated: sample },
+          content: [{ type: "text", text: sample }],
+        }),
+        sample,
+      ).toBeNull();
+    }
+
+    // Same for oc_exec and a nested result.details envelope.
+    expect(
+      detectToolFailure({
+        toolName: "oc_exec",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Permission denied" }],
+          details: { status: "completed", exitCode: 0 },
+        },
+        details: { status: "completed", exitCode: 0 },
+      }),
+    ).toBeNull();
+
+    // Control: non-zero exit, failed status, or isError=true still registers as a failure.
+    expect(
+      detectToolFailure({
+        toolName: "exec",
+        isError: false,
+        details: { status: "completed", exitCode: 1, aggregated: "Permission denied\n\n(Command exited with code 1)" },
+        content: [{ type: "text", text: "Permission denied\n\n(Command exited with code 1)" }],
+      }),
+    ).toEqual({
+      summary: "Permission denied (Command exited with code 1)",
+      exploratory: false,
+    });
+    expect(
+      detectToolFailure({
+        toolName: "exec",
+        isError: true,
+        details: { status: "completed", exitCode: 0 },
+        content: [{ type: "text", text: "Permission denied" }],
+      })?.exploratory,
+    ).toBe(false);
+    expect(
+      detectToolFailure({
+        toolName: "exec",
+        isError: false,
+        details: { status: "failed", exitCode: 0 },
+        content: [{ type: "text", text: "Permission denied" }],
+      })?.exploratory,
+    ).toBe(false);
+  });
+
   it("treats an ordinary SSH connection timeout as non-learnable", () => {
     expect(
       detectToolFailure({

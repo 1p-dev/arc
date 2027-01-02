@@ -1,7 +1,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { clearLiveHarnessSteps, recordLiveHarnessSteps } from "../../acp/harness-client/harness-steps.js";
+import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/index.js";
 import { resolveStorePath, SessionStore } from "../../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import { createTodoService, summariseSessionTodos } from "../../sessions/todos.js";
@@ -169,6 +171,88 @@ describe("summariseSessionTodos", () => {
     ).toBeUndefined();
     expect(summariseSessionTodos(undefined)).toBeUndefined();
   });
+
+  it("uses open harnessSteps when present and breaks updatedAt ties in favour of the chat's own to-do lists", () => {
+    const steps = {
+      updatedAt: 5_000,
+      items: [
+        { id: "h-0", text: "Done step", status: "completed" as const },
+        { id: "h-1", text: "Live harness step", status: "in_progress" as const },
+      ],
+    };
+
+    expect(summariseSessionTodos({}, steps)).toEqual({
+      done: 1,
+      total: 2,
+      failed: 0,
+      currentText: "Live harness step",
+      currentStatus: "in_progress",
+      hidden: false,
+      updatedAt: 5_000,
+    });
+    expect(
+      summariseSessionTodos({}, { updatedAt: 5_000, items: [{ id: "h-0", text: "All done", status: "completed" }] }),
+    ).toBeUndefined();
+
+    // Tie: unnamed todo beats harnessSteps.
+    expect(
+      summariseSessionTodos(
+        {
+          todos: { revision: 1, updatedAt: 5_000, items: [{ id: "u1", text: "Chat todo", status: "pending" }] },
+        },
+        steps,
+      )?.currentText,
+    ).toBe("Chat todo");
+
+    // Tie: shown named todoList beats harnessSteps.
+    expect(
+      summariseSessionTodos(
+        {
+          todoLists: [
+            {
+              name: "shown",
+              hidden: false,
+              revision: 1,
+              updatedAt: 5_000,
+              items: [{ id: "n1", text: "Named todo", status: "pending" }],
+            },
+          ],
+        },
+        steps,
+      )?.currentText,
+    ).toBe("Named todo");
+
+    // Tie: hidden named todoList still beats harnessSteps and keeps counts only.
+    const hiddenTie = summariseSessionTodos(
+      {
+        todoLists: [
+          {
+            name: "private-list",
+            hidden: true,
+            revision: 1,
+            updatedAt: 5_000,
+            items: [{ id: "h1", text: "Hidden step", status: "in_progress" }],
+          },
+        ],
+      },
+      steps,
+    );
+    expect(hiddenTie).toEqual({ done: 0, total: 1, failed: 0, hidden: true, updatedAt: 5_000 });
+
+    // Strictly newer updatedAt wins in either direction.
+    expect(
+      summariseSessionTodos(
+        { todos: { revision: 1, updatedAt: 4_000, items: [{ id: "u1", text: "Older todo", status: "pending" }] } },
+        steps,
+      )?.currentText,
+    ).toBe("Live harness step");
+    expect(
+      summariseSessionTodos(
+        { todos: { revision: 1, updatedAt: 6_000, items: [{ id: "u1", text: "Newer todo", status: "pending" }] } },
+        steps,
+      )?.currentText,
+    ).toBe("Newer todo");
+  });
 });
 
 describe("todo.summary gateway method", () => {
@@ -181,6 +265,14 @@ describe("todo.summary gateway method", () => {
     process.env.PLAYER_ONE_STATE_DIR = tmpDir;
     closeSessionsDb();
     setSessionsDbPathForTests(path.join(tmpDir, "sessions.db"));
+  });
+
+  const harnessStepKeys: string[] = [];
+
+  afterEach(() => {
+    for (const key of harnessStepKeys.splice(0)) {
+      clearLiveHarnessSteps(key);
+    }
   });
 
   afterAll(() => {
@@ -336,5 +428,62 @@ describe("todo.summary gateway method", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("serves Antigravity live steps under todo.summary's existing access, missing-session, and masking rules", async () => {
+    const allowedKey = "agent:agy:acp:board-live-1";
+    const forbiddenKey = "agent:agy:acp:board-live-forbidden";
+    const missingKey = "agent:agy:acp:board-live-missing";
+    harnessStepKeys.push(allowedKey, forbiddenKey, missingKey);
+
+    const storePath = resolveStorePath(undefined, { agentId: "agy" });
+    await SessionStore.upsert(storePath, allowedKey, {
+      sessionId: "sid-live-1",
+      updatedAt: 1_798_200_000_000,
+    } as never);
+    await SessionStore.upsert(storePath, forbiddenKey, {
+      sessionId: "sid-live-2",
+      updatedAt: 1_798_200_000_000,
+    } as never);
+
+    const secret = "harnessSummarySecret0123456789"; // secret-scan-ok: test fixture
+    for (const key of [allowedKey, forbiddenKey, missingKey]) {
+      await recordLiveHarnessSteps(
+        { sessionKey: key, definition: ANTIGRAVITY_HARNESS },
+        {
+          sessionUpdate: "tool_call",
+          title: "Run update_steps",
+          rawInput: {
+            steps: [
+              { title: "Read code", status: "done" },
+              { title: `Check ${secret}`, status: "in_progress" },
+            ],
+          },
+        },
+        async () => [secret],
+        () => 1_798_200_001_000,
+      );
+    }
+
+    const handlers = createTodoHandlers({ mayReachForClient: () => (key) => key !== forbiddenKey });
+    const res = callHandler(handlers, { sessionKeys: [allowedKey, forbiddenKey, missingKey] });
+    expect(res.ok).toBe(true);
+    const { summaries } = res.payload as TodoSummaryResponse;
+    expect(Object.keys(summaries)).toEqual([allowedKey]);
+    expect(summaries[allowedKey]).toEqual({
+      done: 1,
+      total: 2,
+      failed: 0,
+      currentText: "Check [masked]",
+      currentStatus: "in_progress",
+      hidden: false,
+      updatedAt: 1_798_200_001_000,
+    });
+    expect(JSON.stringify(summaries)).not.toContain(secret);
+
+    clearLiveHarnessSteps(allowedKey);
+    const afterClear = callHandler(handlers, { sessionKeys: [allowedKey] });
+    expect(afterClear.ok).toBe(true);
+    expect((afterClear.payload as TodoSummaryResponse).summaries).toEqual({});
   });
 });

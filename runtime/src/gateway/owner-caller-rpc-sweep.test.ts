@@ -525,6 +525,7 @@ describe("gateway RPC owner-caller access rules", () => {
       ["agent-tags.reorder", agentTagsHandlers["agent-tags.reorder"], { tags: [] }],
       ["search.index.reindexFull", searchEventsHandlers["search.index.reindexFull"], {}],
       ["onboarding.kickoff", platformStatusHandlers["onboarding.kickoff"], {}],
+      ["onboarding.ownAccount", platformStatusHandlers["onboarding.ownAccount"], { sessionKey: "agent:main:main" }],
       ["agent.harness.get", harnessRegistered.get("agent.harness.get")!, { agentId: "main" }],
       ["agent.harness.models", harnessRegistered.get("agent.harness.models")!, { sessionKey: "agent:main:main" }],
       ["agent.harness.set", harnessRegistered.get("agent.harness.set")!, { agentId: "main", harness: {} }],

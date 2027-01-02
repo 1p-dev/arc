@@ -16,6 +16,7 @@ export const PANEL_TAB_KINDS = [
   "forge",
   "provider-approval",
   "card",
+  "todo",
   "team",
   "app",
   "page",
@@ -55,6 +56,12 @@ export type PanelForgeSource = { templateId?: string };
 export type PanelProviderApprovalSource = { providerId: string };
 /** A card this chat showed with `ui_show` (phase 3): it draws, updates and answers in the tab as it would in the chat. */
 export type PanelCardSource = { uiId: string };
+/**
+ * One of this chat's to-do lists, which the person moved out of the transcript: the unnamed one, or the one `list`
+ * names. `from` is the `todo` call it was drawn at when it was moved, where the transcript keeps its line. Only the
+ * person opens one (`todo-source.ts`).
+ */
+export type PanelTodoSource = { list?: string; from?: string };
 /** A team from Teams, drawn live as its managers and workers: it redraws on each change to the team, so the person watches it grow. */
 export type PanelTeamSource = { teamId: string };
 /** One of Arc's own apps, live in its sandboxed frame; the page opens it on its own connection (`app-source.ts`). */
@@ -63,7 +70,7 @@ export type PanelTeamSource = { teamId: string };
  * An app tab's app: one of Arc's own (`appName` alone), or a project's (`projectId` too, the project whose app it is,
  * A-1126-04), and the view it opens at.
  */
-export type PanelAppSource = { appName: string; projectId?: string; query?: string };
+export type PanelAppSource = { appName: string; projectId?: string; query?: string; workspaceId?: string };
 /** A configurable page (Dashboard or an operator-created page), rendered in the panel with PageView. */
 export type PanelPageSource = { pageId: string };
 
@@ -76,6 +83,7 @@ export type PanelSourceByKind = {
   forge: PanelForgeSource;
   "provider-approval": PanelProviderApprovalSource;
   card: PanelCardSource;
+  todo: PanelTodoSource;
   team: PanelTeamSource;
   app: PanelAppSource;
   page: PanelPageSource;

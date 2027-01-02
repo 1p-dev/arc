@@ -77,10 +77,17 @@ COPY runtime/src/canon/tools-load-call.ts /build/runtime/src/canon/
 # of ui/ so UI secret masking stays aligned with runtime redaction. Zero imports.
 COPY runtime/src/canon/token-shapes.ts /build/runtime/src/canon/
 
+# And the letters/colours parser for initials avatars, imported by
+# ui/src/lib/initials-avatar.ts by a relative path out of ui/. Zero imports.
+COPY runtime/src/canon/initials-avatar.ts /build/runtime/src/canon/
+
 # And the headline helpers (normalizeHeadline, fallbackHeadline), which the UI
 # imports by a relative path out of ui/ for a journal entry or teammate message
 # with no headline. It imports nothing, so the one file is enough.
 COPY runtime/src/shared/headline.ts /build/runtime/src/shared/
+
+# And the shared first-sentence helper, imported by ui/src/lib/inbox/notice-split.ts. Zero imports.
+COPY runtime/src/shared/text/first-sentence.ts /build/runtime/src/shared/text/
 
 ARG VITE_API_URL=""
 ARG VITE_AUTH_MODE=""

@@ -204,4 +204,98 @@ describe("ensureOnboardingKickoff route-readiness gating (T-1212)", () => {
     expect(delivered).toEqual({ ensured: true, status: "queued" });
     expect(deliver).toHaveBeenCalledTimes(1);
   });
+
+  it("logs route wait, ready/timeout outcomes with waitedMs, and kickoff defer/enqueue", async () => {
+    const routeLines: string[] = [];
+    let nowMs = 10_000;
+    const ready = await ensureOnboardingKickoffRouteReady({
+      budgetMs: 2_000,
+      now: () => nowMs,
+      loadConfig: () => ({}),
+      waitForPlanCheck: async () => {
+        nowMs += 40;
+        return true;
+      },
+      waitForDiscovery: async () => {
+        nowMs += 80;
+        return true;
+      },
+      resolveRoute: (() => ({
+        primary: { provider: "openai", model: "gpt-5.4" },
+        fallbacks: [],
+        source: "platform",
+        reason: "implicit",
+      })) as never,
+      log: { info: (m) => routeLines.push(m) },
+    });
+    expect(ready).toBe(true);
+    expect(routeLines).toEqual([
+      "evt=onboarding_kickoff.route_wait budgetMs=2000",
+      "evt=onboarding_kickoff.route_ready via=ready waitedMs=120",
+    ]);
+
+    const timeoutLines: string[] = [];
+    let timeoutNow = 5_000;
+    const timedOut = await ensureOnboardingKickoffRouteReady({
+      budgetMs: 300,
+      now: () => timeoutNow,
+      loadConfig: () => ({}),
+      waitForPlanCheck: async () => {
+        timeoutNow += 300;
+        return false;
+      },
+      waitForDiscovery: async () => false,
+      resolveRoute: (() => ({
+        primary: undefined,
+        fallbacks: [],
+        source: "none",
+        reason: "no provider is connected",
+      })) as never,
+      log: { info: (m) => timeoutLines.push(m) },
+    });
+    expect(timedOut).toBe(false);
+    expect(timeoutLines).toEqual([
+      "evt=onboarding_kickoff.route_wait budgetMs=300",
+      "evt=onboarding_kickoff.waiting_for_route reason=timeout waitedMs=300 budgetMs=300",
+    ]);
+
+    const kickoffLines: string[] = [];
+    let canDeliver = false;
+    const kickoffDeps = {
+      ensureSession: async () => ({
+        agentId: "main",
+        sessionId: "sess-log",
+        filePath: "/tmp/unused.jsonl",
+        created: true,
+      }),
+      inspectTranscript: async () => ({
+        action: "deliver" as const,
+        attempt: 1,
+        idempotencyKey: "onboarding-kickoff:sess-log:initial",
+        reason: "initial" as const,
+      }),
+      deliveryStatus: async () => ({ status: "missing" as const }),
+      ensureRouteReady: async () => canDeliver,
+      readLanguageHint: () => undefined,
+      readTimeZoneHint: () => undefined,
+      readCardFacts: () => undefined,
+      deliver: async () => ({
+        deliveryId: "del-log",
+        sessionKey: ONBOARDING_SESSION_KEY,
+        idempotencyKey: "onboarding-kickoff:sess-log:initial",
+        status: "queued" as const,
+        deduplicated: false,
+        enqueuedAt: 1,
+      }),
+      log: { info: (m: string) => kickoffLines.push(m) },
+    };
+
+    await ensureOnboardingKickoff(kickoffDeps);
+    canDeliver = true;
+    await ensureOnboardingKickoff(kickoffDeps);
+    expect(kickoffLines).toEqual([
+      "evt=onboarding_kickoff.deferred reason=waiting_for_route attempt=1",
+      "evt=onboarding_kickoff.enqueued status=queued attempt=1 deliveryId=del-log",
+    ]);
+  });
 });

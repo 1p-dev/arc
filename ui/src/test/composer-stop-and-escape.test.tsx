@@ -100,6 +100,7 @@ const gateway = vi.hoisted(() => ({
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => gateway,
   useGatewayStatus: () => ({ status: "connected", error: null }),
+  useFeatures: () => null,
 }));
 vi.mock("@/gateway/sessionIndexReadCache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/sessionIndexReadCache")>()),

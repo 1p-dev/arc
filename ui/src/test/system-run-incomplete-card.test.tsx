@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 
 vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [],
   useConnectedModels: () => ({ models: [] }),
 }));
 

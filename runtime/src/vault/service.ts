@@ -1,3 +1,4 @@
+import { bumpVaultManagedOidcClientSecretRevision } from "../canon/platform-oidc-custody-state.js";
 import { bindCredential } from "../infra/net/bound-credential-guard.js";
 import {
   buildVaultApprovalEntryData,
@@ -5,6 +6,15 @@ import {
   notifyVaultApprovalResolved,
   type VaultApprovalEntryEmitters,
 } from "./approval-entries.js";
+import {
+  checkFlowConnectionGrant,
+  isKnownConnectedAccountAdapter,
+  parseFlowConnectionPrincipalId,
+  registeredFlowConnectionLookup,
+  type FlowConnectionAccessLevel,
+  type FlowConnectionFacts,
+  type FlowConnectionLookup,
+} from "./flow-connection-grant.js";
 import {
   checkFlowWebhookGrant,
   type FlowWebhookFacts,
@@ -14,7 +24,11 @@ import {
 import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import { generateVaultSecretValue } from "./generate.js";
 import { VaultLeaseStore } from "./leases.js";
-import { isPlatformManagedVaultItem } from "./managed-items.js";
+import {
+  isPlatformManagedVaultItem,
+  isPlatformSignInCustodyVaultItem,
+  PLATFORM_SIGN_IN_CUSTODY_MANAGEMENT_CONSUMERS,
+} from "./managed-items.js";
 import { maskableSecretValues } from "./maskable-values.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
 import {
@@ -34,6 +48,7 @@ import {
 import { routerMintedEndpoint } from "./provider-credential-destination.js";
 import { accessRequestCanBill, isProviderApiKeyItem } from "./provider-key.js";
 import type { VaultItemReference } from "./references.js";
+import { notifyVaultItemChanged, notifyVaultOpened, notifyVaultRequestEnded } from "./request-lifecycle.js";
 import { matchesVaultSearchPattern, normalizeVaultSearchPattern } from "./search-pattern.js";
 import {
   buildVaultMetadataSearchIndex,
@@ -83,6 +98,14 @@ const MAX_MANAGEMENT_LIST_LIMIT = 100;
 const DEFAULT_LEASE_TTL_MS = 60_000;
 const DEFAULT_ACCESS_REQUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const REDACTED_PLACEHOLDER = "[vault value redacted]";
+
+const sessionOwnerId = (entry: {
+  session: VaultUseSession;
+  principalType?: VaultAuthorizationContext["principalType"];
+}): string | undefined =>
+  (entry.session.agentId ?? (entry.principalType === "harness" ? entry.session.principalId : undefined))
+    ?.trim()
+    .toLowerCase();
 
 export class VaultAccessDeniedError extends Error {
   /**
@@ -379,6 +402,8 @@ type VaultServiceOptions = {
   approvalEntryEmitters?: VaultApprovalEntryEmitters;
   /** Test seam for the flows a webhook grant is checked against; the gateway registers the real one. */
   flowWebhooks?: FlowWebhookLookup;
+  /** Test seam for the flows a connected-account grant is checked against; the gateway registers the real one. */
+  flowConnections?: FlowConnectionLookup;
 };
 
 function normalizedText(value: string): string {
@@ -611,6 +636,21 @@ function isVaultSearchResultAfterCursor(match: RankedVaultSearchResult, cursor: 
   );
 }
 
+const MAX_FLOW_CONNECTION_ACCESS_CACHE = 512;
+
+function mergeFlowConnectionAccess(
+  existing: FlowConnectionAccessLevel | undefined,
+  next: FlowConnectionAccessLevel,
+): FlowConnectionAccessLevel {
+  if (!existing || existing === next) {
+    return next;
+  }
+  if (existing === "readwrite" || next === "readwrite") {
+    return "readwrite";
+  }
+  return "unknown";
+}
+
 export class VaultService {
   readonly #store: VaultStore;
   readonly #leases: VaultLeaseStore;
@@ -618,6 +658,8 @@ export class VaultService {
   readonly #referenceResolver?: VaultServiceOptions["referenceResolver"];
   readonly #approvalEntryEmitters?: VaultApprovalEntryEmitters;
   readonly #flowWebhooks?: FlowWebhookLookup;
+  readonly #flowConnections?: FlowConnectionLookup;
+  readonly #flowConnectionAccessCache = new Map<string, FlowConnectionAccessLevel>();
   readonly #index = new Map<string, IndexedItem>();
   /** Bumped by every change to the indexed items; see `generation`. */
   #generation = 0;
@@ -630,6 +672,7 @@ export class VaultService {
     this.#referenceResolver = options.referenceResolver;
     this.#approvalEntryEmitters = options.approvalEntryEmitters;
     this.#flowWebhooks = options.flowWebhooks;
+    this.#flowConnections = options.flowConnections;
   }
 
   /**
@@ -682,6 +725,152 @@ export class VaultService {
     }
   }
 
+  #withCurrentFlowConnectionItemIds(facts: FlowConnectionFacts | null): FlowConnectionFacts | null {
+    if (!facts) {
+      return facts;
+    }
+    const connectionItemIds = [...new Set(facts.connectionItemIds.map((id) => this.#store.resolveItemId(id) ?? id))];
+    let connectionAdaptersByItemId: Record<string, string[]> | undefined;
+    if (facts.connectionAdaptersByItemId) {
+      const mergedAdapters = new Map<string, Set<string>>();
+      for (const [id, adapters] of Object.entries(facts.connectionAdaptersByItemId)) {
+        const resolved = this.#store.resolveItemId(id) ?? id;
+        let bucket = mergedAdapters.get(resolved);
+        if (!bucket) {
+          bucket = new Set<string>();
+          mergedAdapters.set(resolved, bucket);
+        }
+        for (const adapter of adapters) {
+          bucket.add(adapter);
+        }
+      }
+      connectionAdaptersByItemId = {};
+      for (const [id, bucket] of mergedAdapters) {
+        connectionAdaptersByItemId[id] = [...bucket];
+      }
+    }
+    const accountAccessByItemId: Record<string, FlowConnectionAccessLevel> = {};
+    for (const [id, access] of Object.entries(facts.accountAccessByItemId ?? {})) {
+      const resolved = this.#store.resolveItemId(id) ?? id;
+      accountAccessByItemId[resolved] = mergeFlowConnectionAccess(accountAccessByItemId[resolved], access);
+    }
+    return {
+      ...facts,
+      connectionItemIds,
+      ...(connectionAdaptersByItemId ? { connectionAdaptersByItemId } : {}),
+      accountAccessByItemId,
+    };
+  }
+
+  #isActiveConnectedAccountItem(item: VaultStoredItem): boolean {
+    const tags = item.metadata.tags ?? [];
+    return (
+      item.status === "active" &&
+      item.metadata.kind === "oauth-bundle" &&
+      isKnownConnectedAccountAdapter(item.metadata.provenance?.provider) &&
+      !tags.includes("brokered-pending")
+    );
+  }
+
+  #evictFlowConnectionAccessCache(itemId: string, keepVersion?: number): void {
+    const prefix = `${itemId}:`;
+    const keepKey = keepVersion === undefined ? undefined : `${itemId}:${keepVersion}`;
+    for (const key of this.#flowConnectionAccessCache.keys()) {
+      if (key.startsWith(prefix) && key !== keepKey) {
+        this.#flowConnectionAccessCache.delete(key);
+      }
+    }
+  }
+
+  #cacheFlowConnectionAccess(itemId: string, version: number, access: FlowConnectionAccessLevel): void {
+    this.#evictFlowConnectionAccessCache(itemId, version);
+    const cacheKey = `${itemId}:${version}`;
+    if (this.#flowConnectionAccessCache.has(cacheKey)) {
+      this.#flowConnectionAccessCache.delete(cacheKey);
+    } else if (this.#flowConnectionAccessCache.size >= MAX_FLOW_CONNECTION_ACCESS_CACHE) {
+      const oldest = this.#flowConnectionAccessCache.keys().next().value;
+      if (oldest !== undefined) {
+        this.#flowConnectionAccessCache.delete(oldest);
+      }
+    }
+    this.#flowConnectionAccessCache.set(cacheKey, access);
+  }
+
+  /**
+   * Refuse a request for a flow's connected-account grant unless the flow's
+   * live accepted build declares this active connected account in one of its
+   * allowed projects, for discover/use only. Checked when raised and again
+   * when approved so a deleted or changed flow cannot receive a stale grant.
+   */
+  async #requireFlowConnectionGrant(
+    context: VaultAuthorizationContext,
+    action: string,
+    item: VaultStoredItem,
+    request: { target: VaultActorRef; effect: "allow" | "deny"; actions: VaultAction[] },
+  ): Promise<FlowConnectionAccessLevel> {
+    const principal = parseFlowConnectionPrincipalId(request.target.principalId);
+    if (!principal) {
+      this.#deny(context, action, item.id, "flow_connection_invalid");
+    }
+    const lookup = this.#flowConnections ?? registeredFlowConnectionLookup();
+    if (!lookup) {
+      this.#deny(context, action, item.id, "flow_connection_lookup_unavailable");
+    }
+    const check = checkFlowConnectionGrant({
+      facts: this.#withCurrentFlowConnectionItemIds(await lookup(principal)),
+      itemId: item.id,
+      itemIsConnectedAccount: this.#isActiveConnectedAccountItem(item),
+      itemProvider: item.metadata.provenance?.provider,
+      projectId: request.target.projectId,
+      effect: request.effect,
+      actions: request.actions,
+    });
+    if (!check.ok) {
+      this.#deny(context, action, item.id, check.reason, check.detail);
+    }
+    return check.accountAccess;
+  }
+
+  async #lookupFlowConnectionAccess(
+    target: VaultActorRef,
+    itemId: string,
+    options: { allowRemoteLookup: boolean } = { allowRemoteLookup: true },
+  ): Promise<{ flow: string; access: FlowConnectionAccessLevel } | undefined> {
+    const principal = target.principalType === "agent" ? parseFlowConnectionPrincipalId(target.principalId) : null;
+    if (!principal) {
+      return undefined;
+    }
+    const resolvedId = this.#store.resolveItemId(itemId) ?? itemId;
+    const indexed = this.#index.get(resolvedId);
+    if (!indexed || !this.#isActiveConnectedAccountItem(indexed.item)) {
+      return undefined;
+    }
+    const cacheKey = `${resolvedId}:${indexed.item.currentVersion}`;
+    const cached = this.#flowConnectionAccessCache.get(cacheKey);
+    if (cached) {
+      return { flow: principal.flowName, access: cached };
+    }
+    if (!options.allowRemoteLookup) {
+      return { flow: principal.flowName, access: "unknown" };
+    }
+    const lookup = this.#flowConnections ?? registeredFlowConnectionLookup();
+    if (!lookup) {
+      return { flow: principal.flowName, access: "unknown" };
+    }
+    try {
+      const facts = this.#withCurrentFlowConnectionItemIds(await lookup(principal));
+      const access = facts?.accountAccessByItemId?.[resolvedId] ?? "unknown";
+      // Cache only definitive account-level answers so an unresolved lookup
+      // does not overwrite another flow sharing the same account.
+      if (access === "readonly" || access === "readwrite") {
+        this.#cacheFlowConnectionAccess(resolvedId, indexed.item.currentVersion, access);
+      }
+      return { flow: principal.flowName, access };
+    } catch {
+      return { flow: principal.flowName, access: "unknown" };
+    }
+  }
+
   /**
    * Put the pending request, or its decision, in the chat that raised it.
    *
@@ -695,6 +884,7 @@ export class VaultService {
     item: VaultStoredItem;
     request: VaultAccessRequest;
     decision?: "approve" | "deny";
+    flowConnectionAccess?: FlowConnectionAccessLevel;
   }): void {
     const sessionKey = params.sessionKey?.trim();
     if (!sessionKey) {
@@ -706,7 +896,9 @@ export class VaultService {
       itemName: params.item.metadata.title,
       itemKind: params.item.metadata.kind,
       itemIsProviderKey: isProviderApiKeyItem(params.item.metadata),
+      itemProjectId: params.item.projectId,
       ...(params.decision ? { decision: params.decision } : {}),
+      ...(params.flowConnectionAccess ? { flowConnectionAccess: params.flowConnectionAccess } : {}),
     });
     const emitters = this.#approvalEntryEmitters;
     const payload = { sessionKey, data, ...(emitters ? { emitters } : {}) };
@@ -723,11 +915,13 @@ export class VaultService {
       throw new Error(`Vault is locked: ${status.reason}`);
     }
     this.#index.clear();
+    this.#flowConnectionAccessCache.clear();
     this.#generation += 1;
     for (const item of await this.#store.listItems()) {
       this.#indexItem(item);
     }
     this.#initialized = true;
+    notifyVaultOpened();
   }
 
   async createItem(
@@ -918,6 +1112,12 @@ export class VaultService {
   ): Promise<VaultStoredItem> {
     const current = await this.#itemOrDeny(itemId, context, "replace");
     this.#requireManagement(context, "manage", this.#store.listGrants(current.id), current.id);
+    if (
+      isPlatformSignInCustodyVaultItem(current.metadata) &&
+      !PLATFORM_SIGN_IN_CUSTODY_MANAGEMENT_CONSUMERS.has(context.consumer)
+    ) {
+      this.#deny(context, "replace", current.id, "platform_sign_in_custody_fixed");
+    }
     this.#requireMetadataTransition(context, "replace", current, input.metadata);
     const material = normalizeVaultMaterialForKind(input.metadata.kind, input.material);
     const item = await this.#store.replaceItem(current.id, { ...input, material });
@@ -925,6 +1125,7 @@ export class VaultService {
     this.#leases.invalidateItem(current.id);
     this.#useSessions.invalidateItem(current.id);
     this.#audit(context, "replace", "allowed", current.id);
+    notifyVaultItemChanged(current.id);
     return item;
   }
 
@@ -934,11 +1135,19 @@ export class VaultService {
       this.#deny(context, enabled ? "enable" : "disable", undefined, "not_visible");
     }
     this.#requireManagement(context, "manage", this.#store.listGrants(current.id), current.id);
+    if (
+      !enabled &&
+      isPlatformSignInCustodyVaultItem(current.metadata) &&
+      !PLATFORM_SIGN_IN_CUSTODY_MANAGEMENT_CONSUMERS.has(context.consumer)
+    ) {
+      this.#deny(context, "disable", current.id, "platform_sign_in_custody_fixed");
+    }
     const item = await this.#store.setItemStatus(current.id, enabled ? "active" : "disabled");
     this.#indexItem(item);
     this.#leases.invalidateItem(current.id);
     this.#useSessions.invalidateItem(current.id);
     this.#audit(context, enabled ? "enable" : "disable", "allowed", current.id);
+    notifyVaultItemChanged(current.id);
     return item;
   }
 
@@ -979,11 +1188,16 @@ export class VaultService {
         throw new VaultItemInUseError(canonicalItemId, lateBindings);
       }
     }
+    const itemRequests = this.#store.listAccessRequests({ itemId: canonicalItemId });
     if (!(await this.#store.deleteItem(canonicalItemId))) {
       this.#deny(context, "delete", undefined, "not_visible");
     }
     this.#index.delete(canonicalItemId);
+    this.#evictFlowConnectionAccessCache(canonicalItemId);
     this.#generation += 1;
+    if (isPlatformSignInCustodyVaultItem(current.metadata)) {
+      bumpVaultManagedOidcClientSecretRevision();
+    }
     this.#leases.invalidateItem(canonicalItemId);
     this.#useSessions.invalidateItem(canonicalItemId);
     const forced = options.force === true;
@@ -991,6 +1205,14 @@ export class VaultService {
     // Bounded again with its prefix, so the whole detail stays within the cap.
     const detail = reason ? auditReasonLine(forced ? `forced: ${reason}` : reason) : forced ? "forced" : undefined;
     this.#audit(context, "delete", "allowed", canonicalItemId, detail);
+    notifyVaultItemChanged(canonicalItemId);
+    for (const request of itemRequests) {
+      await notifyVaultRequestEnded({
+        kind: "access",
+        requestId: request.id,
+        status: request.status === "pending" ? "deleted" : request.status,
+      });
+    }
   }
 
   async listItemReferences(context: VaultAuthorizationContext, itemId: string): Promise<VaultItemReference[]> {
@@ -1031,6 +1253,7 @@ export class VaultService {
      */
     writeGrant?: (plan: Parameters<VaultStore["addGrant"]>[0]) => VaultGrant,
   ): Promise<VaultGrant> {
+    const principalId = input.principalId?.trim() || undefined;
     const item = await this.#managedItemOrDeny(input.itemId, context, "grant");
     const grants = this.#store.listGrants(item.id);
     const operator = isOperatorContext(context);
@@ -1044,6 +1267,9 @@ export class VaultService {
           "operator_controlled",
           "Operator approval is required to share this item; use oc_vault with action access_request so the operator can review and approve it.",
         );
+      }
+      if (input.principalType === "agent" && parseFlowConnectionPrincipalId(principalId)) {
+        this.#deny(context, "grant", item.id, "principal_operator_required");
       }
       if (isOperatorManagedOAuthItem(item.metadata)) {
         this.#deny(
@@ -1079,13 +1305,28 @@ export class VaultService {
     if (effect === "allow" && actions.includes("read") && !isModelReadableVaultItem(item.metadata)) {
       throw new Error("Only secure-note items that were not captured through user_prompt may receive a read grant");
     }
+    if (effect === "allow" && isPlatformSignInCustodyVaultItem(item.metadata)) {
+      const allowedConsumers = item.metadata.provenance?.consumers ?? [];
+      const principalId = input.principalId?.trim();
+      const isOwningIntegrationUse =
+        input.principalType === "integration" &&
+        Boolean(principalId) &&
+        allowedConsumers.includes(principalId!) &&
+        actions.length === 1 &&
+        actions[0] === "use";
+      if (!isOwningIntegrationUse) {
+        throw new Error(
+          "Platform sign-in custody items may only be granted use access to their owning runtime integration",
+        );
+      }
+    }
     // `null` is the operator-only explicit global scope (every project,
     // including future ones). A missing projectId keeps the old default:
     // agent grants land in the item's home project.
     const globalScope = input.projectId === null;
     let projectId = globalScope ? undefined : input.projectId?.trim() || undefined;
     if (input.principalType === "project") {
-      projectId = input.principalId?.trim() || projectId;
+      projectId = principalId || projectId;
     } else if (
       !operator ||
       input.principalType === "agent" ||
@@ -1102,14 +1343,14 @@ export class VaultService {
     if (
       !operator &&
       (input.principalType === "agent" || input.principalType === "harness") &&
-      (!input.principalId?.trim() || !projectId)
+      (!principalId || !projectId)
     ) {
       this.#deny(context, "grant", item.id, "principal_required");
     }
     const existing = grants.find(
       (grant) =>
         grant.principalType === input.principalType &&
-        grant.principalId === input.principalId?.trim() &&
+        grant.principalId === principalId &&
         grant.projectId === projectId &&
         grant.effect === effect &&
         grant.expiresAt === input.expiresAt &&
@@ -1120,6 +1361,7 @@ export class VaultService {
     }
     const plan = {
       ...input,
+      principalId,
       itemId: item.id,
       actions,
       projectId,
@@ -1128,6 +1370,89 @@ export class VaultService {
     };
     const grant = writeGrant ? writeGrant(plan) : this.#store.addGrant(plan);
     await this.#refreshIndexedItem(item.id);
+    this.#useSessions.invalidateItem(item.id);
+    this.#audit(context, "grant", "allowed", item.id);
+    return grant;
+  }
+
+  /**
+   * Read an item's grants synchronously for an operator-owned boot migration
+   * verification pass.
+   */
+  listItemGrantsSync(context: VaultAuthorizationContext, itemId: string): VaultGrant[] {
+    this.#requireOperator(context, "grant_list", itemId);
+    return this.#store.listGrants(itemId);
+  }
+
+  /**
+   * Synchronously write an idempotent operator grant for an item already loaded
+   * during a boot migration's async prepare step. Keeps the in-memory index,
+   * active use sessions, and audit log consistent with `grantItem`.
+   */
+  grantPreparedItemSync(
+    context: VaultAuthorizationContext,
+    item: VaultStoredItem,
+    input: {
+      principalType: VaultPrincipalType;
+      principalId?: string;
+      projectId?: string | null;
+      effect?: "allow" | "deny";
+      actions: VaultAction[];
+      expiresAt?: number;
+    },
+  ): VaultGrant {
+    this.#requireOperator(context, "grant", item.id);
+    const principalId = input.principalId?.trim() || undefined;
+    const resolvedId = this.#store.resolveItemId(item.id);
+    if (!resolvedId || resolvedId !== item.id) {
+      this.#deny(context, "grant", item.id, "not_visible");
+    }
+    const effect = input.effect ?? "allow";
+    const actions = [...new Set(input.actions)];
+    if (input.principalType === "harness" && !actions.every((action) => HARNESS_GRANT_ACTIONS.has(action))) {
+      throw new Error(
+        "A harness is granted discover and use only: it is handed a file, and reads, manages and shares nothing",
+      );
+    }
+    if (effect === "allow" && actions.includes("read") && !isModelReadableVaultItem(item.metadata)) {
+      throw new Error("Only secure-note items that were not captured through user_prompt may receive a read grant");
+    }
+    const globalScope = input.projectId === null;
+    let projectId = globalScope ? undefined : input.projectId?.trim() || undefined;
+    if (input.principalType === "project") {
+      projectId = principalId || projectId;
+    } else if (
+      input.principalType === "agent" ||
+      input.principalType === "main-agent" ||
+      input.principalType === "harness"
+    ) {
+      if (!globalScope) {
+        projectId ??= item.projectId;
+      }
+    }
+    const grants = this.#store.listGrants(item.id);
+    const existing = grants.find(
+      (grant) =>
+        grant.principalType === input.principalType &&
+        grant.principalId === principalId &&
+        grant.projectId === projectId &&
+        grant.effect === effect &&
+        grant.expiresAt === input.expiresAt &&
+        actions.every((action) => grant.actions.includes(action)),
+    );
+    if (existing) {
+      return existing;
+    }
+    const grant = this.#store.addGrant({
+      ...input,
+      principalId,
+      itemId: item.id,
+      actions,
+      projectId,
+      effect,
+      createdBy: actorFromContext(context),
+    });
+    this.#indexItem(item);
     this.#useSessions.invalidateItem(item.id);
     this.#audit(context, "grant", "allowed", item.id);
     return grant;
@@ -1235,7 +1560,43 @@ export class VaultService {
       this.#leases.invalidateItem(grant.itemId);
       this.#useSessions.invalidateItem(grant.itemId);
     }
+    this.invalidateAgentSessions(id);
     return grants.length;
+  }
+
+  invalidateAgentSessions(agentId: string): number {
+    const id = agentId.trim().toLowerCase();
+    return id ? this.#useSessions.invalidateMatching((entry) => sessionOwnerId(entry) === id) : 0;
+  }
+
+  invalidateProjectSessions(scope: {
+    projectIds?: readonly string[];
+    agentId?: string;
+    allProjects?: boolean;
+  }): number {
+    const agentId = scope.agentId?.trim().toLowerCase();
+    const projects = new Set((scope.projectIds ?? []).map((id) => id.trim()).filter(Boolean));
+    if ((scope.agentId !== undefined && !agentId) || (scope.allProjects ? !agentId : projects.size === 0)) {
+      return 0;
+    }
+    return this.#useSessions.invalidateMatching((entry) => {
+      const { session } = entry;
+      if (
+        !session.projectId ||
+        (!scope.allProjects && !projects.has(session.projectId)) ||
+        (agentId && sessionOwnerId(entry) !== agentId)
+      ) {
+        return false;
+      }
+      return !authorizeVaultAction(this.#store.listGrants(session.itemId), "use", {
+        ...session,
+        projectId: undefined,
+        principalType: entry.principalType ?? (session.agentId ? "agent" : "harness"),
+        mainAgent: entry.mainAgent,
+        sandboxed: false,
+        passthrough: false,
+      });
+    });
   }
 
   /**
@@ -1255,6 +1616,9 @@ export class VaultService {
       } catch {
         // Index refreshes on unlock; SQLite cleanup and in-memory invalidation already completed.
       }
+    }
+    for (const requestId of result.cancelledRequestIds) {
+      await notifyVaultRequestEnded({ kind: "access", requestId, status: "cancelled" });
     }
     return {
       grantsRemoved: result.grantsRemoved,
@@ -1278,6 +1642,9 @@ export class VaultService {
   ): Promise<VaultStoredItem> {
     this.#requireOperator(context, "access_mode", itemId);
     const item = await this.#managedItemOrDeny(itemId, context, "access_mode");
+    if (isPlatformSignInCustodyVaultItem(item.metadata) && accessMode !== "operator-managed") {
+      this.#deny(context, "access_mode", item.id, "operator_controlled");
+    }
     const updated = await this.#store.setItemAccessMode(item.id, accessMode, actorFromContext(context));
     this.#indexItem(updated);
     this.#leases.invalidateItem(item.id);
@@ -1326,6 +1693,8 @@ export class VaultService {
       this.#deny(context, "access_request", item.id, "principal_operator_required");
     }
     const grants = this.#store.listGrants(item.id);
+    const targetsFlowConnection =
+      target.principalType === "agent" && parseFlowConnectionPrincipalId(target.principalId) !== null;
     if (!context.mainAgent) {
       const ownAgentId = context.agentId ?? context.principalId;
       const targetsSelf =
@@ -1337,8 +1706,11 @@ export class VaultService {
       // A flow webhook in the asker's own project; `#requireFlowWebhookGrant`
       // below checks it is that project's webhook, signed with this item.
       const targetsOwnFlowWebhook = target.principalType === "integration" && target.projectId === context.projectId;
+      // A flow in the asker's own project; `#requireFlowConnectionGrant` below
+      // checks the live build declares this connected account in that project.
+      const targetsOwnFlowConnection = targetsFlowConnection && target.projectId === context.projectId;
       const ownsSharing = authorizeVaultAction(grants, "share", context);
-      if (!targetsSelf && !targetsOwnProject && !targetsOwnFlowWebhook && !ownsSharing) {
+      if (!targetsSelf && !targetsOwnProject && !targetsOwnFlowWebhook && !targetsOwnFlowConnection && !ownsSharing) {
         this.#deny(context, "access_request", item.id, "request_target_denied");
       }
     }
@@ -1356,6 +1728,17 @@ export class VaultService {
         effect: input.effect ?? "allow",
         actions: input.actions,
       });
+    }
+    let flowConnectionAccess: FlowConnectionAccessLevel | undefined;
+    if (targetsFlowConnection) {
+      flowConnectionAccess = await this.#requireFlowConnectionGrant(context, "access_request", item, {
+        target,
+        effect: input.effect ?? "allow",
+        actions: input.actions,
+      });
+      if (flowConnectionAccess === "readonly" || flowConnectionAccess === "readwrite") {
+        this.#cacheFlowConnectionAccess(item.id, item.currentVersion, flowConnectionAccess);
+      }
     }
     if (input.actions.includes("read") && !isModelReadableVaultItem(item.metadata)) {
       throw new Error("Only secure-note items that were not captured through user_prompt may receive a read grant");
@@ -1377,9 +1760,10 @@ export class VaultService {
       .listAccessRequests({ itemId: item.id, status: "pending" })
       .find(
         (request) =>
-          request.requester.principalType === requester.principalType &&
-          request.requester.principalId === requester.principalId &&
-          request.requester.projectId === requester.projectId &&
+          (targetsFlowConnection ||
+            (request.requester.principalType === requester.principalType &&
+              request.requester.principalId === requester.principalId &&
+              request.requester.projectId === requester.projectId)) &&
           request.target.principalType === target.principalType &&
           request.target.principalId === target.principalId &&
           request.target.projectId === target.projectId &&
@@ -1410,6 +1794,7 @@ export class VaultService {
       sessionKey: context.sessionKey,
       item,
       request,
+      ...(flowConnectionAccess ? { flowConnectionAccess } : {}),
     });
     return { status: "pending", request };
   }
@@ -1423,7 +1808,16 @@ export class VaultService {
   async listAccessRequests(
     context: VaultAuthorizationContext,
     input: { itemId?: string; projectId?: string; status?: VaultAccessRequestStatus } = {},
-  ): Promise<Array<VaultAccessRequest & { itemTitle?: string; canBill?: true }>> {
+  ): Promise<
+    Array<
+      VaultAccessRequest & {
+        itemTitle?: string;
+        itemProjectId?: string;
+        canBill?: true;
+        flowConnection?: { flow: string; access: FlowConnectionAccessLevel };
+      }
+    >
+  > {
     this.#requireOperator(context, "access_request_list");
     const requests = this.#store.listAccessRequests({
       itemId: input.itemId,
@@ -1431,36 +1825,108 @@ export class VaultService {
       status: input.status,
     });
     this.#audit(context, "access_request_list", "allowed");
-    return requests.map((request) => {
-      const metadata = this.#index.get(request.itemId)?.item.metadata;
-      // A waiting request to use a provider API key says it can bill, as its
-      // chat card does; a decided one carries no such note.
-      const canBill =
-        request.status === "pending" && metadata && accessRequestCanBill(request, isProviderApiKeyItem(metadata));
-      return {
-        ...request,
-        ...(metadata?.title ? { itemTitle: metadata.title } : {}),
-        ...(canBill ? { canBill: true as const } : {}),
-      };
-    });
+    return await Promise.all(
+      requests.map(async (request) => {
+        const indexedItem = this.#index.get(request.itemId)?.item;
+        const metadata = indexedItem?.metadata;
+        const itemProjectId = indexedItem?.projectId?.trim() || undefined;
+        // A waiting request to use a provider API key says it can bill, as its
+        // chat card does; a decided one carries no such note.
+        const canBill =
+          request.status === "pending" && metadata && accessRequestCanBill(request, isProviderApiKeyItem(metadata));
+        const flowConnection = await this.#lookupFlowConnectionAccess(request.target, request.itemId, {
+          allowRemoteLookup: request.status === "pending",
+        });
+        return {
+          ...request,
+          ...(metadata?.title ? { itemTitle: metadata.title } : {}),
+          ...(itemProjectId ? { itemProjectId } : {}),
+          ...(canBill ? { canBill: true as const } : {}),
+          ...(flowConnection ? { flowConnection } : {}),
+        };
+      }),
+    );
   }
 
   async listOwnAccessRequests(
     context: VaultAuthorizationContext,
-    status?: VaultAccessRequestStatus,
+    options?: VaultAccessRequestStatus | { status?: VaultAccessRequestStatus; itemId?: string },
   ): Promise<VaultAccessRequest[]> {
     this.#requireAgentSurface(context);
     const actor = actorFromContext(context);
+    const filter = typeof options === "string" ? { status: options } : (options ?? {});
+    const rawItemId = filter.itemId?.trim();
+    const itemId = rawItemId ? (this.#store.resolveItemId(rawItemId) ?? rawItemId) : undefined;
     const requests = this.#store
-      .listAccessRequests({ requesterProjectId: actor.projectId, status })
+      .listAccessRequests({ itemId, requesterProjectId: actor.projectId, status: filter.status })
       .filter(
         (request) =>
           request.requester.principalType === actor.principalType &&
           request.requester.principalId === actor.principalId &&
           request.requester.projectId === actor.projectId,
       );
-    this.#audit(context, "access_request_own_list", "allowed");
+    this.#audit(context, "access_request_own_list", "allowed", itemId);
     return requests;
+  }
+
+  /**
+   * Cancel a pending access request on behalf of the agent that raised it.
+   *
+   * Matches the requester by the same `(principalType, principalId, projectId)`
+   * tuple as `listOwnAccessRequests` and fails closed with `not_visible` for
+   * unknown or non-owned requests. Never modifies an already-decided or expired
+   * request.
+   */
+  async cancelAccessRequest(
+    context: VaultAuthorizationContext,
+    requestId: string,
+    input: { reason?: string } = {},
+  ): Promise<VaultAccessRequest> {
+    this.#requireAgentSurface(context);
+    if (context.principalType !== "agent") {
+      this.#deny(context, "access_request_cancel", undefined, "role_excluded");
+    }
+    const actor = actorFromContext(context);
+    const request = this.#store.getAccessRequest(requestId);
+    const isRequester =
+      request !== undefined &&
+      request.requester.principalType === actor.principalType &&
+      Boolean(actor.principalId) &&
+      request.requester.principalId === actor.principalId &&
+      Boolean(actor.projectId) &&
+      request.requester.projectId === actor.projectId;
+    if (!isRequester) {
+      this.#deny(context, "access_request_cancel", undefined, "not_visible");
+    }
+    if (request.status !== "pending") {
+      this.#audit(
+        context,
+        "access_request_cancel",
+        request.status === "cancelled" ? "allowed" : "denied",
+        request.itemId,
+        request.status === "cancelled" ? request.id : `already_${request.status}`,
+      );
+      await notifyVaultRequestEnded({ kind: "access", requestId: request.id, status: request.status });
+      return request;
+    }
+    const cancelled = this.#store.decideAccessRequest({
+      id: request.id,
+      status: "cancelled",
+      decidedBy: actor,
+      decisionReason: input.reason,
+    });
+    if (!cancelled) {
+      this.#deny(context, "access_request_cancel", undefined, "not_visible");
+    }
+    this.#audit(
+      context,
+      "access_request_cancel",
+      cancelled.status === "cancelled" ? "allowed" : "denied",
+      request.itemId,
+      cancelled.status === "cancelled" ? cancelled.id : `already_${cancelled.status}`,
+    );
+    await notifyVaultRequestEnded({ kind: "access", requestId: cancelled.id, status: cancelled.status });
+    return cancelled;
   }
 
   async decideAccessRequest(
@@ -1474,6 +1940,7 @@ export class VaultService {
       this.#deny(context, "access_request_decide", undefined, "not_visible");
     }
     if (request.status !== "pending") {
+      await notifyVaultRequestEnded({ kind: "access", requestId: request.id, status: request.status });
       return request;
     }
     const item = await this.#store.getItem(request.itemId);
@@ -1490,6 +1957,9 @@ export class VaultService {
       if (!denied) {
         this.#deny(context, "access_request_decide", item.id, "not_visible");
       }
+      const deniedFlowConnection = await this.#lookupFlowConnectionAccess(denied.target, item.id, {
+        allowRemoteLookup: true,
+      });
       this.#audit(context, "access_request_deny", "allowed", item.id, request.id);
       this.#notifyApproval({
         event: "resolved",
@@ -1497,7 +1967,9 @@ export class VaultService {
         item,
         request: denied,
         decision: "deny",
+        ...(deniedFlowConnection ? { flowConnectionAccess: deniedFlowConnection.access } : {}),
       });
+      await notifyVaultRequestEnded({ kind: "access", requestId: denied.id, status: denied.status });
       return denied;
     }
     concreteAccessRequestActor(request.requester, "requester");
@@ -1506,6 +1978,14 @@ export class VaultService {
       // Checked again against the flow as it is now: it may have been edited,
       // rebuilt or deleted since the request was raised.
       await this.#requireFlowWebhookGrant(context, "access_request_decide", item, {
+        target,
+        effect: request.effect,
+        actions: request.actions,
+      });
+    }
+    let flowConnectionAccess: FlowConnectionAccessLevel | undefined;
+    if (target.principalType === "agent" && parseFlowConnectionPrincipalId(target.principalId)) {
+      flowConnectionAccess = await this.#requireFlowConnectionGrant(context, "access_request_decide", item, {
         target,
         effect: request.effect,
         actions: request.actions,
@@ -1568,7 +2048,9 @@ export class VaultService {
       item,
       request: approved,
       decision: "approve",
+      ...(flowConnectionAccess ? { flowConnectionAccess } : {}),
     });
+    await notifyVaultRequestEnded({ kind: "access", requestId: approved.id, status: approved.status });
     return approved;
   }
 
@@ -1606,9 +2088,11 @@ export class VaultService {
   ): Promise<VaultUseBinding> {
     const item = await this.#managedItemOrDeny(input.itemId, context, "binding_create");
     this.#requireManagement(context, "share", this.#store.listGrants(item.id), item.id);
+    if (isPlatformSignInCustodyVaultItem(item.metadata)) {
+      this.#deny(context, "binding_create", item.id, "platform_sign_in_custody_fixed");
+    }
     const binding = this.#store.addUseBinding({ ...input, itemId: item.id });
     await this.#refreshIndexedItem(item.id);
-    this.#useSessions.invalidateItem(item.id);
     this.#audit(context, "binding_create", "allowed", item.id, binding.id);
     return binding;
   }
@@ -1801,6 +2285,8 @@ export class VaultService {
     const idleTimeoutMs = Math.min(binding.idleTimeoutMs, absoluteTimeoutMs);
     const opened = this.#useSessions.open({
       ...sessionBinding,
+      principalType: context.principalType,
+      mainAgent: context.mainAgent,
       bindingId: binding.id,
       itemId: item.id,
       itemVersion: item.currentVersion,
@@ -1835,7 +2321,7 @@ export class VaultService {
       binding.revision !== session.bindingRevision ||
       !authorizeVaultAction(this.#store.listGrants(item.id), "use", context)
     ) {
-      this.#useSessions.invalidateItem(item.id);
+      this.#useSessions.invalidateSession(session.id);
       this.#deny(context, "session_authorize", item.id, "session_stale");
     }
     const material = await this.#readMaterial(item, session.itemVersion);
@@ -2077,6 +2563,7 @@ export class VaultService {
       throw new Error("Vault migration duplicate could not be retired");
     }
     this.#index.delete(source.id);
+    this.#evictFlowConnectionAccessCache(source.id);
     this.#generation += 1;
     this.#leases.invalidateItem(source.id);
     this.#leases.invalidateItem(updatedTarget.id);
@@ -2135,6 +2622,9 @@ export class VaultService {
         indexed.item.status !== "active" ||
         (indexed.item.expiresAt !== undefined && indexed.item.expiresAt <= Date.now())
       ) {
+        continue;
+      }
+      if (!isOperatorContext(context) && isPlatformSignInCustodyVaultItem(indexed.item.metadata)) {
         continue;
       }
       const grants = this.#store.listGrants(indexed.item.id);
@@ -2264,6 +2754,38 @@ export class VaultService {
     const value = await this.#readMaterial(item, lease.itemVersion);
     this.#audit(context, "lease_consume", "allowed", item.id);
     return value;
+  }
+
+  /**
+   * Read-only internal inspection of an active connected account's
+   * `oauth-bundle` material and authoritative `provenance.provider` to
+   * classify its account-level access label (`View only` vs `Can view and
+   * change`) for an approval card without writing `integration_use` audit
+   * rows. Callers must zero the returned buffer immediately after parsing.
+   */
+  async inspectConnectedAccountMaterial(
+    context: VaultAuthorizationContext,
+    itemId: string,
+  ): Promise<{ provider: string; material: Buffer }> {
+    if (context.principalType !== "integration" && !isOperatorContext(context)) {
+      this.#deny(context, "integration_use", undefined, "integration_required");
+    }
+    const item = await this.#itemOrDeny(itemId, context, "integration_use");
+    const provider = item.metadata.provenance?.provider?.trim().toLowerCase();
+    if (!this.#isActiveConnectedAccountItem(item) || !provider) {
+      this.#deny(context, "integration_use", item.id, "policy_denied");
+    }
+    if (
+      !isOperatorContext(context) &&
+      (context.principalId?.trim().toLowerCase() !== provider ||
+        !authorizeVaultAction(this.#store.listGrants(item.id), "use", context))
+    ) {
+      this.#deny(context, "integration_use", item.id, "policy_denied");
+    }
+    return {
+      provider,
+      material: await this.#readMaterial(item),
+    };
   }
 
   async resolveForIntegration(context: VaultAuthorizationContext, itemId: string): Promise<Buffer> {
@@ -2609,6 +3131,7 @@ export class VaultService {
     this.#leases.invalidateItem(canonicalItemId);
     this.#useSessions.invalidateItem(canonicalItemId);
     this.#audit(context, "integration_replace", "allowed", canonicalItemId);
+    notifyVaultItemChanged(canonicalItemId);
     return item;
   }
 
@@ -2669,6 +3192,13 @@ export class VaultService {
   async #itemOrDeny(itemId: string, context: VaultAuthorizationContext, action: string): Promise<VaultStoredItem> {
     const item = await this.#store.getItem(itemId);
     if (!item || item.status !== "active") {
+      this.#deny(context, action, undefined, "not_visible");
+    }
+    if (
+      !isOperatorContext(context) &&
+      context.principalType !== "integration" &&
+      isPlatformSignInCustodyVaultItem(item.metadata)
+    ) {
       this.#deny(context, action, undefined, "not_visible");
     }
     if (item.expiresAt !== undefined && item.expiresAt <= Date.now()) {
@@ -2821,6 +3351,9 @@ export class VaultService {
         decisionReason: input.reason,
       });
       this.#audit(context, "capability_request_decide", "allowed", undefined, "denied");
+      if (denied && denied.status !== "pending") {
+        await notifyVaultRequestEnded({ kind: "capability", requestId: denied.id, status: denied.status });
+      }
       return denied;
     }
     const approved = this.#store.approveCapabilityRequest({
@@ -2829,6 +3362,18 @@ export class VaultService {
       decisionReason: input.reason,
     });
     this.#audit(context, "capability_request_decide", approved ? "allowed" : "denied", undefined, "approved");
+    if (approved?.request) {
+      await notifyVaultRequestEnded({
+        kind: "capability",
+        requestId: approved.request.id,
+        status: approved.request.status,
+      });
+    } else {
+      const current = this.#store.getCapabilityRequest(input.requestId);
+      if (current && current.status !== "pending") {
+        await notifyVaultRequestEnded({ kind: "capability", requestId: current.id, status: current.status });
+      }
+    }
     return approved?.request;
   }
 
@@ -2884,6 +3429,37 @@ export class VaultService {
     ) {
       this.#deny(context, action, current.id, "provenance_source_fixed");
     }
+    // No caller (operator included) may turn an item into or out of platform sign-in
+    // custody or alter its kind, exposure, source identity, or integration consumers.
+    const wasSignInCustody = isPlatformSignInCustodyVaultItem(current.metadata);
+    const nextSignInCustody = isPlatformSignInCustodyVaultItem(next);
+    if (nextSignInCustody !== wasSignInCustody) {
+      this.#deny(context, action, current.id, "provenance_source_fixed");
+    }
+    if (wasSignInCustody) {
+      if (next.kind !== current.metadata.kind) {
+        this.#deny(context, action, current.id, "kind_change_denied");
+      }
+      const nextExposure = next.exposure ?? "secure-only";
+      const currentExposure = current.metadata.exposure ?? "secure-only";
+      if (nextExposure !== currentExposure) {
+        this.#deny(context, action, current.id, "provenance_exposure_fixed");
+      }
+      const isCustodySystem = PLATFORM_SIGN_IN_CUSTODY_MANAGEMENT_CONSUMERS.has(context.consumer);
+      const scopeChanged =
+        (next.provenance?.boundEndpoint ?? "").trim() !== (current.metadata.provenance?.boundEndpoint ?? "").trim() ||
+        (next.provenance?.accountHint ?? "").trim() !== (current.metadata.provenance?.accountHint ?? "").trim();
+      if (
+        (next.provenance?.sourceType ?? "").trim() !== (current.metadata.provenance?.sourceType ?? "").trim() ||
+        (next.provenance?.sourceId ?? "").trim() !== (current.metadata.provenance?.sourceId ?? "").trim() ||
+        (next.provenance?.sourceName ?? "").trim() !== (current.metadata.provenance?.sourceName ?? "").trim() ||
+        JSON.stringify(next.provenance?.consumers ?? []) !==
+          JSON.stringify(current.metadata.provenance?.consumers ?? []) ||
+        (scopeChanged && !isCustodySystem)
+      ) {
+        this.#deny(context, action, current.id, "provenance_source_fixed");
+      }
+    }
     // Only the operator names an item's provider, says it was typed or linked on Accounts, or changes its exposure
     // (`operatorOnlyMetadataChange`). `oc_vault_manage` runs as the operator in the operator's own turn, so it holds
     // the same rule itself.
@@ -2907,12 +3483,20 @@ export class VaultService {
 
   #indexItem(item: VaultStoredItem): void {
     this.#generation += 1;
+    if (isPlatformSignInCustodyVaultItem(item.metadata)) {
+      bumpVaultManagedOidcClientSecretRevision();
+    }
     const searchIndex = buildVaultMetadataSearchIndex(item.metadata);
     this.#index.set(item.id, {
       item,
       searchableText: searchIndex.searchableText,
       searchIndex,
     });
+    if (this.#isActiveConnectedAccountItem(item)) {
+      this.#evictFlowConnectionAccessCache(item.id, item.currentVersion);
+    } else {
+      this.#evictFlowConnectionAccessCache(item.id);
+    }
   }
 
   async #refreshIndexedItem(itemId: string): Promise<void> {

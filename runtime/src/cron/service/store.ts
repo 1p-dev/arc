@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { normalizeStoredCronJobs } from "../store-migration.js";
 import { loadCronStore, saveCronStore } from "../store.js";
 import type { CronJob } from "../types.js";
-import { recomputeNextRuns } from "./jobs.js";
+import { recomputeNextRunsForMaintenance } from "./jobs.js";
 import type { CronServiceState, CronStoreFileMeta } from "./state.js";
 
 /**
@@ -64,7 +64,7 @@ export async function ensureLoaded(
         state.store.jobs.length === 0))
   ) {
     if (!opts?.skipRecompute) {
-      recomputeNextRuns(state);
+      recomputeNextRunsForMaintenance(state);
     }
     return;
   }
@@ -78,7 +78,7 @@ export async function ensureLoaded(
   state.storeFileMeta = fileMeta;
 
   if (!opts?.skipRecompute) {
-    recomputeNextRuns(state);
+    recomputeNextRunsForMaintenance(state);
   }
 
   if (mutated) {

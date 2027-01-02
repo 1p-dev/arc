@@ -2829,7 +2829,7 @@ describe("triggers before an accepted build (disabled until compiled)", () => {
     expect(listRuns({ workspaceId: "ws_test", flowName: "bad-expression" })).toHaveLength(0);
   });
 
-  it("stamps testFire runs with the caller's origin so a non-owner key is restricted and cannot widen the agent set via agentId", async () => {
+  it("requires an owner connection for testFire and keeps owner UI and owner-minted app runs unrestricted", async () => {
     const flowPath = writeFlow(
       "testfire-origin-check",
       [
@@ -2873,11 +2873,31 @@ describe("triggers before an accepted build (disabled until compiled)", () => {
     const sub = listed.payload.subscriptions.find((s: any) => s.flowName === "testfire-origin-check");
     expect(sub).toBeTruthy();
 
+    const writeOnlyDevice = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        device: { id: "dev-write-only" },
+        client: { id: "player-one-control-ui", mode: "ui" },
+      },
+    };
+    const nonOwnerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: {
+          source: "arc" as const,
+          name: "arc-live",
+          title: "Live arc",
+          mintedByOwner: false,
+        },
+      },
+    };
     const nonOwnerKeyClient = {
       internal: { apiKeyCaller: { keyId: "ak_non_owner", scopes: ["mcp.chat"] } },
-    };
-    const ownerKeyClient = {
-      internal: { apiKeyCaller: { keyId: "ak_owner", scopes: ["mcp.chat", "mcp.owner"] } },
     };
     const ownerUiClient = {
       connect: {
@@ -2886,64 +2906,44 @@ describe("triggers before an accepted build (disabled until compiled)", () => {
         client: { id: "player-one-ui", displayName: "Player One UI" },
       },
     };
-
-    // Non-owner key testFire with a caller-chosen agentId ("ops"): stamped "api" and restricted.
-    const restrictedFire = await api.call(
-      "flowdown.triggers.testFire",
-      { id: sub.id, agentId: "ops" },
-      nonOwnerKeyClient,
-    );
-    expect(restrictedFire.ok).toBe(true);
-    const restrictedRunId = restrictedFire.payload.outcome.runId as string;
-    await waitFor(() => getRun(restrictedRunId)?.status === "completed");
-    const restrictedRun = getRun(restrictedRunId)!;
-    expect(restrictedRun.buildId).toBe(build.id);
-    expect(restrictedRun.agentId).not.toBe("ops");
-    const restrictedRow = getDb().prepare("SELECT starterOrigin FROM flow_runs WHERE id = ?").get(restrictedRunId) as {
-      starterOrigin?: string | null;
+    const ownerAppClient = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: {
+          source: "arc" as const,
+          name: "arc-live",
+          title: "Live arc",
+          mintedByOwner: true,
+        },
+      },
     };
-    expect(restrictedRow.starterOrigin).toBe("api");
-    const restrictedGrant = createFlowRuntimeGrant(restrictedRun, { runtimeAgents: ["declared-helper"] });
-    expect(restrictedGrant.enforceAskAgentGrant).toBe(true);
-    expect(
-      validateFlowRuntimeGrant({
-        grantId: restrictedGrant.id,
-        method: "flow.runtime.askAgent",
-        payload: { runId: restrictedRunId, agent: "ops", prompt: "hi" },
-      }),
-    ).toMatchObject({ ok: false, status: 403 });
-    expect(
-      validateFlowRuntimeGrant({
-        grantId: restrictedGrant.id,
-        method: "flow.runtime.callAgent",
-        payload: { runId: restrictedRunId, agentId: "ops", prompt: "hi" },
-      }),
-    ).toMatchObject({ ok: false, status: 403 });
-    expect(
-      validateFlowRuntimeGrant({
-        grantId: restrictedGrant.id,
-        method: "flow.runtime.callAgent",
-        payload: { runId: restrictedRunId, agentId: "main", prompt: "hi" },
-      }),
-    ).toMatchObject({ ok: false, status: 403 });
-    expect(
-      validateFlowRuntimeGrant({
-        grantId: restrictedGrant.id,
-        method: "flow.runtime.callAgent",
-        payload: { runId: restrictedRunId, agentId: "declared-helper", prompt: "hi" },
-      }).ok,
-    ).toBe(true);
 
-    // Owner UI and owner-flag API key testFire stay unrestricted and honour agentId.
+    for (const [label, client] of [
+      ["write-only device", writeOnlyDevice],
+      ["non-owner-minted app", nonOwnerApp],
+      ["non-owner API key", nonOwnerKeyClient],
+    ] as const) {
+      const refused = await api.call("flowdown.triggers.testFire", { id: sub.id, agentId: "ops" }, client);
+      expect(refused.ok, label).toBe(false);
+      expect(refused.payload?.message, label).toMatch(/requires an owner connection/i);
+    }
+    expect(listRuns({ workspaceId: "ws_test", flowName: "testfire-origin-check" })).toHaveLength(0);
+
+    // Owner UI and owner-minted installation app testFire stay unrestricted and honour agentId.
     for (const [label, client] of [
       ["owner UI", ownerUiClient],
-      ["owner key", ownerKeyClient],
+      ["owner app", ownerAppClient],
     ] as const) {
       const ownerFire = await api.call("flowdown.triggers.testFire", { id: sub.id, agentId: "ops" }, client);
       expect(ownerFire.ok, label).toBe(true);
       const ownerRunId = ownerFire.payload.outcome.runId as string;
       await waitFor(() => getRun(ownerRunId)?.status === "completed");
       const ownerRun = getRun(ownerRunId)!;
+      expect(ownerRun.buildId, label).toBe(build.id);
       expect(ownerRun.agentId, label).toBe("ops");
       const ownerRow = getDb().prepare("SELECT starterOrigin FROM flow_runs WHERE id = ?").get(ownerRunId) as {
         starterOrigin?: string | null;

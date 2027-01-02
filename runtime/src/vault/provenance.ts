@@ -1,6 +1,11 @@
 import { LEGACY_CONFIG_VAULT_SOURCE_TYPE } from "../canon/legacy-names.js";
 import { PLAYER_ONE_PLAN_SOURCE_TYPE } from "../canon/player-one-plans.js";
-import { isPlatformManagedVaultItem, MANAGED_INFRASTRUCTURE_SOURCE_TYPE } from "./managed-items.js";
+import {
+  isPlatformManagedVaultItem,
+  isPlatformSignInCustodyVaultItem,
+  MANAGED_INFRASTRUCTURE_SOURCE_TYPE,
+  PLATFORM_SIGN_IN_SESSION_SOURCE_TYPE,
+} from "./managed-items.js";
 import type { VaultItemExposure, VaultItemMetadata, VaultItemProvenance, VaultItemProvenanceSource } from "./types.js";
 
 function normalizedSource(source: VaultItemProvenanceSource): VaultItemProvenanceSource | undefined {
@@ -296,6 +301,7 @@ export function vaultItemExposureOf(metadata: VaultItemMetadata): VaultItemExpos
 const PLATFORM_SOURCE_TYPES: ReadonlySet<string> = new Set([
   PLAYER_ONE_PLAN_SOURCE_TYPE,
   MANAGED_INFRASTRUCTURE_SOURCE_TYPE,
+  PLATFORM_SIGN_IN_SESSION_SOURCE_TYPE,
 ]);
 
 /** Where an item came from when that makes it a provider's own: its card on Accounts, or a link to it there. */
@@ -347,6 +353,22 @@ export function operatorOnlyMetadataChange(
   }
   if (isPlatformManagedVaultItem(before) !== isPlatformManagedVaultItem(after)) {
     return "source";
+  }
+  const beforeSignInCustody = isPlatformSignInCustodyVaultItem(before);
+  const afterSignInCustody = isPlatformSignInCustodyVaultItem(after);
+  if (beforeSignInCustody !== afterSignInCustody) {
+    return "source";
+  }
+  if (beforeSignInCustody) {
+    if (
+      (after.provenance?.sourceType ?? "").trim() !== (before.provenance?.sourceType ?? "").trim() ||
+      (after.provenance?.sourceId ?? "").trim() !== (before.provenance?.sourceId ?? "").trim() ||
+      (after.provenance?.sourceName ?? "").trim() !== (before.provenance?.sourceName ?? "").trim() ||
+      (after.provenance?.accountHint ?? "").trim() !== (before.provenance?.accountHint ?? "").trim() ||
+      JSON.stringify(after.provenance?.consumers ?? []) !== JSON.stringify(before.provenance?.consumers ?? [])
+    ) {
+      return "source";
+    }
   }
   if (!hasUserPromptCaptureSource(after)) {
     const had = new Set(captureTagsIn(before.tags));

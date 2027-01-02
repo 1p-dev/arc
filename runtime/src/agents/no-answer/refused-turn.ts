@@ -17,12 +17,18 @@ import type { FallbackAttempt } from "../model-fallback.types.js";
 import { modelCarriesTurn } from "./carries.js";
 import { describeNoAnswer } from "./index.js";
 import { turnMayHaveActed } from "./turn-acted.js";
+import { isTrialNoAnswerCause } from "./types.js";
 
 /**
  * The card, and the turn's plain text when it answers the owner's own message. A scheduled job's text can be delivered to
  * a contact or a group, and a teammate's goes to its sender, so theirs names no account.
  */
-export type RefusedTurn = { text?: string; card: TerminalModelFailurePresentation };
+export type RefusedTurn = {
+  text?: string;
+  card: TerminalModelFailurePresentation;
+  /** The turn came from outside: the card may not reach the chat, only the entry its owner sees. */
+  forOwnerOnly?: true;
+};
 
 export function describeRefusedTurn(params: {
   cfg: PlayerOneConfig | undefined;
@@ -65,9 +71,10 @@ export function describeRefusedTurn(params: {
     ...(profileId ? { failedProfileId: profileId, chatProfileId: profileId } : {}),
     carries: (ref) => modelCarriesTurn(ref, { requiresImageInput, requiresTools }),
     context: params.context,
+    ...(params.context.outside ? { forOwnerOf: "outside_turn" as const } : {}),
     sandboxed: params.sandboxed,
     mayHaveActed: turnMayHaveActed(params.runId, true),
-    ownMessage: params.ownMessage,
+    ownMessage: params.ownMessage && !params.context.outside,
     now,
   });
   if (!noAnswer?.words) {
@@ -79,11 +86,14 @@ export function describeRefusedTurn(params: {
     fallbackConfigured: false,
     now,
   });
+  if (params.context.outside) {
+    return { card: withNoAnswer(base, noAnswer), forOwnerOnly: true };
+  }
   const card = withNoAnswer(base, noAnswer);
   if (!params.ownMessage) {
     // The entry's words reach the agent too. For trial busy/unknown, `noAnswer.words` names no account or Accounts
     // link, so keeping the card's title/message avoids leaking the internal trial route; ordinary accounts keep `base`.
-    const isTrialCard = noAnswer.card.cause?.reason === "trial_busy" || noAnswer.card.cause?.reason === "trial_unknown";
+    const isTrialCard = isTrialNoAnswerCause(noAnswer.card.cause);
     return { card: isTrialCard ? card : { ...base, noAnswer: noAnswer.card } };
   }
   return { card, text: `⚠️ ${card.title}. ${card.message}` };

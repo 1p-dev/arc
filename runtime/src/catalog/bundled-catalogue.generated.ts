@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 249,
+  "revision": 250,
   "news": null,
   "newsHistory": [
     {
@@ -43,8 +43,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "cd1da43b67a337ccc309c5dd44d72f8a62e67803c7afb88aeb3273f656c8024a",
-      "url": "anthropic.cd1da43b67a337cc.json"
+      "sha256": "40c7ee166c8370c879b331192b15a05fa2ba896eb92e0b218f0dd3d0c3d47d89",
+      "url": "anthropic.40c7ee166c8370c8.json"
     },
     {
       "id": "openai",
@@ -347,7 +347,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
         "reasoning": 9
       },
       "evidence": "maker-reported",
-      "reference": "anthropic/claude-sonnet-5-5"
+      "listPrice": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1
+      }
     },
     "claude-sonnet-5": {
       "name": "Claude Sonnet 5",
@@ -1364,19 +1368,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "claude-sonnet-5-6",
       "name": "Claude Sonnet 5.6",
       "family": "claude-sonnet-5.6",
-      "defaultFrom": {
-        "requires": [
-          "default-model-fallback",
-          "harness-default-evidence",
-          "claude-code-picker-unnamed",
-          "default-model-fallback-unpicked",
-          "default-model-fallback-direct-calls"
-        ],
-        "alias": "sonnet",
-        "harnessNames": {
-          "claude": "sonnet",
-          "claude-cli": "sonnet"
-        }
+      "alias": "sonnet",
+      "harnessNames": {
+        "claude": "sonnet",
+        "claude-cli": "sonnet"
       },
       "api": "anthropic-messages",
       "reasoning": true,
@@ -1446,79 +1441,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "Claude Sonnet 5.6 (21 Dec 2026): Anthropic's latest Sonnet, built for well-scoped coding, agent and enterprise work: bug fixes, targeted code generation, data analysis, content creation, visual understanding and agentic tool use. Anthropic reports FrontierCode 2.0 at 52.1% against Sonnet 5.5's 42.2%. 1M-token context, 128K output, adaptive thinking always on (unlike Sonnet 5.5, it cannot switch thinking off). $2/$10 per 1M tokens with $0.10 cache reads, the same per-token price as Sonnet 5.5.",
       "docs": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
       "knowledgeCutoff": "2026-10"
-    },
-    {
-      "id": "claude-sonnet-5-5",
-      "name": "Claude Sonnet 5.5",
-      "family": "claude-sonnet-5.5",
-      "alias": "sonnet",
-      "harnessNames": {
-        "claude": "sonnet",
-        "claude-cli": "sonnet"
-      },
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image",
-        "document"
-      ],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 2,
-        "output": 10,
-        "cacheRead": 0.1,
-        "cacheWrite": 4
-      },
-      "grades": {
-        "power": 7,
-        "speed": 6,
-        "speedBasis": "estimate",
-        "cost": 7
-      },
-      "tokenizerFamily": "anthropic-4.7+",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native",
-        "reasoning": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max",
-          "adaptive"
-        ],
-        "native": "adaptive",
-        "default": "high",
-        "adaptive": true,
-        "note": "Thinks by default; Anthropic's own default effort is high."
-      },
-      "compat": {
-        "supportsDeferredToolUniverse": true,
-        "anthropicAdaptiveThinking": true
-      },
-      "refusedParams": [
-        "temperature",
-        "top_p",
-        "top_k"
-      ],
-      "params": {
-        "cache_control": {
-          "type": "ephemeral",
-          "ttl": "1h"
-        }
-      },
-      "systemRoleMessages": true,
-      "forcedToolChoice": false,
-      "releasedAt": "2026-09-28",
-      "tagline": "Fast Claude for everyday coding, documents and agent work",
-      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.10 cache reads (half Sonnet 5's $0.20 since 7 Oct 2026).",
-      "docs": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
-      "knowledgeCutoff": "2026-06"
     },
     {
       "id": "claude-haiku-5-5",
@@ -1610,20 +1532,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-opus-4-7": "claude-opus-5-6",
     "claude-opus-4-8": "claude-opus-5-6",
     "claude-opus-5": "claude-opus-5-6",
-    "claude-sonnet-5": "claude-sonnet-5-5",
-    "claude-sonnet-4": "claude-sonnet-5-5",
-    "claude-sonnet-4-5": "claude-sonnet-5-5",
-    "claude-sonnet-4-6": "claude-sonnet-5-5",
+    "claude-sonnet-5-5": "claude-sonnet-5-6",
+    "claude-sonnet-5": "claude-sonnet-5-6",
+    "claude-sonnet-4": "claude-sonnet-5-6",
+    "claude-sonnet-4-5": "claude-sonnet-5-6",
+    "claude-sonnet-4-6": "claude-sonnet-5-6",
     "claude-fable-5": "claude-fable-5-1",
     "opus-4": "claude-opus-5-6",
     "opus-4.5": "claude-opus-5-6",
     "opus-4.6": "claude-opus-5-6",
-    "sonnet-4.0": "claude-sonnet-5-5",
-    "sonnet-4.1": "claude-sonnet-5-5",
-    "sonnet-4.5": "claude-sonnet-5-5",
-    "sonnet-4.6": "claude-sonnet-5-5",
-    "claude-sonnet-4-0": "claude-sonnet-5-5",
-    "claude-sonnet-4-1": "claude-sonnet-5-5",
+    "sonnet-4.0": "claude-sonnet-5-6",
+    "sonnet-4.1": "claude-sonnet-5-6",
+    "sonnet-4.5": "claude-sonnet-5-6",
+    "sonnet-4.6": "claude-sonnet-5-6",
+    "claude-sonnet-4-0": "claude-sonnet-5-6",
+    "claude-sonnet-4-1": "claude-sonnet-5-6",
     "claude-haiku-4-5-20251001": "claude-haiku-5-5",
     "claude-haiku-4-5": "claude-haiku-5-5",
     "haiku-3.5": "claude-haiku-5-5",
@@ -1698,6 +1621,74 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "tagline": "Claude Opus for long-running agentic coding and knowledge work",
       "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's previous Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
       "docs": "https://platform.claude.com/docs/en/models/opus-5-5/overview",
+      "knowledgeCutoff": "2026-06"
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 4
+      },
+      "grades": {
+        "power": 7,
+        "speed": 6,
+        "speedBasis": "estimate",
+        "cost": 7
+      },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinks by default; Anthropic's own default effort is high."
+      },
+      "compat": {
+        "supportsDeferredToolUniverse": true,
+        "anthropicAdaptiveThinking": true
+      },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
+      "params": {
+        "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h"
+        }
+      },
+      "systemRoleMessages": true,
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding, documents and agent work",
+      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.10 cache reads (half Sonnet 5's $0.20 since 7 Oct 2026).",
+      "docs": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
       "knowledgeCutoff": "2026-06"
     },
     {

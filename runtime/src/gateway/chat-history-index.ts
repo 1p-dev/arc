@@ -140,6 +140,7 @@ const ORPHAN_SWEEP_LOG_SAMPLE = 5;
 // way. Two sweeps in one package should not disagree about whether a position
 // is worth keeping.
 const ORPHAN_SWEEP_CURSOR_META_KEY = "chat_history_orphan_sweep_cursor";
+const ORPHAN_OFFSET_SWEEP_CURSOR_META_KEY = "chat_history_orphan_offset_sweep_cursor";
 
 const log = createSubsystemLogger("gateway/chat-history-index");
 const LOCATOR_CATCHUP_BATCH_SIZE = 16;
@@ -2140,25 +2141,25 @@ export function dropIndexBestEffort(sessionId: string | undefined): void {
  * a runtime lifecycle method. Existing transcript paths are deliberately kept:
  * a retained file may still be reachable through another session store.
  */
-function readOrphanSweepCursor(): string {
+function readOrphanSweepCursor(metaKey = ORPHAN_SWEEP_CURSOR_META_KEY): string {
   try {
-    const row = getPlayerOneDb()
-      .prepare("SELECT value FROM player_one_meta WHERE key = ?")
-      .get(ORPHAN_SWEEP_CURSOR_META_KEY) as { value?: unknown } | undefined;
+    const row = getPlayerOneDb().prepare("SELECT value FROM player_one_meta WHERE key = ?").get(metaKey) as
+      | { value?: unknown }
+      | undefined;
     return typeof row?.value === "string" ? row.value : "";
   } catch {
     return "";
   }
 }
 
-function writeOrphanSweepCursor(cursor: string): void {
+function writeOrphanSweepCursor(cursor: string, metaKey = ORPHAN_SWEEP_CURSOR_META_KEY): void {
   try {
     getPlayerOneDb()
       .prepare(
         `INSERT INTO player_one_meta (key, value) VALUES (?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
-      .run(ORPHAN_SWEEP_CURSOR_META_KEY, cursor);
+      .run(metaKey, cursor);
   } catch {
     // Losing the position repeats one 16-row slice. It is not correctness, and
     // it must not take the sweep down with it.
@@ -2173,6 +2174,86 @@ function writeOrphanSweepCursor(cursor: string): void {
  * the caller, as the maintenance job wants (Background Tasks counts it), where a
  * history read swallows it.
  */
+function pruneOrphanOffsetRowsBestEffort(
+  db: ReturnType<typeof getPlayerOneDb>,
+  state: MessageOffsetRuntimeCache,
+): void {
+  // Walk at most ORPHAN_SWEEP_BATCH_SIZE distinct sessionIds per pass using a
+  // recursive CTE loose skip-scan over PRIMARY KEY (sessionId, seq) so steady-state
+  // sweeps with zero orphans stay O(batch * log N) instead of scanning every offset row.
+  const selectDistinctSessionBatch = (afterSessionId: string) =>
+    db
+      .prepare(
+        `WITH RECURSIVE distinct_sessions(sid, n) AS (
+           SELECT (SELECT MIN(sessionId) FROM chat_history_offsets WHERE sessionId > ?), 1
+           UNION ALL
+           SELECT (SELECT MIN(sessionId) FROM chat_history_offsets WHERE sessionId > sid), n + 1
+             FROM distinct_sessions
+            WHERE sid IS NOT NULL AND n < ?
+         )
+         SELECT sid AS sessionId FROM distinct_sessions WHERE sid IS NOT NULL`,
+      )
+      .all(...sqlParams(afterSessionId, ORPHAN_SWEEP_BATCH_SIZE)) as Array<{ sessionId: string }>;
+
+  const cursor = readOrphanSweepCursor(ORPHAN_OFFSET_SWEEP_CURSOR_META_KEY);
+  let candidates = selectDistinctSessionBatch(cursor);
+  if (candidates.length === 0 && cursor) {
+    writeOrphanSweepCursor("", ORPHAN_OFFSET_SWEEP_CURSOR_META_KEY);
+    candidates = selectDistinctSessionBatch("");
+  }
+  if (candidates.length === 0) {
+    return;
+  }
+  const last = candidates.at(-1);
+  writeOrphanSweepCursor(
+    candidates.length < ORPHAN_SWEEP_BATCH_SIZE ? "" : (last?.sessionId ?? ""),
+    ORPHAN_OFFSET_SWEEP_CURSOR_META_KEY,
+  );
+
+  const active = state.activeAsyncBuildTokens;
+  let deletedRows = 0;
+  const prunedSessions: string[] = [];
+  for (const { sessionId } of candidates) {
+    if (active?.has(sessionId)) {
+      continue;
+    }
+    const headerExistsOutsideTx = db
+      .prepare(`SELECT 1 FROM chat_history_index WHERE sessionId = ? LIMIT 1`)
+      .get(...sqlParams(sessionId));
+    if (headerExistsOutsideTx) {
+      continue;
+    }
+    const deleted = inTransaction(() => {
+      const headerExists = db
+        .prepare(`SELECT 1 FROM chat_history_index WHERE sessionId = ? LIMIT 1`)
+        .get(...sqlParams(sessionId));
+      if (headerExists) {
+        return 0;
+      }
+      const res = db
+        .prepare(
+          `DELETE FROM chat_history_offsets
+            WHERE rowid IN (
+              SELECT rowid FROM chat_history_offsets WHERE sessionId = ? LIMIT ?
+            )`,
+        )
+        .run(...sqlParams(sessionId, ASYNC_INSERT_BATCH_ROWS));
+      return Number(res.changes ?? 0);
+    });
+    if (deleted > 0) {
+      deletedRows += deleted;
+      prunedSessions.push(sessionId);
+    }
+  }
+  if (deletedRows > 0) {
+    log.info(
+      `pruned ${deletedRows} headerless chat_history_offsets row(s) across ${prunedSessions.length} session(s) ` +
+        `(sample: ${prunedSessions.slice(0, ORPHAN_SWEEP_LOG_SAMPLE).join(", ")})`,
+      { deletedRows, sessions: prunedSessions.length },
+    );
+  }
+}
+
 async function pruneMissingIndexesBestEffort(force = false, throwOnFailure = false): Promise<void> {
   const state = runtimeCache();
   const now = Date.now();
@@ -2195,6 +2276,7 @@ async function pruneMissingIndexesBestEffort(force = false, throwOnFailure = fal
 
   try {
     const db = getPlayerOneDb();
+    pruneOrphanOffsetRowsBestEffort(db, state);
     const cursor = readOrphanSweepCursor();
     const selectBatch = (afterSessionId: string) =>
       db

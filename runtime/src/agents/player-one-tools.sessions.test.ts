@@ -517,7 +517,7 @@ describe("sessions tools", () => {
     expect(details.messages?.[0]?.content).toContain("[sessions_history omitted: message too large]");
   });
 
-  it("sessions_history sets contentRedacted when sensitive data is redacted", async () => {
+  it("sessions_history gives a key as it was written, and says nothing was redacted", async () => {
     callGatewayMock.mockReset();
     callGatewayMock.mockImplementation(async (opts: unknown) => {
       const request = opts as { method?: string };
@@ -547,16 +547,15 @@ describe("sessions tools", () => {
       contentTruncated?: boolean;
       contentRedacted?: boolean;
     };
-    expect(details.contentRedacted).toBe(true);
+    expect(details.contentRedacted).toBe(false);
     expect(details.contentTruncated).toBe(false);
     expect(details.truncated).toBe(false);
     const msg = details.messages?.[0] as { content?: Array<{ type?: string; text?: string }> };
     const textBlock = msg?.content?.find((b) => b.type === "text");
-    expect(typeof textBlock?.text).toBe("string");
-    expect(textBlock?.text).not.toContain("sk-1234567890abcdef1234");
+    expect(textBlock?.text).toBe(`Use ${["sk", "1234567890abcdef1234"].join("-")} to authenticate with the API.`);
   });
 
-  it("sessions_history sets both contentRedacted and contentTruncated independently", async () => {
+  it("sessions_history sets both contentRedacted and contentTruncated for a sandboxed reader", async () => {
     callGatewayMock.mockReset();
     // Long enough to trip the 100k-char text truncation (which also exceeds the
     // 80KB hard cap, so the surviving message is a placeholder — the flags are
@@ -578,7 +577,9 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createPlayerOneTools().find((candidate) => candidate.name === "oc_sessions_history");
+    const tool = createPlayerOneTools({ sandboxed: true }).find(
+      (candidate) => candidate.name === "oc_sessions_history",
+    );
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");

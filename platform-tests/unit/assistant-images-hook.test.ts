@@ -159,6 +159,21 @@ describe("assistant-images before_message_write", () => {
     expect(message.content[0].text).not.toContain("The tool call below failed");
   });
 
+  it("does not add a failure wrapper to a completed exit-0 exec whose output contains shell error words", () => {
+    const message = {
+      role: "toolResult",
+      toolName: "exec",
+      isError: false,
+      content: [{
+        type: "text",
+        text: "src/example.ts:12: // handles permission denied cleanly",
+      }],
+      details: { status: "completed", exitCode: 0 },
+    };
+
+    expect(write(message)).toBeUndefined();
+  });
+
   it("does not add a save-the-lesson wrapper to an ordinary SSH timeout", () => {
     const message = {
       role: "toolResult",

@@ -319,7 +319,37 @@ export function shouldRecordAgentParticipation(input: {
   inputProvenanceKind?: string;
   ownerAuthoritySource?: string;
 }): boolean {
-  return input.inputProvenanceKind === "external_user" && input.ownerAuthoritySource === "connection";
+  return (
+    input.inputProvenanceKind === "external_user" &&
+    (input.ownerAuthoritySource === "connection" || input.ownerAuthoritySource === "queued-owner")
+  );
+}
+
+/** Gate for queued person messages (`chat.queue.enqueue`, `operator.replyToRequest`). */
+export function shouldRecordQueuedPersonParticipation(input: {
+  client: GatewayClient | null | undefined;
+  appIsOwner?: boolean;
+}): boolean {
+  const { client, appIsOwner } = input;
+  const internal = client?.internal;
+  if (
+    !client ||
+    appIsOwner === false ||
+    internal?.platformCaller ||
+    internal?.apiKeyCaller ||
+    internal?.localRuntimeCapability
+  ) {
+    return false;
+  }
+  const user = connectionUser(client);
+  if (user) {
+    return user.role !== "software" && user.id.trim().length > 0;
+  }
+  if (appIsOwner === true) {
+    return true;
+  }
+  const connect = client.connect;
+  return connect?.role === "operator" && Array.isArray(connect.scopes) && connect.scopes.includes(ADMIN_SCOPE);
 }
 
 /**
@@ -335,19 +365,7 @@ export function shouldRecordHostedChatAppendParticipation(input: {
   hostedOwner: boolean;
   client: GatewayClient | null | undefined;
 }): boolean {
-  if (!input.hostedOwner || !input.client) {
-    return false;
-  }
-  if (input.client.internal?.platformCaller) {
-    return false;
-  }
-  const user = connectionUser(input.client);
-  if (user) {
-    return user.role !== "software" && user.id.trim().length > 0;
-  }
-  const connect = input.client.connect;
-  const scopes = connect?.scopes;
-  return connect?.role === "operator" && Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
+  return input.hostedOwner && shouldRecordQueuedPersonParticipation({ client: input.client });
 }
 
 const NON_OPERATOR_INBOUND_PARTICIPATION_CHANNELS = new Set([
@@ -491,6 +509,8 @@ export type RecordOperatorParticipationInput = {
   activityAtMs?: number;
   /** Emit `session_index.updated` with `operatorMessage: true` after writing (default true). */
   emitEvent?: boolean;
+  /** Record and emit a structural sidebar refresh only when the chat has no persisted messages yet. */
+  onlyIfEmpty?: boolean;
   db?: DatabaseSync;
 };
 
@@ -514,6 +534,12 @@ export async function recordOperatorParticipation(
 
   const write = (): { operatorId: string; lastAt: string; isPrimaryOwner: boolean } | null => {
     const db = input.db ?? getPlayerOneDb();
+    if (
+      input.onlyIfEmpty &&
+      db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ? AND messageCount > 0").get(sessionKey)
+    ) {
+      return null;
+    }
     if (input.client !== undefined) {
       const user = connectionUser(input.client);
       if (user && user.role !== "software" && user.id.trim()) {
@@ -563,8 +589,11 @@ export async function recordOperatorParticipation(
       agentId,
       operatorMessage: true,
     });
+    if (input.onlyIfEmpty) {
+      emitSessionIndexUpdated(sessionKey, { action: "queue_visibility", agentId });
+    }
   }
-  if (result?.isPrimaryOwner && peekOrchestrationDb()) {
+  if (result?.isPrimaryOwner && !input.onlyIfEmpty && peekOrchestrationDb()) {
     try {
       extendHeldOperatorRequestsForSession(sessionKey, activityAtMs);
     } catch (err) {

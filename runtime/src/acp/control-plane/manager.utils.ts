@@ -90,6 +90,7 @@ export function acpErrorFromTurnEvent(event: {
   endReason?: string;
   limitText?: string;
   knownRefusal?: true;
+  failoverReason?: string;
 }): AcpRuntimeError {
   return new AcpRuntimeError(
     normalizeAcpErrorCode(event.code),
@@ -98,6 +99,7 @@ export function acpErrorFromTurnEvent(event: {
       ...(typeof event.endReason === "string" ? { endReason: event.endReason } : {}),
       ...(typeof event.limitText === "string" ? { limitText: event.limitText } : {}),
       ...(event.knownRefusal === true ? { knownRefusal: true as const } : {}),
+      ...(typeof event.failoverReason === "string" ? { failoverReason: event.failoverReason } : {}),
     },
   );
 }

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { VaultUseSession } from "./types.js";
+import type { VaultAuthorizationContext, VaultUseSession } from "./types.js";
 
 const DEFAULT_MAX_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_IDLE_TTL_MS = 30 * 60 * 1000;
@@ -15,6 +15,8 @@ export interface VaultUseSessionBinding {
 }
 
 export interface VaultUseSessionOpenInput extends VaultUseSessionBinding {
+  principalType?: VaultAuthorizationContext["principalType"];
+  mainAgent?: boolean;
   bindingId: string;
   itemId: string;
   itemVersion: number;
@@ -261,6 +263,10 @@ export class VaultUseSessionStore {
       return 0;
     }
     return this.#invalidate((record) => record.session.id === normalizedId);
+  }
+
+  invalidateMatching(predicate: (entry: Readonly<SessionRecord>) => boolean): number {
+    return this.#invalidate(predicate);
   }
 
   pruneExpired(): number {

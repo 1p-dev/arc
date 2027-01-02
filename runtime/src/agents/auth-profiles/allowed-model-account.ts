@@ -24,6 +24,7 @@ import {
   profileIdsOfProvider,
   readAccountPlace,
   servedKindsOfStoredProfile,
+  startsPerUseModels,
   storedProfileCanBill,
 } from "./routability.js";
 import { ensureAuthProfileStore } from "./store.js";
@@ -137,10 +138,11 @@ export function accountForAllowedModel(
     profileId,
     yesPhrase,
     // The account's other models go on too, so a plan that may bill counts although this one model is set Free or Flat
-    // rate. Only "may_bill": models that do bill still wait for a yes of their own. So does each other one where this
-    // model has its own (`modelBillsApart`): that it bills says nothing of them.
+    // rate, and so do its models set to Pay per use. That this model has a yes of its own (`modelBillsApart`) says
+    // nothing of them.
     mayBill:
       phraseCanBill(yesPhrase) ||
+      startsPerUseModels(store, profileId) ||
       (!modelBillsApart(store, profileId, model.modelId, model.provider) &&
         storedProfileBill(store, profileId, model.modelId, model.provider) !== "cannot_bill") ||
       storedProfileBill(store, profileId, undefined, model.provider) === "may_bill",

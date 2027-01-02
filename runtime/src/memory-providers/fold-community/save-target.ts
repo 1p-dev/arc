@@ -10,6 +10,7 @@ import * as path from "path";
 import { relativeWithin } from "../../canon/paths.js";
 import { memorySystemInboxPath, type MemorySystemRow } from "../../knowledge/memory-systems.js";
 import { workspaceFindByLocalPath } from "../../workspaces/manager.js";
+import { NOTE_FILE_TEMPLATE } from "./note-path.js";
 
 export type MemoryWorkspaceTarget = {
   workspaceId: string;
@@ -229,7 +230,7 @@ export async function resolveMemoryWorkspaceTarget(row: MemorySystemRow): Promis
     ...(basePath ? { basePath } : {}),
     inboxPath,
     ...(libraryPath ? { libraryPath } : {}),
-    pathTemplate: `${inboxPath}/YYYY-MM-DD-short-slug.md`,
+    pathTemplate: `${inboxPath}/${NOTE_FILE_TEMPLATE}`,
   };
 }
 

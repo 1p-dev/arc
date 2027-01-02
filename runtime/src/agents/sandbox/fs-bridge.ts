@@ -49,6 +49,29 @@ export type SandboxFsStat = {
   mtimeMs: number;
 };
 
+/**
+ * Directory-level pruning rules passed to `listFiles` so excluded subtrees are
+ * skipped before descending and do not consume `maxFiles`. Every path is a
+ * normalized POSIX path relative to the listed `dir` (empty string `""` for
+ * `dir` itself), matched case-insensitively.
+ */
+export type SandboxListPrune = {
+  /** Subdirectories (relative to `dir`) to skip completely (files and subfolders). */
+  skipDirs?: readonly string[];
+  /**
+   * Parent directories (relative to `dir`, or `""` for `dir` itself) where only
+   * `keepChild` is kept and every other child directory or direct file is
+   * skipped. When `keepChild` is omitted, every child is skipped.
+   */
+  keepOnlyChildIn?: ReadonlyArray<{ dir: string; keepChild?: string }>;
+  /**
+   * Trailing directory segment sequence matched at any depth where only
+   * `keepChild` is kept and every other child directory or direct file is
+   * skipped.
+   */
+  keepOnlyChildAt?: ReadonlyArray<{ segments: readonly string[]; keepChild?: string }>;
+};
+
 export type SandboxFsBridge = {
   /**
    * True when the read ops honour `noFollow`: given a path a caller already
@@ -105,6 +128,7 @@ export type SandboxFsBridge = {
     cwd?: string;
     maxFiles: number;
     noFollow?: boolean;
+    prune?: SandboxListPrune;
     signal?: AbortSignal;
   }): Promise<string[]>;
   /**
@@ -326,7 +350,13 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
     throw new SandboxPathEscapeError(`Sandbox path escapes allowed mounts; cannot resolve: ${target.containerPath}`);
   }
 
-  async listFiles(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]> {
+  async listFiles(params: {
+    dir?: string;
+    cwd?: string;
+    maxFiles: number;
+    prune?: SandboxListPrune;
+    signal?: AbortSignal;
+  }): Promise<string[]> {
     // The Docker bridge resolves to a host mirror path (the same one readFile uses
     // to avoid Docker exec). Enumerate that directly with a symlink-skipping node
     // walk: root-correct (no parent-anchoring that breaks on the mount root) and
@@ -336,7 +366,7 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
     if (!target.hostPath) {
       return [];
     }
-    return listRegularFilesUnderHostPath(target.hostPath, params.maxFiles);
+    return listRegularFilesUnderHostPath(target.hostPath, params.maxFiles, params.prune);
   }
 
   private async runCommand(script: string, options: RunCommandOptions = {}): Promise<SandboxBackendCommandResult> {

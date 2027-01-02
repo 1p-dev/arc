@@ -54,11 +54,15 @@ export function buildOpenAISpeechProvider(): SpeechProviderPlugin {
         timeoutMs: req.config.timeoutMs,
         ...(fetchFn ? { fetchFn } : {}),
       });
+      const wav =
+        audioBuffer.byteLength >= 12 &&
+        audioBuffer.toString("ascii", 0, 4) === "RIFF" &&
+        audioBuffer.toString("ascii", 8, 12) === "WAVE";
       return {
         audioBuffer,
-        outputFormat: responseFormat,
-        fileExtension: responseFormat === "opus" ? ".opus" : ".mp3",
-        voiceCompatible: req.target === "voice-note",
+        outputFormat: wav ? "wav" : responseFormat,
+        fileExtension: wav ? ".wav" : responseFormat === "opus" ? ".opus" : ".mp3",
+        voiceCompatible: !wav && req.target === "voice-note",
       };
     },
     synthesizeTelephony: async (req) => {

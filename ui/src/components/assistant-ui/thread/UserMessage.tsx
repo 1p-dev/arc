@@ -28,7 +28,7 @@ import { OperatorAvatar } from "@/components/OperatorAvatar";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { HARNESS_PEER_SOURCE_TOOL } from "@/lib/acp-harness";
 import { avatarPopClass } from "@/lib/avatarPop";
-import { parseInternalTaskCompletionMarker } from "@/lib/internal-task-completion";
+import { parseInternalTaskCompletionRow } from "@/lib/internal-task-completion";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 import { localSourceLabel, type UiLocalSource } from "@/lib/localSources";
 import { remoteAuthorPresentation, type UiTeamChatRemoteAuthor } from "@/lib/remoteAuthorPresentation";
@@ -449,12 +449,25 @@ export const UserMessage = memo(function UserMessage() {
   // subagent/cron child finished and to announce the result. The raw prompt
   // (headers, UNTRUSTED_CHILD_RESULT sentinels, stats, reply instruction) is
   // internal plumbing -- render one compact outcome card per event instead.
-  // Checked before the team-chat branch below: these carry inter_session
-  // provenance too, and the generic card would show the boilerplate verbatim.
-  const internalCompletions = parseInternalTaskCompletionMarker(rawText);
+  // Modern rows carry `subagent_announce` provenance; pre-provenance rows
+  // (written before provenance existed, or restored from an old backup) keep
+  // the card only when they match the full exact runtime shape at index 0,
+  // while rows stamped `externalUser` or another sender's provenance never
+  // match. Checked before the team-chat branch below: completion rows carry
+  // inter_session provenance too, and the generic card would show the
+  // boilerplate verbatim.
+  const customMeta = message.metadata?.custom as Record<string, unknown> | undefined;
+  const interSession = customMeta?.interSession as { sourceSessionKey?: string; sourceTool?: string } | undefined;
+  const internalCompletions = parseInternalTaskCompletionRow(rawText, customMeta);
   if (internalCompletions) {
     // Renders agent-style cards that bring their own MessagePrimitive.Root.
-    return <InternalTaskCompletionCard events={internalCompletions} createdAt={message.createdAt} />;
+    return (
+      <InternalTaskCompletionCard
+        events={internalCompletions.events}
+        droppedCount={internalCompletions.droppedCount}
+        createdAt={message.createdAt}
+      />
+    );
   }
 
   // A2A ping-pong plumbing: the reply-step nudge lands as a literal user-role
@@ -471,8 +484,6 @@ export const UserMessage = memo(function UserMessage() {
   // the sending agent's identity -- NEVER as an operator bubble (customers
   // reported the agent "posting messages as me"). Checked after the marker
   // cards above so specialised synthetic messages keep their richer cards.
-  const interSession = (message.metadata?.custom as Record<string, unknown> | undefined)
-    ?.interSession as { sourceSessionKey?: string; sourceTool?: string } | undefined;
   if (interSession) {
     // A message from another session of the chat's harness whose process is no
     // Arc chat names itself: an unverified peer, never the site.

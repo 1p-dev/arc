@@ -467,15 +467,30 @@ describe("useInboxEntry", () => {
     await waitFor(() => expect(marks()).toBe(2));
   });
 
-  it("marks an information entry read without a word, so its row stays while it is being read", async () => {
+  it("marks an information entry read and tells the list, so its row loses the unread dot immediately", async () => {
     // As the server stores one: settled from the start, in the list only while it is unread.
     const r = rig({ id: "req-1", status: "cancelled", cancelReason: "info_only", expectReply: false, unread: true });
     const onRead = vi.fn();
     const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false, onRead }));
     await waitFor(() => expect(result.current.thread?.id).toBe("req-1"));
-    await act(async () => undefined);
+    await waitFor(() => expect(onRead).toHaveBeenCalledTimes(1));
     expect(r.calls.filter((c) => c.method === "operator.markNoticesRead")).toHaveLength(1);
-    expect(onRead).not.toHaveBeenCalled();
+  });
+
+  it("marks a legacy pending notice read once on open even when server unread is false", async () => {
+    const r = rig({
+      id: "req-legacy",
+      status: "pending",
+      expectReply: false,
+      unread: false,
+      action: { kind: "open_chat", prompt: "Show me" },
+    });
+    const onRead = vi.fn();
+    const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-legacy", allProjects: false, onRead }));
+    await waitFor(() => expect(onRead).toHaveBeenCalledTimes(1));
+    expect(r.calls.filter((c) => c.method === "operator.markNoticesRead")).toEqual([
+      { method: "operator.markNoticesRead", params: { requestIds: ["req-legacy"] } },
+    ]);
   });
 
   it("says nothing for an entry that was read already, or that the server could not mark", async () => {

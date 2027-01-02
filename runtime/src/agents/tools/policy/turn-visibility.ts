@@ -19,6 +19,7 @@ import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "../../../voice/conversa
 import { getEffectiveToolsConfig, type PromptConfig } from "../../prompt-config/config.js";
 import { listTools } from "../registry/catalog.js";
 import { readAgentToolAllowlistSync, readAgentToolPolicySync } from "./allowlist.js";
+import { type AllowlistTurnContext, operatorLastGoodAllowlistOptions } from "./operator-last-good-turn.js";
 import { getLoadedTools } from "./session-loaded-tools.js";
 import { resolveSubagentToolDenial } from "./subagent-policy.js";
 import type { ToolVisibilityTurnInputs } from "./turn-allow-list.js";
@@ -58,15 +59,19 @@ export function gatherToolVisibilityTurnInputs(
   sessionKey: string,
   isSandbox: boolean = false,
   runtimeConfig?: PlayerOneConfig,
+  allowlistTurn?: AllowlistTurnContext,
 ): ToolVisibilityTurnInputs {
-  const allowlist = readAgentToolAllowlistSync(agentId);
+  const allowlistOpts = operatorLastGoodAllowlistOptions(agentId, allowlistTurn);
+  const allowlist = allowlistOpts
+    ? readAgentToolAllowlistSync(agentId, allowlistOpts)
+    : readAgentToolAllowlistSync(agentId);
   const subagentToolPolicy = serializableSubagentToolPolicy(sessionKey, runtimeConfig);
   return {
     agentId,
     isSandbox,
     effective: getEffectiveToolsConfig(config, agentId, isSandbox),
     allowlist: allowlist === null ? null : [...allowlist],
-    toolPolicy: readAgentToolPolicySync(agentId),
+    toolPolicy: allowlistOpts ? readAgentToolPolicySync(agentId, allowlistOpts) : readAgentToolPolicySync(agentId),
     loadedTools: getLoadedTools(agentId, sessionKey),
     registryToolNames: listTools().map((tool) => tool.name),
     modeForcedTools: shouldUseSpeakBackMode(agentId, sessionKey) ? [SPEAK_BACK_TOOL] : [],
@@ -86,14 +91,16 @@ export function resolveToolVisibility(
   sessionKey: string,
   isSandbox: boolean = false,
   runtimeConfig?: PlayerOneConfig,
+  allowlistTurn?: AllowlistTurnContext,
 ): ResolvedToolVisibility {
+  const allowlistOpts = operatorLastGoodAllowlistOptions(agentId, allowlistTurn);
   const subagentToolPolicy = serializableSubagentToolPolicy(sessionKey, runtimeConfig);
   return resolveToolVisibilityFromInputs({
     agentId,
     isSandbox,
     effective: getEffectiveToolsConfig(config, agentId, isSandbox),
-    allowlist: readAgentToolAllowlistSync(agentId),
-    toolPolicy: readAgentToolPolicySync(agentId),
+    allowlist: allowlistOpts ? readAgentToolAllowlistSync(agentId, allowlistOpts) : readAgentToolAllowlistSync(agentId),
+    toolPolicy: allowlistOpts ? readAgentToolPolicySync(agentId, allowlistOpts) : readAgentToolPolicySync(agentId),
     loadedTools: getLoadedTools(agentId, sessionKey),
     registryTools: listTools(),
     modeForcedTools: shouldUseSpeakBackMode(agentId, sessionKey) ? [SPEAK_BACK_TOOL] : [],

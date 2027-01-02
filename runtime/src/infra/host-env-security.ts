@@ -104,6 +104,17 @@ const OUTBOUND_TRUST_ENV_KEYS: ReadonlySet<string> = new Set([
   "KIMI_CODE_OAUTH_HOST",
   "KIMI_OAUTH_HOST",
   "PLAYER_ONE_EXTRA_PROXY_HOSTS",
+  // Signed updates, model catalogue overrides, hosted-platform identity, and deploy
+  // kind: host environment only so neither a config env block nor a skill can
+  // redirect feeds, spoof hosted/compose deployment mode, or override refreshes.
+  "PLAYER_ONE_UPDATES_URL",
+  "PLAYER_ONE_MODEL_CATALOGUE_URL",
+  "PLAYER_ONE_MODEL_CATALOGUE_REFRESH",
+  "PLAYER_ONE_ADMIN_API_URL",
+  "PLAYER_ONE_ADMIN_INSTANCE_TOKEN",
+  "SIDECAR__ADMINAPIURL",
+  "SIDECAR__INSTANCETOKEN",
+  "PLAYER_ONE_DEPLOY",
 ]);
 
 /**
@@ -125,6 +136,13 @@ const PLATFORM_DELIVERY_ENV_PREFIXES = [
 const STATE_DIR_DOTENV_REFUSED_OUTBOUND_TRUST_KEYS: ReadonlySet<string> = new Set([
   "NODE_TLS_REJECT_UNAUTHORIZED",
   "PLAYER_ONE_EXTRA_PROXY_HOSTS",
+  "PLAYER_ONE_UPDATES_URL",
+  "PLAYER_ONE_MODEL_CATALOGUE_URL",
+  "PLAYER_ONE_ADMIN_API_URL",
+  "PLAYER_ONE_ADMIN_INSTANCE_TOKEN",
+  "SIDECAR__ADMINAPIURL",
+  "SIDECAR__INSTANCETOKEN",
+  "PLAYER_ONE_DEPLOY",
 ]);
 
 export function isOutboundTrustEnvVarName(rawKey: string): boolean {

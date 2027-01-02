@@ -30,6 +30,7 @@ import { isGatewayDraining } from "../process/command-queue.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import { applyInputProvenanceToUserMessage, type InputProvenance } from "../sessions/input-provenance.js";
 import { isHarnessWorkNotice, type TurnOrigin } from "../sessions/message-origin.js";
+import { isHarnessSessionPeerId } from "../sessions/remote-author.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
 import { advanceTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../sessions/team-chat.js";
@@ -149,12 +150,18 @@ function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessage
     input.inputProvenance?.kind !== "inter_session" &&
     input.inputProvenance?.kind !== "remote_peer" &&
     (input.senderIsOwner === true || (own.origin === "operator" && !own.passedOn && !own.ownerAuthorityWithheld));
+  const withheldHarnessReport =
+    !input.systemEntry &&
+    input.inputProvenance?.kind === "remote_peer" &&
+    isHarnessSessionPeerId(input.inputProvenance.remoteAuthor?.peerId) &&
+    own.ownerAuthorityWithheld === true;
   if (
     isHarnessWorkNotice(input.systemEntry) ||
     !running.runId ||
     harnessTurnOutsideRefusal(sessionKey, own, driver) ||
     !sameTurnOrigin(own, running.origin) ||
-    (operatorMessage && running.origin.ownerAuthorityWithheld === true)
+    (operatorMessage && running.origin.ownerAuthorityWithheld === true) ||
+    (withheldHarnessReport && running.origin.ownerAuthorityWithheld !== true)
   ) {
     return { ok: false, result: "origin-differs" };
   }

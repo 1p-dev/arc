@@ -1740,11 +1740,18 @@ export class VaultStore {
     grantsRemoved: number;
     bindingsRevoked: number;
     requestsCancelled: number;
+    cancelledRequestIds: string[];
     touchedItemIds: string[];
   } {
     const workspaceId = input.workspaceId.trim();
     if (!workspaceId) {
-      return { grantsRemoved: 0, bindingsRevoked: 0, requestsCancelled: 0, touchedItemIds: [] };
+      return {
+        grantsRemoved: 0,
+        bindingsRevoked: 0,
+        requestsCancelled: 0,
+        cancelledRequestIds: [],
+        touchedItemIds: [],
+      };
     }
     const flowName = input.flowName?.trim() || undefined;
     const flowPrefix = `flow:${workspaceId}:`;
@@ -1809,6 +1816,7 @@ export class VaultStore {
     }
 
     let requestsCancelled = 0;
+    const cancelledRequestIds: string[] = [];
     const reason = flowName ? "Flow removed" : "Workspace removed";
     for (const request of this.listAccessRequests({ status: "pending" })) {
       const matched =
@@ -1825,6 +1833,7 @@ export class VaultStore {
       });
       if (decided?.status === "cancelled") {
         requestsCancelled += 1;
+        cancelledRequestIds.push(request.id);
         touchedItemIds.add(request.itemId);
       }
     }
@@ -1833,6 +1842,7 @@ export class VaultStore {
       grantsRemoved,
       bindingsRevoked,
       requestsCancelled,
+      cancelledRequestIds,
       touchedItemIds: [...touchedItemIds],
     };
   }
@@ -2270,7 +2280,13 @@ export class VaultStore {
       : input.expiresAt;
     this.#db.exec("BEGIN IMMEDIATE");
     try {
-      const policyEpoch = this.#bumpPolicyEpoch(item.id);
+      const current = this.#db.prepare("SELECT policy_epoch FROM vault_items WHERE id = ?").get(item.id) as
+        | { policy_epoch: number }
+        | undefined;
+      if (!current) {
+        throw new Error("Vault item not found");
+      }
+      const policyEpoch = current.policy_epoch;
       const binding: VaultUseBinding = {
         id: randomUUID(),
         itemId: item.id,
@@ -2470,7 +2486,6 @@ export class VaultStore {
         this.#db.exec("ROLLBACK");
         return this.getUseBinding(id);
       }
-      this.#bumpPolicyEpoch(binding.itemId);
       this.#db.exec("COMMIT");
       return { ...binding, revision: binding.revision + 1, revokedAt };
     } catch (error) {

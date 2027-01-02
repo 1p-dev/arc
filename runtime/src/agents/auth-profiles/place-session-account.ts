@@ -17,25 +17,25 @@ import { chainAccountMove } from "../../config/sessions/account-move.js";
 import { noteFastModeAccount } from "../../config/sessions/fast-mode-account.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { readProviderPlacementProfileWithPlugin } from "../../plugins/provider-runtime.js";
-import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
+import { switchedOffRouterOf } from "../providers/switched-off.js";
+import { isPoolListFenced } from "../routing/pools-store.js";
 import { awakeOrAll } from "./account-rest.js";
 import { readStoredAccounts } from "./accounts.js";
 import { isProfileModelInCooldown } from "./model-cooldowns.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import { heldReadingOf, type PlacementReading, requestUsageRead } from "./placement-reading.js";
 import { type RecentPlacements, sessionPlacements } from "./placement-recent.js";
+import { resolvePlacementStrategy } from "./placement-strategy.js";
 import {
   DEFAULT_PLACEMENT_PROFILE,
-  DEFAULT_PLACEMENT_STRATEGY,
   placeAccount,
   type Placement,
   type PlacementCandidate,
   type PlacementProfile,
-  type PlacementStrategy,
   type PlacementWhy,
 } from "./placer.js";
 import { accountMoveFacts } from "./plan-reset.js";
-import { staysOnAccountAtLimit } from "./stays-at-limit.js";
+import { staysOnItsAccount } from "./stays-on-account.js";
 import type { AuthProfileStore } from "./types.js";
 import { isProfileInUsageCooldown } from "./usage.js";
 
@@ -50,6 +50,7 @@ export type SessionPlacementDeps = {
 };
 
 export { readingOf } from "./placement-reading.js";
+export { resolvePlacementStrategy } from "./placement-strategy.js";
 
 function pluginProfileOf(params: {
   provider: string;
@@ -86,29 +87,6 @@ export function placementStopPercentLeft(cfg?: PlayerOneConfig): number | undefi
 }
 
 /**
- * The effective placement strategy: a pool's own override (`account_pools.placement`) when set, otherwise the
- * install-wide setting (`auth.placement.strategy`, spread by default). Unbound legacy harnesses (`listed: true`
- * without `poolId`) inherit the install-wide setting without reading Default Pool.
- */
-export function resolvePlacementStrategy(
-  cfg?: PlayerOneConfig,
-  opts?: { poolId?: string; listed?: boolean },
-): PlacementStrategy {
-  const poolId = opts?.poolId?.trim().toLowerCase() || (!opts?.listed ? DEFAULT_ACCOUNT_POOL_ID : undefined);
-  if (poolId) {
-    try {
-      const poolPlacement = readAccountPool(poolId)?.placement;
-      if (poolPlacement) {
-        return poolPlacement;
-      }
-    } catch {
-      // Fail open to the install-wide setting when routing.db is unavailable.
-    }
-  }
-  return cfg?.auth?.placement?.strategy ?? DEFAULT_PLACEMENT_STRATEGY;
-}
-
-/**
  * The account a new session of `provider` starts on, recorded as placed. Undefined when the provider has no
  * eligible account. When every eligible account is cooled, the first in the order, as before: the run's selector then
  * yields from it.
@@ -121,7 +99,7 @@ export function placeSessionAccount(params: {
   modelId?: string;
   /** Optional active account pool ID (D-1203) restricting placement strictly to accounts in the active pool. */
   poolId?: string;
-  /** Reserve only: the session may take the reserved account (a manager's session, an operator's chat). */
+  /** Reserve only: the session may take the reserved account (a manager's session). */
   mayUseReserved?: boolean;
   /**
    * A coding harness's own pool, in its order: the only accounts to choose among, as the endpoint's walk reads it
@@ -144,7 +122,7 @@ export function placeSessionAccount(params: {
     now,
     ...(params.modelId ? { modelId: params.modelId } : {}),
     ...(params.poolId ? { poolId: params.poolId } : {}),
-    ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
+    ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const, reservedInPlace: true }),
   });
   if (order.length === 0) {
     return undefined;
@@ -235,8 +213,8 @@ export function placeAmong(params: {
  * prompt cache stays warm, and is replaced only when it cannot serve: a usage limit, a failure window, a disable or
  * an expired credential (`isProfileInCooldown`). A compaction, a new session id on the row and a fuller meter move
  * nothing (Frank's account-placement rule 4, 23 Nov 2026). An account named on purpose (source `user`) is never
- * replaced here, and neither is a placed one at a limit where the provider allows no move between accounts
- * (`stays-at-limit.ts`).
+ * replaced here, and neither is a placed one that can still be used where the provider allows no move between accounts
+ * (`stays-on-account.ts`).
  *
  * Writes the new account on the row as the placer's own and returns it; returns undefined when nothing was written.
  * The caller persists the row.
@@ -274,11 +252,12 @@ export function settleSessionAccount(params: {
     }
     if (
       params.store.profiles[current] &&
+      switchedOffRouterOf(params.store, current) === undefined &&
       !isProfileUnavailableForModel(params.store, current, params.modelId, params.now)
     ) {
       return undefined;
     }
-    if (staysOnAccountAtLimit({ ...params, profileId: current })) {
+    if (staysOnItsAccount({ ...params, profileId: current })) {
       return undefined;
     }
   }

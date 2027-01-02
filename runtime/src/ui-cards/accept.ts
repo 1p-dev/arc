@@ -1,7 +1,14 @@
 import { choiceRevealed, missingNotes, readNotesFields } from "../canon/a2ui-chat-catalogue.mjs";
 import { answerData, reopenedNumbers, startOverData } from "./build.js";
 import { pressChangedCard } from "./card-edits.js";
-import { checkValues, isPrimitive, PROTOTYPE_KEYS, type ValueProblem } from "./card-values.js";
+import {
+  checkRequiredFields,
+  checkValues,
+  isPrimitive,
+  normalizeChoiceValues,
+  PROTOTYPE_KEYS,
+  type ValueProblem,
+} from "./card-values.js";
 import { composeUiResponseText } from "./compose.js";
 import { offeredFiles, unsentFileList } from "./file-chips.js";
 import { isUiId } from "./ids.js";
@@ -116,6 +123,11 @@ export type AcceptUiResponseInput = {
    * Every other check is made again, so an answer to a card that was changed or closed meanwhile is refused.
    */
   queue?: "entering" | "leaving";
+  /**
+   * Internal: vault field keys (`__vault/<name>`) validated by `vault-promote.ts`
+   * before stripping them from `values` for the base acceptor.
+   */
+  providedVaultKeys?: ReadonlySet<string>;
 };
 
 export type UiResponseAcceptor = (input: AcceptUiResponseInput) => AcceptUiResponseResult;
@@ -390,7 +402,7 @@ export function createUiResponseAcceptor(params: {
     if (!isFinal && !isDismiss && !isReopen && !declaredActions.has(response.action)) {
       return refuse("unknown_action", `The card has no action called "${response.action}".`, details);
     }
-    const values = response.values ?? {};
+    const values = isReopen ? (response.values ?? {}) : normalizeChoiceValues(card, response.values ?? {});
     if (isReopen && Object.keys(values).length > 0 && !startOverData(card, values)) {
       return refuse(
         "invalid_values",
@@ -431,6 +443,13 @@ export function createUiResponseAcceptor(params: {
         "The files to send were not shown yet. Wait until they appear, check them, then send again.",
         { ...details, path: `/values/${unsent}` },
       );
+    }
+    const missingRequired =
+      isFinal && !isDismiss && !isReopen
+        ? checkRequiredFields(card, response.action, values, input.providedVaultKeys)
+        : null;
+    if (missingRequired) {
+      return refuse("invalid_values", missingRequired.message, { ...details, path: missingRequired.path });
     }
     if (isFinal) {
       // The answer's values are written into the data model when it lands

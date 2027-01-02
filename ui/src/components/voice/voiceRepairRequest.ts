@@ -32,18 +32,21 @@ export function voiceRepairRequest(message: string, agentId?: string): VoiceRepa
 /**
  * Why a tap on Voice call could not start the call: no voice provider is
  * connected (`connect`), the chat's account pool holds none of the connected
- * ones (`pool`, with the pool's name when the runtime sent it), or the agent
- * has no voice (`voice`). The thread shows a card for it (VoiceSetupCard), and
- * only its button sends the request below; the pool card has none.
+ * ones (`pool`, with the pool's name when the runtime sent it), the agent has
+ * no voice (`voice`), or the start failed before there was a call (`refused`,
+ * with the reason when it is the runtime's own). The thread shows a card for it (VoiceSetupCard), and only its button
+ * sends the request below; the pool and refused cards have none.
  */
-export type VoiceSetupNeed = { kind: "connect" | "voice" | "pool"; agentId?: string; poolName?: string };
+export type VoiceSetupNeed =
+  | { kind: "connect" | "voice" | "pool"; agentId?: string; poolName?: string }
+  | { kind: "refused"; reason?: string };
 
 export const VOICE_SETUP_LABEL: Record<"connect" | "voice", string> = {
   connect: "Set up voice calling",
   voice: "Pick a voice",
 };
 
-export function voiceSetupRequest(need: VoiceSetupNeed & { kind: "connect" | "voice" }): VoiceRepairRequest {
+export function voiceSetupRequest(need: { kind: "connect" | "voice"; agentId?: string }): VoiceRepairRequest {
   const label = VOICE_SETUP_LABEL[need.kind];
   if (need.kind === "connect") {
     return {

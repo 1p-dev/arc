@@ -23,6 +23,7 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
+import type { FlowTriggerRuntimeState, FlowTriggerSubscription } from "../flowdown/store/trigger-registry.js";
 import { writeAudit } from "./audit.js";
 import type { FinishChecklistItem, HeldItem, ImportGoLiveResponse } from "./full-contracts.js";
 import { RestoreRequestError } from "./import-background.js";
@@ -107,6 +108,61 @@ async function enableHookFlags(
   return turnedOn;
 }
 
+export async function enableHeldFlowTriggers(
+  flowId: string,
+  subscriptionIds: readonly string[],
+  overrides: {
+    getAllFlowTriggerSubscriptions?: (filter?: { workspaceId?: string }) => Promise<FlowTriggerSubscription[]>;
+    assertFlowTriggerConnectionsApproved?: (params: {
+      workspaceId: string;
+      flowName: string;
+      state: string;
+    }) => Promise<void>;
+    setFlowTriggerState?: (params: {
+      subscription: FlowTriggerSubscription;
+      state: FlowTriggerRuntimeState;
+    }) => FlowTriggerSubscription;
+  } = {},
+): Promise<string[]> {
+  const { splitFlowId } = await import("./pack.js");
+  const getSubscriptions =
+    overrides.getAllFlowTriggerSubscriptions ?? (await import("../flowdown/list.js")).getAllFlowTriggerSubscriptions;
+  const assertConnectionsApproved =
+    overrides.assertFlowTriggerConnectionsApproved ??
+    (await import("../flowdown/runtime/flow-connection-facts.js")).assertFlowTriggerConnectionsApproved;
+  const setTriggerState =
+    overrides.setFlowTriggerState ?? (await import("../flowdown/store/trigger-registry.js")).setFlowTriggerState;
+  const wanted = new Set(subscriptionIds);
+  const enabled: string[] = [];
+  const { workspaceId, flowName: defaultFlowName } = splitFlowId(flowId);
+  const toEnable = (await getSubscriptions({ workspaceId })).filter(
+    (subscription) => wanted.has(subscription.id) && subscription.state === "disabled",
+  );
+  if (toEnable.length === 0) {
+    return enabled;
+  }
+  const checkedFlows = new Set<string>();
+  for (const subscription of toEnable) {
+    const targetWorkspaceId = subscription.workspaceId || workspaceId;
+    const targetFlowName = subscription.flowName || defaultFlowName;
+    const flowKey = `${targetWorkspaceId}\0${targetFlowName}`;
+    if (checkedFlows.has(flowKey)) {
+      continue;
+    }
+    checkedFlows.add(flowKey);
+    await assertConnectionsApproved({
+      workspaceId: targetWorkspaceId,
+      flowName: targetFlowName,
+      state: "active",
+    });
+  }
+  for (const subscription of toEnable) {
+    setTriggerState({ subscription, state: "active" });
+    enabled.push(subscription.id);
+  }
+  return enabled;
+}
+
 const liveDeps: GoLiveDeps = {
   enableChannelAccounts: async (accounts) => {
     const { mutateConfigFile } = await import("../config/mutate.js");
@@ -118,21 +174,7 @@ const liveDeps: GoLiveDeps = {
     );
   },
   scheduledTasks: () => getScheduledTaskAdapter(),
-  enableFlowTriggers: async (flowId, subscriptionIds) => {
-    const { splitFlowId } = await import("./pack.js");
-    const { getAllFlowTriggerSubscriptions } = await import("../flowdown/list.js");
-    const { setFlowTriggerState } = await import("../flowdown/store/trigger-registry.js");
-    const wanted = new Set(subscriptionIds);
-    const enabled: string[] = [];
-    const { workspaceId } = splitFlowId(flowId);
-    for (const subscription of await getAllFlowTriggerSubscriptions({ workspaceId })) {
-      if (wanted.has(subscription.id) && subscription.state === "disabled") {
-        setFlowTriggerState({ subscription, state: "active" });
-        enabled.push(subscription.id);
-      }
-    }
-    return enabled;
-  },
+  enableFlowTriggers: (flowId, subscriptionIds) => enableHeldFlowTriggers(flowId, subscriptionIds),
   enableWebhook: async (id) => {
     const { getEndpointById, setEndpointEnabled } = await import("../infra/webhook-endpoints.js");
     const endpoint = getEndpointById(id);

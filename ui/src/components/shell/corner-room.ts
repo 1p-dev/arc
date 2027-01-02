@@ -29,8 +29,8 @@ const OTHER_READOUT_PX = { figure: 100, suffix: 0 };
 
 const GAP_PX = 8;
 const ROUND_PX = 32;
-/** Search, the bell and the tabs' toggle, each with the gap before the next; the 24px chevron; the 12px inset. */
-const ALWAYS_PX = 3 * (ROUND_PX + GAP_PX) + 24 + 12;
+/** Search and the tabs' toggle, each with the gap before the next; the 24px chevron; the 12px inset. */
+const ALWAYS_PX = 2 * (ROUND_PX + GAP_PX) + 24 + 12;
 /** The page's own buttons: 16px in, two of 26px on their pill, and 12px of air before the corner. */
 const PAGE_BUTTONS_PX = 16 + 64 + 12;
 /** The "Live call" badge that leads that pill during a call. */
@@ -42,14 +42,17 @@ export const CORNER_RETURN_PX = 16;
 export const CORNER_SUFFIXES_HIDDEN_MAX_PX = 899;
 
 /** The page column's width from which the full corner stands in it. */
-export function fullCornerNeedPx(chosen: readonly CornerWidget[], { suffixes, liveCall }: { suffixes: boolean; liveCall: boolean }): number {
+export function fullCornerNeedPx(
+  chosen: readonly CornerWidget[],
+  { suffixes, liveCall, hasBell = false }: { suffixes: boolean; liveCall: boolean; hasBell?: boolean },
+): number {
   const readouts = chosen.filter((widget) => widget.kind === "readout");
   const pill = readouts.reduce((sum, widget) => {
     const room = READOUT_PX[widget.key] ?? OTHER_READOUT_PX;
     return sum + room.figure + (suffixes ? room.suffix : 0);
   }, readouts.length > 0 ? GAP_PX : 0);
   const icons = (chosen.length - readouts.length) * (ROUND_PX + GAP_PX);
-  return PAGE_BUTTONS_PX + (liveCall ? LIVE_CALL_PX : 0) + pill + icons + ALWAYS_PX;
+  return PAGE_BUTTONS_PX + (liveCall ? LIVE_CALL_PX : 0) + pill + icons + ALWAYS_PX + (hasBell ? ROUND_PX + GAP_PX : 0);
 }
 
 /** Follows the page column around `rootRef`; right before the first paint, and in the frame the column changes in. */

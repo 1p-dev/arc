@@ -1,6 +1,7 @@
 // Split out of `oc-vault-manage-tool.ts` by chunk 18 (the parameter schemas and coercers).
 // Bodies are the original lines, unchanged.
 
+import { PLATFORM_SIGN_IN_SESSION_SOURCE_TYPE } from "../../vault/managed-items.js";
 import {
   VAULT_ITEM_KINDS,
   type VaultItemKind,
@@ -187,6 +188,17 @@ export function parseMetadata(value: unknown): VaultItemMetadata | undefined {
 }
 
 export function publicItem(item: VaultStoredItem) {
+  const provenance = item.metadata.provenance;
+  const metadata =
+    provenance?.sourceType === PLATFORM_SIGN_IN_SESSION_SOURCE_TYPE && provenance.sourceId
+      ? {
+          ...item.metadata,
+          provenance: {
+            ...provenance,
+            sourceId: PLATFORM_SIGN_IN_SESSION_SOURCE_TYPE,
+          },
+        }
+      : item.metadata;
   return {
     ref: { source: "vault" as const, provider: "player-one" as const, id: item.id },
     projectId: item.projectId,
@@ -198,6 +210,6 @@ export function publicItem(item: VaultStoredItem) {
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     expiresAt: item.expiresAt,
-    metadata: item.metadata,
+    metadata,
   };
 }

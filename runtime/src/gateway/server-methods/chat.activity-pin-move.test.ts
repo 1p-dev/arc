@@ -2,7 +2,10 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckAuthSingleStoreEnabled } from "../../agents/auth-profiles/paths.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import { applyPlayerOnePlanModel } from "../../agents/providers/player-one-plan-models.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { reconcilePendingRouterDrops } from "../../agents/routing/removed-accounts.js";
+import { _routerInternals, flushRouterCaches } from "../../agents/routing/router.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { buildUnlistedAccountFallback } from "../../sessions/pin-drop-notice.js";
@@ -266,6 +269,70 @@ describe("opening a chat brings its pin up to date", () => {
         clearRuntimeAuthProfileStoreSnapshots();
         vi.unstubAllEnvs();
         recheckAuthSingleStoreEnabled();
+      }
+    });
+  });
+
+  it("reports pinGone temporaryFallback ahead of a stored fallback on chat.activity and writes nothing", async () => {
+    await withStateDirEnv("pin-move-gone-plan-", async ({ stateDir }) => {
+      vi.stubEnv("PLAYER_ONE_AUTH_SINGLE_STORE", "1");
+      recheckAuthSingleStoreEnabled();
+      clearRuntimeAuthProfileStoreSnapshots();
+      applyPlayerOnePlanModel(undefined);
+      setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
+      setProvidersDbPathForTests(path.join(stateDir, "providers.db"));
+      try {
+        const accountId = "anthropic:work";
+        upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+        saveAuthProfileStore({
+          version: 1,
+          profiles: { [accountId]: { type: "api_key", provider: "anthropic", key: "k" } }, // secret-scan-ok: fixture
+          accountPlace: { [accountId]: "routable" },
+          arcUse: { [accountId]: { allowed: true, by: "operator", at: "2026-12-30T10:00:00Z" } },
+        });
+        flushRouterCaches();
+        _routerInternals.primedCatalogForTests = {
+          known: new Set(["anthropic/claude-haiku-5-5"]),
+          capabilities: new Map(),
+          contextWindows: new Map(),
+          inputs: new Map(),
+          firstModelByProvider: new Map([["anthropic", "claude-haiku-5-5"]]),
+          signature: "gone-plan-activity-fixture",
+        };
+
+        const key = "agent:main:aa:gone-plan-open";
+        state.stored[key] = {
+          ...pinned("player-one-trial", "player-one-ai"),
+          temporaryFallback: {
+            active: true,
+            pinnedModel: "player-one-trial/player-one-ai",
+            fallbackModel: "openai/stale-model",
+            reason: "cooldown_account",
+            retryAt: Date.now() + 60_000,
+          },
+        };
+
+        const opened = await resolveChatActivitySnapshot(key, context());
+        expect(opened.providerOverride).toBe("player-one-trial");
+        expect(opened.modelOverride).toBe("player-one-ai");
+        expect(opened.temporaryFallback).toEqual({
+          active: true,
+          pinnedModel: "player-one-trial/player-one-ai",
+          fallbackModel: "anthropic/claude-haiku-5-5",
+          reason: "plan_model_gone",
+          pinGone: true,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(state.updates).toBe(0);
+      } finally {
+        _routerInternals.primedCatalogForTests = null;
+        setProvidersDbPathForTests(null);
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+        clearRuntimeAuthProfileStoreSnapshots();
+        vi.unstubAllEnvs();
+        recheckAuthSingleStoreEnabled();
+        flushRouterCaches();
       }
     });
   });

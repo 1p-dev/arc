@@ -49,6 +49,11 @@ import {
 } from "../../sessions/transcript-idempotency.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import {
+  isPrimaryOwnerClient,
+  recordOperatorParticipation,
+  shouldRecordQueuedPersonParticipation,
+} from "../../sidebar/operator-participation.js";
+import {
   acceptUiResponseAtDoor,
   noteCardPressQueued,
   type UiResponseAcceptance,
@@ -82,6 +87,7 @@ import {
 } from "../protocol/index.js";
 import { A2A_HOSTED_OWNER_PROVENANCE } from "../session-input-runtime.js";
 import { loadSessionEntry } from "../session-utils.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import {
   extractInlineUserTextForLimit,
   formatInlineUserTurnRejection,
@@ -89,6 +95,7 @@ import {
   respondInlineUserTurnRejection,
 } from "./chat-append/inline-user-turn.js";
 import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
+import { recordChatGeneration } from "./chat-generation.js";
 import { startChatForQueuedMessage } from "./chat-queue-start.js";
 import { resolveTranscriptPath } from "./chat-transcript-append.js";
 import { abortSessionRunsForComposerStop } from "./chat.js";
@@ -789,8 +796,14 @@ async function enqueueComposerRow(params: EnqueueComposerMessageParams): Promise
     ...(hostedOwnerTurn ? { ownerTurnAuthorized: true as const } : {}),
     ...(steerProvenance ? { steerProvenance } : {}),
     ...(operatorConnection ? { operatorConnection: true as const } : {}),
+    ...(operatorConnection && !isA2aHostedSessionKeyShape(canonicalKey) && isPrimaryOwnerClient(params.client)
+      ? { primaryOperatorQueued: true as const }
+      : {}),
     ...(operatorConnection && Array.isArray(params.client?.connect?.scopes) && params.client.connect.scopes.length > 0
       ? { gatewayClientScopes: [...params.client.connect.scopes] }
+      : {}),
+    ...(operatorConnection && params.client?.connect?.device?.id?.trim()
+      ? { gatewayClientDeviceId: params.client.connect.device.id.trim() }
       : {}),
     // Only `enqueueComposerQueueMessage` reaches here with a press, once the card's door has accepted it.
     ...(params.uiResponse !== undefined ? { cardPressAccepted: true as const } : {}),
@@ -799,6 +812,19 @@ async function enqueueComposerRow(params: EnqueueComposerMessageParams): Promise
 
   if (enqueued.status !== "queued" || !enqueued.item) {
     return { ok: false, error: duplicateMessageIdError() };
+  }
+  const appOwner = appIsTheOperator(params.client);
+  const internal = params.client?.internal;
+  if (!isSoftwareCaller && appOwner !== false && !internal?.apiKeyCaller && !internal?.localRuntimeCapability) {
+    recordChatGeneration({ sessionKey: canonicalKey, agentId: targetAgentId, warn: () => {} });
+    if (shouldRecordQueuedPersonParticipation({ client: params.client, appIsOwner: appOwner })) {
+      await recordOperatorParticipation({
+        sessionKey: canonicalKey,
+        agentId: targetAgentId,
+        client: params.client,
+        onlyIfEmpty: true,
+      }).catch(() => {});
+    }
   }
   return { ok: true, item: enqueued.item, queue: enqueued.queue };
 }
@@ -1133,9 +1159,18 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       ...(steerProvenance && isOwnerConnectionForPoolPick(client) ? { operatorConnection: true as const } : {}),
       ...(steerProvenance &&
       isOwnerConnectionForPoolPick(client) &&
+      !isA2aHostedSessionKeyShape(canonicalKey) &&
+      isPrimaryOwnerClient(client)
+        ? { primaryOperatorQueued: true as const }
+        : {}),
+      ...(steerProvenance &&
+      isOwnerConnectionForPoolPick(client) &&
       Array.isArray(client?.connect?.scopes) &&
       client.connect.scopes.length > 0
         ? { gatewayClientScopes: [...client.connect.scopes] }
+        : {}),
+      ...(steerProvenance && isOwnerConnectionForPoolPick(client) && client?.connect?.device?.id?.trim()
+        ? { gatewayClientDeviceId: client.connect.device.id.trim() }
         : {}),
       // The keep rule is the mint rule (`enqueueComposerQueueMessage`): the owner's steer stamp and the owner's own
       // connection, never a runtime backend client that happens to meet the steer bar.
@@ -1238,6 +1273,16 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
   },
 
   "chat.queue.pause": ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may pause the composer queue.", {
+          details: { code: "owner_only" },
+        }),
+      );
+      return;
+    }
     if (!validateChatQueuePauseParams(params)) {
       respond(
         false,
@@ -1272,6 +1317,16 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
   },
 
   "chat.queue.resume": async ({ params, respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may resume the composer queue.", {
+          details: { code: "owner_only" },
+        }),
+      );
+      return;
+    }
     if (!validateChatQueueResumeParams(params)) {
       respond(
         false,

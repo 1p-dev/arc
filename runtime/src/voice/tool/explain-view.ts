@@ -87,7 +87,7 @@ function answerView(answer: VoiceAnswer, agentId: string) {
   return {
     ...(answer.mode ? { mode: answer.mode } : {}),
     steps: steps.map((step) => stepView(answer.fn, step, agentId)),
-    ...(answer.refusal ? { refused: answer.refusal.message } : {}),
+    ...(answer.refusal ? { refused: answer.refusal.agentMessage ?? answer.refusal.message } : {}),
   };
 }
 

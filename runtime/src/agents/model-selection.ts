@@ -1,9 +1,5 @@
 import { resolveThinkingDefaultForModel } from "../auto-reply/thinking.shared.js";
-import {
-  isProviderSwitchedOff,
-  resolveOperatorDisabledProviderIds,
-  resolveOperatorIgnoredModelKeys,
-} from "../canon/availability.js";
+import { isProviderSwitchedOff, resolveOperatorIgnoredModelKeys } from "../canon/availability.js";
 import { isPlayerOneAiModel, playerOneLegacyTrialModelRef } from "../canon/player-one-plans.js";
 import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../canon/player-one-voice.js";
 import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
@@ -39,11 +35,15 @@ import {
   bundledProviderHasActivePerKeyModelList,
   providerAccountListsModel,
 } from "./providers/router-account-lists.js";
-import { readProviders } from "./providers/store.js";
+import { formatProviderSwitchedOffRefusal, readOperatorDisabledProviderIds } from "./providers/switched-off.js";
 import { isProfileIdForProvider } from "./routing/removed-account-refusal.js";
 import { resolveNeedPickOnAccount, resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
 import type { ResolvedPoolRef } from "./routing/session-pool-rule.js";
 import { readRoutingTable, readUnavailableModels } from "./routing/store.js";
+
+// The provider switch lives in a leaf the account order can read too. Below its import: the plugin loader's parser
+// (jiti) refuses a file that exports a name before importing it, and with it every plugin loaded from source.
+export { formatProviderSwitchedOffRefusal, readOperatorDisabledProviderIds };
 
 export type ModelRef = {
   provider: string;
@@ -964,19 +964,6 @@ function curatedConfiguredSnapshot(): readonly CuratedModel[] {
 }
 
 /**
- * The operator-off provider set for run-primary admission (#488), read once
- * per command from the providers store through the canon derivation. Fail-
- * open on store trouble: an unreadable store must never refuse every model.
- */
-export function readOperatorDisabledProviderIds(): ReadonlySet<string> {
-  try {
-    return resolveOperatorDisabledProviderIds(readProviders(), normalizeProviderIdForAuth);
-  } catch {
-    return new Set();
-  }
-}
-
-/**
  * The operator-ignored model set for run-primary admission and write-time pin
  * refusal (ruling 25), read once per command from the routing store through
  * the canon derivation. Fail-open on store trouble, like the provider arm.
@@ -987,17 +974,6 @@ export function readOperatorIgnoredModelKeys(): ReadonlySet<string> {
   } catch {
     return new Set();
   }
-}
-
-/** The one calm sentence for a refused switched-off provider (#488). Every
- * surface that refuses -- the run-primary gate, the session patch, the /model
- * directive, the agent tool relaying the runtime -- says exactly this, so the
- * operator meets one voice and the remedy by name. Callers pass already-
- * sanitised ids where the text reaches a log. `modelProvider` is the model's
- * own provider when the one switched off is the router its account is behind. */
-export function formatProviderSwitchedOffRefusal(provider: string, model?: string, modelProvider = provider): string {
-  const use = model ? `"${modelProvider}/${model}"` : "it";
-  return `Provider "${provider}" is switched off. Re-enable it under Admin → Accounts & Pools to use ${use}.`;
 }
 
 export type ProviderSwitchedOffRefusal = {

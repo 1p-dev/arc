@@ -443,6 +443,7 @@ export function createFlowBuildTool(
   agentId?: string,
   runBuild: FlowBuildRunner = runFlowBuild,
   runId?: string,
+  caller?: { sandboxed?: boolean; passthrough?: boolean },
 ) {
   return {
     name: "flow_build",
@@ -623,7 +624,14 @@ export function createFlowBuildTool(
           throw new Error("flow_build requires exactly one execution Project.");
         }
         const result = await runBuild(
-          { ...params, executionProjectId },
+          {
+            ...params,
+            executionProjectId,
+            ...(agentId ? { requesterAgentId: agentId } : {}),
+            ...(sessionKey ? { sessionKey } : {}),
+            ...(caller?.sandboxed !== undefined ? { sandboxed: caller.sandboxed } : {}),
+            ...(caller?.passthrough !== undefined ? { passthrough: caller.passthrough } : {}),
+          },
           createFlowdownCompilerBuildAdmission(readRunTurnOrigin(runId)),
         );
         ensureProjectEntityLinked("flow", flowProjectEntityId(ws, flowName), projectIds);

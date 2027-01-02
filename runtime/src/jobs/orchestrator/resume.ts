@@ -260,7 +260,9 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
           ...(bubble ? { operatorBubbleAt: nowIso } : {}),
         };
         latest.updatedAt = nowIso;
-        await saveJob(latest);
+        if ((await saveJob(latest)) === false) {
+          return { alert: false, bubble: false };
+        }
       }
       syncJobSnapshot(job, latest);
       return { alert, bubble };
@@ -434,7 +436,9 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       resumeAttempts: (latest.orchestrator?.resumeAttempts ?? 0) + 1,
     };
     latest.updatedAt = new Date().toISOString();
-    await saveJob(latest);
+    if ((await saveJob(latest)) === false) {
+      return false;
+    }
     syncJobSnapshot(job, latest);
     return true;
   });

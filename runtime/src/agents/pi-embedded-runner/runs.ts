@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { hasOperatorJoinedRun } from "../../channels/operator/operator-answer-run-gate.js";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { hasOperatorJoinedRun, isNoticeStartedRun } from "../../channels/operator/operator-answer-run-gate.js";
 import { diagnosticLogger as diag, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
 import { hasQueuedOperatorCommand } from "../../process/command-queue.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -9,8 +10,14 @@ import {
   endTeamChatTurnChain,
   takeQueuedTeamChatChain,
 } from "../../sessions/team-chat-turn-chain.js";
+import {
+  normalizeScheduledJobMakerStamp,
+  sameScheduledJobMakerStamp,
+  scheduledJobMakerStampOf,
+  type ScheduledJobMakers,
+} from "../../sessions/turn-scheduled-jobs.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { readHeldRunTurnOrigin } from "../turn-origin.js";
+import { markRunFromOtherAgent, readHeldRunTurnOrigin } from "../turn-origin.js";
 import { resolveSessionLane } from "./lanes.js";
 import { signalEmbeddedRunSteerabilityChange } from "./run-steerability-signal.js";
 
@@ -81,7 +88,17 @@ export type EmbeddedSteerWithdrawal = "withdrawn" | "read" | "stopping" | "unava
  */
 export type EmbeddedRunSteeringClosure = "owner-turn" | "scheduled-task" | "passive-system-entry" | "compaction";
 
-export type OwnerTurnRefusal = boolean | "unless-teammate-started";
+/**
+ * Which owner turns refuse a message: every one (`true`), none, or every one but a turn no word of the operator's is in
+ * (`agentStartedOwnerTurn`), for a message sent for these scheduled jobs and maker stamps (none for most).
+ */
+export type OwnerTurnRefusal =
+  | boolean
+  | {
+      unlessAgentStarted: true;
+      messageJobs: readonly string[];
+      messageJobMakers?: ScheduledJobMakers;
+    };
 
 type EmbeddedSteerOptions = {
   origin?: EmbeddedRunOrigin;
@@ -103,8 +120,8 @@ type EmbeddedSteerOptions = {
    * delegation behind it: joined into an owner turn it would be read by a model
    * that holds the owner's tools, so it takes a turn of its own instead.
    *
-   * `unless-teammate-started` is an inside teammate's message that no scheduled job sent: it joins an owner turn that a
-   * teammate's message started too (`teammateStartedOwnerTurn`), since a turn of its own would hold the same authority.
+   * `unlessAgentStarted` is an inside teammate's message: it joins an owner turn that a teammate's message or the
+   * runtime's own notice started (`agentStartedOwnerTurn`), since a turn of its own would hold the same authority.
    */
   refuseOwnerTurn?: OwnerTurnRefusal;
   /**
@@ -188,23 +205,49 @@ type EmbeddedPiQueueHandle = {
   runId?: string;
   /** The turn's own start id: new for each turn, kept by a run that resumes it (`turnStartIdForRun`). */
   turnStartId?: string;
+  /** Live SessionManager and its unguarded appendMessage for mid-turn passive card writes. */
+  passiveTranscriptWriter?: ActiveEmbeddedRunPassiveWriter;
+};
+
+export type ActiveEmbeddedRunPassiveWriter = {
+  sessionManager: SessionManager;
+  rawAppendMessage: SessionManager["appendMessage"];
 };
 
 /**
- * Whether an inside message from another session started this owner turn, and it holds the owner's authority by its
- * session's stamp alone. Read from the turn the run itself holds: a run whose turn this process does not hold is not.
- * Nor is one whose message was sent for a scheduled job: that job judges the turn, and would judge what joined it.
- * Nor one the operator has joined since: it may then do what only a turn with the operator's own words may
- * (`operator_answer`), which a teammate's message must not steer.
+ * Whether this owner turn was started by an inside message from another session, or by the runtime's own notice about
+ * the session's work (`isNoticeStartedRun`: a timer, a session's end, a finished command), and holds the owner's authority by its session's stamp alone. Read from
+ * the turn the run itself holds: a run whose turn this process does not hold is not. Nor is one the operator started,
+ * or has joined since: it may do what only a turn with the operator's own words may (`operator_answer`), which a
+ * teammate's message must not steer.
+ *
+ * Scheduled jobs judge the turn they are carried by. So a turn whose starting message or notice carries any but a timer
+ * takes no message, which the job would judge as well, and a message sent for a job joins only a turn that carries that
+ * job already.
  */
-function teammateStartedOwnerTurn(handle: EmbeddedPiQueueHandle): boolean {
+function agentStartedOwnerTurn(
+  handle: EmbeddedPiQueueHandle,
+  messageJobs: readonly string[],
+  messageJobMakers: ScheduledJobMakers | undefined,
+): boolean {
   const held = handle.runId ? readHeldRunTurnOrigin(handle.runId) : undefined;
+  if (handle.ownerBySessionStamp !== true || held === undefined || !turnIsInside(held)) {
+    return false;
+  }
+  const turnJobs = held.scheduledJobs ?? [];
+  // A teammate's message brought only the received ones; the session's own are in every turn it could take instead.
+  const startedWith = held.passedOn ? (held.receivedScheduledJobs ?? []) : turnJobs;
   return (
-    handle.ownerBySessionStamp === true &&
-    held !== undefined &&
-    held.passedOn &&
-    turnIsInside(held) &&
-    !held.receivedScheduledJobs?.length &&
+    (held.passedOn || isNoticeStartedRun(handle.runId)) &&
+    startedWith.every((id) => held.scheduledJobMakers?.[id]?.timer === true) &&
+    messageJobs.every(
+      (id) =>
+        turnJobs.includes(id) &&
+        sameScheduledJobMakerStamp(
+          scheduledJobMakerStampOf(messageJobMakers, id),
+          normalizeScheduledJobMakerStamp(scheduledJobMakerStampOf(held.scheduledJobMakers, id)),
+        ),
+    ) &&
     !hasOperatorJoinedRun(handle.runId)
   );
 }
@@ -443,7 +486,10 @@ function refusalForEmbeddedSteer(
     return { reason: "origin_mismatch", detail: " (operator input, owner-withheld turn)" };
   }
   if (opts?.refuseOwnerTurn && handle.ownerTurn) {
-    if (opts.refuseOwnerTurn !== "unless-teammate-started" || !teammateStartedOwnerTurn(handle)) {
+    if (
+      opts.refuseOwnerTurn === true ||
+      !agentStartedOwnerTurn(handle, opts.refuseOwnerTurn.messageJobs, opts.refuseOwnerTurn.messageJobMakers)
+    ) {
       return { reason: "origin_mismatch", detail: " (owner turn)" };
     }
   }
@@ -557,6 +603,10 @@ export function steerEmbeddedPiMessages(
   );
   for (const ref of refs) {
     STEER_OWNERS.set(ref, handle);
+  }
+  // From here the turn holds another agent's words, as a turn that message started would.
+  if (handle.ownerTurn && handle.runId && typeof opts?.refuseOwnerTurn === "object") {
+    markRunFromOtherAgent(handle.runId);
   }
   return refs;
 }
@@ -1097,6 +1147,19 @@ export function clearActiveEmbeddedRun(sessionId: string, handle: EmbeddedPiQueu
   } else {
     diag.debug(`run clear skipped: sessionId=${sessionId} reason=handle_mismatch`);
   }
+}
+
+export function getActiveEmbeddedRunPassiveWriter(sessionKey: string): ActiveEmbeddedRunPassiveWriter | undefined {
+  const trimmed = sessionKey.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  for (const [sessionId, handle] of ACTIVE_EMBEDDED_RUNS) {
+    if (ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey === trimmed && handle.passiveTranscriptWriter) {
+      return handle.passiveTranscriptWriter;
+    }
+  }
+  return undefined;
 }
 
 export const __testing = {

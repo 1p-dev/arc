@@ -149,6 +149,9 @@ export function stripBotMention(messageText: string, botShipName: string): strin
   return messageText.replace(normalizeShip(botShipName), "").trim();
 }
 
+export const resolveTlonOriginatingTo = (params: { isGroup: boolean; groupChannel?: string; senderShip: string }) =>
+  `tlon:${params.isGroup ? params.groupChannel : params.senderShip}`;
+
 export function isDmAllowed(senderShip: string, allowlist: string[] | undefined): boolean {
   if (!allowlist || allowlist.length === 0) {
     return false;

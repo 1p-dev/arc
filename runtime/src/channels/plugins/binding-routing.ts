@@ -5,7 +5,7 @@ import { deriveLastRoutePolicy } from "../../routing/resolve-route.js";
 import { buildAgentMainSessionKey, normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolveConfiguredBinding } from "./binding-registry.js";
 import { ensureConfiguredBindingTargetReady } from "./binding-targets.js";
-import type { ConfiguredBindingResolution } from "./binding-types.js";
+import type { ConfiguredBindingInboundSender, ConfiguredBindingResolution } from "./binding-types.js";
 
 export type ConfiguredBindingRouteResult = {
   bindingResolution: ConfiguredBindingResolution | null;
@@ -106,6 +106,7 @@ function rebindDirectMessageSessionKey(sessionKey: string, agentId: string): str
 export async function ensureConfiguredBindingRouteReady(params: {
   cfg: PlayerOneConfig;
   bindingResolution: ConfiguredBindingResolution | null;
+  inboundSender?: ConfiguredBindingInboundSender;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   return await ensureConfiguredBindingTargetReady(params);
 }

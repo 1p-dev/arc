@@ -81,7 +81,11 @@ export type PurposeUnusableReason =
   | "not_used_in_arc"
   | "switched-off"
   | "unavailable"
-  | "needs-api-key";
+  | "needs-api-key"
+  | "not-for-others"
+  | "not-for-unattended"
+  | "only-when-picked"
+  | "not-in-pool";
 
 export type PurposeCurrent = {
   saved: string;

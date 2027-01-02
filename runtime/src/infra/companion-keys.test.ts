@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTrackedTempDirs } from "../test-utils/tracked-temp-dirs.js";
 import { resolveCanonicalGatewayDeviceIdentity } from "./canonical-gateway-device.js";
 import {
@@ -349,5 +349,76 @@ describe("a renewal key and the pairing behind it", () => {
     await removePairedDevice("sidekick-device-1", baseDir, { revoke: false });
     expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + GRACE - MINUTE)).not.toBeNull();
     expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + GRACE + MINUTE)).toBeNull();
+  });
+
+  it("persists signInMethod on renewal keys and omits it on legacy records without one", async () => {
+    const baseDir = await createTempDir();
+    const key = await issueCompanionKey({
+      userId: "seed-user",
+      deviceId: "sidekick-browser-1",
+      signInMethod: "extension-page",
+      baseDir,
+      now: () => ISSUED_AT,
+    });
+    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + MINUTE)).toEqual({
+      userId: "seed-user",
+      deviceId: "sidekick-browser-1",
+      signInMethod: "extension-page",
+    });
+
+    const legacy = await issueCompanionKey({
+      userId: "seed-user",
+      deviceId: "sidekick-legacy-1",
+      baseDir,
+      now: () => ISSUED_AT,
+    });
+    expect(await lookupCompanionKey(legacy, baseDir, () => ISSUED_AT + MINUTE)).toEqual({
+      userId: "seed-user",
+      deviceId: "sidekick-legacy-1",
+    });
+  });
+
+  it("refuses a leftover renewal key once its device is revoked even within the grace window", async () => {
+    const baseDir = await createTempDir();
+    await pair(baseDir, "sidekick-revoked-leftover");
+    const key = await issue(baseDir, "sidekick-revoked-leftover");
+    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + MINUTE)).not.toBeNull();
+
+    await removePairedDevice("sidekick-revoked-leftover", baseDir, { revoke: true });
+    expect(Object.keys(await readStore(baseDir))).toHaveLength(1);
+    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + MINUTE)).toBeNull();
+  });
+
+  it("propagates a lasting read error on companion-keys.json without overwriting disk", async () => {
+    const baseDir = await createTempDir();
+    const key = await issue(baseDir, "sidekick-unreadable");
+    const storePath = resolveStorePath(baseDir);
+    const before = await fs.readFile(storePath, "utf8");
+
+    const originalReadFile = fs.readFile.bind(fs);
+    const readSpy = vi.spyOn(fs, "readFile").mockImplementation(((
+      filePath: Parameters<typeof fs.readFile>[0],
+      options?: Parameters<typeof fs.readFile>[1],
+    ) => {
+      if (typeof filePath === "string" && filePath === storePath) {
+        const err = new Error(`EACCES: ${storePath}`) as NodeJS.ErrnoException;
+        err.code = "EACCES";
+        err.path = storePath;
+        return Promise.reject(err);
+      }
+      return originalReadFile(filePath, options);
+    }) as typeof fs.readFile);
+
+    try {
+      await expect(lookupCompanionKey(key, baseDir, () => ISSUED_AT + MINUTE)).rejects.toMatchObject({
+        code: "EACCES",
+      });
+      await expect(issueCompanionKey({ userId: "seed-user", deviceId: "other-device", baseDir })).rejects.toMatchObject(
+        { code: "EACCES" },
+      );
+    } finally {
+      readSpy.mockRestore();
+    }
+    expect(await fs.readFile(storePath, "utf8")).toBe(before);
   });
 });

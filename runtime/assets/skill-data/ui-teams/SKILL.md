@@ -24,12 +24,12 @@ A team is a named group of agents, each with a role in it. It is advice to the s
 
 | Route | What it is |
 |---|---|
-| `/manage/teams` | The Teams page: **Manage > Teams** in the sidebar, right after Agents. One row a team, for the project selected in the sidebar's project row; in **All projects**, or with Projects switched off, every team. |
+| `/manage/teams` | The Teams page: **Settings > Teams**, right after Agents. One row a team, for the selected project; in **All projects**, or with Projects switched off, every team. |
 | `/manage/teams/<teamId>` | A team's own page, on its first tab, labelled with the team's name: the team, then its members and the team view. |
 | `/manage/teams/<teamId>/projects` | The **Projects** tab, present only when Projects is on. |
 | `/project/manage/team` | **Resources > Teams** on the Manage Project page: which teams the selected project can use (the `ui-projects` skill). It needs a project selected; in **All projects** the Project pages are not there. |
 
-An unknown tab segment, `/members` (where the members used to have a tab of their own, so old links still work) and `/projects` with Projects off open the first tab. Switching project in the sidebar while on a team's page takes the operator to the Dashboard, since the team may not be in the new project; on the Teams page the list refreshes in place.
+An unknown tab segment, `/members` (where the members used to have a tab of their own, so old links still work) and `/projects` with Projects off open the first tab. On a computer, picking a project on the ribbon opens its chats. On a phone or in Compact Sidebar, switching project on a team's page takes the operator to the Dashboard, since the team may not be in the new project, and on the Teams page the list refreshes in place.
 
 ## The Teams page
 

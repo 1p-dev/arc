@@ -1,4 +1,4 @@
-import { clearAllDeviceTokens } from "./device-identity";
+import { clearAllDeviceTokens, storedDeviceId } from "./device-identity";
 import { createPlayerOneAuthApi, PlayerOneAuthHttpError } from "./playerOneAuthApi";
 import { getPlayerOneAuthUrl, isConfigured, loadConfig, resolveGatewayUrl, saveConfig, sessionFrom } from "./settings";
 import type { PlayerOneAuthLoginResponse, GatewayConfig } from "./types";
@@ -59,6 +59,8 @@ export function discardSessionAfterRevoke(outcome: SessionRefreshOutcome): void 
       token: "",
       bootstrapToken: "",
       sidecarToken: "",
+      // As the revoke left it (client.ts), unless someone has signed in since, as a new device.
+      ...(storedDeviceId() === null ? { sidecarUrl: "" } : {}),
       sidecarIssuedAtMs: undefined,
       sidecarExpiresAtMs: undefined,
     });

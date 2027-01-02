@@ -1,3 +1,4 @@
+import { withTimeout } from "../infra/timeout.js";
 import type { CdpSendFn } from "./cdp.helpers.js";
 import type { AriaSnapshotNode } from "./cdp.js";
 import {
@@ -50,11 +51,12 @@ export function maskAriaNodeFallback<T extends { role?: string; name?: string; v
  */
 type AriaNodeLike = { role?: string; name?: string; value?: string; description?: string; depth?: number };
 
-function maskSecretFieldDescendants(nodes: AriaNodeLike[], parentIndex: number): void {
+function maskSecretFieldDescendants(nodes: AriaNodeLike[], parentIndex: number): boolean {
   const parentDepth = nodes[parentIndex]?.depth;
   if (typeof parentDepth !== "number") {
-    return;
+    return false;
   }
+  let masked = false;
   for (let j = parentIndex + 1; j < nodes.length; j += 1) {
     const child = nodes[j];
     if (typeof child.depth !== "number" || child.depth <= parentDepth) {
@@ -67,8 +69,10 @@ function maskSecretFieldDescendants(nodes: AriaNodeLike[], parentIndex: number):
         ...(typeof child.name === "string" && child.name !== "" ? { name: MASKED_VALUE } : {}),
         ...(typeof child.value === "string" && child.value !== "" ? { value: MASKED_VALUE } : {}),
       };
+      masked = true;
     }
   }
+  return masked;
 }
 
 /**
@@ -82,10 +86,6 @@ export function maskAriaNodesFallback<
   for (let i = 0; i < out.length; i += 1) {
     const node = out[i];
     if (!ARIA_VALUE_ROLES.has((node.role ?? "").toLowerCase())) {
-      continue;
-    }
-    const hasVal = typeof node.value === "string" && node.value !== "";
-    if (!hasVal) {
       continue;
     }
     out[i] = maskAriaNodeFallback(node);
@@ -102,6 +102,8 @@ export type MaskAriaNodesViaCdpOptions = {
    * properties or symbols on main-world `window`.
    */
   executionContextIds?: readonly number[];
+  timeoutMs?: number;
+  onUnchecked?: () => void;
 };
 
 async function resolveNodeObjectId(
@@ -201,7 +203,10 @@ export async function maskAriaNodesViaCdp(
   for (let from = 0; from < asked.length; from += CDP_PROBE_CONCURRENCY) {
     await Promise.all(
       asked.slice(from, from + CDP_PROBE_CONCURRENCY).map(async ({ node, index }) => {
-        const verdict = await inspectAriaNodeViaCdp(send, node, tokens, opts?.executionContextIds);
+        const verdict = await withTimeout(() => inspectAriaNodeViaCdp(send, node, tokens, opts?.executionContextIds), {
+          timeoutMs: Math.max(1, opts?.timeoutMs ?? 500),
+          label: "aria secret field probe",
+        }).catch((): SecretFieldVerdict => ({ secret: null }));
         if (verdict.secret === false) {
           return;
         }
@@ -217,13 +222,17 @@ export async function maskAriaNodesViaCdp(
           ...(verdict.maskDescription === true ? { description: MASKED_VALUE } : {}),
           ...(rawVal !== undefined ? { value: MASKED_VALUE } : {}),
         };
-        maskSecretFieldDescendants(out, index);
+        if ((maskSecretFieldDescendants(out, index) || rawVal !== undefined) && verdict.secret === null) {
+          opts?.onUnchecked?.();
+        }
       }),
     );
   }
   for (const { node, index } of candidates.slice(SECRET_FIELDS_MAX_REFS)) {
     out[index] = maskAriaNodeFallback(node);
-    maskSecretFieldDescendants(out, index);
+    if (maskSecretFieldDescendants(out, index) || out[index] !== node) {
+      opts?.onUnchecked?.();
+    }
   }
   return out;
 }

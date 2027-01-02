@@ -26,6 +26,7 @@ export function isOperatorsOwnMessage(message: {
     (source === undefined ||
       source === "connection" ||
       source === "owner-turn" ||
+      source === "queued-owner" ||
       (source === "session-stamp" && stampedAsOperators)) &&
     (inputProvenance === undefined || inputProvenance.kind === "external_user")
   );

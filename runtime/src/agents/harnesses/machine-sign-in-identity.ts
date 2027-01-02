@@ -71,6 +71,11 @@ export function applyProbedIdentity(
   const meta: Record<string, string> = { ...existing.metadata, [K.seenEmail]: seen };
   const restored = meta[K.identityRecheckDue] === "1";
   delete meta[K.identityRecheckDue];
+  delete meta[K.signInUnreadSince];
+  const seenBefore = existing.metadata?.[K.seenEmail];
+  if (seenBefore && !same(seenBefore, seen)) {
+    meta[K.accountMovedAt] = String(Math.trunc(now));
+  }
   let email = existing.email;
   let event: ProbedIdentityEvent;
   if (meta[K.identityAnchored] !== "1") {
@@ -97,6 +102,8 @@ export function applyProbedIdentity(
   } else if (same(email, seen)) {
     event = meta[K.identityDriftAt] ? "drift-cleared" : "matched";
     delete meta[K.identityDriftAt];
+    // The computer shows the told email: it is checked now.
+    delete meta[K.emailTold];
   } else {
     meta[K.identityDriftAt] ??= String(Math.trunc(now));
     event = "drifted";

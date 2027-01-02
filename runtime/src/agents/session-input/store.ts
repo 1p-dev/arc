@@ -33,6 +33,7 @@ import type {
   ComposerQueueLiveState,
   ComposerQueuePauseReason,
   ComposerQueueStateRow,
+  ComposerQueueWaitReason,
   ComposerRowAuthor,
   ComposerRowEditor,
   DeliverSessionInputParams,
@@ -105,7 +106,7 @@ export function hasQueuedSessionInput(db: DatabaseSync, sessionKey: string): boo
   let query = queuedSessionQueryByDatabase.get(db);
   if (!query) {
     query = db.prepare(
-      `SELECT 1 AS queued FROM session_input_queue WHERE session_key = ? AND NOT ${heldInboxRowSql("session_input_queue")} LIMIT 1`,
+      `SELECT 1 AS queued FROM session_input_queue WHERE session_key = ? AND NOT ${heldNonComposerSql("session_input_queue")} LIMIT 1`,
     );
     queuedSessionQueryByDatabase.set(db, query);
   }
@@ -176,9 +177,12 @@ function heldAloneSql(alias: string): string {
   )`;
 }
 
+const heldNonComposerSql = (a: string): string =>
+  `(${a}.composer_item = 0 AND COALESCE(${a}.delivery_issue, '') <> '')`;
+
 /** Either a composer message held alone or an Inbox reply/answer held on terminal failure; neither blocks other rows. */
 function heldNonBlockingSql(alias: string): string {
-  return `(${heldAloneSql(alias)} OR ${heldInboxRowSql(alias)})`;
+  return `(${heldAloneSql(alias)} OR ${heldNonComposerSql(alias)})`;
 }
 
 function earlierOrderSql(earlier: string, current: string): string {
@@ -339,7 +343,7 @@ export function readSessionCooldownWait(
               COUNT(*) AS queued_count
          FROM session_input_queue
         WHERE session_key = ?
-          AND NOT ${heldInboxRowSql("session_input_queue")}`,
+          AND NOT ${heldNonComposerSql("session_input_queue")}`,
     )
     .get(now, sessionKey) as { until: number | null; parked: number | null; queued_count: number } | undefined;
   if (!row || typeof row.until !== "number" || !Number.isFinite(row.until) || row.until <= now) {
@@ -355,7 +359,7 @@ export function readSessionCooldownWait(
 export function countSessionInputQueueRows(db: DatabaseSync, sessionKey: string): number {
   const row = db
     .prepare(
-      `SELECT COUNT(*) AS count FROM session_input_queue WHERE session_key = ? AND NOT ${heldInboxRowSql("session_input_queue")}`,
+      `SELECT COUNT(*) AS count FROM session_input_queue WHERE session_key = ? AND NOT ${heldNonComposerSql("session_input_queue")}`,
     )
     .get(sessionKey) as { count: number } | undefined;
   return Number(row?.count ?? 0);
@@ -888,8 +892,9 @@ export function buildComposerQueueSnapshot(params: {
   state: ComposerQueueStateRow;
   rows: readonly QueuedSessionInput[];
   liveStates?: ReadonlyMap<string, ComposerQueueLiveState>;
+  cliWaitReason?: ComposerQueueWaitReason;
 }): QueueSnapshot {
-  const { sessionKey, state, rows, liveStates } = params;
+  const { sessionKey, state, rows, liveStates, cliWaitReason } = params;
   // A row whose message has entered its own turn is in the thread, so it leaves the list though its turn still runs.
   const listed = rows.filter((row) => liveStates?.get(row.deliveryId)?.state !== "entered");
   const items: ServerComposerQueueItem[] = listed.map((row) => {
@@ -926,8 +931,22 @@ export function buildComposerQueueSnapshot(params: {
         ? stripAttachmentContentForSnapshot(row.attachmentsJson)
         : undefined;
     const patch = kind === "session-settings" ? (row.patch ?? {}) : undefined;
-    const ownTurn = kind === "message" && (row.payload.steerMode === "defer" || live?.ownTurn === true);
-    const ownTurnStarted = ownTurn && live?.ownTurnStarted === true;
+    let waitReason: ComposerQueueWaitReason | undefined;
+    if (kind === "message" && !state.paused && itemState !== "failed" && itemState !== "read") {
+      if (live?.waitReason) {
+        waitReason = live.waitReason;
+      } else if (
+        cliWaitReason === "other_chat" &&
+        (itemState === "queued" || itemState === "next_turn" || itemState === "delivering")
+      ) {
+        waitReason = "other_chat";
+      } else if (cliWaitReason === "after_reply" && (itemState === "queued" || itemState === "next_turn")) {
+        waitReason = "after_reply";
+      }
+    }
+    const ownTurn =
+      kind === "message" && (row.payload.steerMode === "defer" || live?.ownTurn === true || waitReason !== undefined);
+    const ownTurnStarted = ownTurn && live?.ownTurnStarted === true && waitReason === undefined;
     return {
       deliveryId: row.deliveryId,
       idempotencyKey: row.idempotencyKey,
@@ -941,6 +960,7 @@ export function buildComposerQueueSnapshot(params: {
       ...(row.steerRejectReason ? { steerRejectReason: row.steerRejectReason } : {}),
       ...(ownTurn ? { ownTurn: true as const } : {}),
       ...(ownTurnStarted ? { ownTurnStarted: true as const } : {}),
+      ...(waitReason ? { waitReason } : {}),
       ...(row.deliveryIssue ? { deliveryIssue: row.deliveryIssue } : {}),
       ...(row.attachmentAtFault ? { attachmentAtFault: true as const } : {}),
       cancellable,
@@ -955,6 +975,7 @@ export function buildComposerQueueSnapshot(params: {
     paused: state.paused,
     pauseReason: state.paused ? state.pauseReason : null,
     revision: state.revision,
+    ...(cliWaitReason ? { cliWaitReason } : {}),
     items,
   };
 }
@@ -985,10 +1006,11 @@ export function readComposerQueueSnapshot(
   db: DatabaseSync,
   sessionKey: string,
   liveStates?: ReadonlyMap<string, ComposerQueueLiveState>,
+  cliWaitReason?: ComposerQueueWaitReason,
 ): QueueSnapshot {
   const state = readComposerQueueState(db, sessionKey);
   const rows = listComposerQueueItems(db, sessionKey);
-  return buildComposerQueueSnapshot({ sessionKey, state, rows, liveStates });
+  return buildComposerQueueSnapshot({ sessionKey, state, rows, liveStates, cliWaitReason });
 }
 
 function rollback(db: DatabaseSync, error: unknown): never {
@@ -1090,7 +1112,7 @@ export function dropQueuedSessionInputsForSession(
     `SELECT delivery_id, session_key, idempotency_key, lease_expires_at, created_at, payload_json
        FROM session_input_queue
       WHERE session_key = ? AND created_at < ?
-        AND NOT ${heldInboxRowSql("session_input_queue")}`,
+        AND NOT ${heldNonComposerSql("session_input_queue")}`,
     [sessionKey, options.queuedBefore],
     options.now ?? Date.now(),
     options.onDropped,
@@ -1103,6 +1125,11 @@ export function dropQueuedSessionInputsForSession(
   }
   tellComposerRowsGone(db, sessionKey, composerRows);
   return result;
+}
+
+export function dropParkedGiveUpRowsForSession(db: DatabaseSync, sessionKey: string, now = Date.now()) {
+  const sql = `SELECT delivery_id, session_key, idempotency_key, lease_expires_at, created_at, payload_json FROM session_input_queue WHERE session_key = ? AND ${heldNonComposerSql("session_input_queue")} AND NOT ${heldInboxRowSql("session_input_queue")}`;
+  return dropUnleasedRows(db, sql, [sessionKey], now);
 }
 
 /**
@@ -1124,7 +1151,7 @@ export function takeQueuedUserInputsForSession(
     `SELECT delivery_id, session_key, idempotency_key, lease_expires_at, created_at, payload_json
        FROM session_input_queue
       WHERE session_key = ? AND input_kind = 'user'
-        AND NOT ${heldInboxRowSql("session_input_queue")}
+        AND NOT ${heldNonComposerSql("session_input_queue")}
       ORDER BY rowid`,
     [sessionKey],
     options.now ?? Date.now(),
@@ -1182,7 +1209,7 @@ export function countWaitingSessionInputsForSession(
       `SELECT COUNT(*) AS waiting
          FROM session_input_queue
         WHERE session_key = ?
-          AND NOT ${heldInboxRowSql("session_input_queue")}
+          AND NOT ${heldNonComposerSql("session_input_queue")}
           AND (lease_expires_at IS NULL OR lease_expires_at <= ? OR created_at >= ?)`,
     )
     .get(sessionKey, options.now ?? Date.now(), options.runStartedAt) as { waiting?: number } | undefined;
@@ -2106,7 +2133,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             WHERE later.session_key = ?
               AND head.session_key = later.session_key
               AND later.composer_item = 0
-              AND NOT ${heldInboxRowSql("later")}
+              AND NOT ${heldNonComposerSql("later")}
               AND ${earlierOrderSql("head", "later")}
             ORDER BY COALESCE(later.order_key, later.rowid) ASC, later.rowid ASC
             LIMIT ?`,
@@ -2296,8 +2323,12 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       return listComposerQueueItems(db, sessionKey);
     },
 
-    readComposerSnapshot(sessionKey: string, liveStates?: ReadonlyMap<string, ComposerQueueLiveState>): QueueSnapshot {
-      return readComposerQueueSnapshot(db, sessionKey, liveStates);
+    readComposerSnapshot(
+      sessionKey: string,
+      liveStates?: ReadonlyMap<string, ComposerQueueLiveState>,
+      cliWaitReason?: ComposerQueueWaitReason,
+    ): QueueSnapshot {
+      return readComposerQueueSnapshot(db, sessionKey, liveStates, cliWaitReason);
     },
 
     bumpComposerRevision(sessionKey: string, now: number): ComposerQueueStateRow {
@@ -2389,7 +2420,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       operatorConnection?: true;
+      primaryOperatorQueued?: true;
       gatewayClientScopes?: string[];
+      gatewayClientDeviceId?: string;
       cardPressAccepted?: true;
       composerAuthor?: ComposerRowAuthor;
       now?: number;
@@ -2415,8 +2448,12 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
         ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
+        ...(params.operatorConnection && params.primaryOperatorQueued ? { primaryOperatorQueued: true as const } : {}),
         ...(params.operatorConnection && params.gatewayClientScopes?.length
           ? { gatewayClientScopes: [...params.gatewayClientScopes] }
+          : {}),
+        ...(params.operatorConnection && params.gatewayClientDeviceId?.trim()
+          ? { gatewayClientDeviceId: params.gatewayClientDeviceId.trim() }
           : {}),
         ...(params.cardPressAccepted ? { cardPressAccepted: true as const } : {}),
         ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),
@@ -2646,7 +2683,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       steerProvenance?: InputProvenance;
       /** The editor is the operator's own connection (`operatorConnection`); without it any edit clears the row's. */
       operatorConnection?: true;
+      primaryOperatorQueued?: true;
       gatewayClientScopes?: string[];
+      gatewayClientDeviceId?: string;
       /** The editor would mint the row's pool stamp itself; without it any edit clears the stamp. */
       keepsPoolStamp?: true;
       /** The editor would mint the row's model stamp itself; without it any edit clears the stamp. */
@@ -2719,10 +2758,17 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           poolOverrideAuthorized: poolStamp,
           modelOverrideAuthorized: modelStamp,
           operatorConnection: _authorsConnection,
+          primaryOperatorQueued: authorsPrimaryOperator,
           gatewayClientScopes: _authorsScopes,
+          gatewayClientDeviceId: _authorsDeviceId,
           ...unstamped
         } = payload;
         const keepsAnotherAuthorsAudio = (payload.input.attachments?.length ?? 0) > 0 && authorsStamp === undefined;
+        const keepsNonPrimaryContent =
+          authorsPrimaryOperator !== true &&
+          ((payload.input.attachments?.length ?? 0) > 0 ||
+            (payload.input.composerAttachments?.length ?? 0) > 0 ||
+            Boolean(payload.input.extraSystemPrompt));
         // An editor whose own rows state their provenance (an app) states it on the row it edits too, so an owner app's
         // edit of the operator's row runs as the app's words, not the operator's. A same-kind edit restates the same.
         const nextInputProvenance = params.editor.statedProvenance ?? payload.input.inputProvenance;
@@ -2739,8 +2785,14 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             ? {
                 steerProvenance: params.steerProvenance,
                 ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
+                ...(params.operatorConnection && params.primaryOperatorQueued && !keepsNonPrimaryContent
+                  ? { primaryOperatorQueued: true as const }
+                  : {}),
                 ...(params.operatorConnection && params.gatewayClientScopes?.length
                   ? { gatewayClientScopes: [...params.gatewayClientScopes] }
+                  : {}),
+                ...(params.operatorConnection && params.gatewayClientDeviceId?.trim()
+                  ? { gatewayClientDeviceId: params.gatewayClientDeviceId.trim() }
                   : {}),
                 ...(poolStamp && params.keepsPoolStamp ? { poolOverrideAuthorized: poolStamp } : {}),
               }
@@ -3138,6 +3190,37 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       return row?.latest_created_at;
     },
 
+    /**
+     * The earlier messages from `senderKey` queued before `deliveryId` that wait: not held, not leased, not a composer
+     * row. The sender is read as `queuedMessageSenderKey` reads it; an unreadable row throws.
+     */
+    earlierWaitingFromSender(params: {
+      deliveryId: string;
+      senderKey: string;
+      now: number;
+    }): { count: number; oldestAtMs: number } | undefined {
+      const rows = db
+        .prepare(
+          `SELECT earlier.created_at AS created_at, earlier.payload_json AS payload_json
+             FROM session_input_queue current
+             JOIN session_input_queue earlier ON earlier.session_key = current.session_key
+            WHERE current.delivery_id = ?
+              AND earlier.composer_item = 0
+              AND NOT ${heldNonComposerSql("earlier")}
+              AND (earlier.lease_owner IS NULL OR earlier.lease_expires_at <= ?)
+              AND ${earlierOrderSql("earlier", "current")}`,
+        )
+        .all(params.deliveryId, params.now) as Array<{ created_at: number; payload_json: string }>;
+      const sent = rows
+        .filter(
+          (row) =>
+            queuedMessageSenderKey((JSON.parse(row.payload_json) as StoredSessionInputPayload).input) ===
+            params.senderKey,
+        )
+        .map((row) => row.created_at);
+      return sent.length > 0 ? { count: sent.length, oldestAtMs: Math.min(...sent) } : undefined;
+    },
+
     hasCooldownWait(sessionKey: string, now: number = Date.now()): boolean {
       return readSessionCooldownWait(db, sessionKey, now)?.outage === false;
     },
@@ -3203,9 +3286,11 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       owner: string;
       deliveryIssue: string;
       attachmentAtFault?: boolean;
+      retryAt?: number;
       now?: number;
     }): boolean {
       const now = params.now ?? Date.now();
+      const r = params.retryAt ?? null;
       const payloadExpr =
         params.attachmentAtFault === true
           ? "json_set(payload_json, '$.attachmentAtFault', json('true'))"
@@ -3215,17 +3300,28 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           `UPDATE session_input_queue
               SET delivery_issue = ?,
                   cooldown_until = NULL,
+                  available_at = COALESCE(?, available_at),
                   lease_owner = NULL,
                   lease_expires_at = NULL,
-                  attempts = MAX(attempts, ?),
+                  attempts = CASE WHEN ? IS NULL THEN MAX(attempts, ?) ELSE attempts END,
                   payload_json = ${payloadExpr},
                   updated_at = ?
             WHERE delivery_id = ?
               AND lease_owner = ?
               AND composer_item = 0`,
         )
-        .run(params.deliveryIssue, HELD_INBOX_ROLLBACK_ATTEMPTS, now, params.deliveryId, params.owner);
+        .run(params.deliveryIssue, r, r, HELD_INBOX_ROLLBACK_ATTEMPTS, now, params.deliveryId, params.owner);
       return Number(res.changes ?? 0) === 1;
+    },
+
+    claimPendingGiveUp(owner: string, now: number, leaseMs: number, limit: number): QueuedSessionInput[] {
+      const sql = `SELECT * FROM session_input_queue WHERE composer_item = 0 AND COALESCE(delivery_issue, '') <> '' AND NOT ${heldInboxRowSql("session_input_queue")} AND available_at <= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?) ORDER BY rowid LIMIT ?`;
+      const claim = db.prepare(
+        `UPDATE session_input_queue SET lease_owner = ?, lease_expires_at = ?, updated_at = ? WHERE delivery_id = ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)`,
+      );
+      return (db.prepare(sql).all(now, now, limit) as QueueRow[])
+        .filter((r) => Number(claim.run(owner, now + leaseMs, now, r.delivery_id, now).changes ?? 0) === 1)
+        .map((r) => fromRow({ ...r, lease_owner: owner, lease_expires_at: now + leaseMs }));
     },
 
     listHeldInboxItems(options?: {
@@ -3343,14 +3439,14 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       const row = sessionKey
         ? (db
             .prepare(
-              `SELECT COUNT(*) AS count FROM session_input_queue WHERE session_key = ? AND NOT ${heldInboxRowSql("session_input_queue")}`,
+              `SELECT COUNT(*) AS count FROM session_input_queue WHERE session_key = ? AND NOT ${heldNonComposerSql("session_input_queue")}`,
             )
             .get(sessionKey) as {
             count: number;
           })
         : (db
             .prepare(
-              `SELECT COUNT(*) AS count FROM session_input_queue WHERE NOT ${heldInboxRowSql("session_input_queue")}`,
+              `SELECT COUNT(*) AS count FROM session_input_queue WHERE NOT ${heldNonComposerSql("session_input_queue")}`,
             )
             .get() as {
             count: number;

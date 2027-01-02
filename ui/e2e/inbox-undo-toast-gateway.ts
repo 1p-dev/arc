@@ -153,8 +153,6 @@ export function fakeInboxGateway(page: Page, more?: (method: string, params: Rec
       });
       await page.addInitScript((url) => {
         window.localStorage.setItem("oc:gateway", JSON.stringify({ url, token: "test-token", sessionKey: "agent:main:main", language: "English", sidecarUrl: "", sidecarToken: "" }));
-        // The home page's one-off announcement, already seen.
-        window.localStorage.setItem("player-one:home-announcement:v1-beta-community:dismissed", "1");
       }, WS);
     },
   };

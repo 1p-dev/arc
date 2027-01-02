@@ -9,7 +9,9 @@
  * Both roles may call it, a phone's chat connection and its node alike (`DUAL_ROLE_METHODS`).
  */
 
+import { getPairedDevice, isDeviceRevoked, platformDeviceRevocationId } from "../../infra/device-pairing.js";
 import { signInPlatformTokenUser } from "../connection-user.js";
+import type { PlatformTokenConnection } from "../platform-token-connection.js";
 import { peekProcessPlatformTokenVerifier } from "../platform-token-process.js";
 import {
   PLATFORM_TOKEN_RENEW_REFUSED_EVT,
@@ -19,7 +21,7 @@ import {
 } from "../platform-token.js";
 import { ErrorCodes, errorShape, validateAuthRenewParams } from "../protocol/index.js";
 import { respondInvalidParams } from "./nodes.helpers.js";
-import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+import type { GatewayClient, GatewayRequestContext, GatewayRequestHandlers, RespondFn } from "./types.js";
 
 export const AUTH_RENEW_METHOD = "auth.renew";
 
@@ -27,16 +29,22 @@ export type AuthRenewHandlerDeps = {
   verifier: () => PlatformTokenVerifier | undefined;
   /** Puts the person in the roster again; false when the instance refuses them. */
   signIn: (claims: PlatformTokenClaims) => boolean;
+  /** Checks whether a device id (Arc key id or `platform:<device_id>`) is locally revoked. */
+  isDeviceRevoked?: (deviceId: string) => Promise<boolean>;
+  /** Checks whether the device's pairing record still exists in the local store. */
+  hasPairedDevice?: (deviceId: string) => Promise<boolean>;
 };
 
-const defaultDeps: AuthRenewHandlerDeps = {
+const defaultDeps: Required<AuthRenewHandlerDeps> = {
   verifier: peekProcessPlatformTokenVerifier,
   signIn: (claims) => signInPlatformTokenUser(claims) !== null,
+  isDeviceRevoked: (deviceId) => isDeviceRevoked(deviceId),
+  hasPairedDevice: async (deviceId) => (await getPairedDevice(deviceId)) !== null,
 };
 
 export function createAuthRenewHandlers(deps: AuthRenewHandlerDeps = defaultDeps): GatewayRequestHandlers {
   return {
-    [AUTH_RENEW_METHOD]: async ({ params, respond, client }) => {
+    [AUTH_RENEW_METHOD]: async ({ params, respond, client, context }) => {
       if (!validateAuthRenewParams(params)) {
         respondInvalidParams({ respond, method: AUTH_RENEW_METHOD, validator: validateAuthRenewParams });
         return;
@@ -72,6 +80,32 @@ export function createAuthRenewHandlers(deps: AuthRenewHandlerDeps = defaultDeps
         refuse(respond, "other-device", "the platform token names another person or device");
         return;
       }
+      const checkRevoked = deps.isDeviceRevoked ?? defaultDeps.isDeviceRevoked;
+      const checkPaired = deps.hasPairedDevice ?? defaultDeps.hasPairedDevice;
+      const arcDeviceId = client?.connect?.device?.id?.trim();
+      const revoked =
+        (arcDeviceId ? await checkRevoked(arcDeviceId) : false) ||
+        (await checkRevoked(platformDeviceRevocationId(claims.deviceId)));
+      if (revoked) {
+        platformTokenLog().info({
+          evt: PLATFORM_TOKEN_RENEW_REFUSED_EVT,
+          conn: client?.connId,
+          reason: "device-revoked",
+        });
+        refuse(respond, "device-revoked", "device revoked");
+        closeConnectionAndEnd({ client, context, connection, arcDeviceId, code: 1008, reason: "device revoked" });
+        return;
+      }
+      if (arcDeviceId && !(await checkPaired(arcDeviceId))) {
+        platformTokenLog().info({
+          evt: PLATFORM_TOKEN_RENEW_REFUSED_EVT,
+          conn: client?.connId,
+          reason: "device-unpaired",
+        });
+        refuse(respond, "device-unpaired", "device unpaired");
+        closeConnectionAndEnd({ client, context, connection, arcDeviceId, code: 1000, reason: "device unpaired" });
+        return;
+      }
       if (!deps.signIn(claims)) {
         refuse(respond, "account-refused", "platform token refused");
         return;
@@ -80,6 +114,34 @@ export function createAuthRenewHandlers(deps: AuthRenewHandlerDeps = defaultDeps
       respond(true, { expiresAtMs: claims.expiresAtMs }, undefined);
     },
   };
+}
+
+function closeConnectionAndEnd(params: {
+  client: GatewayClient | null;
+  context: GatewayRequestContext | undefined;
+  connection: PlatformTokenConnection;
+  arcDeviceId: string | undefined;
+  code: number;
+  reason: string;
+}): void {
+  let closed = false;
+  if (params.arcDeviceId && typeof params.context?.closeDeviceConnections === "function") {
+    params.context.closeDeviceConnections(params.arcDeviceId, params.code, params.reason);
+    closed = true;
+  } else {
+    const socket = (params.client as { socket?: { close?: (code?: number, reason?: string) => void } } | null)?.socket;
+    if (typeof socket?.close === "function") {
+      try {
+        socket.close(params.code, params.reason);
+      } catch {
+        /* ignore */
+      }
+      closed = true;
+    }
+  }
+  if (closed) {
+    params.connection.end();
+  }
 }
 
 function refuse(respond: RespondFn, reason: string, message: string, retryable = false): void {

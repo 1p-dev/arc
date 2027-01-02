@@ -40,6 +40,7 @@ import { GatewayDrainingError, getGatewayDrainCause, isGatewayDraining } from ".
 import { buildAgentMainSessionKey, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { type InputProvenance, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { hasModelWalkErrorText } from "../sessions/owner-failure-redaction.js";
 import { OPENAI_HTTP_SOURCE_CHANNEL } from "../sessions/remote-author.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
@@ -48,6 +49,8 @@ import {
   recordOperatorParticipation,
   shouldRecordStandardVoiceParticipation,
 } from "../sidebar/operator-participation.js";
+import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
+import { TELEPHONY_TRANSPORT } from "../voice/live-session-origin.js";
 import { getVoiceSession } from "../voice/sessions.js";
 import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
 import {
@@ -405,6 +408,8 @@ export function buildAgentCommandInput(params: {
   inputSystemEntry?: InputSystemEntry;
   /** The caller speaks the reply aloud (phone lines). */
   replyIsSpoken?: boolean;
+  /** The caller is told in full why an account pool stopped the turn (`callerReadsPoolRefusal`). */
+  callerReadsPoolRefusal?: boolean;
 }) {
   return {
     message: params.prompt.message,
@@ -422,6 +427,7 @@ export function buildAgentCommandInput(params: {
     messageChannel: params.messageChannel,
     bestEffortDeliver: false as const,
     senderIsOwner: params.senderIsOwner,
+    ...(params.callerReadsPoolRefusal ? { callerReadsPoolRefusal: true as const } : {}),
     ...(params.ownerAuthoritySource ? { ownerAuthoritySource: params.ownerAuthoritySource } : {}),
     ...(params.inputProvenance ? { inputProvenance: params.inputProvenance } : {}),
     allowModelOverride: params.allowModelOverride,
@@ -674,6 +680,33 @@ export function resolveFoldRoutingProjectId(
   }
   const header = getHeader(params.req, FOLD_PROJECT_HEADER);
   return header === undefined ? undefined : resolve(header);
+}
+
+/**
+ * Whether the caller is told in full why an account pool stopped its turn: only the operator on their own live voice
+ * call. Their call was started on a connection with owner authority (`startedByOrigin`), and the request is one this
+ * gateway's own voice connection has open (`voice/tunnel-request-marks.ts`). The shared token alone says nothing about
+ * who is asking: apps and the memory indexer hold it too, so they read the neutral sentence.
+ */
+export function callerReadsPoolRefusal(params: {
+  voiceConnectionRequest: boolean;
+  telephony: boolean;
+  softwareCaller?: boolean;
+  localRuntimeCapability?: boolean;
+  proxyMode?: boolean;
+  messageChannel: string;
+  voiceCall: { startedByOrigin?: MessageOrigin; transport?: string } | undefined;
+}): boolean {
+  return (
+    params.voiceConnectionRequest &&
+    !params.telephony &&
+    !params.softwareCaller &&
+    !params.localRuntimeCapability &&
+    !params.proxyMode &&
+    params.messageChannel === INTERNAL_MESSAGE_CHANNEL &&
+    params.voiceCall?.transport?.trim().toLowerCase() !== TELEPHONY_TRANSPORT &&
+    params.voiceCall?.startedByOrigin === "operator"
+  );
 }
 
 /**
@@ -1481,6 +1514,17 @@ export async function handleOpenAiHttpRequest(
     ...(routingProjectId ? { routingProjectId } : {}),
     abortSignal: runAbort.signal,
     inputProvenance,
+    callerReadsPoolRefusal: callerReadsPoolRefusal({
+      voiceConnectionRequest: isVoiceTunnelRequestMark(
+        readWireHeader(wireHeaderReader(req), VOICE_TUNNEL_REQUEST_HEADER),
+      ),
+      telephony: Boolean(telephony),
+      softwareCaller: Boolean(softwareCaller),
+      localRuntimeCapability: Boolean(handled.localRuntimeCapability),
+      proxyMode,
+      messageChannel,
+      voiceCall: getVoiceSession({ sessionKey }),
+    }),
   });
 
   if (!stream) {

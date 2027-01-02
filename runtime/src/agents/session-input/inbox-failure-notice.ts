@@ -51,8 +51,11 @@ function readAttachmentNamesFromData(value: unknown): string[] {
   return collectFileNames(value.map((entry) => (isPlainObject(entry) ? entry.fileName : undefined)));
 }
 
-function formatReplyNoticeText(words: string | undefined, fileNames: readonly string[]): string {
-  const sections = ["Your reply from the Inbox couldn't be delivered to this chat."];
+function formatReplyNoticeText(words: string | undefined, fileNames: readonly string[], uncertain = false): string {
+  const lead = uncertain
+    ? "Arc couldn't check whether your reply from the Inbox reached this chat, so it wasn't sent again. If it isn't above, send it here."
+    : "Your reply from the Inbox couldn't be delivered to this chat.";
+  const sections = [lead];
   if (words) {
     sections.push(words);
   }
@@ -62,11 +65,18 @@ function formatReplyNoticeText(words: string | undefined, fileNames: readonly st
   return sections.join("\n\n");
 }
 
-function formatAnswerNoticeText(question: string | undefined, answer: string | undefined): string {
+function formatAnswerNoticeText(question: string | undefined, answer: string | undefined, uncertain = false): string {
   const singleLineQuestion = question?.replace(/\s+/g, " ").trim();
-  const lead = singleLineQuestion
-    ? `Your answer to "${singleLineQuestion}" didn't reach the agent.`
-    : "Your answer from the Inbox didn't reach the agent.";
+  let lead: string;
+  if (uncertain) {
+    lead = singleLineQuestion
+      ? `Arc couldn't check whether your answer to "${singleLineQuestion}" reached the agent, so it wasn't sent again. If the agent didn't get it, send it here.`
+      : "Arc couldn't check whether your answer from the Inbox reached the agent, so it wasn't sent again. If the agent didn't get it, send it here.";
+  } else {
+    lead = singleLineQuestion
+      ? `Your answer to "${singleLineQuestion}" didn't reach the agent.`
+      : "Your answer from the Inbox didn't reach the agent.";
+  }
   return answer ? `${lead}\n\nAnswer: ${answer}` : lead;
 }
 
@@ -98,7 +108,11 @@ export function inboxKindOf(item: QueuedSessionInput): InboxFailureNoticeKind | 
  * relayed from a channel) or an Inbox answer (pressed choice or typed text),
  * return its notice kind and text. Returns `undefined` for all other inputs.
  */
-export function inboxFailureNoticeOf(item: QueuedSessionInput): InboxFailureNotice | undefined {
+export function inboxFailureNoticeOf(
+  item: QueuedSessionInput,
+  options?: { uncertain?: boolean },
+): InboxFailureNotice | undefined {
+  const uncertain = options?.uncertain === true;
   const input = item.payload.input;
   if (
     input.kind === "system" &&
@@ -111,7 +125,7 @@ export function inboxFailureNoticeOf(item: QueuedSessionInput): InboxFailureNoti
       const fileNames = readAttachmentNamesFromData(input.data.attachments);
       return {
         kind: "reply",
-        text: formatReplyNoticeText(words, fileNames),
+        text: formatReplyNoticeText(words, fileNames, uncertain),
       };
     }
     if (input.data.event === "answered") {
@@ -119,7 +133,7 @@ export function inboxFailureNoticeOf(item: QueuedSessionInput): InboxFailureNoti
       const answer = nonEmptyString(input.data.answerText);
       return {
         kind: "answer",
-        text: formatAnswerNoticeText(question, answer),
+        text: formatAnswerNoticeText(question, answer, uncertain),
       };
     }
     return undefined;
@@ -134,7 +148,7 @@ export function inboxFailureNoticeOf(item: QueuedSessionInput): InboxFailureNoti
     ]);
     return {
       kind: "reply",
-      text: formatReplyNoticeText(words, fileNames),
+      text: formatReplyNoticeText(words, fileNames, uncertain),
     };
   }
 

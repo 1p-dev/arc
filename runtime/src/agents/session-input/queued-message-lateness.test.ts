@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  applyEarlierMessagesWaiting,
   applyQueuedMessageLateness,
   logQueuedMessageLate,
   QUEUED_MESSAGE_LATE_AFTER_MS,
@@ -238,5 +239,53 @@ describe("applyQueuedMessageLateness", () => {
     expect(line).toContain("supersededByAt=2026-12-02T12:58:51.230Z");
     expect(line).toContain(`fromSessionKey=${MOSS}`);
     expect(line).not.toContain("ef55ed27ca");
+  });
+});
+
+describe("applyEarlierMessagesWaiting", () => {
+  const OLDEST = Date.parse("2026-12-30T19:37:36.000Z");
+  const textOf = (input: SessionInput) => (input.kind === "user" ? input.text : "");
+
+  it("puts a line with the number and the oldest send time in front of the text, for one and for several", () => {
+    const one = applyEarlierMessagesWaiting(teammateInput(), { count: 1, oldestAtMs: OLDEST });
+    expect(textOf(one)).toBe(
+      "[Earlier message waiting: 1 earlier message from this sender (sent 2026-12-30T19:37:36.000Z) was still waiting when this one was passed on. If you haven't had it yet, it comes separately.]\n\n" +
+        textOf(teammateInput()),
+    );
+    const several = applyEarlierMessagesWaiting(teammateInput(), { count: 3, oldestAtMs: OLDEST });
+    expect(textOf(several)).toContain(
+      "[Earlier message waiting: 3 earlier messages from this sender (the oldest sent 2026-12-30T19:37:36.000Z) were still waiting when this one was passed on. Any you haven't had yet come separately.]",
+    );
+  });
+
+  it("leaves the input as it is when nothing waits, and for anything but a team message", () => {
+    const input = teammateInput();
+    expect(applyEarlierMessagesWaiting(input)).toBe(input);
+    const plain: SessionInput = { kind: "user", text: "typed by a person" };
+    expect(applyEarlierMessagesWaiting(plain, { count: 2, oldestAtMs: OLDEST })).toBe(plain);
+    const system: SessionInput = { kind: "system", type: "gateway-restart", text: "Continue." };
+    expect(applyEarlierMessagesWaiting(system, { count: 2, oldestAtMs: OLDEST })).toBe(system);
+  });
+
+  it("does not mutate the input, and sits in front of a delayed-message banner", () => {
+    const input = teammateInput();
+    const delayed = applyQueuedMessageLateness({
+      input,
+      queuedAtMs: SENT_1134,
+      nowMs: DELIVERED_1404,
+      processStartedAtMs: BOOT_1403,
+      supersededByAtMs: SUPERSEDED_1358,
+    }).input;
+    const both = applyEarlierMessagesWaiting(delayed, { count: 1, oldestAtMs: OLDEST });
+    expect(textOf(both)).toMatch(/^\[Earlier message waiting: .*\]\n\n\[Delayed queued message: sent /);
+    expect(textOf(input)).toBe("Moss: #839 merged. Prep now on ef55ed27ca.");
+  });
+
+  it("never carries the waiting message's words: only a count and a time are given to it", () => {
+    const line = textOf(applyEarlierMessagesWaiting(teammateInput(), { count: 1, oldestAtMs: OLDEST })).split(
+      "\n\n",
+    )[0];
+    expect(line).not.toContain("ef55ed27ca");
+    expect(line).toMatch(/^\[Earlier message waiting: 1 earlier message from this sender \(sent \d{4}-[^)]*\)/);
   });
 });

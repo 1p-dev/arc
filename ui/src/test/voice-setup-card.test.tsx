@@ -84,6 +84,30 @@ describe("VoiceSetupCard", () => {
     expect(screen.queryByRole("button", { name: "Set up voice calling" })).toBeNull();
   });
 
+  it("says why the runtime refused the call, and offers nothing to send", () => {
+    const reason = "A phone call is live in this chat. Start a voice call here once it has ended.";
+    const onDone = vi.fn();
+    render(
+      <VoiceSendProvider value={{ current: vi.fn() }}>
+        <VoiceSetupCard need={{ kind: "refused", reason }} onDone={onDone} />
+      </VoiceSendProvider>,
+    );
+    expect(screen.getByText("The voice call did not start")).toBeInTheDocument();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the call can be tried again when the reason isn't the runtime's", () => {
+    render(
+      <VoiceSendProvider value={{ current: vi.fn() }}>
+        <VoiceSetupCard need={{ kind: "refused" }} onDone={vi.fn()} />
+      </VoiceSendProvider>,
+    );
+    expect(screen.getByText("Something went wrong before the call began. Try again.")).toBeInTheDocument();
+  });
+
   it("gives the reason only when the runtime sent no pool name (an outsider's chat)", () => {
     const { container } = render(
       <VoiceSendProvider value={{ current: vi.fn() }}>

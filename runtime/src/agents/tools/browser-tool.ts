@@ -87,6 +87,7 @@ import {
   executeConsoleAction,
   executeSnapshotAction,
   executeTabsAction,
+  normalizeSidekickSnapshotSelector,
 } from "./browser-tool.actions.js";
 import { executeGoalAct, isGoalRequest } from "./browser-tool.goal.js";
 import { executeExpectedAct, executeLocateAct, isLocateRequest, readExpectation } from "./browser-tool.locate.js";
@@ -106,6 +107,7 @@ import {
   noteRelaySnapshotRefs,
   proxyRequestAttachesPage,
   requestUsesSnapshotRefs,
+  shouldReuseLiveRelayForRequest,
 } from "./browser-tool.relay-refs.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
 import {
@@ -1584,10 +1586,11 @@ export function createBrowserTool(opts?: {
               !relayRefusal &&
               !holdToProxy &&
               !request.holdToProxy &&
-              requestUsesSnapshotRefs(request) &&
+              shouldReuseLiveRelayForRequest(request) &&
               hasLiveRelaySnapshotRefs({
                 nodeId: nodeTarget.nodeId,
                 tabId: sidekickTabIdNamedBy(request),
+                requireTabId: !requestUsesSnapshotRefs(request),
                 sessionKey: opts?.agentSessionKey,
               })
             ) {
@@ -1737,7 +1740,12 @@ export function createBrowserTool(opts?: {
         nodeTarget && runProxyRequestOnce
           ? async (request: Parameters<typeof runProxyRequestOnce>[0]) => {
               const run = () => runProxyRequestOnce(request);
-              return (await isExtensionNode()) ? await runOnBrowserNode(nodeTarget.nodeId, run) : await run();
+              return (await isExtensionNode())
+                ? await runOnBrowserNode(nodeTarget.nodeId, run, undefined, {
+                    sessionKey: opts?.agentSessionKey,
+                    clearsFailure: proxyRequestAttachesPage(request) || wantsRelay,
+                  })
+                : await run();
             }
           : null;
 
@@ -1954,12 +1962,15 @@ export function createBrowserTool(opts?: {
           return jsonResult({ ok: true });
         }
         case "snapshot": {
+          const toExtension = nodeTarget ? await isExtensionNode() : false;
           const question = readQuestion(params);
           if (question) {
+            const scope = readScope(params);
             return await executeRead({
               question,
               targetId: readStringParam(params, "targetId"),
-              ...readScope(params),
+              ...scope,
+              selector: toExtension ? normalizeSidekickSnapshotSelector(scope.selector, scope.frame) : scope.selector,
               baseUrl,
               profile,
               proxyRequest,
@@ -1973,6 +1984,7 @@ export function createBrowserTool(opts?: {
             profile,
             proxyRequest,
             secretProbe,
+            isExtensionNode: toExtension,
           });
         }
         case "screenshot": {
@@ -1982,14 +1994,14 @@ export function createBrowserTool(opts?: {
           if (frame && nodeTarget && (await isExtensionNode())) {
             throw new ToolInputError(SCREENSHOT_FRAME_ON_EXTENSION_REFUSAL);
           }
-          const screenshotUsesRelayRefs = Boolean(
-            ref &&
+          const screenshotReusesLiveRelay = Boolean(
             nodeTarget &&
             !holdToProxy &&
             !relayRefusal &&
             hasLiveRelaySnapshotRefs({
               nodeId: nodeTarget.nodeId,
               tabId: namedTabId,
+              requireTabId: !ref,
               sessionKey: opts?.agentSessionKey,
             }),
           );
@@ -2001,7 +2013,7 @@ export function createBrowserTool(opts?: {
                 proxyRequest !== null &&
                 !wantsRelay &&
                 relay === null &&
-                !screenshotUsesRelayRefs &&
+                !screenshotReusesLiveRelay &&
                 (await extensionShapesCaptures()),
               modelMaxLongEdge: imageSanitization.maxDimensionPx ?? DEFAULT_IMAGE_MAX_DIMENSION_PX,
             },

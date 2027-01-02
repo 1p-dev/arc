@@ -927,6 +927,22 @@ export async function handleOpenResponsesHttpRequest(
     closed = true;
     unsubscribe();
 
+    if (finalizeRequested.status === "failed") {
+      const errorResponse = createResponseResource({
+        id: responseId,
+        model: activeModelLabel(),
+        status: "failed",
+        output: [],
+        error: { code: "api_error", message: "internal error" },
+        usage,
+      });
+      rememberResponseSession();
+      writeSseEvent(res, { type: "response.failed", response: errorResponse });
+      writeDone(res);
+      res.end();
+      return;
+    }
+
     writeSseEvent(res, {
       type: "response.output_text.done",
       item_id: outputItemId,
@@ -1040,7 +1056,7 @@ export async function handleOpenResponsesHttpRequest(
 
     if (evt.stream === "lifecycle") {
       const phase = evt.data?.phase;
-      if (phase === "end" || phase === "error") {
+      if (phase === "end" || (phase === "error" && evt.data?.fallbackPending !== true)) {
         const finalText = accumulatedText;
         const finalStatus = phase === "error" ? "failed" : "completed";
         requestFinalize(finalStatus, finalText);
@@ -1219,12 +1235,17 @@ export async function handleOpenResponsesHttpRequest(
       });
     } finally {
       if (!closed) {
-        // Emit lifecycle end to trigger completion
-        emitAgentEvent({
-          runId: responseId,
-          stream: "lifecycle",
-          data: { phase: "end" },
-        });
+        finalUsage = finalUsage ?? createEmptyUsage();
+        if (finalizeRequested) {
+          maybeFinalize();
+        } else {
+          // Emit lifecycle end to trigger completion
+          emitAgentEvent({
+            runId: responseId,
+            stream: "lifecycle",
+            data: { phase: "end" },
+          });
+        }
       }
     }
   })();

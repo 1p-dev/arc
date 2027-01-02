@@ -666,4 +666,38 @@ describe("coding-harness chats keep their own context, so fork, rewind and delet
     expect(response?.payload).toMatchObject({ error: "unsupported_session_kind" });
     expect(readFileSync(harnessTranscriptPath, "utf8")).toBe(before);
   });
+
+  it.each(methods)("%s refuses an ordinary-key chat carrying ACP metadata", async (method) => {
+    const ordinaryHarnessKey = "agent:main:aa:ordinary-harness-chat";
+    const ordinaryHarnessId = "ordinary-harness-session-id";
+    const ordinaryHarnessPath = join(sessionsDir, `${ordinaryHarnessId}.jsonl`);
+    writeFileSync(ordinaryHarnessPath, readFileSync(transcriptPath));
+    await SessionStore.upsert(storePath, ordinaryHarnessKey, {
+      sessionId: ordinaryHarnessId,
+      sessionFile: ordinaryHarnessPath,
+      playerOneSessionVersion: 1,
+      updatedAt: Date.now(),
+      acp: {
+        backend: "acpx",
+        agent: "claude",
+        runtimeSessionName: "run-1",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: Date.now(),
+      },
+    });
+    const before = readFileSync(ordinaryHarnessPath, "utf8");
+    const params =
+      method === "chat.fork"
+        ? { sourceSessionKey: ordinaryHarnessKey }
+        : method === "chat.deleteMessage"
+          ? { sessionKey: ordinaryHarnessKey, transcriptSeqs: [1] }
+          : { sessionKey: ordinaryHarnessKey, transcriptSeq: 0 };
+
+    const response = await invoke(method, params);
+
+    expect(response?.ok).toBe(false);
+    expect(response?.payload).toMatchObject({ error: "unsupported_session_kind" });
+    expect(readFileSync(ordinaryHarnessPath, "utf8")).toBe(before);
+  });
 });

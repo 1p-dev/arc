@@ -9,7 +9,6 @@ import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { JOURNAL_LIMITS } from "../../journal/fields.js";
 import { parseHeadlineField } from "../../journal/headline-field.js";
-import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import {
@@ -27,14 +26,23 @@ import { writePairedWith } from "../../sessions/paired-session-store.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
-import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
+import {
+  isTeamChatPairLimitReached,
+  isTeamChatStartLimitReached,
+  pairLoopLimitError,
+  recordTeamChatPairSend,
+  recordTeamChatStart,
+  startLoopLimitError,
+  teamChatPairCount,
+  teamChatStartCount,
+  teamChatTurnChain,
+} from "../../sessions/team-chat-turn-chain.js";
 import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import {
   nextTeamChatWakeChain,
   normalizeTeamChatCausalChain,
   TEAM_CHAT_MAX_CAUSAL_HOPS,
   TEAM_CHAT_SYNC_WAIT_MAX_SECONDS,
-  teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
 import { phoneLineCallPool } from "../../voice/phone-line-calls.js";
 import type { StartAutoAnswer } from "../agent-harness/auto-before-start.js";
@@ -98,6 +106,7 @@ import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import {
   queueTeamChatPost,
   resolveTeamChatThread,
+  senderRedactionFields,
   startTeamChatExchange,
   teamChatThreadStatus,
   type TeamChatRuntimeDeps,
@@ -116,6 +125,7 @@ import {
 } from "./target.js";
 import { canSeeTargetQueueSummary } from "./teammate-queue.js";
 import { findPairTeamChatThread } from "./thread-store.js";
+import { trustedOutsideRoute } from "./trusted-contact.js";
 
 const log = createSubsystemLogger("agents/team-chat");
 
@@ -199,8 +209,20 @@ function gatewaySessionInput(): ReturnType<typeof createPluginRuntime>["sessionI
 }
 let agentProjectScopeResolver = resolveAgentProjectScope;
 
-function hopsRemaining(chain: TeamChatCausalChain): number {
-  return Math.max(0, TEAM_CHAT_MAX_CAUSAL_HOPS - chain.hop);
+function remainingFromCount(count: number): number {
+  return Math.max(0, TEAM_CHAT_MAX_CAUSAL_HOPS - count);
+}
+
+function chainHopLimitResult(parentChain: TeamChatCausalChain | undefined, threadId: unknown) {
+  return jsonResult({
+    status: "error",
+    code: "team_chat_causal_hop_limit",
+    error: `This team-chat chain reached the ${TEAM_CHAT_MAX_CAUSAL_HOPS}-hop loop limit. A new independent turn can continue the conversation.`,
+    threadId: typeof threadId === "string" ? threadId.trim() || undefined : undefined,
+    chain: parentChain,
+    maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
+    hopsRemaining: 0,
+  });
 }
 
 function publicResult(payload: Record<string, unknown>, teamChatMessages?: TeamChatMessageDescriptor[]) {
@@ -346,17 +368,6 @@ export function createAgentChatRuntime(
     if (action === "send") {
       context = { ...context, sendReplyTo: normalizeReplyTo(args.replyTo) ?? [] };
     }
-    if ((action === "start" || action === "send") && teamChatHopLimitReached(parentChain)) {
-      return jsonResult({
-        status: "error",
-        code: "team_chat_causal_hop_limit",
-        error: `This team-chat chain reached the ${TEAM_CHAT_MAX_CAUSAL_HOPS}-hop loop limit. A new independent turn can continue the conversation.`,
-        threadId: typeof args.threadId === "string" ? args.threadId.trim() || undefined : undefined,
-        chain: parentChain,
-        maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
-        hopsRemaining: 0,
-      });
-    }
 
     // THE REMOTE ARM, BEFORE ANYTHING LOCAL IS LOOKED UP OR PREPARED. An agent
     // that runs on another instance has no local session, so every lookup below
@@ -364,9 +375,11 @@ export function createAgentChatRuntime(
     // run mark, the delivery -- is addressed to something that does not exist.
     // `remote-teammate.ts` carries what a team thread IS when one end runs
     // elsewhere; `kind: "local"` is every existing call and changes nothing.
-    const remote = await answerRemoteTeammateAction({ action, args, context });
+    const remote = await answerRemoteTeammateAction({ action, args, context, parentChain });
     if (remote.kind === "refused") {
-      return jsonResult({ status: "error", error: remote.error });
+      return remote.hopLimit
+        ? chainHopLimitResult(parentChain, args.threadId)
+        : jsonResult({ status: "error", error: remote.error });
     }
     if (remote.kind === "answered") {
       const kept = keepHeadlineHere(remote, headline.value);
@@ -377,9 +390,11 @@ export function createAgentChatRuntime(
     // chat another instance started, a send to the chat's OWN key is a message
     // to whoever started it; below here that key is refused as the calling
     // session. `kind: "local"` is every other call, in every other chat.
-    const hosted = answerHostedPeerSend({ action, args, context });
+    const hosted = answerHostedPeerSend({ action, args, context, parentChain });
     if (hosted.kind === "refused") {
-      return jsonResult({ status: "error", error: hosted.error });
+      return hosted.hopLimit
+        ? chainHopLimitResult(parentChain, args.threadId)
+        : jsonResult({ status: "error", error: hosted.error });
     }
     if (hosted.kind === "answered") {
       const kept = keepHeadlineHere(hosted, headline.value);
@@ -428,6 +443,16 @@ export function createAgentChatRuntime(
     // Optional paired partner (`pairWith`), validated before creating the session.
     let pairWith: ResolvedPairTarget | undefined;
     if (action === "start") {
+      if (isTeamChatStartLimitReached(context.requesterSessionKey)) {
+        return jsonResult({
+          status: "error",
+          code: "team_chat_causal_hop_limit",
+          error: startLoopLimitError(),
+          ...(parentChain ? { chain: parentChain } : {}),
+          maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
+          hopsRemaining: 0,
+        });
+      }
       // A team and a placement are resolved inside a project, the starter's; refused beside a project of its own.
       if (
         args.project !== undefined &&
@@ -805,7 +830,7 @@ export function createAgentChatRuntime(
           }))
         ) {
           // Rule 2 of D-1127: a harness that can change things waits for the operator's yes, one card at a time.
-          const target = harnessTakeOnTarget(oriented.recipientSessionKey);
+          const target = harnessTakeOnTarget(oriented.recipientSessionKey, context.cfg);
           if (!target.readOnly && takeOnCardWaiting(context.requesterSessionKey)) {
             return jsonResult({ status: "forbidden", error: "take_on_card_waiting", message: TAKE_ON_CARD_BUSY });
           }
@@ -849,6 +874,24 @@ export function createAgentChatRuntime(
       });
       if (!access.ok) {
         return jsonResult({ status: access.status, error: access.error });
+      }
+      if (action === "send" && isTeamChatPairLimitReached(oriented.senderSessionKey, oriented.recipientSessionKey)) {
+        const trustedOutside = Boolean(
+          trustedOutsideRoute(context, oriented.recipientSessionKey, context.sendReplyTo ?? []),
+        );
+        return jsonResult({
+          status: "error",
+          code: "team_chat_causal_hop_limit",
+          error: pairLoopLimitError(),
+          ...(trustedOutside
+            ? {}
+            : {
+                threadId: oriented.thread.threadId,
+                ...(parentChain ? { chain: parentChain } : {}),
+              }),
+          maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
+          hopsRemaining: 0,
+        });
       }
     }
     if (action === "set-label") {
@@ -936,6 +979,7 @@ export function createAgentChatRuntime(
           postId: posted.postId,
           thread: teamChatThreadStatus(posted.exchange.thread),
           sessionKey: posted.exchange.incoming.toSessionKey,
+          ...senderRedactionFields(posted.exchange.redacted),
           // A post's queued message has no line for a headline (`headline-warnings.ts`).
           ...postHeadlineWarning(headline.value),
         },
@@ -1044,6 +1088,18 @@ export function createAgentChatRuntime(
       return started.result;
     }
     const exchange = started.exchange;
+    // `TeamChatRecord.toSessionKey` is optional on the shared record type; fall back to the resolved local
+    // orientation, and any remaining blank key fails closed inside the counter (never "no limit").
+    const senderSessionKey = exchange.outgoing.fromSessionKey || oriented.senderSessionKey;
+    const recipientSessionKey = exchange.incoming.toSessionKey || oriented.recipientSessionKey;
+    const localCount =
+      action === "start"
+        ? exchange.duplicate
+          ? teamChatStartCount(senderSessionKey)
+          : recordTeamChatStart(senderSessionKey, recipientSessionKey)
+        : exchange.duplicate
+          ? teamChatPairCount(senderSessionKey, recipientSessionKey)
+          : recordTeamChatPairSend(senderSessionKey, recipientSessionKey);
     const outgoingDescriptor: TeamChatMessageDescriptor = {
       message,
       teamChat: exchange.outgoing,
@@ -1062,6 +1118,7 @@ export function createAgentChatRuntime(
         {
           status: "accepted",
           replyId: exchange.replyId,
+          ...senderRedactionFields(exchange.redacted),
           ...(headline.value.warning ? { warning: headline.value.warning } : {}),
         },
         [outgoingDescriptor],
@@ -1154,6 +1211,7 @@ export function createAgentChatRuntime(
     return publicResult(
       {
         status: "accepted",
+        ...senderRedactionFields(exchange.redacted),
         ...(outlook && !(waitsForComputer && stopped) ? harnessDeliveryFields(outlook) : {}),
         ...(embeddedQueued ? embeddedDeliveryFields(embeddedQueued) : {}),
         ...(diskHold ? diskHoldFields(diskHold) : {}),
@@ -1163,7 +1221,7 @@ export function createAgentChatRuntime(
         runId: exchange.runId,
         replyId: exchange.replyId,
         deliveryId: exchange.deliveryId,
-        hopsRemaining: hopsRemaining(chain),
+        hopsRemaining: remainingFromCount(localCount),
         thread: teamChatThreadStatus(exchange.thread),
         sessionKey: exchange.incoming.toSessionKey,
         // The ended session whose position the new one took, under its new label,
@@ -1205,18 +1263,16 @@ export function createAgentChatRuntime(
     const sessionKey = context.requesterSessionKey;
     const id = randomUUID();
     // Names, never ids, in what the operator sees (Frank's rule; the Arc lead, 27 Nov 2026 13:55). Every part as the
-    // harness would get it: the delivery masks a secret-shaped literal (`redactTeamChatMessage`), so the card shows
-    // the same masked form, and nothing else is masked or cut.
-    const asDelivered = (text: string) => redactSensitiveText(text);
+    // harness would get it: nothing in it is masked or cut.
     const harness = params.target.agentId ? resolveAgentName(context.cfg, params.target.agentId) : "a coding harness";
     const line = harnessTakeOnCardLine({
       agentName: resolveAgentName(context.cfg, context.requesterAgentId),
       harnessName: harness,
       target: params.target,
-      brief: asDelivered(params.brief),
-      reason: asDelivered(params.decision.reason),
-      ...(params.quoted ? { quoted: asDelivered(params.quoted) } : {}),
-      ...(params.headline ? { headline: asDelivered(params.headline) } : {}),
+      brief: params.brief,
+      reason: params.decision.reason,
+      ...(params.quoted ? { quoted: params.quoted } : {}),
+      ...(params.headline ? { headline: params.headline } : {}),
     });
     const turn = {
       sessionKey,

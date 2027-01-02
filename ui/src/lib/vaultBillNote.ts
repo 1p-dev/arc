@@ -30,3 +30,23 @@ export function vaultHarnessFileLabel(harnessName: string, projectName: string |
  */
 export const VAULT_WEBHOOK_NOTE =
   "Only the webhook uses the key, to check that each delivery is signed. The agent that asked never gets it.";
+
+/**
+ * The body on a Vault request for a flow to use a connected account: says
+ * plainly that edits to the flow keep the grant and agents able to edit the
+ * flow can change what it does with the account, until revoked in Vault.
+ */
+export const VAULT_FLOW_CONNECTION_NOTE =
+  "The flow can use this connected account whenever it runs, including after it is changed. Agents that can change the flow can change what it does with the account. Access stays until you revoke it in Vault.";
+
+/**
+ * Plain-word summary of what the connected account itself can do, never
+ * derived from the flow's binding.
+ */
+export function vaultFlowConnectionAccessLabel(
+  access: "readonly" | "readwrite" | "unknown" | undefined,
+): string {
+  if (access === "readonly") return "View only";
+  if (access === "readwrite") return "Can view and change";
+  return "Use this connected account";
+}

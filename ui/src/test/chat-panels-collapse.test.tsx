@@ -10,6 +10,8 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { PanelsToggle } from "@/components/panels/PanelsToggle";
+import { setMobilePreviewActive } from "@/lib/mobile-preview-store";
+import { requestChatReveal, requestPanelsReveal } from "@/lib/panels-reveal";
 import { showPanelsSide } from "@/lib/panels-side";
 
 const mocks = vi.hoisted(() => ({
@@ -23,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   },
   gateway: {
     request: vi.fn(),
+    onStatus: () => () => {},
   },
   session: {
     forkSession: vi.fn(),
@@ -61,6 +64,7 @@ const mocks = vi.hoisted(() => ({
     onVoiceEnd: vi.fn(),
   },
   threadProps: [] as Record<string, unknown>[],
+  itemPlaces: null as { offered: readonly string[]; tabs: ReadonlyMap<string, unknown> } | null,
   threadMounts: 0,
   hostProps: [] as Record<string, unknown>[],
   isMobile: false,
@@ -88,14 +92,17 @@ vi.mock("@/gateway/store", async () => {
 
 vi.mock("@/components/assistant-ui/thread", async () => {
   const react = await vi.importActual<typeof import("react")>("react");
+  const { useChatItemPlaces } = await import("@/components/chat-items/chat-items-context");
+  function MockThread(props: Record<string, unknown>) {
+    mocks.threadProps.push(props);
+    mocks.itemPlaces = useChatItemPlaces();
+    react.useEffect(() => {
+      mocks.threadMounts += 1;
+    }, []);
+    return null;
+  }
   return {
-    default: (props: Record<string, unknown>) => {
-      mocks.threadProps.push(props);
-      react.useEffect(() => {
-        mocks.threadMounts += 1;
-      }, []);
-      return null;
-    },
+    default: MockThread,
   };
 });
 vi.mock("@/components/assistant-ui/thread/ChatHeaderControls", () => ({ ChatHeaderControls: () => null }));
@@ -290,6 +297,45 @@ describe("the flap that collapses the tabs", () => {
     const onPreviewUrlOpen = mocks.threadProps.at(-1)?.onPreviewUrlOpen as (target: { url: string }) => void;
     await act(async () => onPreviewUrlOpen({ url: "https://example.com/" }));
     expect(screen.getByTestId("panel-host")).toBeTruthy();
+  });
+});
+
+describe("the places a chat offers for its cards and to-do lists", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    mocks.isMobile = false;
+    mocks.api.getSessionIndexEntry.mockImplementation(async () => ({}));
+    mocks.gateway.request.mockResolvedValue({ ok: true });
+    mocks.panelsState = { tabs: [{ ...tab("t1", "To-do"), kind: "todo", source: {} }], activeTabId: "t1", rev: 1 };
+  });
+  const placesOf = async (props: { hideRightPanel?: boolean; readOnly?: boolean }) => {
+    const view = render(
+      <MemoryRouter>
+        <ChatArtifactWorkspace agentName="main" sessionKey={CHAT} {...props} />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    const { offered, tabs } = mocks.itemPlaces!;
+    view.unmount();
+    return { offered, inTabs: tabs.size };
+  };
+
+  it("are the chat and its tabs, no tab where the page draws none, and nothing to choose in a chat that is only read", async () => {
+    expect(await placesOf({})).toEqual({ offered: ["chat", "panel"], inTabs: 1 });
+    // The list in the tab stays readable in the chat, since the page has no tab to show it in.
+    expect(await placesOf({ hideRightPanel: true })).toEqual({ offered: ["chat"], inTabs: 0 });
+    expect(await placesOf({ readOnly: true })).toEqual({ offered: [], inTabs: 1 });
+  });
+
+  it("come forward on a phone as an item moves: its tab, then the chat it was put back in", async () => {
+    mocks.isMobile = true;
+    render(workspace());
+    await act(async () => {});
+    act(() => requestPanelsReveal(CHAT));
+    expect(setMobilePreviewActive).toHaveBeenLastCalledWith(true);
+    act(() => requestChatReveal(CHAT));
+    expect(setMobilePreviewActive).toHaveBeenLastCalledWith(false);
   });
 });
 

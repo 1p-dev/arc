@@ -1,5 +1,7 @@
+import fs from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../../canon/account-pools-unreadable.js";
 import {
   PLAYER_ONE_AI_MODEL_ID,
   PLAYER_ONE_PLAN_REST_REASON,
@@ -7,15 +9,28 @@ import {
   PLAYER_ONE_TRIAL_PROVIDER_ID,
   playerOnePlanProfileId,
 } from "../../canon/player-one-plans.js";
+import { withStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import { applyModelCooldownUpdate } from "../auth-profiles/model-cooldowns.js";
+import { resolveAuthStorePath } from "../auth-profiles/paths.js";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  ensureAuthProfileStore,
+  saveAuthProfileStore,
+} from "../auth-profiles/store.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../auth-profiles/types.js";
 import {
   createProviderAccountFailureReporter,
   providerAccountFailureTesting,
 } from "../cooldown/provider-account-failure.js";
-import { createModelFallbackFailureError, modelUsageLimitTurnText } from "../model-fallback-failure.js";
+import {
+  createModelFallbackFailureError,
+  modelUsageLimitTurnText,
+  serializeOwnersModelFailure,
+} from "../model-fallback-failure.js";
 import type { FallbackAttempt } from "../model-fallback.types.js";
 import { PlayerOnePlanUsedUpError } from "../player-one-plan-used-up.js";
+import { UNREADABLE_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
+import { REMOVED_ACCOUNT_ERROR_CODE, REMOVED_ROUTE_ACCOUNT_ERROR_CODE } from "../routing/removed-account-refusal.js";
 import { describeNoAnswer } from "./index.js";
 import { describeRefusedTurn } from "./refused-turn.js";
 import { forgetTurnActed, noteTurnRunStarts } from "./turn-acted.js";
@@ -447,5 +462,152 @@ describe("free-trial busy vs can't-tell no-answer cards", () => {
         now: NOW,
       }),
     ).toBeUndefined();
+  });
+
+  describe("removed free trial on a hand-picked Player One AI chat", () => {
+    const emptyStore: AuthProfileStore = { version: 1, profiles: {} };
+
+    const shownText = (p: ReturnType<typeof createModelFallbackFailureError>["presentation"]) =>
+      [p.title, p.message, p.why, p.remedy, p.action.label].join(" ");
+
+    it("says the free trial has ended for a model-only pick, with no credentials rejected or Reconnect", () => {
+      const attempt: FallbackAttempt = {
+        provider: ASKED.provider,
+        model: ASKED.model,
+        error: 'No API key found for provider "player-one-trial".',
+        reason: "auth",
+        status: 401,
+      };
+      const described = askNoAnswer(emptyStore, attempt, {
+        failedProfileId: undefined,
+        chatProfileId: undefined,
+      });
+      expect(described?.card.cause).toEqual({ reason: "trial_ended", canConnectOwnAi: true });
+      expect(described?.words).toEqual({
+        title: "The free Player One AI has ended",
+        message: "It's no longer on this Arc. Choose another model, or connect your own AI.",
+      });
+
+      const failure = createModelFallbackFailureError({
+        message: "All models failed",
+        attempts: [attempt],
+        noAnswer: described,
+      });
+      expect(failure.presentation.title).toBe("The free Player One AI has ended");
+      expect(failure.presentation.message).toBe(
+        "It's no longer on this Arc. Choose another model, or connect your own AI.",
+      );
+      expect(failure.presentation.action).toEqual({ label: "Connect your own AI", path: "/admin/accounts" });
+      expect(shownText(failure.presentation)).not.toMatch(/credentials rejected|Reconnect/i);
+    });
+
+    it("catches a pick that also named the removed trial account (REMOVED_ACCOUNT_ERROR_CODE and route code)", () => {
+      for (const code of [REMOVED_ACCOUNT_ERROR_CODE, REMOVED_ROUTE_ACCOUNT_ERROR_CODE]) {
+        const attempt: FallbackAttempt = {
+          provider: ASKED.provider,
+          model: ASKED.model,
+          error: "The account pinned for this chat was removed.",
+          reason: "no_usable_account",
+          code,
+        };
+        const described = askNoAnswer(emptyStore, attempt);
+        expect(described?.card.cause).toEqual({ reason: "trial_ended", canConnectOwnAi: true });
+        expect(described?.words?.title).toBe("The free Player One AI has ended");
+
+        const failure = createModelFallbackFailureError({
+          message: "All models failed",
+          attempts: [attempt],
+          noAnswer: described,
+        });
+        expect(failure.presentation.title).toBe("The free Player One AI has ended");
+        expect(failure.presentation.message).toBe(
+          "It's no longer on this Arc. Choose another model, or connect your own AI.",
+        );
+        expect(shownText(failure.presentation)).not.toMatch(/credentials rejected|Reconnect/i);
+      }
+    });
+
+    it("omits Accounts wording and Reconnect on unattended jobs, sandboxed chats, and outside turns", () => {
+      const attempt: FallbackAttempt = {
+        provider: ASKED.provider,
+        model: ASKED.model,
+        error: 'No API key found for provider "player-one-trial".',
+        reason: "auth",
+        status: 401,
+      };
+      const job = askNoAnswer(emptyStore, attempt, {
+        context: { outside: false, unattended: true },
+        ownMessage: false,
+      });
+      expect(job?.card.cause).toEqual({ reason: "trial_ended" });
+      expect(job?.words).toEqual({
+        title: "The free Player One AI has ended",
+        message: "It's no longer on this Arc. Choose another model.",
+      });
+      const jobFailure = createModelFallbackFailureError({
+        message: "All models failed",
+        attempts: [attempt],
+        noAnswer: job,
+        unattended: true,
+      });
+      expect(jobFailure.presentation.action).toEqual({ label: "Back to the chat", path: "/" });
+      expect(shownText(jobFailure.presentation)).not.toMatch(/Reconnect|credentials rejected/i);
+
+      // Outside contact: neutral title + "Try again later." with no button; owner card keeps full trial_ended copy.
+      expect(
+        askNoAnswer(emptyStore, attempt, { context: { outside: true, unattended: false }, ownMessage: false }),
+      ).toBeUndefined();
+      const ownersCard = askNoAnswer(emptyStore, attempt, {
+        context: { outside: true, unattended: false },
+        forOwnerOf: "outside_turn",
+        ownMessage: false,
+      });
+      const outsideFailure = createModelFallbackFailureError({
+        message: "All models failed",
+        attempts: [attempt],
+        poolHint: { outside: true },
+        ownersNoAnswer: ownersCard,
+      });
+      expect(outsideFailure.presentation.title).toBe("This model isn't available right now");
+      expect(outsideFailure.presentation.message).toBe("Try again later.");
+      expect(outsideFailure.presentation.action).toEqual({ label: "Back to the chat", path: "/" });
+      expect(outsideFailure.presentation.noAnswer).toBeUndefined();
+      const ownersView = serializeOwnersModelFailure(outsideFailure);
+      expect(ownersView.title).toBe("The free Player One AI has ended");
+      expect(ownersView.noAnswer?.cause).toEqual({
+        reason: "trial_ended",
+        canConnectOwnAi: true,
+      });
+    });
+
+    it("leaves an unreadable pool, unreadable store, or paid Player One plan untouched", async () => {
+      expect(
+        askNoAnswer(emptyStore, { reason: "no_usable_account", error: ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL }),
+      ).toBeUndefined();
+      expect(askNoAnswer(emptyStore, { reason: "auth" }, { poolId: UNREADABLE_ACCOUNT_POOL_ID })).toBeUndefined();
+      expect(
+        askNoAnswer(
+          emptyStore,
+          { provider: "player-one-provider", model: "claude-4", reason: "auth", status: 401 },
+          { asked: { provider: "player-one-provider", model: "claude-4" }, failedProfileId: undefined },
+        ),
+      ).toBeUndefined();
+
+      await withStateDirEnv("trial-ended-unreadable-store-", async () => {
+        saveAuthProfileStore(trialStore());
+        const file = resolveAuthStorePath();
+        const intact = fs.readFileSync(file, "utf8");
+        fs.writeFileSync(file, "{ damaged", "utf8");
+        clearRuntimeAuthProfileStoreSnapshots();
+        const unreadableStore = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+        try {
+          expect(askNoAnswer(unreadableStore, { reason: "auth", status: 401 })).toBeUndefined();
+        } finally {
+          fs.writeFileSync(file, intact, "utf8");
+          clearRuntimeAuthProfileStoreSnapshots();
+          ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+        }
+      });
+    });
   });
 });

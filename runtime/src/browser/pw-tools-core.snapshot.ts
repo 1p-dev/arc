@@ -1,5 +1,5 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
-import { maskAriaNodesViaCdp } from "./cdp.aria-mask.js";
+import { maskAriaNodesFallback, maskAriaNodesViaCdp } from "./cdp.aria-mask.js";
 import { type AriaSnapshotNode, formatAriaSnapshot, type RawAXNode } from "./cdp.js";
 import {
   assertBrowserNavigationAllowed,
@@ -23,14 +23,14 @@ import {
   withRendererDiagnosis,
 } from "./pw-session.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
-import { ensureStickySecretFieldTracker, getIsolatedWorldCdpTarget } from "./secret-fields.isolated.js";
+import { ensureStickySecretFieldTracker, getIsolatedWorldCdpTarget, isIsolatedPage } from "./secret-fields.isolated.js";
 import { DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
 
 export async function snapshotAriaViaPlaywright(opts: {
   cdpUrl: string;
   targetId?: string;
   limit?: number;
-}): Promise<{ nodes: AriaSnapshotNode[] }> {
+}): Promise<{ nodes: AriaSnapshotNode[]; note?: string }> {
   const limit = Math.max(1, Math.min(2000, Math.floor(opts.limit ?? 500)));
   const page = await getPageForTargetId({
     cdpUrl: opts.cdpUrl,
@@ -39,6 +39,10 @@ export async function snapshotAriaViaPlaywright(opts: {
   ensurePageState(page);
   await ensureStickySecretFieldTracker(page);
   const isolatedTarget = await getIsolatedWorldCdpTarget(page);
+  const state = { unchecked: false };
+  const onUnchecked = () => {
+    state.unchecked = true;
+  };
   const formatted = isolatedTarget
     ? await (async () => {
         await isolatedTarget.send("Accessibility.enable").catch(() => {});
@@ -48,22 +52,32 @@ export async function snapshotAriaViaPlaywright(opts: {
         const nodes = Array.isArray(res?.nodes) ? res.nodes : [];
         return await maskAriaNodesViaCdp(isolatedTarget.send, formatAriaSnapshot(nodes, limit), {
           executionContextIds: isolatedTarget.executionContextIds,
+          onUnchecked,
         });
       })()
     : await withPageScopedCdpClient({
         cdpUrl: opts.cdpUrl,
         page,
         targetId: opts.targetId,
+        timeoutMs: isIsolatedPage(page) ? 3000 : DEFAULT_BROWSER_OPERATION_TIMEOUT_MS,
         fn: async (send) => {
           await send("Accessibility.enable").catch(() => {});
           const res = (await send("Accessibility.getFullAXTree")) as {
             nodes?: RawAXNode[];
           };
           const nodes = Array.isArray(res?.nodes) ? res.nodes : [];
-          return await maskAriaNodesViaCdp(send, formatAriaSnapshot(nodes, limit));
+          const snapshotNodes = formatAriaSnapshot(nodes, limit);
+          if (isIsolatedPage(page)) {
+            const masked = maskAriaNodesFallback(snapshotNodes);
+            state.unchecked = masked.some((node, idx) => node !== snapshotNodes[idx]);
+            return masked;
+          }
+          return await maskAriaNodesViaCdp(send, snapshotNodes, { onUnchecked });
         },
       });
-  return { nodes: formatted };
+  return state.unchecked
+    ? { nodes: formatted, note: "Field values were masked because this page could not be checked in time." }
+    : { nodes: formatted };
 }
 
 export async function snapshotAiViaPlaywright(opts: {

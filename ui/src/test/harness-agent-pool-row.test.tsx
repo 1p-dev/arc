@@ -466,6 +466,28 @@ describe("HarnessAgentPoolRow (editable per-agent pool + last-turn account)", ()
     );
   });
 
+  it("says Pool unavailable and names no Default Pool for the harness when poolUnreadable is true", async () => {
+    world.harnessView = {
+      harness: "claude",
+      transportMode: "endpoint-routed",
+      storedSettings: { state: "ok" },
+      poolUnreadable: true,
+    };
+    const { container } = render(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="shop-coder" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-harness-agent-pool-select]")?.textContent).toContain("Pool unavailable"),
+    );
+    expect(screen.getByRole("link", { name: "Claude Code's pool" })).toBeInTheDocument();
+    expect(container.textContent).not.toContain("Claude Code's pool (Default Pool)");
+    expect(container.textContent).toContain("and chats on Arc use Default Pool.");
+    expect(container.textContent?.match(/Default Pool/g)).toHaveLength(1);
+    expect(container.querySelector("[data-harness-agent-pool]")?.getAttribute("data-harness-agent-pool")).toBe("");
+  });
+
   it("hides completely for machine-signed-in harnesses (ownSignIn)", () => {
     const { container } = render(
       <MemoryRouter>

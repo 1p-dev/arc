@@ -11,7 +11,8 @@ export const THIS_INSTANCE = "this instance";
 
 export function catalogueSource(
   caller: SearchCaller,
-  source: Pick<SearchSource, "ref" | "bucket" | "limitName" | "search"> & Partial<Pick<SearchSource, "unavailable">>,
+  source: Pick<SearchSource, "ref" | "bucket" | "limitName" | "search"> &
+    Partial<Pick<SearchSource, "unavailable" | "deadlineMs">>,
 ): SearchSource {
   return {
     provider: THIS_INSTANCE,

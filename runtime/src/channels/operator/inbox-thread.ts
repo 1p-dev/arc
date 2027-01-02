@@ -12,11 +12,24 @@
  * tool steps and thinking blocks stripped.
  */
 
+import { INTERRUPTED_TURN_ROLLUP_KEY } from "../../agents/abort-notice.js";
+import { ABORT_REASONS, describeAbortReason, type AbortReason } from "../../agents/abort-reason.js";
+import { presentTerminalModelFailure } from "../../agents/model-fallback-failure.js";
+import { classifyFailoverReason, isLikelyContextOverflowError } from "../../agents/pi-embedded-helpers/errors.js";
+import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
+import { redactSensitiveText } from "../../logging/redact.js";
 import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
+import {
+  extractLargeTranscriptReferenceFromText,
+  stripLargeTranscriptReferenceFromText,
+} from "../../sessions/large-transcript-reference-strip.js";
+import { isRunRefusalEntry } from "../../sessions/system-entry-reader.js";
 import type {
+  InboxThreadAudioTranscriptRef,
   InboxThreadContentPart,
   InboxThreadMessage,
   InboxThreadPointer,
+  InboxThreadTextPart,
   OperatorReplyAttachmentRef,
 } from "./inbox-conversation-contract.js";
 import { OPERATOR_REQUEST_ENTRY_TYPE, readInboxThreadTurn } from "./request-entries.js";
@@ -26,6 +39,8 @@ export type RawTranscriptMessage = {
   role?: string;
   content?: unknown;
   timestamp?: number | string;
+  provider?: string;
+  model?: string;
   toolCallId?: string;
   toolName?: string;
   isError?: boolean;
@@ -33,6 +48,7 @@ export type RawTranscriptMessage = {
   clientMessageId?: string;
   playerOneSystem?: {
     type?: string;
+    rollupKey?: string;
     data?: Record<string, unknown>;
   };
   __playerOne?: {
@@ -42,6 +58,7 @@ export type RawTranscriptMessage = {
     clientMessageId?: string;
     system?: {
       type?: string;
+      rollupKey?: string;
       data?: Record<string, unknown>;
     };
   };
@@ -97,8 +114,108 @@ export type PointedTurnScope = {
   turnStart?: string;
 };
 
-function systemMeta(msg: RawTranscriptMessage): { type?: string; data?: Record<string, unknown> } | undefined {
-  return msg.__playerOne?.system ?? msg.playerOneSystem;
+function systemMeta(
+  msg: RawTranscriptMessage,
+): { type?: string; rollupKey?: string; data?: Record<string, unknown> } | undefined {
+  const raw = msg.__playerOne?.system ?? msg.playerOneSystem ?? msg[LEGACY_TRANSCRIPT_KEYS.system];
+  return isPlainObject(raw)
+    ? (raw as { type?: string; rollupKey?: string; data?: Record<string, unknown> })
+    : undefined;
+}
+
+function projectRefusalEntry(pointer: InboxThreadPointer, msg: RawTranscriptMessage): InboxThreadMessage {
+  const sys = systemMeta(msg);
+  const { rawError, error: _err, ...data }: Record<string, unknown> = isPlainObject(sys?.data) ? sys.data : {};
+  let text = redactSensitiveText(readRawMessageText(msg) ?? "");
+  let mf = isPlainObject(data.modelFailure) ? data.modelFailure : undefined;
+  if (data.startRefused !== true || mf) {
+    const r = typeof rawError === "string" ? rawError : text;
+    const reason = isLikelyContextOverflowError(r) ? "context_too_small" : (classifyFailoverReason(r) ?? "unknown");
+    mf = mf ?? { ...presentTerminalModelFailure({ attempts: [], reason }) };
+    const [title, body] = [mf.title, mf.message].map((v) => (typeof v === "string" ? redactSensitiveText(v) : ""));
+    data.modelFailure = { ...mf, title, message: body, attempts: [], errors: [], trace: [], why: "" };
+    text = title && body ? `⚠️ ${title}. ${body}` : body;
+  }
+  return {
+    id: msg.__playerOne?.id || `${pointer.runId}:system-error`,
+    role: "agent",
+    at: toIsoTimestamp(msg.timestamp, pointer.at),
+    runId: pointer.runId,
+    parts: [{ type: "text", text }],
+    system: { type: sys?.type || "api-error", severity: "error", data },
+  };
+}
+
+const KNOWN_ABORT_REASONS: ReadonlySet<string> = new Set(ABORT_REASONS);
+const WHOLE_ABORT_NOTICE_RE = /^\s*\[Response interrupted(\s+by user)?(?::\s*([^\]]+))?\]\s*$/;
+/** Text parts projected from real persisted abort-notice rows; dropped by structure in prompt summaries. */
+const STOPPED_REPLY_NOTICE_PARTS = new WeakSet<InboxThreadTextPart>();
+
+function extractTextOnlyAssistantContent(content: unknown): string | null {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content) || content.length === 0) {
+    return null;
+  }
+  const texts: string[] = [];
+  for (const block of content) {
+    if (!isPlainObject(block) || block.type !== "text" || typeof block.text !== "string") {
+      return null;
+    }
+    texts.push(block.text);
+  }
+  return texts.join("\n");
+}
+
+/**
+ * Project a persisted abort-notice row to its single-sentence human-facing line so the Inbox thread keeps why the
+ * reply stopped without exposing model-facing prose. Returns null for ordinary assistant rows.
+ */
+function formatStoppedReplyNoticeForThread(msg: RawTranscriptMessage): string | null {
+  const sys = systemMeta(msg);
+  if (sys?.type === "abort") {
+    const reason =
+      typeof sys.data?.reason === "string"
+        ? sys.data.reason
+        : sys.rollupKey === INTERRUPTED_TURN_ROLLUP_KEY
+          ? "run_ended"
+          : undefined;
+    if (reason === "user_stop") {
+      return "[Response interrupted by user]";
+    }
+    if (reason === "gateway_restart") {
+      return "[Response interrupted: The runtime restarted before a reply.]";
+    }
+    if (reason === "run_ended") {
+      return "[Response interrupted: The run ended before a reply.]";
+    }
+    if (reason && reason !== "unknown" && KNOWN_ABORT_REASONS.has(reason)) {
+      return `[Response interrupted: ${describeAbortReason(reason as AbortReason)}]`;
+    }
+    return "[Response interrupted]";
+  }
+  if (!sys) {
+    if (msg.provider !== "player-one" || msg.model !== "gateway-injected") {
+      return null;
+    }
+    const raw = extractTextOnlyAssistantContent(msg.content);
+    if (raw === null) {
+      return null;
+    }
+    const match = raw.match(WHOLE_ABORT_NOTICE_RE);
+    if (match) {
+      if (match[1]) {
+        return "[Response interrupted by user]";
+      }
+      const clause = match[2]?.trim().replace(/\.$/, "");
+      if (!clause || /[.!?]\s/.test(clause)) {
+        return "[Response interrupted]";
+      }
+      return `[Response interrupted: ${clause}.]`;
+    }
+  }
+  return null;
 }
 
 function readProvenance(msg: RawTranscriptMessage): { kind?: unknown; sourceSessionKey?: unknown } | undefined {
@@ -330,7 +447,16 @@ function readReplyTextFromMessage(msg: RawTranscriptMessage): string | undefined
   if (sys?.type) {
     return undefined;
   }
-  return readRawMessageText(msg);
+  const raw = readRawMessageText(msg);
+  if (!raw) {
+    return undefined;
+  }
+  const stripped = stripLargeTranscriptReferenceFromText(msg, raw);
+  if (stripped === raw) {
+    return raw;
+  }
+  const lifted = extractAttachmentManifestFromText(stripped).text.trim();
+  return lifted && !SYNTHETIC_ATTACHMENT_PLACEHOLDERS.has(lifted) ? lifted : undefined;
 }
 
 function attachmentRefToPart(ref: OperatorReplyAttachmentRef): InboxThreadContentPart {
@@ -398,7 +524,10 @@ function extractAttachmentsFromSystemData(data: Record<string, unknown> | undefi
   return parts;
 }
 
-function extractUserContentParts(msg: RawTranscriptMessage): InboxThreadContentPart[] {
+function extractUserContentParts(msg: RawTranscriptMessage): {
+  parts: InboxThreadContentPart[];
+  audioTranscript?: InboxThreadAudioTranscriptRef;
+} {
   const parts: InboxThreadContentPart[] = [];
   const data = readSystemData(msg);
   const sys = msg.__playerOne?.system ?? msg.playerOneSystem;
@@ -407,40 +536,65 @@ function extractUserContentParts(msg: RawTranscriptMessage): InboxThreadContentP
       parts.push({ type: "text", text: data.replyText.trim() });
     }
     parts.push(...extractAttachmentsFromSystemData(data));
-    return parts;
+    return { parts };
   }
   if (sys?.type === AUDIO_TRANSCRIPT_READY_ENTRY_TYPE) {
-    return extractAudioTranscriptReadyParts(msg, data);
+    return { parts: extractAudioTranscriptReadyParts(msg, data) };
   }
   if (sys?.type) {
-    return parts;
+    return { parts };
   }
 
   if (typeof msg.content === "string") {
-    return liftManifestFiles([{ type: "text", text: msg.content.trim() }]);
+    const raw = msg.content.trim();
+    const extracted = extractLargeTranscriptReferenceFromText(msg, raw);
+    if (!extracted.text.trim()) {
+      return { parts, ...(extracted.transcript ? { audioTranscript: extracted.transcript } : {}) };
+    }
+    return {
+      parts: liftManifestFiles([{ type: "text", text: extracted.text }], {
+        dropSyntheticPlaceholders: Boolean(extracted.transcript),
+      }),
+      ...(extracted.transcript ? { audioTranscript: extracted.transcript } : {}),
+    };
   }
 
   if (!Array.isArray(msg.content)) {
-    return parts;
+    return { parts };
   }
 
+  let audioTranscript: InboxThreadAudioTranscriptRef | undefined;
   for (const block of msg.content) {
     if (!isPlainObject(block) || typeof block.type !== "string") {
       continue;
     }
-    const part = projectMediaOrTextBlock(block, true);
+    let candidate = block;
+    if (block.type === "text" && typeof block.text === "string") {
+      const extracted = extractLargeTranscriptReferenceFromText(msg, block.text);
+      if (extracted.transcript) {
+        audioTranscript ??= extracted.transcript;
+        candidate = { ...block, text: extracted.text };
+      }
+    }
+    const part = projectMediaOrTextBlock(candidate, true);
     if (part) {
       parts.push(part);
     }
   }
-  return liftManifestFiles(parts);
+  return {
+    parts: liftManifestFiles(parts, { dropSyntheticPlaceholders: Boolean(audioTranscript) }),
+    ...(audioTranscript ? { audioTranscript } : {}),
+  };
 }
 
 /**
  * The operator's parts with their `<chat-attachments>` manifest turned into the files it names. Pictures the row holds
  * itself stay as they are, unless one was too large to be held: then all are named, so none shows twice.
  */
-function liftManifestFiles(parts: readonly InboxThreadContentPart[]): InboxThreadContentPart[] {
+function liftManifestFiles(
+  parts: readonly InboxThreadContentPart[],
+  opts?: { dropSyntheticPlaceholders?: boolean },
+): InboxThreadContentPart[] {
   const refs: OperatorReplyAttachmentRef[] = [];
   const own: InboxThreadContentPart[] = [];
   for (const part of parts) {
@@ -450,7 +604,8 @@ function liftManifestFiles(parts: readonly InboxThreadContentPart[]): InboxThrea
     }
     const lifted = extractAttachmentManifestFromText(part.text);
     refs.push(...lifted.attachments);
-    if (lifted.text.trim()) {
+    const trimmed = lifted.text.trim();
+    if (trimmed && !(opts?.dropSyntheticPlaceholders && SYNTHETIC_ATTACHMENT_PLACEHOLDERS.has(trimmed))) {
       own.push({ type: "text", text: lifted.text });
     }
   }
@@ -583,14 +738,15 @@ export function extractPointedTurnMessages(params: {
 
   const out: InboxThreadMessage[] = [];
   const userMsg = transcriptMessages[userIdx];
-  const userParts = extractUserContentParts(userMsg);
-  if (userParts.length > 0) {
+  const { parts: userParts, audioTranscript } = extractUserContentParts(userMsg);
+  if (userParts.length > 0 || audioTranscript) {
     out.push({
       id: pointer.userMessageId,
       role: "operator",
       at: toIsoTimestamp(userMsg.timestamp, pointer.at),
       runId: pointer.runId,
       parts: userParts,
+      ...(audioTranscript ? { audioTranscript } : {}),
     });
   }
 
@@ -602,6 +758,7 @@ export function extractPointedTurnMessages(params: {
   const uiShowCallIds = new Set<string>();
   let agentAt: string | undefined;
   let agentMsgId: string | undefined;
+  let refusalEntry: RawTranscriptMessage | undefined;
 
   for (let i = userIdx + 1; i < transcriptMessages.length; i += 1) {
     const msg = transcriptMessages[i];
@@ -610,6 +767,12 @@ export function extractPointedTurnMessages(params: {
     }
     if (isDividerOrMetaRecord(msg)) {
       continue;
+    }
+    if (
+      isRunRefusalEntry(msg) &&
+      (systemMeta(msg)?.data?.runId === pointer.runId || readMessageClientId(msg) === `${pointer.runId}:system-error`)
+    ) {
+      refusalEntry = msg;
     }
     if (msg.role === "toolResult") {
       const callId = typeof msg.toolCallId === "string" ? msg.toolCallId.trim() : "";
@@ -629,6 +792,19 @@ export function extractPointedTurnMessages(params: {
     // Skip failed/aborted partial attempts when a later attempt succeeded; keep visible output otherwise.
     const stopReason = typeof msg.stopReason === "string" ? msg.stopReason : undefined;
     if (stopReason === "error" || stopReason === "aborted") {
+      continue;
+    }
+    const stoppedNotice = formatStoppedReplyNoticeForThread(msg);
+    if (stoppedNotice !== null) {
+      if (!agentAt) {
+        agentAt = toIsoTimestamp(msg.timestamp, pointer.at);
+      }
+      if (!agentMsgId) {
+        agentMsgId = msg.__playerOne?.id || `${pointer.runId}:agent`;
+      }
+      const part: InboxThreadTextPart = { type: "text", text: stoppedNotice };
+      STOPPED_REPLY_NOTICE_PARTS.add(part);
+      agentParts.push(part);
       continue;
     }
     if (!agentAt) {
@@ -695,6 +871,8 @@ export function extractPointedTurnMessages(params: {
       runId: pointer.runId,
       parts: agentParts,
     });
+  } else if (refusalEntry) {
+    out.push(projectRefusalEntry(pointer, refusalEntry));
   }
 
   return out;
@@ -711,12 +889,15 @@ export function summarizeRecentThreadForPrompt(
   const maxMessages = opts.maxMessages ?? 6;
   const maxCharsPerMessage = opts.maxCharsPerMessage ?? 400;
   const maxTotalChars = opts.maxTotalChars ?? 2_000;
-  const recent = messages.slice(-maxMessages);
+  const recent = messages.filter((m) => !m.system).slice(-maxMessages);
   const lines: string[] = [];
   let total = 0;
   for (const msg of recent) {
     const text = msg.parts
-      .filter((p): p is { type: "text"; text: string } => p.type === "text")
+      .filter(
+        (p): p is InboxThreadTextPart =>
+          p.type === "text" && !(msg.role === "agent" && STOPPED_REPLY_NOTICE_PARTS.has(p)),
+      )
       .map((p) => p.text.trim())
       .filter(Boolean)
       .join(" ")
@@ -729,6 +910,11 @@ export function summarizeRecentThreadForPrompt(
     const pieces: string[] = [];
     if (text) {
       pieces.push(text.length > maxCharsPerMessage ? `${text.slice(0, maxCharsPerMessage - 1)}…` : text);
+    }
+    if (msg.audioTranscript) {
+      pieces.push(
+        `[audio transcript: \`${msg.audioTranscript.path}\` (${msg.audioTranscript.bytes.toLocaleString("en-GB")} UTF-8 bytes)]`,
+      );
     }
     if (cardCount > 0) {
       pieces.push(`[${cardCount} card${cardCount === 1 ? "" : "s"}]`);

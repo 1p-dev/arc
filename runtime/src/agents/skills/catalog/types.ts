@@ -72,6 +72,8 @@ export interface SourceScan {
   noteHomes: Map<string, NoteHome>;
   /** Signature over every (name, SKILL.md stat, NOTES.md stat) under the root. */
   signature: string;
+  /** True when any child failed to stat, resolve, or read; keeps the source dirty for the next sweep. */
+  incomplete?: boolean;
 }
 
 /** Stable identity of one registered source root. */

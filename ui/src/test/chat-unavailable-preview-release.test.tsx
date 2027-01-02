@@ -62,12 +62,12 @@ vi.mock("@/contexts/PresentationContext", () => ({
 vi.mock("@/gateway/jobsApi", () => ({ useJobsApi: () => mocks.api }));
 vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: mocks.gwStatus, error: null }),
+  useFeatures: () => null,
 }));
 vi.mock("@/components/chat-artifacts/ChatArtifactWorkspace", () => ({
   default: () => <div data-testid="chat-workspace" />,
 }));
 vi.mock("@/components/chat-home/notices/HomeNotices", () => ({ HomeNotices: () => null }));
-vi.mock("@/components/HomeAnnouncementModal", () => ({ default: () => null }));
 
 import Index from "@/pages/Index";
 import { PanelsToggle } from "@/components/panels/PanelsToggle";

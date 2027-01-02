@@ -1090,3 +1090,868 @@ describe("a session rebuilt while a press is in flight", () => {
     expect(store.lockInfo(UI_ID)?.pressKey).toBeNull();
   });
 });
+
+describe("required fields on card submit", () => {
+  const FORM_ID = "ui_cccccccccccccccccccc";
+
+  it("refuses a FormFlow submit when a required VaultField is omitted, keeping the card open", () => {
+    store.create(
+      card({
+        uiId: FORM_ID,
+        spec: {
+          root: "root",
+          components: [
+            { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["secret"] },
+            {
+              id: "secret",
+              component: "VaultField",
+              label: "API key",
+              required: true,
+              value: { path: "/__vault/api_key" },
+            },
+          ],
+        },
+        data: {},
+        finalActions: ["submit"],
+      }),
+    );
+
+    const refused = accept(input(press({ uiId: FORM_ID, action: "submit", values: {}, idempotencyKey: "empty-1" })));
+    expect(refused).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { uiId: FORM_ID, path: "/values/__vault/api_key" },
+    });
+    expect(store.get(FORM_ID)?.state).toBe("open");
+    expect(store.lockInfo(FORM_ID)?.pressKey ?? null).toBeNull();
+  });
+
+  it("refuses missing or empty required form fields of every input kind and accepts once filled", () => {
+    store.create(
+      card({
+        uiId: FORM_ID,
+        spec: {
+          root: "root",
+          components: [
+            {
+              id: "root",
+              component: "FormFlow",
+              action: { event: { name: "submit" } },
+              children: ["name", "when", "agree", "confirm", "pick", "tags", "env", "count"],
+            },
+            { id: "name", component: "TextField", label: "Name", required: true, value: { path: "/answers/name" } },
+            {
+              id: "when",
+              component: "DateTimeInput",
+              label: "Date",
+              required: true,
+              value: { path: "/answers/when" },
+            },
+            { id: "agree", component: "CheckBox", label: "Agree", required: true, value: { path: "/answers/agree" } },
+            {
+              id: "confirm",
+              component: "ConfirmField",
+              label: "Proceed",
+              required: true,
+              value: { path: "/answers/confirm" },
+            },
+            {
+              id: "pick",
+              component: "ChoicePicker",
+              label: "Region",
+              required: true,
+              options: ["eu", "us"],
+              value: { path: "/answers/pick" },
+            },
+            {
+              id: "tags",
+              component: "ChoicePicker",
+              label: "Tags",
+              variant: "multipleSelection",
+              min: 2,
+              options: ["a", "b", "c"],
+              value: { path: "/answers/tags" },
+            },
+            {
+              id: "env",
+              component: "KeyValueField",
+              label: "Env",
+              required: true,
+              value: { path: "/answers/env" },
+            },
+            {
+              id: "count",
+              component: "Slider",
+              label: "Count",
+              required: true,
+              max: 10,
+              value: { path: "/answers/count" },
+            },
+          ],
+        },
+        data: {
+          answers: {
+            name: "",
+            when: "",
+            agree: false,
+            confirm: null,
+            pick: "",
+            tags: [],
+            env: {},
+            count: 1,
+          },
+        },
+        finalActions: ["submit"],
+      }),
+    );
+
+    const complete = {
+      "answers/name": "Ada",
+      "answers/when": "2026-12-25",
+      "answers/agree": true,
+      "answers/confirm": false,
+      "answers/pick": "eu",
+      "answers/tags": ["a", "b"],
+      "answers/env": { HOST: "example.test" },
+      "answers/count": 3,
+    };
+
+    const badCases: Array<[string, Record<string, unknown>, string]> = [
+      ["whitespace text", { ...complete, "answers/name": "   " }, "/values/answers/name"],
+      ["empty date", { ...complete, "answers/when": "" }, "/values/answers/when"],
+      ["unticked checkbox", { ...complete, "answers/agree": false }, "/values/answers/agree"],
+      ["missing confirm", { ...complete, "answers/confirm": undefined }, "/values/answers/confirm"],
+      ["empty choice", { ...complete, "answers/pick": "" }, "/values/answers/pick"],
+      ["fewer than min picks", { ...complete, "answers/tags": ["a"] }, "/values/answers/tags"],
+      ["empty key-value map", { ...complete, "answers/env": { HOST: "  " } }, "/values/answers/env"],
+    ];
+
+    for (const [label, candidate, expectedPath] of badCases) {
+      const cleaned = Object.fromEntries(Object.entries(candidate).filter(([, value]) => value !== undefined));
+      const res = accept(
+        input(press({ uiId: FORM_ID, action: "submit", values: cleaned, idempotencyKey: `bad-${label}` })),
+      );
+      expect(res, label).toMatchObject({
+        ok: false,
+        reason: "invalid_values",
+        details: { path: expectedPath },
+      });
+      expect(store.get(FORM_ID)?.state, label).toBe("open");
+    }
+
+    const accepted = accept(
+      input(press({ uiId: FORM_ID, action: "submit", values: complete, idempotencyKey: "good-all" })),
+    );
+    expect(accepted).toMatchObject({ ok: true, final: true, card: { state: "pending" } });
+  });
+
+  it("accepts an untouched required Slider with no seeded value (UI defaults to min and sends nothing)", () => {
+    store.create(
+      card({
+        uiId: FORM_ID,
+        spec: {
+          root: "root",
+          components: [
+            { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["volume"] },
+            {
+              id: "volume",
+              component: "Slider",
+              label: "Volume",
+              required: true,
+              min: 0,
+              max: 100,
+              value: { path: "/answers/volume" },
+            },
+          ],
+        },
+        data: {},
+        finalActions: ["submit"],
+      }),
+    );
+
+    const accepted = accept(
+      input(press({ uiId: FORM_ID, action: "submit", values: {}, idempotencyKey: "slider-untouched" })),
+    );
+    expect(accepted).toMatchObject({ ok: true, final: true, card: { state: "pending" } });
+  });
+
+  it("still allows FormFlow skip when allowSkip is true, non-final actions, dismiss, and sibling final cancel buttons", () => {
+    store.create(
+      card({
+        uiId: FORM_ID,
+        spec: {
+          root: "root",
+          components: [
+            { id: "root", component: "Column", children: ["form", "probe", "cancel"] },
+            {
+              id: "form",
+              component: "FormFlow",
+              allowSkip: true,
+              action: { event: { name: "submit" } },
+              children: ["secret"],
+            },
+            {
+              id: "secret",
+              component: "VaultField",
+              label: "API key",
+              required: true,
+              value: { path: "/__vault/api_key" },
+            },
+            { id: "probe", component: "Button", label: "Check", action: { event: { name: "probe" } } },
+            { id: "cancel", component: "Button", label: "Cancel", action: { event: { name: "cancel" } } },
+          ],
+        },
+        data: {},
+        finalActions: ["submit", "cancel"],
+      }),
+    );
+
+    // Non-final action passes
+    expect(accept(input(press({ uiId: FORM_ID, action: "probe", values: {}, idempotencyKey: "p1" }))).ok).toBe(true);
+
+    // Empty submit without skipped: true is refused
+    expect(
+      accept(input(press({ uiId: FORM_ID, action: "submit", values: {}, idempotencyKey: "s-empty" }))),
+    ).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { path: "/values/__vault/api_key" },
+    });
+
+    // Skip on allowSkip: true passes
+    const skipped = accept(
+      input(press({ uiId: FORM_ID, action: "submit", values: { skipped: true }, idempotencyKey: "s-skip" })),
+    );
+    expect(skipped).toMatchObject({ ok: true, final: true });
+    if (skipped.ok) {
+      skipped.release();
+    }
+
+    // Sibling final cancel button outside the FormFlow passes
+    const cancelled = accept(input(press({ uiId: FORM_ID, action: "cancel", values: {}, idempotencyKey: "c1" })));
+    expect(cancelled).toMatchObject({ ok: true, final: true });
+    if (cancelled.ok) {
+      cancelled.release();
+    }
+
+    // Dismiss passes
+    expect(accept(input(press({ uiId: FORM_ID, action: "dismiss", values: {}, idempotencyKey: "d1" }))).ok).toBe(true);
+  });
+
+  it("does not block non-FormFlow final actions such as email-draft revise or cancel when required fields are empty", () => {
+    store.create(
+      card({
+        uiId: FORM_ID,
+        spec: {
+          root: "root",
+          components: [
+            { id: "root", component: "Column", children: ["to", "body", "notes", "revise", "cancel", "send"] },
+            { id: "to", component: "TextField", label: "To", required: true, value: { path: "/to" } },
+            { id: "body", component: "TextField", label: "Message", required: true, value: { path: "/body" } },
+            { id: "notes", component: "TextField", label: "Notes", value: { path: "/notes" } },
+            {
+              id: "revise",
+              component: "Button",
+              label: "Suggest changes",
+              notes: "/notes",
+              action: { event: { name: "revise" } },
+            },
+            { id: "cancel", component: "Button", label: "Cancel", action: { event: { name: "cancel" } } },
+            { id: "send", component: "Button", label: "Send", action: { event: { name: "send" } } },
+          ],
+        },
+        data: { to: "sam@example.com", body: "Draft body", notes: "" },
+        finalActions: ["revise", "cancel", "send"],
+      }),
+    );
+
+    const revised = accept(
+      input(
+        press({
+          uiId: FORM_ID,
+          action: "revise",
+          values: { to: "", body: "", notes: "Rewrite from scratch" },
+          idempotencyKey: "ed-revise",
+        }),
+      ),
+    );
+    expect(revised).toMatchObject({ ok: true, final: true });
+    if (revised.ok) {
+      revised.release();
+    }
+
+    const cancelled = accept(
+      input(press({ uiId: FORM_ID, action: "cancel", values: {}, idempotencyKey: "ed-cancel" })),
+    );
+    expect(cancelled).toMatchObject({ ok: true, final: true });
+  });
+});
+
+describe("choice fields accept a single value or list regardless of starting data", () => {
+  const CHOICE_ID = "ui_dddddddddddddddddddd";
+  const builder = createCardBuilder({
+    validate: validateCardStructure,
+    validateDataModel,
+    limits: CANON_LIMITS,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+  });
+
+  function buildAndStore(args: Record<string, unknown>, uiId = CHOICE_ID): CardRecord {
+    const built = builder.build(args, { sessionKey: SESSION }, { uiId, at: new Date(T0).toISOString() });
+    if (!built.ok) {
+      throw new Error(JSON.stringify(built.errors));
+    }
+    store.create(built.record);
+    return built.record;
+  }
+
+  it("accepts a multi-step FormFlow when single-choice ChoiceCards and Segmented meet list-seeded data", () => {
+    buildAndStore({
+      title: "Demo site setup",
+      finalActions: ["build"],
+      components: [
+        {
+          id: "root",
+          component: "FormFlow",
+          action: { event: { name: "build" } },
+          submitLabel: "Build",
+          steps: [{ title: "Basics" }, { title: "Style" }, { title: "Theme" }],
+          children: ["step-1", "step-2", "step-3"],
+        },
+        { id: "step-1", component: "Column", children: ["site-name"] },
+        { id: "site-name", component: "TextField", label: "Site name", required: true, value: { path: "/name" } },
+        { id: "step-2", component: "Column", children: ["site-style"] },
+        {
+          id: "site-style",
+          component: "ChoiceCards",
+          label: "Style",
+          variant: "mutuallyExclusive",
+          value: { path: "/style" },
+          options: [
+            { value: "minimal", title: "Minimal" },
+            { value: "editorial", title: "Editorial" },
+          ],
+        },
+        { id: "step-3", component: "Column", children: ["site-theme"] },
+        {
+          id: "site-theme",
+          component: "Segmented",
+          label: "Theme",
+          value: { path: "/theme" },
+          options: [
+            { value: "light", label: "Light" },
+            { value: "dark", label: "Dark" },
+          ],
+        },
+      ],
+      data: { name: "", style: [], theme: ["light"] },
+    });
+
+    const accepted = accept(
+      input(
+        press({
+          uiId: CHOICE_ID,
+          action: "build",
+          values: { name: "Acme", style: "editorial", theme: "dark" },
+          idempotencyKey: "form-build-1",
+        }),
+      ),
+    );
+    expect(accepted.ok, JSON.stringify(accepted)).toBe(true);
+    if (!accepted.ok) {
+      return;
+    }
+    expect(accepted.final).toBe(true);
+    expect(accepted.message).toContain("style: editorial");
+    expect(accepted.message).toContain("theme: dark");
+    expect(parseUiResponseMarkers(accepted.marker)[0]?.body.values).toEqual({
+      name: "Acme",
+      style: ["editorial"],
+      theme: ["dark"],
+    });
+  });
+
+  it("shapes every choice component in both directions and keeps multi-select lists intact", () => {
+    buildAndStore({
+      title: "Choices",
+      finalActions: ["save"],
+      components: [
+        {
+          id: "root",
+          component: "Column",
+          children: [
+            "cards-single",
+            "cards-multi",
+            "picker-single",
+            "picker-multi",
+            "seg-list",
+            "seg-str",
+            "nested-bound",
+            "go",
+          ],
+        },
+        {
+          id: "cards-single",
+          component: "ChoiceCards",
+          variant: "mutuallyExclusive",
+          value: { path: "/cardsSingle" },
+          options: [
+            { value: "minimal", title: "Minimal" },
+            { value: "editorial", title: "Editorial" },
+          ],
+        },
+        {
+          id: "cards-multi",
+          component: "ChoiceCards",
+          variant: "multipleSelection",
+          value: { path: "/cardsMulti" },
+          options: [
+            { value: "hero", title: "Hero" },
+            { value: "pricing", title: "Pricing" },
+          ],
+        },
+        {
+          id: "picker-single",
+          component: "ChoicePicker",
+          variant: "mutuallyExclusive",
+          value: { path: "/pickerSingle" },
+          options: [
+            { value: "eu", label: "Europe" },
+            { value: "us", label: "United States" },
+          ],
+        },
+        {
+          id: "picker-multi",
+          component: "ChoicePicker",
+          variant: "multipleSelection",
+          value: { path: "/pickerMulti" },
+          options: [
+            { value: "blog", label: "Blog" },
+            { value: "shop", label: "Shop" },
+          ],
+        },
+        {
+          id: "seg-list",
+          component: "Segmented",
+          value: { path: "/segList" },
+          options: [
+            { value: "monthly", label: "Monthly" },
+            { value: "yearly", label: "Yearly" },
+          ],
+        },
+        {
+          id: "seg-str",
+          component: "Segmented",
+          value: { path: "/segStr" },
+          options: [
+            { value: "light", label: "Light" },
+            { value: "dark", label: "Dark" },
+          ],
+        },
+        {
+          id: "nested-bound",
+          component: "ChoiceCards",
+          variant: "mutuallyExclusive",
+          value: { path: "/answers/accent" },
+          options: { path: "/accentOptions" },
+        },
+        { id: "go", component: "Button", label: "Save", action: { event: { name: "save" } } },
+      ],
+      data: {
+        cardsSingle: ["minimal"],
+        cardsMulti: "",
+        pickerSingle: ["eu"],
+        pickerMulti: "blog",
+        segList: ["monthly"],
+        segStr: "light",
+        answers: { accent: [] },
+        accentOptions: [
+          { value: "blue", title: "Blue" },
+          { value: "green", title: "Green" },
+        ],
+      },
+    });
+
+    // Single-pick takes its seeded shape; multi-select keeps its list (also with one pick);
+    // `""` is stripped unless offered.
+    const first = accept(
+      input(
+        press({
+          uiId: CHOICE_ID,
+          action: "save",
+          values: {
+            cardsSingle: "minimal",
+            cardsMulti: ["", "hero", "pricing"],
+            pickerSingle: "us",
+            pickerMulti: ["", "shop"],
+            segList: "yearly",
+            segStr: ["dark"],
+            "answers/accent": "green",
+          },
+          idempotencyKey: "both-dir-1",
+        }),
+      ),
+    );
+    expect(first.ok, JSON.stringify(first)).toBe(true);
+    if (!first.ok) {
+      return;
+    }
+    expect(parseUiResponseMarkers(first.marker)[0]?.body.values).toEqual({
+      cardsSingle: ["minimal"],
+      cardsMulti: ["hero", "pricing"],
+      pickerSingle: ["us"],
+      pickerMulti: ["shop"],
+      segList: ["yearly"],
+      segStr: "dark",
+      "answers/accent": ["green"],
+    });
+    first.release();
+
+    // A single-pick choice seeded as a string also unwraps a list of one (and strips a stale empty pick).
+    const singleFromList = accept(
+      input(
+        press({
+          uiId: CHOICE_ID,
+          action: "save",
+          values: { segStr: ["", "dark"] },
+          idempotencyKey: "both-dir-1b",
+        }),
+      ),
+    );
+    expect(singleFromList.ok, JSON.stringify(singleFromList)).toBe(true);
+    if (!singleFromList.ok) {
+      return;
+    }
+    expect(parseUiResponseMarkers(singleFromList.marker)[0]?.body.values).toEqual({ segStr: "dark" });
+    singleFromList.release();
+
+    // Unchanged choice shaped to match its seeded list does not falsely stamp `changed`.
+    const unchanged = accept(
+      input(
+        press({
+          uiId: CHOICE_ID,
+          action: "save",
+          values: { cardsSingle: "minimal", pickerSingle: "eu", segList: "monthly", segStr: ["light"] },
+          idempotencyKey: "both-dir-2",
+        }),
+      ),
+    );
+    expect(unchanged.ok, JSON.stringify(unchanged)).toBe(true);
+    if (!unchanged.ok) {
+      return;
+    }
+    expect(unchanged.stamp.changed).toBeUndefined();
+    unchanged.release();
+
+    // Empty string against seeded list normalizes to []; empty list against single-pick seeded text normalizes to "".
+    const emptyOptional = accept(
+      input(
+        press({
+          uiId: CHOICE_ID,
+          action: "save",
+          values: { cardsSingle: "", cardsMulti: [""], pickerMulti: [], segStr: [] },
+          idempotencyKey: "both-dir-3",
+        }),
+      ),
+    );
+    expect(emptyOptional.ok, JSON.stringify(emptyOptional)).toBe(true);
+    if (!emptyOptional.ok) {
+      return;
+    }
+    expect(parseUiResponseMarkers(emptyOptional.marker)[0]?.body.values).toEqual({
+      cardsSingle: [],
+      cardsMulti: [],
+      pickerMulti: [],
+      segStr: "",
+    });
+    emptyOptional.release();
+
+    // Untouched choice with starting `""` (one pick or several picks) passes the options check as no pick.
+    const untouchedEmpty = accept(
+      input(
+        press({
+          uiId: CHOICE_ID,
+          action: "save",
+          values: { segStr: "", cardsMulti: "" },
+          idempotencyKey: "both-dir-4",
+        }),
+      ),
+    );
+    expect(untouchedEmpty.ok, JSON.stringify(untouchedEmpty)).toBe(true);
+    if (!untouchedEmpty.ok) {
+      return;
+    }
+    expect(parseUiResponseMarkers(untouchedEmpty.marker)[0]?.body.values).toEqual({
+      segStr: "",
+      cardsMulti: "",
+    });
+    untouchedEmpty.release();
+
+    // A single-pick choice whose starting data is a list of two stays accepted, as on the base.
+    const LIST_TWO_ID = "ui_gggggggggggggggggggg";
+    buildAndStore(
+      {
+        title: "Seeded list of two",
+        finalActions: ["save"],
+        components: [
+          { id: "root", component: "Column", children: ["pick", "go"] },
+          {
+            id: "pick",
+            component: "ChoiceCards",
+            variant: "mutuallyExclusive",
+            value: { path: "/pick" },
+            options: [
+              { value: "a", title: "A" },
+              { value: "b", title: "B" },
+            ],
+          },
+          { id: "go", component: "Button", label: "Save", action: { event: { name: "save" } } },
+        ],
+        data: { pick: ["a", "b"] },
+      },
+      LIST_TWO_ID,
+    );
+    expect(
+      accept(input(press({ uiId: LIST_TWO_ID, action: "save", values: { pick: ["a", "b"] }, idempotencyKey: "l2" })))
+        .ok,
+    ).toBe(true);
+  });
+
+  it("keeps empty string in a choice list when the field explicitly offers empty string as an option", () => {
+    const EMPTY_OPT_ID = "ui_ffffffffffffffffffff";
+    store.create(
+      card({
+        uiId: EMPTY_OPT_ID,
+        spec: {
+          root: "root",
+          components: [
+            { id: "root", component: "Column", children: ["pick", "go"] },
+            {
+              id: "pick",
+              component: "ChoicePicker",
+              variant: "multipleSelection",
+              value: { path: "/pick" },
+              options: ["", "a", "b"],
+            },
+            { id: "go", component: "Button", label: "Save", action: { event: { name: "save" } } },
+          ],
+        },
+        data: { pick: "" },
+        finalActions: ["save"],
+      }),
+    );
+    const accepted = accept(
+      input(press({ uiId: EMPTY_OPT_ID, action: "save", values: { pick: ["", "a"] }, idempotencyKey: "empty-opt-1" })),
+    );
+    expect(accepted.ok, JSON.stringify(accepted)).toBe(true);
+    if (!accepted.ok) {
+      return;
+    }
+    expect(parseUiResponseMarkers(accepted.marker)[0]?.body.values).toEqual({ pick: ["", "a"] });
+  });
+
+  it("enforces options, types, limits, non-choice fields, files, marks, required fields and proto keys", () => {
+    buildAndStore({
+      title: "Guards",
+      finalActions: ["submit"],
+      components: [
+        {
+          id: "root",
+          component: "FormFlow",
+          action: { event: { name: "submit" } },
+          children: ["step-1"],
+        },
+        {
+          id: "step-1",
+          component: "Column",
+          children: [
+            "style",
+            "theme",
+            "tags",
+            "req-pick",
+            "req-multi",
+            "name",
+            "seats",
+            "agree",
+            "confirm",
+            "env",
+            "order",
+            "files",
+          ],
+        },
+        {
+          id: "style",
+          component: "ChoiceCards",
+          variant: "mutuallyExclusive",
+          value: { path: "/style" },
+          options: [
+            { value: "minimal", title: "Minimal" },
+            { value: "editorial", title: "Editorial" },
+          ],
+        },
+        {
+          id: "theme",
+          component: "Segmented",
+          value: { path: "/theme" },
+          options: [
+            { value: "light", label: "Light" },
+            { value: "dark", label: "Dark" },
+          ],
+        },
+        {
+          id: "tags",
+          component: "ChoicePicker",
+          variant: "multipleSelection",
+          value: { path: "/tags" },
+          options: [
+            { value: "a", label: "A" },
+            { value: "b", label: "B" },
+          ],
+        },
+        {
+          id: "req-pick",
+          component: "ChoicePicker",
+          label: "Region",
+          required: true,
+          value: { path: "/region" },
+          options: [
+            { value: "eu", label: "Europe" },
+            { value: "us", label: "US" },
+          ],
+        },
+        {
+          id: "req-multi",
+          component: "ChoicePicker",
+          label: "Features",
+          variant: "multipleSelection",
+          min: 2,
+          value: { path: "/features" },
+          options: [
+            { value: "f1", label: "F1" },
+            { value: "f2", label: "F2" },
+          ],
+        },
+        { id: "name", component: "TextField", label: "Name", value: { path: "/name" } },
+        { id: "seats", component: "Slider", label: "Seats", max: 10, value: { path: "/seats" } },
+        { id: "agree", component: "CheckBox", label: "Agree", value: { path: "/agree" } },
+        { id: "confirm", component: "ConfirmField", label: "Confirm", value: { path: "/confirm" } },
+        { id: "env", component: "KeyValueField", label: "Env", value: { path: "/env" } },
+        { id: "order", component: "SortableList", value: { path: "/order" }, children: ["order-a"] },
+        { id: "order-a", component: "Text", text: "First" },
+        {
+          id: "files",
+          component: "ChoicePicker",
+          label: "Files",
+          displayStyle: "files",
+          variant: "multipleSelection",
+          options: { path: "/attachments/offered" },
+          value: { path: "/attachments/kept" },
+        },
+      ],
+      data: {
+        style: [],
+        theme: "light",
+        tags: "",
+        region: [],
+        features: "",
+        name: "",
+        seats: 1,
+        agree: false,
+        confirm: true,
+        env: {},
+        order: ["order-a"],
+        attachments: {
+          offered: [{ value: "outbox/a.pdf", label: "a.pdf", description: "10 KB" }],
+          kept: ["outbox/a.pdf"],
+        },
+      },
+    });
+
+    const baseValid = {
+      region: "eu",
+      features: ["f1", "f2"],
+      "attachments/kept": ["outbox/a.pdf"],
+    };
+
+    const refusedCases: Array<[string, Record<string, unknown>, string]> = [
+      ["undeclared key", { ...baseValid, extra: "minimal" }, "/values/extra"],
+      ["invalid option string -> list", { ...baseValid, style: "bogus" }, "/values/style"],
+      ["invalid option list(1) -> string", { ...baseValid, tags: ["bogus"] }, "/values/tags"],
+      ["invalid option in list(2) -> string", { ...baseValid, tags: ["a", "bogus"] }, "/values/tags"],
+      [
+        "several picks on single-pick choice (seeded string)",
+        { ...baseValid, theme: ["light", "dark"] },
+        "/values/theme",
+      ],
+      ["number on choice seeded list", { ...baseValid, style: 42 }, "/values/style"],
+      ["boolean on choice seeded string", { ...baseValid, tags: true }, "/values/tags"],
+      ["non-string item in list -> string", { ...baseValid, tags: ["a", 42] }, "/values/tags"],
+      ["object item in list -> string", { ...baseValid, tags: ["a", { x: 1 }] }, "/values/tags"],
+      [
+        "over maxListItems on list -> string",
+        { ...baseValid, tags: Array.from({ length: 101 }, () => "a") },
+        "/values/tags",
+      ],
+      ["over maxTextChars on string -> list", { ...baseValid, style: "x".repeat(4001) }, "/values/style"],
+      ["over maxTextChars on list(1) -> string", { ...baseValid, tags: ["x".repeat(4001)] }, "/values/tags"],
+      ["required choice empty string -> list", { ...baseValid, region: "" }, "/values/region"],
+      ["required multi choice empty list -> string", { ...baseValid, features: [] }, "/values/features"],
+      ["required multi choice below min (1 -> list)", { ...baseValid, features: ["f1"] }, "/values/features"],
+      ["required multi choice with only empty pick", { ...baseValid, features: [""] }, "/values/features"],
+      ["TextField rejects list", { ...baseValid, name: ["Ada"] }, "/values/name"],
+      ["Slider rejects list", { ...baseValid, seats: [2] }, "/values/seats"],
+      ["CheckBox rejects list", { ...baseValid, agree: [true] }, "/values/agree"],
+      ["ConfirmField rejects list", { ...baseValid, confirm: [false] }, "/values/confirm"],
+      ["KeyValueField rejects list", { ...baseValid, env: ["a"] }, "/values/env"],
+      ["SortableList rejects string", { ...baseValid, order: "order-a" }, "/values/order"],
+      ["file chips rejects string", { ...baseValid, "attachments/kept": "outbox/a.pdf" }, "/values/attachments/kept"],
+      [
+        "prototype key",
+        { ...baseValid, ...(JSON.parse('{"__proto__":"minimal"}') as Record<string, unknown>) },
+        "/values/__proto__",
+      ],
+    ];
+
+    for (const [label, candidate, expectedPath] of refusedCases) {
+      const res = accept(
+        input(press({ uiId: CHOICE_ID, action: "submit", values: candidate, idempotencyKey: `ref-${label}` })),
+      );
+      expect(res, label).toMatchObject({
+        ok: false,
+        reason: "invalid_values",
+        details: { path: expectedPath },
+      });
+    }
+
+    // Deck marks stay a map of card keys to deck marks, never coerced from a string or list.
+    const DECK_ID = "ui_eeeeeeeeeeeeeeeeeeee";
+    store.create(
+      card({
+        uiId: DECK_ID,
+        spec: {
+          root: "root",
+          components: [
+            {
+              id: "root",
+              component: "CardStack",
+              children: { componentId: "front", path: "/cards" },
+              back: { componentId: "back", path: "/cards" },
+              value: { path: "/marks" },
+              action: { event: { name: "finish" } },
+            },
+            { id: "front", component: "Text", text: { path: "front" } },
+            { id: "back", component: "Text", text: { path: "back" } },
+          ],
+        },
+        data: { cards: [{ value: "c1", front: "Q", back: "A" }], marks: {} },
+        finalActions: ["finish"],
+      }),
+    );
+    expect(
+      accept(input(press({ uiId: DECK_ID, action: "finish", values: { marks: "knew" }, idempotencyKey: "deck-1" }))),
+    ).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/marks" } });
+    expect(
+      accept(input(press({ uiId: DECK_ID, action: "finish", values: { marks: ["knew"] }, idempotencyKey: "deck-2" }))),
+    ).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/marks" } });
+  });
+});

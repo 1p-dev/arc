@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  findLatestTodoCall,
   findLatestTodoCallRenderKeys,
   joinTodoCallRenderKeys,
   splitTodoCallRenderKeys,
@@ -84,6 +85,34 @@ describe("latest todo visibility", () => {
     ]) {
       expect(findLatestTodoCallRenderKeys([first, { id: "m2", content: [next] }])).toEqual(drawn);
     }
+  });
+
+  it("keeps a moved list at the call it was moved from, and draws nothing for its later calls", () => {
+    const messages = [
+      { id: "m1", content: [todo("a1", { list: "A" }, shown("A")), todo("u1", {}, { status: "ok", items: [] })] },
+      { id: "m2", content: [todo("a2", { list: "A" }, shown("A")), todo("u2", {}, { status: "ok", items: [] })] },
+    ];
+    const newestUnnamed = todoCallRenderKey("m2", "u2", 1);
+    expect(new Set(findLatestTodoCallRenderKeys(messages, new Map([["A", "a1"]])))).toEqual(
+      new Set([todoCallRenderKey("m1", "a1", 0), newestUnnamed]),
+    );
+    // The call it was moved from is not loaded, or no call of this chat: the line is at the oldest that is, and stays there.
+    const atOldest = new Set([todoCallRenderKey("m1", "a1", 0), newestUnnamed]);
+    expect(new Set(findLatestTodoCallRenderKeys(messages, new Map([["A", "a0"]])))).toEqual(atOldest);
+    const later = [...messages, { id: "m3", content: [todo("a3", { list: "A" }, shown("A"))] }];
+    expect(new Set(findLatestTodoCallRenderKeys(later, new Map([["A", "a0"]])))).toEqual(atOldest);
+    // Back in the chat, it is where its newest call is.
+    expect(new Set(findLatestTodoCallRenderKeys(messages))).toEqual(new Set([todoCallRenderKey("m2", "a2", 0), newestUnnamed]));
+  });
+
+  it("hands a list shown elsewhere the newest call of that list alone", () => {
+    const messages = [
+      { id: "m1", content: [todo("a1", { list: "A" }, shown("A")), todo("u1", {}, { status: "ok", items: [] })] },
+      { id: "m2", content: [todo("a2", { list: "A" }, shown("A")), todo("b1", { list: "B" }, shown("B"))] },
+    ];
+    expect(findLatestTodoCall(messages, "A")?.toolCallId).toBe("a2");
+    expect(findLatestTodoCall(messages, "")?.toolCallId).toBe("u1");
+    expect(findLatestTodoCall(messages, "C")).toBeNull();
   });
 
   it("carries the keys through one string and back, for a selector that compares by value", () => {

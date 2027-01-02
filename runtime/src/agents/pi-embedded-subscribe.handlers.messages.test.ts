@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { onAgentRunWorkStarted, type AgentRunWorkEvent } from "../infra/agent-run-work.js";
+import {
+  markAgentRunWorkWatched,
+  noteAgentRunRefusedBeforeWork,
+  onAgentRunWorkStarted,
+  readAgentRunRefusedBeforeWork,
+  resetAgentRunWorkListenersForTest,
+  type AgentRunWorkEvent,
+} from "../infra/agent-run-work.js";
 import {
   buildAssistantStreamData,
   consumePendingToolMediaIntoReply,
@@ -373,6 +380,38 @@ describe("silent reply NO_REPLY streaming suppression", () => {
       expect(seen).toEqual([{ runId: "run-silent-test", kind: "answer" }]);
     } finally {
       unsubscribe();
+    }
+  });
+
+  it("poisons outage refusal hold on thinking_start and thinking_delta without marking work started", () => {
+    const seen: AgentRunWorkEvent[] = [];
+    const unsubscribe = onAgentRunWorkStarted((event) => {
+      if (event.runId === "run-silent-test") {
+        seen.push(event);
+      }
+    });
+    try {
+      for (const assistantMessageEvent of [
+        { type: "thinking_start" },
+        { type: "thinking_delta", delta: "weighing options" },
+      ]) {
+        const release = markAgentRunWorkWatched("run-silent-test");
+        noteAgentRunRefusedBeforeWork("run-silent-test", "overloaded");
+        expect(readAgentRunRefusedBeforeWork("run-silent-test")?.reason).toBe("overloaded");
+
+        const { ctx } = createStreamingTestCtx();
+        handleMessageUpdate(ctx, {
+          message: { role: "assistant", content: [] },
+          assistantMessageEvent,
+        } as never);
+
+        expect(seen).toEqual([]);
+        expect(readAgentRunRefusedBeforeWork("run-silent-test")).toBeUndefined();
+        release();
+      }
+    } finally {
+      unsubscribe();
+      resetAgentRunWorkListenersForTest();
     }
   });
 });

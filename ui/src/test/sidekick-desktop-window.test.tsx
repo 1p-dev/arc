@@ -194,6 +194,63 @@ describe("normal browser is completely untouched", () => {
     expect(css).toContain("linear-gradient(to bottom, hsl(var(--background)) 52px, hsl(var(--background) / 0))");
     expect(css).toContain('data-chat-top-fade="full"');
     expect(css).toContain('data-chat-top-fade="squeezed"');
+    // Windows 9px offset leaves out the 32px floating pill beside tabs (which uses --shell-bell-top: 8px).
+    expect(css).toContain('[data-sidebar-toggle-holder]:not([data-sidebar-toggle-floating])');
+    // Mac Compact Sidebar (no desktop app rail): title row starts at 123px (not gated on tight), hidden-list chat
+    // controls start at 127px (vs 63px past the 64px ribbon), and squeezed chat header clears 122px.
+    expect(css).toMatch(/aside:not\(\[data-mobile-sidebar-drawer\]\) \[data-sidebar-title-row\]\s*\{\s*padding-left:\s*123px;/);
+    expect(css).not.toMatch(/\[data-sidekick-tight="1"\] \[data-sidebar-title-row\]/);
+    expect(css).toMatch(/:has\(\[data-app-rail="desktop"\]\) \[data-thread-top-left\]\[data-clears-sidebar-icon\]\s*\{\s*left:\s*63px;/);
+    expect(css).toMatch(/:not\(:has\(\[data-app-rail="desktop"\]\)\) \[data-thread-top-left\]\[data-clears-sidebar-icon\]\s*\{\s*left:\s*127px;/);
+    expect(css).toMatch(/:not\(:has\(\[data-app-rail="desktop"\]\)\) \[data-thread-corner-band\]\s*\{\s*padding-left:\s*122px;/);
+    // Mac panel head clears traffic lights (84 x 48): beside the 64px ribbon by left padding, in Compact Sidebar (left: 0) below 48px.
+    expect(css).toMatch(/:has\(\[data-app-rail="desktop"\]\) \[data-sidebar-panel-head\]\s*\{\s*padding-left:\s*28px;/);
+    expect(css).toMatch(/:not\(:has\(\[data-app-rail="desktop"\]\)\) \[data-sidebar-panel-head\]\s*\{\s*padding-top:\s*56px;/);
+  });
+});
+
+describe("Mac Compact Sidebar (no ribbon) in Sidekick desktop window", () => {
+  it("never sets tight mode without a rail, leaves [data-app-rail='desktop'] absent, and marks the floating toggle beside tabs", () => {
+    document.documentElement.setAttribute(SIDEKICK_WINDOW_ATTR, "macos");
+    function CompactHarness() {
+      const { hidden, overrideHidden, requestHide, setPreviewActive } = useSidebarCollapse();
+      return (
+        <>
+          <SidebarFrame hidden={hidden || overrideHidden} onClickCapture={() => {}}>
+            <div data-sidebar-title-row>title</div>
+          </SidebarFrame>
+          <button
+            type="button"
+            onClick={() => {
+              requestHide();
+              setPreviewActive(true);
+            }}
+          >
+            open tabs
+          </button>
+        </>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={["/chat/agent/main/aa/one?presentation=desktop&surface=sidekick-desktop&os=macOS"]}>
+        <PresentationProvider>
+          <SidekickWindowBridge />
+          <SidebarCollapseProvider>
+            <ShellListProvider>
+              <CompactHarness />
+            </ShellListProvider>
+          </SidebarCollapseProvider>
+        </PresentationProvider>
+      </MemoryRouter>,
+    );
+    expect(document.querySelector('[data-app-rail="desktop"]')).toBeNull();
+    expect(document.documentElement.getAttribute(SIDEKICK_TIGHT_ATTR)).toBe("0");
+    const holder = document.querySelector<HTMLElement>("[data-sidebar-toggle-holder]")!;
+    expect(holder).not.toHaveAttribute("data-sidebar-toggle-floating");
+
+    fireEvent.click(screen.getByRole("button", { name: "open tabs" }));
+    expect(document.documentElement.getAttribute(SIDEKICK_TIGHT_ATTR)).toBe("0");
+    expect(holder).toHaveAttribute("data-sidebar-toggle-floating");
   });
 });
 
@@ -445,6 +502,7 @@ describe("Mac Way 1 tight/peek attributes and traffic-light hover stability", ()
     fireEvent.click(screen.getByRole("button", { name: "open tabs" }));
     expect(document.documentElement.getAttribute(SIDEKICK_TIGHT_ATTR)).toBe("1");
     expect(document.documentElement.getAttribute(SIDEKICK_PEEKING_ATTR)).toBe("0");
+    expect(document.querySelector<HTMLElement>("[data-sidebar-toggle-holder]")!.style.getPropertyValue("--tw-translate-x")).toBe("");
 
     // Rest on the tight toggle at (100, 24) to open the floating sidebar.
     dispatchPointer("pointermove", 100, 24);

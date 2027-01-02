@@ -1,8 +1,10 @@
 /** @vitest-environment jsdom */
 
-import { useEffect, type ReactNode } from "react";
+import { useContext, useEffect, type ReactNode } from "react";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ReplyWaitingLabelContext } from "@/components/assistant-ui/thread/reply-waiting-label";
+import type { ComposerQueueWaitReason } from "@/lib/server-composer-queue";
 
 const state = vi.hoisted(() => ({
   cancelRun: vi.fn(),
@@ -202,6 +204,20 @@ describe("AgentRuntimeProvider read-only policy", () => {
 
     expect(state.sendMessage).not.toHaveBeenCalled();
     expect(state.cancelRun).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("tells a card whether the chat is only read: %s", async (readOnly) => {
+    let composer: ReturnType<typeof useChatComposer> | undefined;
+    function Probe() {
+      composer = useChatComposer();
+      return null;
+    }
+    render(
+      <AgentRuntimeProvider agentName="main" sessionKey="agent:main:aa:market" readOnly={readOnly}>
+        <Probe />
+      </AgentRuntimeProvider>,
+    );
+    expect(composer!.readOnly).toBe(readOnly);
   });
 });
 
@@ -430,5 +446,81 @@ describe("ChatHistoryState plumbing", () => {
     );
     await waitFor(() => expect(seen.length).toBeGreaterThan(0));
     expect(seen.at(-1)).toBe(false);
+  });
+
+  it("says whether the chat a send began in is still the one open, once it was left or another was opened", () => {
+    let chatIsOpen: (() => boolean) | undefined;
+    function Probe() {
+      chatIsOpen = useChatComposer().chatIsOpen;
+      return null;
+    }
+    const chat = (sessionKey: string) => (
+      <AgentRuntimeProvider agentName="main" sessionKey={sessionKey}>
+        <Probe />
+      </AgentRuntimeProvider>
+    );
+    const view = render(chat("agent:main:aa:first"));
+    const inFirst = chatIsOpen!;
+    expect(inFirst()).toBe(true);
+    view.rerender(chat("agent:main:aa:second"));
+    expect(inFirst()).toBe(false);
+    const inSecond = chatIsOpen!;
+    expect(inSecond()).toBe(true);
+    view.unmount();
+    expect(inSecond()).toBe(false);
+  });
+});
+
+describe("command-line backend wait reason plumbing", () => {
+  function WaitReasonProbe({
+    onValue,
+  }: {
+    onValue: (value: { cliWaitReason: ComposerQueueWaitReason | null; waitingLabel: string | null }) => void;
+  }) {
+    const { cliWaitReason = null } = useChatComposer();
+    const waitingLabel = useContext(ReplyWaitingLabelContext);
+    useEffect(() => {
+      onValue({ cliWaitReason, waitingLabel });
+    }, [cliWaitReason, onValue, waitingLabel]);
+    return null;
+  }
+
+  it("carries cliWaitReason into ChatComposerCtx and sets ReplyWaitingLabelContext only for other_chat", async () => {
+    const seen: Array<{ cliWaitReason: ComposerQueueWaitReason | null; waitingLabel: string | null }> = [];
+    state.chatSyncOverrides = { cliWaitReason: "other_chat", isRunning: true, queuedMessages: [] };
+    const { rerender } = render(
+      <AgentRuntimeProvider agentName="main" sessionKey="agent:main:aa:cli-wait">
+        <WaitReasonProbe onValue={(value) => seen.push(value)} />
+      </AgentRuntimeProvider>,
+    );
+    await waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    expect(seen.at(-1)).toEqual({
+      cliWaitReason: "other_chat",
+      waitingLabel: "Waiting for another chat",
+    });
+
+    state.chatSyncOverrides = { cliWaitReason: "after_reply", isRunning: true, queuedMessages: [] };
+    rerender(
+      <AgentRuntimeProvider agentName="main" sessionKey="agent:main:aa:cli-wait">
+        <WaitReasonProbe onValue={(value) => seen.push(value)} />
+      </AgentRuntimeProvider>,
+    );
+    await waitFor(() => expect(seen.at(-1)?.cliWaitReason).toBe("after_reply"));
+    expect(seen.at(-1)).toEqual({
+      cliWaitReason: "after_reply",
+      waitingLabel: null,
+    });
+
+    state.chatSyncOverrides = { cliWaitReason: null, isRunning: false, queuedMessages: [] };
+    rerender(
+      <AgentRuntimeProvider agentName="main" sessionKey="agent:main:aa:cli-wait">
+        <WaitReasonProbe onValue={(value) => seen.push(value)} />
+      </AgentRuntimeProvider>,
+    );
+    await waitFor(() => expect(seen.at(-1)?.cliWaitReason).toBeNull());
+    expect(seen.at(-1)).toEqual({
+      cliWaitReason: null,
+      waitingLabel: null,
+    });
   });
 });

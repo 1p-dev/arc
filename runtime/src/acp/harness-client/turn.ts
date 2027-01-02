@@ -12,8 +12,10 @@ import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import {
   claudeSignInRefusalMessage,
+  endpointRefusalTurnMessage,
   failedTurnProxyCallMessage,
   harnessTurnEndpointCalls,
+  harnessTurnEndpointRefusal,
   type HarnessTurnEndpointCalls,
 } from "../../commands/acp-turn-endpoint-usage.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -28,6 +30,7 @@ import { usesSessionPromptSteering } from "./steering.js";
 import { describeHarnessFailure, harnessFailureEndpoint, harnessUsageNoticeOf } from "./turn-failure.js";
 
 const log = createSubsystemLogger("harness-client");
+const MAX_REFUSAL_TEXT_TAIL_CHARS = 2_048;
 
 type PromptAnswer = { stopReason?: unknown; usage?: unknown };
 
@@ -142,6 +145,9 @@ export async function* runHarnessTurn(params: {
   let nextPromptId = 2;
   let accumulatedUsage: HarnessTurnUsage | undefined;
   let lastTextChunk: string | undefined;
+  let textSinceTool = "";
+  let hasAnswerTextSinceTool = false;
+  let steered = false;
   let lastOutputAt: number | undefined;
   let handoff:
     | {
@@ -158,6 +164,7 @@ export async function* runHarnessTurn(params: {
       return;
     }
     handoff = undefined;
+    steered ||= outcome === "injected";
     current.resolve(outcome);
   };
 
@@ -177,7 +184,16 @@ export async function* runHarnessTurn(params: {
         finishWithError(new Error(terminalError));
         return;
       }
-      const proxyFailure = failedTurnProxyCallMessage(endpointCalls(), lastOutputAt);
+      const calls = endpointCalls();
+      if (!steered) {
+        const refusal = harnessTurnEndpointRefusal({ sessionKey: session.plan.sessionKey, sinceMs: turnStartedAt });
+        const refusalMessage = endpointRefusalTurnMessage(calls, refusal, hasAnswerTextSinceTool, textSinceTool);
+        if (refusalMessage) {
+          finishWithError(new Error(refusalMessage), refusalMessage);
+          return;
+        }
+      }
+      const proxyFailure = failedTurnProxyCallMessage(calls, lastOutputAt);
       if (proxyFailure) {
         finishWithError(new Error(proxyFailure));
         return;
@@ -206,7 +222,7 @@ export async function* runHarnessTurn(params: {
     return text ? withoutHarnessSessionSecrets(session.plan.sessionKey, text) : undefined;
   };
 
-  const finishWithError = (error: unknown) => {
+  const finishWithError = (error: unknown, knownRefusal?: string) => {
     failed = !stopped;
     if (!stopped) {
       try {
@@ -220,7 +236,7 @@ export async function* runHarnessTurn(params: {
     if (!stopped && isSessionGoneError(error)) {
       session.markGone();
     }
-    const refusal = stopped ? undefined : claudeRefusal();
+    const refusal = stopped || knownRefusal ? undefined : claudeRefusal();
     // A failure the harness named as a limit is that limit's entry, read from its record, not its words.
     const notice = stopped ? undefined : readHarnessFailureNotice(error, definition.acp.notices);
     if (notice) {
@@ -231,6 +247,15 @@ export async function* runHarnessTurn(params: {
       });
     }
     const limitText = stopped ? undefined : limitTextOf(error, notice);
+    if (!stopped && knownRefusal) {
+      events.finish({
+        type: "error",
+        code: "ACP_TURN_FAILED",
+        knownRefusal: true,
+        message: withoutHarnessSessionSecrets(session.plan.sessionKey, knownRefusal),
+      });
+      return;
+    }
     events.finish(
       stopped
         ? { type: "done", stopReason: "cancelled" }
@@ -348,11 +373,21 @@ export async function* runHarnessTurn(params: {
     update: (update) => {
       const event = harnessUpdateEvent(update, definition.acp);
       if (event) {
-        if (event.type === "text_delta" && event.text.trim()) {
-          lastTextChunk = event.text;
-          lastOutputAt = now();
+        if (event.type === "text_delta") {
+          if (event.stream !== "thought" && event.text) {
+            textSinceTool = (textSinceTool + event.text).slice(-MAX_REFUSAL_TEXT_TAIL_CHARS);
+          }
+          if (event.text.trim()) {
+            lastTextChunk = event.text;
+            hasAnswerTextSinceTool ||= event.stream !== "thought";
+            lastOutputAt = now();
+          }
         } else if (event.type === "tool_call") {
           lastTextChunk = undefined;
+          if (event.tag === "tool_call") {
+            textSinceTool = "";
+            hasAnswerTextSinceTool = false;
+          }
           lastOutputAt = now();
         }
         events.push(event);
@@ -377,6 +412,9 @@ export async function* runHarnessTurn(params: {
             },
       );
     },
+    onSteered: () => {
+      steered = true;
+    },
     ...(usesSessionPromptSteering(definition) ? { steerPrompt } : {}),
   });
   params.signal?.addEventListener("abort", stop, { once: true });
@@ -387,6 +425,7 @@ export async function* runHarnessTurn(params: {
     clearTimeout(graceTimer);
     params.signal?.removeEventListener("abort", stop);
     resolveHandoff("failed");
+    harnessTurnEndpointRefusal({ sessionKey: session.plan.sessionKey, sinceMs: turnStartedAt }, { clear: true });
     session.setSink(undefined);
     session.turnEnded(stopped || !events.finished ? "killed" : failed ? "failed" : "done");
     if (!events.finished) {

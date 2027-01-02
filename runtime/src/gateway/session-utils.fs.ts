@@ -13,13 +13,19 @@ import {
 } from "../config/sessions.js";
 import { jsonUtf8Bytes } from "../infra/json-utf8-bytes.js";
 import { redactRunNoticeMessage } from "../run-notice/redact.js";
-import { titleTextFromMessage } from "../sessions/chat-attachment-manifest-codec.js";
+import {
+  displayTextWithoutAttachmentManifests,
+  titleTextFromMessage,
+} from "../sessions/chat-attachment-manifest-codec.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { hasInterSessionUserProvenance, normalizeInputProvenance } from "../sessions/input-provenance.js";
+import { stripLargeTranscriptReferenceFromText } from "../sessions/large-transcript-reference-strip.js";
+import { stripTranscriptMessageLatenessBanner } from "../sessions/lateness-banner-strip.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import { type ModelInitiatedBy, modelSwitchActorSuffix, readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { filterTranscriptMessageForNonOwner } from "../sessions/owner-failure-redaction.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
+import { isTypedSystemEntry } from "../sessions/system-entry-reader.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
 import { openTranscriptSync, readTranscriptFileSync } from "../sessions/transcript-file.js";
 import { readTranscriptLinesOffLoop } from "../sessions/transcript-line-stream.js";
@@ -977,13 +983,19 @@ type TranscriptMessage = {
 };
 
 /**
- * A typed system entry: a user-role row with internal_system provenance,
- * bookkeeping rather than anything the operator said. The derived title skips
- * one (below); the chat renders no user bubble for one, so no preview may
- * label one as the operator either.
+ * A typed system entry (any role carrying `playerOneSystem` / legacy system
+ * metadata, or a user-role row with `internal_system` provenance): bookkeeping
+ * rather than conversation. The derived title and previews skip these so
+ * neither context copies nor assistant-role abort notices become preview text.
  */
 function isInternalSystemEntry(message: { role?: string; provenance?: unknown } | undefined): boolean {
-  return message?.role === "user" && normalizeInputProvenance(message.provenance)?.kind === "internal_system";
+  if (!message) {
+    return false;
+  }
+  if (isTypedSystemEntry(message)) {
+    return true;
+  }
+  return message.role === "user" && normalizeInputProvenance(message.provenance)?.kind === "internal_system";
 }
 
 export function readSessionTitleFieldsFromTranscript(
@@ -1058,9 +1070,13 @@ export function readSessionTitleFieldsFromTranscript(
   }
 }
 
-function extractTextFromContent(content: TranscriptMessage["content"]): string | null {
+function extractTextFromContent(content: TranscriptMessage["content"], message?: unknown): string | null {
   if (typeof content === "string") {
-    const normalized = titleTextFromMessage(stripInlineDirectiveTagsForDisplay(content).text);
+    const raw = stripLargeTranscriptReferenceFromText(
+      message,
+      stripTranscriptMessageLatenessBanner(message, stripInlineDirectiveTagsForDisplay(content).text),
+    );
+    const normalized = titleTextFromMessage(raw);
     return normalized || null;
   }
   if (!Array.isArray(content)) {
@@ -1071,7 +1087,11 @@ function extractTextFromContent(content: TranscriptMessage["content"]): string |
       continue;
     }
     if (part.type === "text" || part.type === "output_text" || part.type === "input_text") {
-      const normalized = titleTextFromMessage(stripInlineDirectiveTagsForDisplay(part.text).text);
+      const raw = stripLargeTranscriptReferenceFromText(
+        message,
+        stripTranscriptMessageLatenessBanner(message, stripInlineDirectiveTagsForDisplay(part.text).text),
+      );
+      const normalized = titleTextFromMessage(raw);
       if (normalized) {
         return normalized;
       }
@@ -1120,7 +1140,7 @@ function extractFirstUserMessageFromTranscriptChunk(
       if (normalizeInputProvenance(msg.provenance)?.kind === "internal_system") {
         continue;
       }
-      const text = extractTextFromContent(msg.content);
+      const text = extractTextFromContent(msg.content, msg);
       if (text && !SYNTHETIC_USER_TEXT_RE.test(text)) {
         return text;
       }
@@ -1208,7 +1228,7 @@ function readLastMessagePreviewFromOpenTranscript(params: { fd: number; size: nu
       if (isInternalSystemEntry(msg)) {
         continue;
       }
-      const text = extractTextFromContent(msg.content);
+      const text = extractTextFromContent(msg.content, msg);
       if (text) {
         // A card's answer marker survives only on the runtime's own stamped answer row (`compose.ts`).
         return previewTextWithoutForgedMarkers(msg, text);
@@ -1294,6 +1314,8 @@ type TranscriptPreviewMessage = {
   toolName?: string;
   tool_name?: string;
   provenance?: unknown;
+  teamChat?: unknown;
+  playerOneSystem?: unknown;
 };
 
 function normalizeRole(role: string | undefined, isTool: boolean): SessionPreviewItem["role"] {
@@ -1447,6 +1469,11 @@ function buildPreviewItems(
     let trimmed = text;
     if (role === "user") {
       trimmed = stripEnvelope(trimmed).trim();
+      trimmed = stripTranscriptMessageLatenessBanner(message, trimmed).trim();
+      trimmed = stripLargeTranscriptReferenceFromText(message, trimmed).trim();
+    }
+    if (role === "user" || role === "assistant") {
+      trimmed = displayTextWithoutAttachmentManifests(trimmed);
     }
     trimmed = truncatePreviewText(trimmed, maxChars);
     if (!trimmed) {

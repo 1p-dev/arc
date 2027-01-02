@@ -17,7 +17,6 @@ import { randomUUID } from "node:crypto";
 import { getAgentWorkspaceIdSync } from "../../workspaces/manager.js";
 import { requireNarrowing } from "../authority.js";
 import { isShareLive } from "../decide.js";
-import type { ShareFilesRpcAnswer } from "../files-hooks.js";
 import { readOutboxSnapshot, releaseOutboxSnapshot } from "../outbox.js";
 import { SHARE_INCOMING_FOLDER, readShareFilename, shareCopyPath } from "../paths.js";
 import { noteShareTouched } from "../presence.js";
@@ -151,8 +150,14 @@ export type SendShareFileParams = {
   chain?: { id: string; hop: number };
 };
 
+export type ShareFileSent = {
+  ok: true;
+  send: { sendId: string; sha256: string; builtOnSha256: string | null };
+  recipients: ShareRecipientOutcome[];
+};
+
 /** `shares.send` and the tool's document `send`. */
-export async function sendShareFile(params: SendShareFileParams): Promise<ShareFilesRpcAnswer> {
+export async function sendShareFile(params: SendShareFileParams): Promise<ShareFileSent | ShareRefusal> {
   const deps = shareFilesDeps();
   const now = deps.now();
   const found = liveShareInChat(params.shareId, params.sessionKey, now);

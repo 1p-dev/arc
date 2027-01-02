@@ -116,6 +116,29 @@ describe("the panels tool", () => {
     );
   });
 
+  it("advertises projectId for app tabs and forwards it to the service", async () => {
+    const projectId = "11111111-1111-4111-8111-111111111111";
+    expect(PanelsInput.properties.projectId.type).toBe("string");
+    expect(PanelsInput.properties.kind.description).toContain("a project's or Arc's own app");
+    const service = fakeService();
+    const tool = createPanelsTool({ sessionKey: "agent:main:aa:x", agentId: "main" }, () => service);
+    await tool.execute("c", {
+      action: "open",
+      kind: "app",
+      appName: "html-editor",
+      projectId,
+      title: "HTML Editor",
+    });
+    expect(service.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:aa:x",
+        kind: "app",
+        title: "HTML Editor",
+        source: { appName: "html-editor", projectId },
+      }),
+    );
+  });
+
   it("opens a configurable page by its pageId", async () => {
     const service = fakeService();
     const tool = createPanelsTool({ sessionKey: "agent:main:aa:x", agentId: "main" }, () => service);

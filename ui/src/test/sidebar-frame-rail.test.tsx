@@ -63,7 +63,7 @@ const shell = (path: string, previewExpected = false): ReactNode => (
 
 const aside = () => document.querySelector<HTMLElement>("aside[data-sidebar-navigation-scope]")!;
 const rail = () => document.querySelector<HTMLElement>("[data-shell-rail-place]")!;
-const icon = () => document.querySelector<HTMLButtonElement>("[data-sidebar-toggle]")!;
+const icon = () => document.querySelector<HTMLButtonElement>("[data-sidebar-toggle]");
 const listState = () => aside().getAttribute("data-sidebar-state");
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
@@ -78,7 +78,7 @@ function layOut() {
     });
   box(rail(), 0, RAIL_PX);
   box(aside(), RAIL_PX, LIST_PX);
-  icon().getBoundingClientRect = () => ({ left: 12, top: 9, right: 42, bottom: 39 }) as DOMRect;
+  if (icon()) icon()!.getBoundingClientRect = () => ({ left: 12, top: 9, right: 42, bottom: 39 }) as DOMRect;
 }
 
 function pointer(type: "pointermove" | "pointerdown", target: EventTarget, x = 0, y = 0) {
@@ -125,7 +125,7 @@ describe("which pages have the chat list", () => {
     expect(listState()).toBe("hidden");
     expect(aside()).toHaveAttribute("inert");
     expect(rail()).toHaveAttribute("data-shell-rail-place", "pinned");
-    expect(icon()).toBeDisabled();
+    expect(icon()).toBeNull();
 
     press("to a chat");
     expect(listState()).toBe("pinned");
@@ -154,7 +154,7 @@ it("has the rail's hairline at the list's right edge while it is in place, and o
   render(shell("/"));
   layOut();
   expect(aside()).toHaveClass("border-r", "border-sidebar-border");
-  fireEvent.click(icon());
+  fireEvent.click(icon()!);
   expect(aside()).not.toHaveClass("border-r");
   restOnIcon();
   expect(listState()).toBe("peek");
@@ -199,29 +199,28 @@ describe("the float beside the rail", () => {
 });
 
 describe("the icon's place", () => {
-  /** How far the holder is moved from its 12px, and the middle of the 30px icon in it. */
+  /** How far the holder is moved from its 12px, and its left edge in the viewport. */
   const moved = () => document.querySelector<HTMLElement>("[data-sidebar-toggle-holder]")!.style.getPropertyValue("--tw-translate-x");
-  const middle = () => 12 + Number.parseFloat(moved()) + 15;
-  /** The strip's last pixel is its hairline. */
-  const overEntries = () => expect(Math.abs(middle() - (RAIL_PX - 1) / 2)).toBeLessThanOrEqual(0.5);
+  const left = () => 12 + Number.parseFloat(moved());
+  /** 10px past the ribbon's right edge. */
+  const besideRibbon = () => expect(left()).toBe(RAIL_PX + 10);
 
-  it("is over the middle of the rail's entries, the same with the list there, hidden and floating, and without one", () => {
+  it("stands 10px past the ribbon with the list open, hidden and floating, and is not shown on a page with no list", () => {
     render(shell("/chat/agent/main/aa/one"));
     layOut();
-    overEntries();
+    besideRibbon();
     const place = moved();
-    fireEvent.click(icon());
+    fireEvent.click(icon()!);
     expect(listState()).toBe("hidden");
     expect(moved()).toBe(place);
     restOnIcon();
     expect(listState()).toBe("peek");
     expect(moved()).toBe(place);
     press("to the dashboard");
-    expect(icon()).toBeDisabled();
-    expect(moved()).toBe(place);
+    expect(icon()).toBeNull();
   });
 
-  it("is its old one over the chat while tabs in a narrow window have taken the rail, floated out or not", () => {
+  it("floats at the far left in tight space while hidden, and moves past the ribbon when it slides out while staying open", () => {
     window.innerWidth = RAIL_TIGHT_MAX_PX;
     render(shell("/chat/agent/main/aa/one"));
     layOut();
@@ -229,7 +228,11 @@ describe("the icon's place", () => {
     expect(moved()).toBe("");
     restOnIcon();
     expect(rail()).toHaveAttribute("data-shell-rail-place", "peek");
-    expect(moved()).toBe("");
+    besideRibbon();
+    // Pointer is still over the rail (20, 20), so moving the icon never closes the float.
+    moveTo(20, 20);
+    wait(PEEK_CLOSE_MS + 100);
+    expect(rail()).toHaveAttribute("data-shell-rail-place", "peek");
   });
 });
 

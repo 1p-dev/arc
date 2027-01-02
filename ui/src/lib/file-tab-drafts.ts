@@ -1,4 +1,4 @@
-import { maskSecrets } from "@/components/assistant-ui/thread/utils";
+import { markKeys } from "@/components/assistant-ui/thread/utils";
 
 /**
  * The unsaved text of the files edited in tabs, so leaving a file does not lose what was typed in it. A draft is in the
@@ -230,7 +230,7 @@ function storeNow(draft: Draft): void {
 
 function store({ id, file, text, base }: Draft): NotStored | null {
   if (text.length > MAX_STORED_CHARS) return "size";
-  if (maskSecrets(text) !== text) return "key";
+  if (markKeys(text) !== text) return "key";
   try {
     window.sessionStorage.setItem(PREFIX + id, JSON.stringify({ file, text, base }));
     return null;

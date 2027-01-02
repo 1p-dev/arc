@@ -290,6 +290,7 @@ export function createSessionsListTool(opts?: {
               sessionId: entry.sessionId,
               updatedAt: entry.updatedAt,
               ...(publicChat ? { publicChat: { agentId: resolveAgentIdFromSessionKey(key) } } : {}),
+              entry,
               node,
             }),
           );

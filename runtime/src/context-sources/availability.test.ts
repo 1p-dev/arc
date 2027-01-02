@@ -429,3 +429,185 @@ describe("a source searched with a key of its own", () => {
     },
   );
 });
+
+describe("availability sweep abort propagation and error.cause detail", () => {
+  it("forwards AbortSignal to FoldClient.listProjects and aborts without mutating sources", async () => {
+    await syncSources();
+    const controller = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    vi.mocked(globalThis.fetch).mockImplementationOnce(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          seenSignal = init?.signal ?? undefined;
+          seenSignal?.addEventListener("abort", () => reject(seenSignal?.reason ?? new Error("aborted")), {
+            once: true,
+          });
+        }),
+    );
+
+    const pending = reconcileFoldSourceAvailability({ signal: controller.signal });
+    await vi.waitFor(() => expect(seenSignal).toBeDefined());
+    controller.abort(new Error("gateway stopping"));
+
+    await expect(pending).rejects.toThrow(/gateway stopping|aborted/i);
+    expect(seenSignal?.aborted).toBe(true);
+    expect(getFoldSource("fold:div-example-memory")?.availability).toBe("ok");
+  });
+
+  it("stores a short error code without addresses when Fold fetch fails", async () => {
+    await syncSources();
+    vi.mocked(globalThis.fetch).mockImplementation(async () => {
+      const cause = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8765"), { code: "ECONNREFUSED" });
+      throw new TypeError("fetch failed", { cause });
+    });
+
+    for (let i = 0; i < FOLD_SOURCE_UNREACHABLE_MISS_THRESHOLD; i += 1) {
+      await reconcileFoldSourceAvailability();
+    }
+
+    const row = getFoldSource("fold:div-example-memory");
+    expect(row?.availability).toBe("unreachable");
+    expect(row?.availabilityReason).toBe("the endpoint did not answer (fetch failed (ECONNREFUSED))");
+    expect(row?.availabilityReason).not.toContain("127.0.0.1");
+    expect(row?.availabilityReason).not.toContain("8765");
+  });
+
+  it("keeps address userinfo, unknown codes, and HTTP error bodies out of the stored reason", async () => {
+    await syncSources();
+
+    // 1. Address with user and password wrapped around a nested cause.
+    vi.mocked(globalThis.fetch).mockImplementation(async () => {
+      const inner = Object.assign(new Error("connect ETIMEDOUT 10.0.0.8:8765"), { code: "ETIMEDOUT" });
+      const middle = new Error(
+        "GET https://alice:pass-fixture-99@fold.invalid/projects?token=query-fixture-99 failed", // secret-scan-ok: synthetic fixture
+        { cause: inner },
+      );
+      throw new TypeError("fetch failed", { cause: middle });
+    });
+
+    for (let i = 0; i < FOLD_SOURCE_UNREACHABLE_MISS_THRESHOLD; i += 1) {
+      await reconcileFoldSourceAvailability();
+    }
+
+    const nestedRow = getFoldSource("fold:div-example-memory");
+    expect(nestedRow?.availabilityReason).toBe("the endpoint did not answer (fetch failed (ETIMEDOUT))");
+    expect(nestedRow?.availabilityReason).not.toContain("alice");
+    expect(nestedRow?.availabilityReason).not.toContain("pass-fixture-99");
+    expect(nestedRow?.availabilityReason).not.toContain("query-fixture-99");
+    expect(nestedRow?.availabilityReason).not.toContain("10.0.0.8");
+
+    // Recover before the next failure mode.
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      json({ projects: liveProjects.map(foldProject), total: liveProjects.length }),
+    );
+    await reconcileFoldSourceAvailability();
+    expect(getFoldSource("fold:div-example-memory")?.availability).toBe("ok");
+
+    // 2. Address with username alone and an unknown error code fall back to "fetch failed".
+    vi.mocked(globalThis.fetch).mockImplementation(async () => {
+      throw Object.assign(
+        new Error("GET https://alice@fold.invalid/projects failed"), // secret-scan-ok: synthetic fixture
+        { code: "CUSTOM_FIXTURE_CODE" },
+      );
+    });
+
+    for (let i = 0; i < FOLD_SOURCE_UNREACHABLE_MISS_THRESHOLD; i += 1) {
+      await reconcileFoldSourceAvailability();
+    }
+
+    const userOnlyRow = getFoldSource("fold:div-example-memory");
+    expect(userOnlyRow?.availabilityReason).toBe("the endpoint did not answer (fetch failed)");
+    expect(userOnlyRow?.availabilityReason).not.toContain("alice");
+    expect(userOnlyRow?.availabilityReason).not.toContain("fold.invalid");
+    expect(userOnlyRow?.availabilityReason).not.toContain("CUSTOM_FIXTURE_CODE");
+
+    // Recover before checking HTTP error responses.
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      json({ projects: liveProjects.map(foldProject), total: liveProjects.length }),
+    );
+    await reconcileFoldSourceAvailability();
+
+    // 3. HTTP error body carrying a token stores only the HTTP status.
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      json(
+        {
+          error: {
+            message: "upstream rejected Bearer fold_fixture1_0123456789abcdef0123456789abcdef", // secret-scan-ok: synthetic fixture
+          },
+        },
+        503,
+      ),
+    );
+
+    for (let i = 0; i < FOLD_SOURCE_UNREACHABLE_MISS_THRESHOLD; i += 1) {
+      await reconcileFoldSourceAvailability();
+    }
+
+    const httpRow = getFoldSource("fold:div-example-memory");
+    expect(httpRow?.availabilityReason).toBe("the endpoint did not answer (HTTP 503)");
+    expect(httpRow?.availabilityReason).not.toContain("upstream rejected");
+    expect(httpRow?.availabilityReason).not.toContain("fold_fixture1");
+
+    // Recover before checking timeout wording.
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      json({ projects: liveProjects.map(foldProject), total: liveProjects.length }),
+    );
+    await reconcileFoldSourceAvailability();
+
+    // 4. Request timeout stores "request timed out".
+    vi.mocked(globalThis.fetch).mockImplementation(async () => {
+      throw new Error("Fold API GET /projects timed out (30000ms backstop)");
+    });
+
+    for (let i = 0; i < FOLD_SOURCE_UNREACHABLE_MISS_THRESHOLD; i += 1) {
+      await reconcileFoldSourceAvailability();
+    }
+
+    expect(getFoldSource("fold:div-example-memory")?.availabilityReason).toBe(
+      "the endpoint did not answer (request timed out)",
+    );
+  });
+
+  it("normalizes older stored unreachable reasons on read without changing SQLite and keeps current or missing reasons", async () => {
+    await syncSources();
+    const db = getPlayerOneDb();
+    const setRaw = db.prepare("UPDATE fold_sources SET availability = ?, availability_reason = ? WHERE id = ?");
+    const readRaw = db.prepare("SELECT availability_reason FROM fold_sources WHERE id = ?");
+
+    const legacyReasons = [
+      "the endpoint did not answer (fetch failed (cause: connect ECONNREFUSED 127.0.0.1:8765))",
+      "the endpoint did not answer (credential resolution failed: vault read failed)",
+      "endpoint did not answer",
+    ];
+    for (const raw of legacyReasons) {
+      setRaw.run("unreachable", raw, "fold:div-example-memory");
+      expect(getFoldSource("fold:div-example-memory")?.availabilityReason).toBe("the endpoint did not answer");
+      expect(listFoldSources().find((row) => row.id === "fold:div-example-memory")?.availabilityReason).toBe(
+        "the endpoint did not answer",
+      );
+      const stored = readRaw.get("fold:div-example-memory") as { availability_reason: string | null } | undefined;
+      expect(stored?.availability_reason).toBe(raw);
+    }
+
+    const validShortReasons = [
+      "the endpoint did not answer",
+      "the endpoint did not answer (fetch failed)",
+      "the endpoint did not answer (fetch failed (ECONNREFUSED))",
+      "the endpoint did not answer (HTTP 503)",
+      "the endpoint did not answer (request timed out)",
+      "the endpoint did not answer (credential resolution failed)",
+      "the endpoint did not answer (no credential for this endpoint)",
+    ];
+    for (const reason of validShortReasons) {
+      setRaw.run("unreachable", reason, "fold:div-example-memory");
+      expect(getFoldSource("fold:div-example-memory")?.availabilityReason).toBe(reason);
+    }
+
+    const missingReason = "project-mem-a was not found on its Fold (404)";
+    setRaw.run("missing", missingReason, "fold:div-example-memory");
+    expect(getFoldSource("fold:div-example-memory")).toMatchObject({
+      availability: "missing",
+      availabilityReason: missingReason,
+    });
+  });
+});

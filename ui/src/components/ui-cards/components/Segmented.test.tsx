@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
+import FormFlow from "./FormFlow";
 import Segmented from "./Segmented";
 import { host } from "./test-host";
 import type { HostProps } from "./types";
@@ -95,5 +96,20 @@ describe("Segmented", () => {
       expect(radio).toHaveClass("uc-track-item");
       expect(radio.querySelector(".uc-track-label")?.textContent).toBe(radio.textContent);
     }
+  });
+
+  it("reads a list of one as the selected option and shows its label when answered", () => {
+    const { rerender } = render(<Segmented {...host()} label="Mode" options={OPTIONS} value={["live"]} />);
+    const radios = screen.getAllByRole("radio");
+    expect(radios[1]).toHaveAttribute("aria-checked", "true");
+    expect(radios[0]).toHaveAttribute("aria-checked", "false");
+
+    rerender(
+      <FormFlow {...host({ id: "f", answered: "submit" })} action={{ event: { name: "submit" } }}>
+        <Segmented {...host({ id: "mode" })} label="Mode" options={OPTIONS} value={["live"]} />
+      </FormFlow>,
+    );
+    expect(screen.getByText("Live")).toBeInTheDocument();
+    expect(screen.queryByText("Test")).toBeNull();
   });
 });

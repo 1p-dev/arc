@@ -437,7 +437,7 @@ describe("a hand-written card", () => {
       "href",
       linkedPages.keys,
     );
-    expect(screen.getByRole("link", { name: "Read Z.AI (GLM)'s terms" })).toHaveAttribute("href", linkedPages.terms);
+    expect(screen.getByRole("link", { name: "Read Z.AI's terms" })).toHaveAttribute("href", linkedPages.terms);
   });
 
   it("keeps its own key link where its provider's catalogue declares none", async () => {

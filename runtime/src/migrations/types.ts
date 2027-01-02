@@ -66,9 +66,11 @@ export type PlayerOneMigration = {
    * `runPlayerOneMigrations()`, and only for a migration with no marker; its result
    * reaches `run` and `verify` as `context.prepared`. It runs OUTSIDE the
    * transaction and before the marker exists, so it must be idempotent on its
-   * own, exactly like `run`: an interrupted boot prepares again.
+   * own, exactly like `run`: an interrupted boot prepares again. When the
+   * migration previously deferred with a saved snapshot, the runner supplies it
+   * as `context.deferredState`.
    */
-  prepare?: (context: { log: PlayerOneMigrationLogger }) => Promise<unknown>;
+  prepare?: (context: { log: PlayerOneMigrationLogger; deferredState?: string }) => Promise<unknown>;
   /**
    * Optional: why this migration must wait for a later boot, or undefined when
    * it may run now. Asked after `verify`, so a tenant already in the target
@@ -79,6 +81,13 @@ export type PlayerOneMigration = {
    * while a rollback is still likely. Synchronous; reads through `context.db`.
    */
   deferral?: (context: PlayerOneMigrationContext) => string | undefined;
+  /**
+   * Optional: serializable state to persist write-once in `player_one_meta`
+   * when `deferral` returns a waiting reason. Supplied back to later `prepare`
+   * calls as `deferredState` and deleted atomically when the migration marks
+   * complete (or cleared on restore).
+   */
+  deferredState?: (context: PlayerOneMigrationContext) => string | undefined;
   /**
    * Optional: has an older image undone this migration's work since its marker
    * was written? Asked on every boot, only while the marker stands, so it must

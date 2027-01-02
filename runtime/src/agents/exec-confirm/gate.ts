@@ -59,7 +59,7 @@ export type ExecConfirmGateDeps = {
   anchors?: () => Promise<HardStopAnchor[]>;
 };
 
-function hardStopMessage(classLabel: string, hardStop: string): string {
+export function hardStopMessage(classLabel: string, hardStop: string): string {
   return (
     `exec refused: this ${classLabel} would remove something no confirmation unlocks: ${hardStop}. ` +
     "Name a narrower target inside your workspace, or ask the operator to do it themselves."

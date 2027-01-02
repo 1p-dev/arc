@@ -31,14 +31,18 @@ import {
 const sources = vi.hoisted(() => ({
   foldVersion: "0.5.50" as string | undefined,
   searchVersion: "0.3.174" as string | undefined,
+  foldHealthImpl: null as null | ((opts?: { signal?: AbortSignal }) => Promise<{ version?: string }>),
+  searchStatusImpl: null as null | ((opts?: { signal?: AbortSignal }) => Promise<{ version?: string }>),
 }));
 
 vi.mock("../knowledge/fold-manager.js", () => ({
   foldStatus: () => ({ configured: true }),
-  foldHealth: async () => ({ version: sources.foldVersion }),
+  foldHealth: async (opts?: { signal?: AbortSignal }) =>
+    sources.foldHealthImpl ? await sources.foldHealthImpl(opts) : { version: sources.foldVersion },
 }));
 vi.mock("../search/search-indexer.js", () => ({
-  getSearchIndexerStatus: async () => ({ version: sources.searchVersion }),
+  getSearchIndexerStatus: async (opts?: { signal?: AbortSignal }) =>
+    sources.searchStatusImpl ? await sources.searchStatusImpl(opts) : { version: sources.searchVersion },
 }));
 
 // startComponentVersionRefresh left the seam with chunk 23's boot move; the
@@ -197,6 +201,63 @@ describe("the component-versions cache across plugin loader module graphs", () =
       __resetMaintenanceRegistrationsForTest();
       __resetPeriodicTasksForTest();
       vi.useRealTimers();
+    }
+  });
+
+  it("aborts in-flight Fold and search probes promptly when the maintenance scheduler stops", async () => {
+    __resetMaintenanceRegistrationsForTest();
+    __resetPeriodicTasksForTest();
+    const s = slot();
+    const previous = s.unregister;
+    s.unregister = null;
+    const seenSignals: { fold?: AbortSignal; search?: AbortSignal } = {};
+    let entered = 0;
+    let notifyEntered: (() => void) | undefined;
+    const bothEntered = new Promise<void>((resolve) => {
+      notifyEntered = resolve;
+    });
+    const waitForAbort = (signal?: AbortSignal) =>
+      new Promise<{ version?: string }>((_, reject) => {
+        entered += 1;
+        if (entered === 2) {
+          notifyEntered?.();
+        }
+        if (signal?.aborted) {
+          reject(new Error("aborted"));
+          return;
+        }
+        signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      });
+
+    sources.foldHealthImpl = (opts) => {
+      seenSignals.fold = opts?.signal;
+      return waitForAbort(opts?.signal);
+    };
+    sources.searchStatusImpl = (opts) => {
+      seenSignals.search = opts?.signal;
+      return waitForAbort(opts?.signal);
+    };
+
+    const gateway = startMaintenanceScheduler({
+      jobs: [],
+      acceptRegistrations: true,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+    try {
+      startComponentVersionRefresh();
+      await bothEntered;
+      const stopped = await gateway.stop({ timeoutMs: 500 });
+      expect(stopped.timedOut).toBe(false);
+      expect(stopped.running).toEqual([]);
+      expect(seenSignals.fold?.aborted).toBe(true);
+      expect(seenSignals.search?.aborted).toBe(true);
+    } finally {
+      sources.foldHealthImpl = null;
+      sources.searchStatusImpl = null;
+      slot().unregister?.();
+      s.unregister = previous;
+      __resetMaintenanceRegistrationsForTest();
+      __resetPeriodicTasksForTest();
     }
   });
 });

@@ -261,6 +261,41 @@ describe("gateway server hooks", () => {
     });
   });
 
+  test("marks mail that came in at the Gmail hook's own address, whatever another hook's request calls itself", async () => {
+    const mapping = (path: string) => ({
+      match: { path },
+      action: "agent" as const,
+      messageTemplate: "New email from {{messages[0].from}}",
+    });
+    testState.hooksConfig = {
+      enabled: true,
+      token: HOOK_TOKEN,
+      mappings: [mapping("gmail"), mapping("gmail/copy"), mapping("shop")],
+    };
+    setMainAndHooksAgents();
+
+    await withGatewayServer(async ({ port }) => {
+      const markedAt = async (path: string) => {
+        cronIsolatedRun.mockClear();
+        mockIsolatedRunOkOnce();
+        const response = await postHook(port, `/hooks/${path}`, {
+          source: "gmail",
+          atGmailHook: true,
+          messages: [{ id: `msg-${path}`, from: "Ada", subject: "Hello", snippet: "Hi", body: "Body" }],
+        });
+        expect(response.status).toBe(200);
+        await waitForSystemEvent();
+        drainSystemEvents(resolveMainKey());
+        const call = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as { atGmailHook?: true };
+        expect(call).toBeDefined();
+        return call.atGmailHook;
+      };
+      expect(await markedAt("gmail")).toBe(true);
+      expect(await markedAt("gmail/copy")).toBeUndefined();
+      expect(await markedAt("shop")).toBeUndefined();
+    });
+  });
+
   test("rejects request sessionKey unless hooks.allowRequestSessionKey is enabled", async () => {
     testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
     await withGatewayServer(async ({ port }) => {
@@ -936,14 +971,15 @@ describe("gateway server hooks", () => {
             { token: null },
           );
           expect(resReg.status).toBe(200);
-          await waitForSystemEvent();
+          await vi.waitFor(() => {
+            expect(cronIsolatedRun).toHaveBeenCalledTimes(1);
+          });
           const regCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as {
             hookSourceId?: string;
             messageOrigin?: string;
           };
           expect(regCall?.messageOrigin).toBe("hook");
           expect(regCall?.hookSourceId).toBe(`webhook:${ep.id}`);
-          drainSystemEvents(resolveMainKey());
 
           // 2. Named hooks.mappings entry stamps namespaced mapping:<id> and ignores forged body fields.
           mockIsolatedRunOkOnce();
@@ -1046,10 +1082,11 @@ describe("gateway server hooks", () => {
             { token: null },
           );
           expect(resReg.status).toBe(200);
-          await waitForSystemEvent();
+          await vi.waitFor(() => {
+            expect(cronIsolatedRun).toHaveBeenCalledTimes(1);
+          });
           const regCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as { projectId?: string };
           expect(regCall?.projectId).toBe("proj-local-one");
-          drainSystemEvents(resolveMainKey());
 
           // 2. hooks.mappings entry forwards config projectId and ignores forged body projectId.
           mockIsolatedRunOkOnce();

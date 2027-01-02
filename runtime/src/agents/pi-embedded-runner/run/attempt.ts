@@ -151,9 +151,10 @@ import { readPreCompactionPinsForSession } from "../../pins/pre-compaction-pins.
 import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { resolveSoundReach } from "../../played-sound.js";
 import { readAgentJailStatus } from "../../policy/local-resource-principal.js";
+import { PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { agentTypeLineEntry, readAgentTypeForChat, recordedAgentType } from "../../prompt/agent-type-line.js";
-import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
+import { isOutsideOwnerViewTurn, operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
 import { resolveProviderCapabilities } from "../../provider-capabilities.js";
 import { getDiscoveredModelMetadata } from "../../providers/discovered-model-metadata.js";
@@ -278,6 +279,7 @@ import {
   shouldLoadAttemptPromptImages,
   withoutFailedRestartResumeDetails,
   withoutNonSandboxedAccountFailoverEntries,
+  withoutOutsideTurnHiddenSystemEntries,
 } from "./attempt-prompt-isolation.js";
 import {
   assembleAttemptContextEngine,
@@ -359,6 +361,7 @@ import {
   resolveTurnDispatchExtras,
   resolveTurnToolsFailClosed,
   resolveTurnToolsFilter,
+  shouldDeclareOwnerOnlyDeferred,
 } from "./turn-tools-filter.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
@@ -1168,12 +1171,14 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     dropOperatorDeviceEntries?: boolean;
     redactRestartResumeFailures?: boolean;
     dropNonSandboxedAccountFailovers?: boolean;
+    omitOutsideTurnNotices?: boolean;
   },
 ): StreamFn {
   const dropOperatorDeviceEntries = options?.dropOperatorDeviceEntries === true;
   const redactRestartResumeFailures = options?.redactRestartResumeFailures === true || dropOperatorDeviceEntries;
   const dropNonSandboxedAccountFailovers =
     options?.dropNonSandboxedAccountFailovers === true || dropOperatorDeviceEntries;
+  const omitOutsideTurnNotices = options?.omitOutsideTurnNotices === true;
   return (model, context, streamOptions) => {
     const ctx = context as unknown as { messages?: unknown };
     const rawMessages = ctx?.messages;
@@ -1188,11 +1193,12 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     const withoutRestartRawErrors = redactRestartResumeFailures
       ? withoutFailedRestartResumeDetails(withoutHidden)
       : withoutHidden;
+    const withoutFailovers = dropNonSandboxedAccountFailovers
+      ? withoutNonSandboxedAccountFailoverEntries(withoutRestartRawErrors)
+      : withoutRestartRawErrors;
     const messages = prepareSystemMessagesForModel(
       neutraliseLegacyUserPromptResponseMarkers(
-        dropNonSandboxedAccountFailovers
-          ? withoutNonSandboxedAccountFailoverEntries(withoutRestartRawErrors)
-          : withoutRestartRawErrors,
+        omitOutsideTurnNotices ? withoutOutsideTurnHiddenSystemEntries(withoutFailovers) : withoutFailovers,
       ),
     );
     // This turn's model-only tail stays a message of its own whatever merges:
@@ -2003,6 +2009,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       telephonyTurn: params.telephonyTurn,
       runId: params.runId,
     });
+    const omitOutsideTurnNotices = isOutsideOwnerViewTurn({
+      cfg: params.config,
+      agentId: sessionAgentId,
+      sessionKey: sandboxSessionKey,
+      spawnedBy: params.spawnedBy ?? undefined,
+      senderIsOwner: params.senderIsOwner,
+      telephonyTurn: params.telephonyTurn,
+      sandboxed: Boolean(sandbox?.enabled),
+      runId: params.runId,
+    });
     const hookRunner = getGlobalHookRunner();
     const engramPromptBuild = isEngramAgentId(sessionAgentId)
       ? await resolveEngramPromptBuildResult({
@@ -2043,6 +2059,22 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // (OpenAI proxy clientTools still pass through below).
     const isPassthroughAgent = sessionAgentId === FALLBACK_AGENT_ID;
     const skipCodingTools = params.disableTools || isPassthroughAgent;
+    const toolsEnabled = !params.disableTools && supportsModelTools(params.model);
+    const supportsDeferredToolUniverse = modelSupportsDeferredToolUniverse({
+      provider: params.provider,
+      id: params.modelId,
+      api: params.model.api,
+      compat: params.model.compat as ModelCompatConfig | undefined,
+    });
+    const declareOwnerOnlyDeferred = shouldDeclareOwnerOnlyDeferred({
+      ...params,
+      agentId: sessionAgentId,
+      supportsDeferredToolUniverse,
+      disabled: skipCodingTools || !toolsEnabled || Boolean(engramPromptBuild),
+      sandboxed: Boolean(sandbox?.enabled),
+      configStore: params.config?.session?.store,
+    });
+    let deferredOwnerOnlyToolsRaw: ReturnType<typeof createPlayerOneCodingTools> = [];
     const toolsRaw = skipCodingTools
       ? []
       : createPlayerOneCodingTools({
@@ -2123,10 +2155,20 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             runAbortController.abort("sessions_yield");
             abortSessionForYield?.();
           },
+          ...(declareOwnerOnlyDeferred
+            ? {
+                onDeferredOwnerOnlyTools: (stubs) => {
+                  deferredOwnerOnlyToolsRaw = stubs;
+                },
+              }
+            : {}),
         });
-    const toolsEnabled = !params.disableTools && supportsModelTools(params.model);
     const tools = sanitizeToolsForGoogle({
       tools: toolsEnabled ? toolsRaw : [],
+      provider: params.provider,
+    });
+    const deferredOwnerOnlyTools = sanitizeToolsForGoogle({
+      tools: toolsEnabled && declareOwnerOnlyDeferred ? deferredOwnerOnlyToolsRaw : [],
       provider: params.provider,
     });
     const clientTools = toolsEnabled && !engramPromptBuild ? params.clientTools : undefined;
@@ -2156,8 +2198,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           agentId: sessionAgentId,
           cfg: params.config,
           senderIsOwner: params.senderIsOwner,
+          ...(declareOwnerOnlyDeferred ? { excludeOwnerOnlyNames: true } : {}),
           reservedToolNames: [
             ...tools.map((tool) => tool.name),
+            ...deferredOwnerOnlyTools.map((tool) => tool.name),
             ...(clientTools?.map((tool) => tool.function.name) ?? []),
           ],
         })
@@ -2207,13 +2251,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // a universe the session's loads no longer join it) and two answers here
     // would put a loaded tool in the kernel and in the deferred block at once.
     const turnToolUniverseOptions: TurnToolUniverseOptions = {
-      supportsDeferredToolUniverse: modelSupportsDeferredToolUniverse({
-        provider: params.provider,
-        id: params.modelId,
-        api: params.model.api,
-        compat: params.model.compat as ModelCompatConfig | undefined,
-      }),
+      supportsDeferredToolUniverse,
       senderIsOwner: params.senderIsOwner,
+      ...(declareOwnerOnlyDeferred ? { declareOwnerOnlyDeferred: true } : {}),
     };
     // The run's MCP tools: a resident server's and `server_prompt` ride every
     // turn; the rest are loadable like any tool, so the decider sees their
@@ -2566,6 +2606,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           userTimeFormat,
           contextFiles,
           memoryCitationsMode: params.config?.memory?.citations,
+          hideHostPaths: isOutsideOwnerViewTurn({
+            cfg: params.config,
+            agentId: sessionAgentId,
+            sessionKey: sandboxSessionKey,
+            spawnedBy: params.spawnedBy ?? undefined,
+            senderIsOwner: params.senderIsOwner,
+            telephonyTurn: params.telephonyTurn,
+            sandboxed: Boolean(sandbox?.enabled),
+            runId: params.runId,
+          }),
           suppressSections: promptSuppressSections(),
         }),
     });
@@ -2967,7 +3017,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         }
         const wantedSet = new Set(wanted);
         const resolved = splitSdkTools({
-          tools: runTools.filter((tool) => wantedSet.has(tool.name)),
+          tools: [...runTools, ...deferredOwnerOnlyTools].filter((tool) => wantedSet.has(tool.name)),
           sandboxEnabled: !!sandbox?.enabled,
           maskScope: toolResultMaskScope,
           hookContext: turnHookContext,
@@ -3540,6 +3590,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           innerStreamFn(model, context, withStreamAuthProfileId(options, authProfileId));
       }
 
+      const sendToProvider = activeSession.agent.streamFunction;
+      activeSession.agent.streamFunction = (model, context, options) => {
+        params.onProviderRequest?.();
+        return sendToProvider(model, context, options);
+      };
+
       // The loopback harness control plane scripts and captures by real runtime
       // session/run identifiers. Attach them out of band so test directives do
       // not need to pollute user messages or transcripts.
@@ -3652,6 +3708,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           dropOperatorDeviceEntries: sidekickEntriesHidden,
           redactRestartResumeFailures: sidekickEntriesHidden || Boolean(sandbox?.enabled),
           dropNonSandboxedAccountFailovers: sidekickEntriesHidden || Boolean(sandbox?.enabled),
+          omitOutsideTurnNotices,
         },
       );
       // The stamp is gated on this run being the delivery, because that is what
@@ -3667,9 +3724,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       removeTeamChatRunInputRecord = installIncomingTeamChatRunInputRecord({
         agent: activeSession.agent,
         teamChat: runInputTeamChat,
-        // Same gate, same reason: a remote peer's author is stamped only on the
-        // run that is the delivery of that peer's message.
-        ...(isRunInputDelivery ? { inputProvenance: params.inputProvenance } : {}),
+        // Same gate, same reason: a sender's record is stamped only on the run
+        // that is the delivery of that sender's message. The passthrough agent
+        // relays an app's or a flow's text to a model byte for byte, so there
+        // a peer's alone is stamped.
+        ...(isRunInputDelivery &&
+        (sessionAgentId !== PASSTHROUGH_AGENT_ID || params.inputProvenance?.kind === "remote_peer")
+          ? { inputProvenance: params.inputProvenance }
+          : {}),
       });
       // The annotator is gated on nothing. It attributes each payload message
       // from that message's own record, so a teammate turn replayed inside an
@@ -3753,9 +3815,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       activeSession.agent.streamFunction = wrapStreamFnPlayedSound(activeSession.agent.streamFunction, {
         sessionId: params.sessionId,
         ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
-        onDropped: ({ model, sounds }) => {
+        onDropped: ({ model, sounds, kind }) => {
           log.warn(
-            `evt=played_sound_dropped runId=${params.runId} sessionId=${params.sessionId} model=${model} sounds=${sounds}`,
+            `evt=played_sound_dropped runId=${params.runId} sessionId=${params.sessionId} model=${model} sounds=${sounds} kind=${kind}`,
           );
         },
       });
@@ -3937,6 +3999,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             messages: activeSession.messages,
             sidekickEntriesHidden,
             sandboxed: Boolean(sandbox?.enabled),
+            omitOutsideTurnNotices,
           }),
           modelApi: params.model.api,
           modelId: params.modelId,
@@ -5127,6 +5190,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             messages: activeSession.messages,
             sidekickEntriesHidden,
             sandboxed: Boolean(sandbox?.enabled),
+            omitOutsideTurnNotices,
           });
           const compactOnlyCall = params.compactOnly
             ? decideCompactOnlyCall({

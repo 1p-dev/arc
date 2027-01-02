@@ -14,9 +14,13 @@ import type { LockNotice, LockRow } from "./types.js";
 
 export const LOCK_SYSTEM_ENTRY_TYPE = "lock" as const;
 
-/** Stable session-input idempotency key for one claim's notice. */
-export function lockNoticeIdempotencyKey(claimId: string, notice: LockNotice): string {
-  return `lock:${claimId}:${notice}`;
+/**
+ * Stable session-input idempotency key for one claim's notice. A claim that was passed over is granted again under the
+ * same id, so that grant has a key of its own.
+ */
+export function lockNoticeIdempotencyKey(claimId: string, notice: LockNotice, passedOver = 0): string {
+  const again = notice === "granted" && passedOver > 0 ? `:${passedOver + 1}` : "";
+  return `lock:${claimId}:${notice}${again}`;
 }
 
 /** The claim id carried by a `granted` lock system entry (or metadata object), or undefined. */
@@ -55,6 +59,15 @@ function until(row: LockRow): string {
   return new Date(row.expiresAt).toISOString();
 }
 
+/** A granted claim's time runs from the turn that reads this, so it has no end to name yet. */
+function heldFor(row: LockRow): string {
+  if (row.startBy === undefined) {
+    return `until ${until(row)}`;
+  }
+  const minutes = Math.round(row.ttlMs / 6_000) / 10;
+  return `for ${minutes} ${minutes === 1 ? "minute" : "minutes"} from now`;
+}
+
 function lines(row: LockRow, notice: LockNotice): { text: string; uiMessage: string } {
   const name = JSON.stringify(row.resource);
   switch (notice) {
@@ -62,7 +75,7 @@ function lines(row: LockRow, notice: LockNotice): { text: string; uiMessage: str
       return {
         uiMessage: `Lock granted: ${row.resource}`,
         text:
-          `You now hold the ${row.kind} lock ${name}, which you queued for (${row.reason}), until ${until(row)}. ` +
+          `You now hold the ${row.kind} lock ${name}, which you queued for (${row.reason}), ${heldFor(row)}. ` +
           `Carry on with the work you were waiting to do, and release it the moment that work is done with ${RELEASE_HINT(row.resource)}.`,
       };
     case "expired":
@@ -101,12 +114,37 @@ export function passedOnLockText(resources: readonly string[]): string {
   );
 }
 
+/** What a session is told that read a grant just as the lock went to another session (`grant-start.ts`). */
+export function lockPassedOverDelivery(row: LockRow): DeliverSessionInputParams {
+  const name = JSON.stringify(row.resource);
+  return {
+    sessionKey: row.sessionKey,
+    idempotencyKey: `lock:${row.id}:passed-over:${row.passedOver ?? 0}`,
+    input: {
+      kind: "system",
+      type: LOCK_SYSTEM_ENTRY_TYPE,
+      text:
+        `You do not hold the lock ${name} after all: your turn started too late, so it went to another session. ` +
+        "Do not use the resource. You are still in the queue and will be woken when it is yours.",
+      data: {
+        source: "lock",
+        event: "passed-over",
+        resource: row.resource,
+        claimId: row.id,
+        kind: row.kind,
+        uiMessage: `Lock went to another session: ${row.resource}`,
+      },
+    },
+    steerMode: "interrupt",
+  };
+}
+
 /** The delivery for one owed notice. */
 export function lockNoticeDelivery(row: LockRow, notice: LockNotice): DeliverSessionInputParams {
   const { text, uiMessage } = lines(row, notice);
   return {
     sessionKey: row.sessionKey,
-    idempotencyKey: lockNoticeIdempotencyKey(row.id, notice),
+    idempotencyKey: lockNoticeIdempotencyKey(row.id, notice, row.passedOver),
     input: {
       kind: "system",
       type: LOCK_SYSTEM_ENTRY_TYPE,

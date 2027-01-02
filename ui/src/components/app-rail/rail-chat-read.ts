@@ -9,21 +9,30 @@ import type { GatewayClient } from "@/gateway/client";
 export interface RailChatRow {
   title: string;
   agentId: string | undefined;
+  avatarKind: "initials" | "icon" | "image";
+  avatarValue: string | null;
   picture: EntryPictureSource;
   unread: number;
 }
 
 function railChatRow(row: SessionIndexListRow): RailChatRow {
   const session = rowToSidebarSession(row);
-  return { title: displayTitle(sessionTitle(session)), agentId: session.agentId, picture: chatPicture(session), unread: session.unreadAgentCount };
+  return {
+    title: displayTitle(sessionTitle(session)),
+    agentId: session.agentId,
+    avatarKind: session.avatarKind ?? "initials",
+    avatarValue: session.avatarValue ?? null,
+    picture: chatPicture(session),
+    unread: session.unreadAgentCount,
+  };
 }
 
 /**
  * One chat, or null for one that is gone or in the Trash; throws when it could not be read.
  *
  * The list's own read carries the picture, but it has no answer for a hidden chat or one without a message. Whoever put
- * such a chat on the rail still finds it there, from the read that knows every chat: with letters, as that one carries no
- * picture.
+ * such a chat on the rail still finds it there, from `session_index.get`, which carries `avatarKind` and `avatarValue`
+ * through `chatPictureFields`.
  */
 export async function readRailChat(gateway: Pick<GatewayClient, "request">, sessionKey: string): Promise<RailChatRow | null> {
   const listed = await readSidebarRow(gateway, sessionKey, { participated: false, orAnyones: () => false });

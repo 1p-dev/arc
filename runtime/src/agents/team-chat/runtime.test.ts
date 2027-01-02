@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { keepRunFailureReason } from "../../gateway/run-failure-reason.js";
+import { __testing as turnChainTesting, recordTeamChatPairSend } from "../../sessions/team-chat-turn-chain.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { __testing, createAgentChatRuntime } from "./runtime.js";
@@ -33,6 +34,7 @@ afterEach(() => {
   closeTeamChatThreadStore();
   setTeamChatDbPathForTests(null);
   __testing.setAgentProjectScopeResolver();
+  turnChainTesting.reset();
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
@@ -992,12 +994,17 @@ describe("agent chat runtime", () => {
 
   it("limits only the current causal chain to the fixed maximum waking sends", async () => {
     const thread = openPair();
+    let clock = 1_000_000;
+    turnChainTesting.setNowForTests(() => clock);
     recordTeamChatRun(thread.threadId, "prior-run");
     const gateway = vi.fn();
     const deliverSessionInput = vi.fn(async (_params: DeliverSessionInputParams) => ({
       deliveryId: "delivery-hop",
       status: "queued" as const,
     }));
+    for (let i = 0; i < TEAM_CHAT_MAX_CAUSAL_HOPS - 1; i++) {
+      recordTeamChatPairSend("agent:main:main", thread.targetSessionKey, clock);
+    }
     const atPenultimateHop = createAgentChatRuntime(
       {
         agentSessionKey: "agent:main:main",
@@ -1047,7 +1054,7 @@ describe("agent chat runtime", () => {
     const blocked = await atLimit({
       action: "send",
       threadId: thread.threadId,
-      message: "This would exceed the chain limit",
+      message: "This would exceed the pair limit",
     });
 
     expect(blocked.details).toMatchObject({
@@ -1057,9 +1064,30 @@ describe("agent chat runtime", () => {
       chain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
       maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
       hopsRemaining: 0,
+      error: expect.stringMatching(/30 minutes.*other sessions/),
     });
     expect(deliverSessionInput).not.toHaveBeenCalled();
 
+    // A refused send at 20 minutes does not lengthen the 30-minute quiet pause; at 29 minutes it is still refused.
+    clock += 20 * 60_000;
+    const stillBlockedAt20 = await atLimit({
+      action: "send",
+      threadId: thread.threadId,
+      message: "Still inside the quiet window",
+    });
+    expect(stillBlockedAt20.details).toMatchObject({ status: "error", code: "team_chat_causal_hop_limit" });
+
+    clock += 9 * 60_000;
+    const stillBlockedAt29 = await atLimit({
+      action: "send",
+      threadId: thread.threadId,
+      message: "29 minutes after the last accepted send",
+    });
+    expect(stillBlockedAt29.details).toMatchObject({ status: "error", code: "team_chat_causal_hop_limit" });
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+
+    // At 31 quiet minutes from the last accepted send, the pair begins again at 1 regardless of turn chain.
+    clock += 2 * 60_000;
     const independent = createAgentChatRuntime(
       {
         agentSessionKey: "agent:main:main",
@@ -1071,11 +1099,12 @@ describe("agent chat runtime", () => {
     const fresh = await independent({
       action: "send",
       threadId: thread.threadId,
-      message: "A later independent turn",
+      message: "After 31 minutes of quiet",
     });
 
     expect(fresh.details).toMatchObject({
       status: "accepted",
+      hopsRemaining: TEAM_CHAT_MAX_CAUSAL_HOPS - 1,
       teamChatMessages: [{ teamChat: { chain: { id: expect.any(String), hop: 1 } } }],
     });
     const freshChain = (fresh.details as { teamChatMessages: Array<{ teamChat: { chain: { id: string } } }> })
@@ -1086,6 +1115,9 @@ describe("agent chat runtime", () => {
   it("does not consume the causal hop for a non-waking post", async () => {
     const thread = openPair();
     recordTeamChatRun(thread.threadId, "prior-run");
+    for (let i = 0; i < TEAM_CHAT_MAX_CAUSAL_HOPS; i++) {
+      recordTeamChatPairSend("agent:main:main", thread.targetSessionKey);
+    }
     const execute = createAgentChatRuntime({
       agentSessionKey: "agent:main:main",
       teamChatChain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },

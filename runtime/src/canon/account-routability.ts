@@ -126,7 +126,8 @@ export type AccountYes = {
  * place: a key a path stored with no place, a use switched on by something that is not the operator. A yes counts
  * only for what it was given to: one given while the use could bill covers it (a key swapped for a key keeps it, Frank's
  * answer 4), and one given while it could not (a sign-in's) does not cover a use that bills now, so a change in how a
- * use bills asks again. A use that cannot bill needs no yes. Before the records are kept the place alone answers, with
+ * use bills asks again; a plan whose provider says that use past it bills is no such change, and its caller answers
+ * `canBill` with no. A use that cannot bill needs no yes. Before the records are kept the place alone answers, with
  * `placeOfUnstoredKind` for a kind an account gained later, so the upgrade holds nothing it did not. `canBill` is asked
  * only when it decides.
  */

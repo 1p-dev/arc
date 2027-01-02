@@ -98,14 +98,19 @@ describe("browser action watchdog: timeouts", () => {
     expect((err as Error).message).not.toContain('on profile ""');
   });
 
-  it("tells the operator to stop the profile when nothing could be recovered", async () => {
+  it("tells the agent to look at the page and retry before stopping when nothing was recovered", async () => {
     const err = await runWatchedBrowserAction(
       { action: "act:click", budgetMs: 30, policy: policy({ memoryCapBytes: null }) },
       () => never<void>(),
       { recover: async () => "none" },
     ).catch((e: unknown) => e);
 
-    expect((err as Error).message).toContain("could not be recovered automatically");
+    const message = (err as Error).message;
+    expect(message).toContain("nothing was closed or restarted");
+    expect(message).toContain("Look at the page first, since the action may have happened");
+    expect(message).toContain("then try again; stop the profile only if it fails again.");
+    expect(message).not.toContain("could not be recovered automatically");
+    expect(message).not.toContain("Do not repeat the same call unchanged");
   });
 
   it("does not wait on a recovery that hangs", async () => {
@@ -120,7 +125,9 @@ describe("browser action watchdog: timeouts", () => {
     // spent; it never becomes a second hang on top of the first.
     expect(Date.now() - startedAt).toBeLessThan(2_000);
     expect(err).toBeInstanceOf(BrowserActionTimedOutError);
-    expect((err as Error).message).toContain("could not be recovered automatically");
+    const message = (err as Error).message;
+    expect(message).toContain("nothing was closed or restarted");
+    expect(message).toContain("stop the profile only if it fails again.");
   });
 
   it("swallows the abandoned action's later rejection", async () => {
@@ -275,6 +282,18 @@ describe("browser action watchdog: the text the agent reads", () => {
     expect(message).toContain("1795 MiB");
     expect(message).toContain("2048 MiB cap");
     expect(message).toContain("smaller viewport");
+  });
+
+  it("does not claim the browser failed to answer when memory cap recovery closes nothing", () => {
+    const message = describeBrowserMemoryCap({
+      profile: "ghl",
+      usedBytes: 1795 * MiB,
+      capBytes: 2048 * MiB,
+      recovery: "none",
+    });
+    expect(message).toContain("nothing was closed or restarted");
+    expect(message).not.toContain("did not answer");
+    expect(message).not.toContain("could not be recovered automatically");
   });
 });
 

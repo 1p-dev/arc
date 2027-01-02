@@ -1,6 +1,7 @@
 import { isKnownCoreToolId } from "./tool-catalog.js";
 import { expandToolGroups, normalizeToolList, normalizeToolName } from "./tool-policy-shared.js";
 import type { AnyAgentTool } from "./tools/common.js";
+import { PlatformRefusalError } from "./tools/tool-refusal.js";
 export {
   expandToolGroups,
   normalizeToolList,
@@ -11,16 +12,21 @@ export {
 export type { ToolProfileId } from "./tool-policy-shared.js";
 
 // Keep tool-policy browser-safe: do not import tools/common at runtime.
-function wrapOwnerOnlyToolExecution(tool: AnyAgentTool, senderIsOwner: boolean): AnyAgentTool {
-  if (tool.ownerOnly !== true || senderIsOwner || !tool.execute) {
-    return tool;
-  }
+export function wrapOwnerOnlyToolRefusal(tool: AnyAgentTool): AnyAgentTool {
   return {
     ...tool,
+    prepareArguments: undefined,
     execute: async () => {
-      throw new Error("Tool restricted to owner senders.");
+      throw new PlatformRefusalError("Tool restricted to owner senders.", { code: "owner_only" });
     },
   };
+}
+
+function wrapOwnerOnlyToolExecution(tool: AnyAgentTool, senderIsOwner: boolean): AnyAgentTool {
+  if (senderIsOwner || !isOwnerOnlyTool(tool) || !tool.execute) {
+    return tool;
+  }
+  return wrapOwnerOnlyToolRefusal(tool);
 }
 
 // The name-level owner-only set is tools/policy/owner-only.ts (one owner,
@@ -32,7 +38,7 @@ function wrapOwnerOnlyToolExecution(tool: AnyAgentTool, senderIsOwner: boolean):
 import { isOwnerOnlyToolName, teachOwnerOnlyToolName } from "./tools/policy/owner-only.js";
 export { isOwnerOnlyToolName };
 
-function isOwnerOnlyTool(tool: AnyAgentTool) {
+export function isOwnerOnlyTool(tool: AnyAgentTool) {
   if (tool.ownerOnly === true) {
     teachOwnerOnlyToolName(tool.name);
     return true;

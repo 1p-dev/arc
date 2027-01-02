@@ -101,6 +101,7 @@ export type MemorySpacePendingInputs = {
     newFiles: string[];
   }>;
   pendingKeys: string[];
+  cleanupHasContent?: boolean;
 };
 
 export type MemorySpaceProjectAssociation = {

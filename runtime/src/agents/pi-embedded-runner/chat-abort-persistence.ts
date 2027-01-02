@@ -29,6 +29,20 @@ const PENDING_ABORT_PERSISTENCE_KEY = Symbol.for("player-one.pendingChatAbortPer
 const PERSISTED_ABORT_KEYS_KEY = Symbol.for("player-one.persistedChatAbortKeys");
 const PENDING_ABORT_TTL_MS = 15 * 60_000;
 
+/**
+ * Model-facing text written when a newer operator message stops a running
+ * embedded turn (`abortReason === "superseded"`). The chat UI renders its own
+ * short line from the `playerOneSystem` abort marker (`ui/src/lib/abort-notice.ts`)
+ * and never shows this prose; the next turn reads it through the transcript so
+ * it knows the stopped turn will not restart on its own. Kept purely factual
+ * (no imperative to inspect or finish the stopped turn) because `superseded`
+ * covers any interrupted embedded turn — including untrusted prompts — and the
+ * row remains in history after later turns have already moved on.
+ */
+const SUPERSEDED_ABORT_NOTICE_TEXT =
+  "[Response interrupted: Replaced by a newer message. " +
+  "The turn above was stopped and will not be restarted automatically.]";
+
 function pendingStore(): Map<string, PendingChatAbortPersistence> {
   return resolveGlobalSingleton(PENDING_ABORT_PERSISTENCE_KEY, () => new Map<string, PendingChatAbortPersistence>());
 }
@@ -203,7 +217,9 @@ export function persistPendingChatAbortToSessionManager(params: {
     const noticeMessage =
       reason === "user_stop"
         ? "[Response interrupted by user]"
-        : `[Response interrupted: ${describeAbortReason(reason)}]`;
+        : reason === "superseded"
+          ? SUPERSEDED_ABORT_NOTICE_TEXT
+          : `[Response interrupted: ${describeAbortReason(reason)}]`;
     const noticeIdempotencyKey = `${stopKeyOf(pending)}:abort-notice`;
     // The chat draws its line from this marker, and its time from the moment
     // the stop was asked for, not from the notice's words.

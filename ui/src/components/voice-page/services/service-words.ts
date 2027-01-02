@@ -3,6 +3,7 @@ import { unusableText } from "@/components/settings/model-lists/purposes";
 import { liveCallSpeech } from "@/components/settings/model-lists/voice-model-rows";
 import type { PurposeAnswer, PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { voiceProviderLabel } from "@/lib/voice-providers";
+import type { NoVoiceAccount } from "../agents/agent-voice-words";
 
 /**
  * What each voice service does now and what takes over when it can't, in a sentence. The rows, their order and whether
@@ -15,7 +16,7 @@ export function serviceName(row: Pick<PurposeListRow, "provider" | "label">): st
 }
 
 /** A use's list, and the account pool that has the use switched off, when one has. */
-export type ServiceUse = { lists: PurposeLists | undefined; offIn?: string };
+export type ServiceUse = { lists: PurposeLists | undefined; offIn?: string; noAccount?: NoVoiceAccount };
 
 /** The services that can serve a use now, first to last, one row for each: a service's second model is no other service. */
 export function servingServices({ lists, offIn }: ServiceUse): PurposeListRow[] {
@@ -124,9 +125,13 @@ export function fastCallsNow(use: ServiceUse & { callsOffIn?: string }): { title
   }
   const [lead, next] = use.offIn ? [] : servingRows(use.lists).filter(hasAccount);
   if (!lead) {
+    const why = use.noAccount === "unconnected" ? "is connected" : "can be used right now";
+    const start = use.noAccount
+      ? `No call can start, fast or standard: no voice account ${why}.`
+      : "No live model can serve now, so every call is a standard one.";
     return {
       title: "Fast calls",
-      help: `No live model can serve now, so every call is a standard one. ${whyNothingServes(use)}`,
+      help: `${start} ${whyNothingServes(use)}`,
     };
   }
   return {
@@ -137,9 +142,10 @@ export function fastCallsNow(use: ServiceUse & { callsOffIn?: string }): { title
 }
 
 /** The services a call may use, whether by itself or only when an agent's own voice is there. */
-export function allowedOnCalls(lists: PurposeLists | undefined): string {
+export function allowedOnCalls(lists: PurposeLists | undefined, noAccount?: NoVoiceAccount): string {
   const names = [...(lists?.routable ?? []), ...(lists?.notRoutable ?? [])].filter(hasAccount).map(serviceName);
-  return names.length > 0 ? `${inWords([...new Set(names)])}.` : "No service is allowed on calls.";
+  if (names.length > 0) return `${inWords([...new Set(names)])}.`;
+  return noAccount === "unconnected" ? "No voice account is connected." : "No service is allowed on calls.";
 }
 
 /** What a speech service is used for, on its row. */

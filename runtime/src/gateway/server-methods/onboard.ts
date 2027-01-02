@@ -970,6 +970,16 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * cheap no-op rather than a provider round-trip on every status read.
    */
   "onboard.status": async ({ respond, context, client }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalLoopbackToolCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may inspect provider onboarding status.", {
+          details: { code: "owner_only" },
+        }),
+      );
+      return;
+    }
     const startedAt = Date.now();
     try {
       // Fire-and-forget discovery nudge so opening Accounts refreshes stale router/custom

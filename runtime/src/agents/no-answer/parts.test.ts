@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AvailabilityReasonCode } from "../../canon/availability-verdict.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../auth-profiles/types.js";
 import { accountLine, accountName } from "./accounts.js";
-import { costsNoMore } from "./next-step.js";
+import { costsNoMore, modelName } from "./next-step.js";
 import { forgetTurnActed, noteTurnRunStarts, noteTurnActed, turnMayHaveActed, watchTurnAttempt } from "./turn-acted.js";
 import type { NoAnswerAccount, NoAnswerCard, NoAnswerWay } from "./types.js";
 import { noAnswerMessage, noAnswerTitle } from "./words.js";
@@ -243,6 +243,22 @@ describe("the card in plain text", () => {
     expect(noAnswerMessage(card({ accounts: [off] }), NOW)).toContain("Old laptop: you turned this account off.");
   });
 
+  it.each([
+    ["sign_in_expired", "Sign in again"],
+    ["key_refused", "Replace it"],
+    ["router_key_refused", "Replace that key"],
+    ["turned_off", "Turn it on again"],
+    ["not_used_in_arc", "Change that"],
+    ["paused_in_router", "Open the account"],
+    ["not_for_unattended", "Change that"],
+    ["not_for_others", "Change that"],
+    ["waits_for_billing_answer", "Answer"],
+    ["waits_for_answer", "Answer"],
+  ] as const)("names the step the owner has to take, and where: %s", (reason, step) => {
+    const said = noAnswerMessage(card({ accounts: [account({ reason })] }), NOW);
+    expect(said).toContain(`. ${step} under Admin → Accounts & Pools.`);
+  });
+
   it("asks nobody to send a message that wasn't theirs", () => {
     const said = noAnswerMessage(card({ accounts: [account({ resetAt: NOW + HOUR })], ownMessage: false }), NOW);
     expect(said).not.toMatch(/send your message/i);
@@ -251,6 +267,16 @@ describe("the card in plain text", () => {
   it("titles a turn that had begun as one that stopped", () => {
     expect(noAnswerTitle(card({ mayHaveActed: true }))).toBe("GPT-6.3 Astra stopped before it finished");
     expect(noAnswerTitle(card({}))).toBe("GPT-6.3 Astra can't answer right now");
+  });
+
+  it("names router models from the maker entry and never from a plan provider", () => {
+    expect(modelName({ provider: "cliproxy", model: "claude-haiku-5-5" })).toBe("Claude Haiku 5.5");
+    expect(modelName({ provider: "cliproxy", model: "anthropic/claude-haiku-5-5" })).toBe("Claude Haiku 5.5");
+    expect(modelName({ provider: "cliproxy", model: "qwen3.7-plus" })).toBe("Qwen3.7 Plus");
+    expect(modelName({ provider: "cliproxy", model: "kimi-k2.5" })).toBe("kimi-k2.5");
+    expect(modelName({ provider: "cliproxy", model: "doubao-seed-2.1-pro" })).toBe("doubao-seed-2.1-pro");
+    expect(modelName({ provider: "modelstudio", model: "qwen3.7-plus" })).toBe("Qwen3.7 Plus (Coding Plan)");
+    expect(modelName({ provider: "cliproxy", model: "custom-unknown-model" })).toBe("custom-unknown-model");
   });
 });
 

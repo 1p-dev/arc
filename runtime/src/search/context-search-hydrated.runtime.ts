@@ -26,7 +26,10 @@ import { createSpanReader } from "./hydrate/span.runtime.js";
  * applies the same owner-only gate. A search registered without it attaches no
  * owner-only tool.
  */
-export type HydratedSearchRuntimeContext = RankedSearchRuntimeContext & { senderIsOwner?: boolean };
+export type HydratedSearchRuntimeContext = RankedSearchRuntimeContext & {
+  senderIsOwner?: boolean;
+  runId?: string;
+};
 
 export function createHydratedSearchDeps(ctx: HydratedSearchRuntimeContext): HydratedSearchDeps {
   const ranked = createRankedSearchDeps(ctx);

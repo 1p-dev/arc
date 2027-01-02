@@ -208,6 +208,8 @@ export function readOperatorCardFactsFromStore(): OperatorCardFacts | undefined 
         ...(setBy ? { setBy } : {}),
         ...(active.endsAt ? { endsAt: active.endsAt } : {}),
       };
+    } else {
+      activeMode = null;
     }
   } catch {
     // Fail open: mode store errors must never take an agent turn down.
@@ -217,7 +219,7 @@ export function readOperatorCardFactsFromStore(): OperatorCardFacts | undefined 
     ...(agentNotes ? { agentNotes } : {}),
     ...(card.timezone ? { timezone: card.timezone } : {}),
     ...(card.language ? { language: card.language } : {}),
-    ...(activeMode ? { activeMode } : {}),
+    ...(activeMode !== undefined ? { activeMode } : {}),
   };
 }
 

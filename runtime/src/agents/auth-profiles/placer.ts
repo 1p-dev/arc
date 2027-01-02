@@ -27,7 +27,7 @@
 import { placementStopUsedPercent } from "../../canon/placement-stop.js";
 import type { UsageWindow } from "../../infra/provider-usage.types.js";
 
-export const PLACEMENT_STRATEGIES = ["spread", "fill", "reserve"] as const;
+export const PLACEMENT_STRATEGIES = ["spread", "fill", "reserve", "soonest-refill"] as const;
 export type PlacementStrategy = (typeof PLACEMENT_STRATEGIES)[number];
 export const DEFAULT_PLACEMENT_STRATEGY: PlacementStrategy = "spread";
 
@@ -54,6 +54,15 @@ export const DEFAULT_PLACEMENT_PROFILE: PlacementProfile = { weight: 1, windows:
  * starts would all pick the same emptiest account.
  */
 export const RECENT_PLACEMENT_PERCENT = 5;
+
+/**
+ * Percent of a 5-hour window at which `soonest-refill` skips an account for new work while another has room.
+ * One figure for every account: no plan sizes, weights, or per-plan early stops apply.
+ */
+export const SOONEST_REFILL_FIVE_HOUR_STOP_PERCENT = 95;
+
+const LONG_WINDOW_RE = /\b(?:week|weekly|\d+w|7d|month|monthly|30d)\b/i;
+const FIVE_HOUR_WINDOW_RE = /\b5h\b|5[- ]?hour/i;
 
 /**
  * How near its reset an account's later counted window (the week, not the primary 5-hour one, which always resets
@@ -101,9 +110,9 @@ export type PlacementWhy = {
   /**
    * `reset-soon`: the most room among accounts whose room would expire unused. `most-room`: the lowest score.
    * `order`: the lowest score was shared, and the operator's order decided. `all-past-stop`: every account was past its
-   * stop. `fill`: the fill strategy's first open account.
+   * stop. `fill`: the fill strategy's first open account. `soonest-refill`: the open account whose long window refills soonest.
    */
-  reason: "reset-soon" | "most-room" | "order" | "all-past-stop" | "fill";
+  reason: "reset-soon" | "most-room" | "order" | "all-past-stop" | "fill" | "soonest-refill";
   /** The account chosen. */
   chosen?: string;
   considered: readonly PlacementConsidered[];
@@ -249,6 +258,63 @@ export function isAtLimit(candidate: PlacementCandidate): boolean {
   );
 }
 
+/** True when a candidate has a fresh 5-hour window reading at or past `SOONEST_REFILL_FIVE_HOUR_STOP_PERCENT`. */
+export function isNearFiveHourLimit(candidate: PlacementCandidate): boolean {
+  return (
+    isKnown(candidate) &&
+    countedWindows(candidate.profile, candidate.windows ?? []).some(
+      (w) => FIVE_HOUR_WINDOW_RE.test(w.label) && w.usedPercent >= SOONEST_REFILL_FIVE_HOUR_STOP_PERCENT,
+    )
+  );
+}
+
+function longWindowResetAt(candidate: PlacementCandidate, now: number): number | undefined {
+  if (!isKnown(candidate)) {
+    return undefined;
+  }
+  let soonest: number | undefined;
+  for (const w of countedWindows(candidate.profile, candidate.windows ?? [])) {
+    if (!LONG_WINDOW_RE.test(w.label) || !Number.isFinite(w.resetAt) || (w.resetAt as number) <= now) {
+      continue;
+    }
+    if (soonest === undefined || (w.resetAt as number) < soonest) {
+      soonest = w.resetAt as number;
+    }
+  }
+  return soonest;
+}
+
+function soonestRefill(
+  candidates: readonly PlacementCandidate[],
+  rules: Rules,
+  explain?: (why: PlacementWhy) => void,
+): Placement {
+  const entries = candidates.map((candidate, index) => {
+    const held = { ...candidate, fresh: true };
+    const atLimit = isAtLimit(held);
+    const resetAt = longWindowResetAt(held, rules.now) ?? Number.POSITIVE_INFINITY;
+    return { candidate, index, resetAt, atLimit, skipped: atLimit || isNearFiveHourLimit(held) };
+  });
+  const open = entries.filter((e) => !e.skipped);
+  const notHardLimit = entries.filter((e) => !e.atLimit);
+  const pool = open.length > 0 ? open : notHardLimit.length > 0 ? notHardLimit : entries;
+  const [pick] = pool.toSorted((a, b) => (a.resetAt === b.resetAt ? a.index - b.index : a.resetAt - b.resetAt));
+  const allPastStop = open.length === 0 && entries.length > 0;
+  tell(explain, () => ({
+    reason: allPastStop ? "all-past-stop" : "soonest-refill",
+    ...(pick ? { chosen: pick.candidate.profileId } : {}),
+    considered: weigh(candidates).map((w) => ({
+      profileId: w.candidate.profileId,
+      score: score(w),
+      known: w.known,
+      pastStop: entries[w.index].skipped,
+      resetSoon: false,
+      windows: w.windows,
+    })),
+  }));
+  return { profileId: pick?.candidate.profileId, allPastStop };
+}
+
 function weightOf(weighed: Weighed): number {
   const { weight } = weighed.candidate.profile;
   return weight > 0 ? weight : DEFAULT_PLACEMENT_PROFILE.weight;
@@ -337,6 +403,9 @@ export function placeAccount(params: PlaceAccountParams): Placement {
       return { profileId: open.profileId, allPastStop: false };
     }
     return { profileId: candidates[0].profileId, allPastStop: true };
+  }
+  if (strategy === "soonest-refill") {
+    return soonestRefill(candidates, rules, params.explain);
   }
   const reserve = strategy === "reserve" ? params.reserve : undefined;
   if (reserve && !reserve.mayUse) {

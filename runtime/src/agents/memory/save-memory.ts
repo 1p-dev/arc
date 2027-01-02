@@ -4,7 +4,8 @@
  * `{}` and `{ target_slug }` only route (the memory provider design's second
  * seam, private-repo/1p/plans/memory-space-providers/sections/05-two-seams-sources-and-saves.md).
  * They take no note and write nothing:
- *   - `{}` answers with the route (`memory-save/route.ts`): the memory systems
+ *   - `{}` answers with the route (`memory-save/route.ts`, written out by
+ *     `save-route-text.ts`): the memory systems
  *     in use, each once with how to save there, then every Memory Space the
  *     agent may save to, most specific first. When exactly one Space is
  *     writable and it is the project's own (not one from a project above),
@@ -20,19 +21,12 @@
  * alone is refused: the v1 engram/memory.md fallback is gone.
  */
 
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { listSources } from "../../context-sources/service.js";
 import { isFileNotUtf8Error } from "../../infra/utf8-text-edit.js";
 import { resolveMemorySystemScopePolicies } from "../../knowledge/memory-system-access-store.js";
-import {
-  newMemorySpaceWriteContract,
-  repairedMemorySpaceWriteContract,
-} from "../../knowledge/memory-system-scaffold.js";
 import { getMemorySystem, type MemorySystemRow } from "../../knowledge/memory-systems.js";
 import { INSTANCE_SAVE_SYSTEM } from "../../memory-providers/fold-community/index.js";
 import {
-  PUBLIC_NOTE,
   renderSingleSystemGuideForConversation,
   type GuideSpace,
 } from "../../memory-providers/fold-community/save-how.js";
@@ -40,18 +34,16 @@ import {
   MemoryWorkspaceTargetError,
   resolveMemoryWorkspaceTarget,
   resolveMemoryWorkspaceTargets,
-  type MemoryWorkspaceResolution,
-  type MemoryWorkspaceTarget,
 } from "../../memory-providers/fold-community/save-target.js";
 import { saveRoute, spaceDescription, writeScopeLabel } from "../../memory-save/route.js";
-import type { RouteFacts, RouteMemory, SaveLocation, SaveRoute } from "../../memory-save/types.js";
+import type { RouteFacts, RouteMemory } from "../../memory-save/types.js";
 import { memorySpaceCard, type MemorySpaceCard } from "../../memory-space-registry/card.js";
 import { descriptionBesideSteps, isProviderDescription } from "../../memory-space-registry/describe.js";
 import { quotedInput } from "../../memory-space-registry/refusal.js";
 import { listInstanceMemorySpaces, listMemorySpaces } from "../../memory-space-registry/registry.js";
 import { isRepositorySaveSystem, REPOSITORY_MEMORY_NOTE } from "../../memory-space-registry/repository-save.js";
 import { resolveMemorySpaceRef } from "../../memory-space-registry/resolve-ref.js";
-import { spaceLabel, titleBeside } from "../../memory-space-registry/space-label.js";
+import { spaceLabel } from "../../memory-space-registry/space-label.js";
 import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
 import {
   appendProjectSkillNote,
@@ -78,6 +70,7 @@ import {
   type SkillNotesWrittenHook,
 } from "../skills/notes.js";
 import { isSkillName, resolveSkillWithContext } from "../skills/resolution.js";
+import { renderSaveRoute } from "./save-route-text.js";
 import { recordSkillNoteWrite } from "./skill-note-writers.js";
 import { clearFailures } from "./turn-failures.js";
 
@@ -172,7 +165,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         target_slug: {
           type: "string",
           description:
-            "Memory Space slug or ref (for example 'engram' or 'player-one-support-kb'). Requires write access; returns READ.md, WRITE.md and the root path.",
+            "Memory Space slug or ref (for example 'engram' or 'player-one-support-kb'). Requires write access; returns READ.md, WRITE.md and the guarded Workspace target.",
         },
         skill: {
           type: "string",
@@ -429,17 +422,6 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
 }
 
 /**
- * A location as the list names it: its title beside its slug and ref (Frank,
- * 2026-11-20: a ref alone tells no space from another), the slug being what
- * `target_slug` takes, and the ref too.
- */
-function locationName(location: SaveLocation): string {
-  const names = `\`${location.space}\`${location.ref ? ` ${location.ref}` : ""}`;
-  const title = titleBeside(location.title, location.space, location.ref);
-  return title ? `${title}: ${names}` : names;
-}
-
-/**
  * How to save to one memory kept by a provider: headed by its title and ref,
  * then its provider's description, quoted as the provider's (it is an outside
  * server's text, and the instructions follow it), then its save system.
@@ -456,94 +438,6 @@ function renderMemoryGuide(memory: RouteMemory): string {
     `System: ${memory.system.name}. ${memory.system.how}`,
     ...(isRepositorySaveSystem(memory.system) ? ["", REPOSITORY_MEMORY_NOTE] : []),
   ].join("\n");
-}
-
-/**
- * The route, written out (Frank, 15 November 2026: "a short list of the memory
- * systems being used (so there's no duplication) and then each memory location
- * and its description (when to use etc) and a ref to that memory space type").
- * How to save is said once for each system; a location only refers to its
- * system. A location whose guarded target cannot be resolved keeps its place
- * and says why it cannot take a save now.
- */
-function renderSaveRoute(route: SaveRoute, resolved: readonly MemoryWorkspaceResolution[]): string {
-  const errorOf = new Map(resolved.flatMap(({ row, error }) => (error ? [[row.slug, error.message] as const] : [])));
-  const resolvedOf = new Map(resolved.map((entry) => [entry.row.slug, entry] as const));
-  const lines = ["# Where to save", "", "## Memory systems in use", ""];
-  for (const system of route.systems) {
-    lines.push(`- **${system.id}**: ${system.name}${system.outside ? ", outside this instance" : ""}. ${system.how}`);
-  }
-  if (route.systems.some(isRepositorySaveSystem)) {
-    lines.push("", "## Repository memory", "", REPOSITORY_MEMORY_NOTE);
-  }
-  lines.push("", "## Memory locations, most specific first", "");
-  route.locations.forEach((location, index) => {
-    const tags = [`system: ${location.system}`, ...(location.audience === "public" ? ["public ⚠️"] : [])];
-    lines.push(`${index + 1}. ${locationName(location)} (${tags.join(", ")})`);
-    // A provider's description is one line, quoted as its own; the instance's own spaces' summaries keep their lines.
-    const described =
-      location.descriptionBy === "provider"
-        ? [descriptionBesideSteps(location.description, true)]
-        : location.description.split(/\r?\n/);
-    for (const line of described) {
-      if (line.trim()) {
-        lines.push(`   ${line.trim()}`);
-      }
-    }
-    lines.push(`   ${location.when}.`);
-    const error = errorOf.get(location.space);
-    if (error) {
-      lines.push(`   Not available now: ${error}`);
-      return;
-    }
-    const entry = resolvedOf.get(location.space);
-    if (entry?.target) {
-      lines.push(`   Save: ${saveLine(entry.row, entry.target)}`);
-    }
-  });
-  lines.push("");
-  lines.push(
-    "Pick the location that fits what you are saving, and save there as its line says. The order is advice: a project's facts go to its own memory before yours.",
-  );
-  if (route.locations.some((location) => location.audience === "public")) {
-    lines.push("", PUBLIC_NOTE);
-  }
-  return lines.join("\n");
-}
-
-/**
- * How to save to one of the instance's own spaces, in one line: the guarded
- * target its note goes to, and its own guide only where its WRITE.md has rules
- * of its own (not the standard one a new or repaired space starts with), so an
- * agent that must choose writes with no second call.
- */
-function saveLine(row: MemorySystemRow, target: MemoryWorkspaceTarget): string {
-  const args = {
-    memorySpace: row.slug,
-    path: target.pathTemplate,
-  };
-  const write = `a dated note with workspace_write_file(${JSON.stringify(args)})`;
-  return hasStandardWriteContract(row, target)
-    ? `${write}.`
-    : `${write}, after reading its own writing rules once in this chat: save_memory({ target_slug: "${row.slug}" }).`;
-}
-
-/** Whether a space's WRITE.md is the standard one, which adds nothing to its target. */
-function hasStandardWriteContract(row: MemorySystemRow, target: MemoryWorkspaceTarget): boolean {
-  let written: string;
-  try {
-    written = readFileSync(path.join(row.system_root, "WRITE.md"), "utf8")
-      .replace(/^\uFEFF/, "")
-      .trim();
-  } catch {
-    // A missing WRITE.md has its fallback guidance in the full guide.
-    return false;
-  }
-  const standard = [
-    newMemorySpaceWriteContract(),
-    repairedMemorySpaceWriteContract({ inboxPath: target.inboxPath, libraryPath: target.libraryPath }),
-  ].map((text) => text.trim());
-  return standard.includes(written);
 }
 
 // Skill notes: the only route that writes

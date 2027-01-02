@@ -46,6 +46,7 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
       return commands();
     },
     leaveLockQueues: async () => [],
+    giveUpUnstartedLocks: async () => [],
     nameOf: (key) => LABELS[key],
     // The listing names a stale row the stored links do not put below LEAD.
     listBelow: () => [
@@ -559,6 +560,34 @@ describe("a manager's stop halts its branch", () => {
       expect(noticeFor(recorded, HARNESS)).toContain(
         'The halt took you out of the queue for the lock "lc-wait"; once resumed, wait for it again',
       );
+    });
+
+    it("halts an idle session with a lock grant it has not started on, once every session has left its queues", async () => {
+      const steps: string[] = [];
+      const { deps, recorded } = reached({
+        leaveLockQueues: async (key) => {
+          steps.push(`leave ${key}`);
+          return [];
+        },
+        giveUpUnstartedLocks: async (key) => {
+          steps.push(`give up ${key}`);
+          return key === HARNESS ? ["test-runner"] : [];
+        },
+      });
+      const result = await haltSessionBranch({
+        sessionKey: LEAD,
+        includeSelf: true,
+        stopperKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        stopped: new Set(),
+        deps,
+      });
+
+      const walked = [LEAD, WORKER, DONE, HARNESS, UNDER_HARNESS, FINISHED_UNDER_WORKER];
+      expect(steps).toEqual([...walked.map((key) => `leave ${key}`), ...walked.map((key) => `give up ${key}`)]);
+      expect(result.halted).toEqual([HARNESS]);
+      expect(result.lockWaitsLeft).toBe(1);
+      expect(noticeFor(recorded, HARNESS)).toContain('The halt took you out of the queue for the lock "test-runner"');
     });
 
     // T-1212 review P1: an idle child waiting only on a runner's run-notice URL

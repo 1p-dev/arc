@@ -857,4 +857,86 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     expect(legacyPool.walkOptions.poolId).toBe("studio");
     expect(legacyPool.walkOptions.listed).toEqual(["anthropic:claude-sub"]);
   });
+
+  it("refuses a fresh readHarnessSessionStart for an unauthorized ordinary agent while allowing harness-named gateway sessions", async () => {
+    const cfg = {
+      agents: {
+        list: [{ id: "restricted", tools: { profile: "minimal" } }],
+      },
+    } satisfies PlayerOneConfig;
+    await expect(
+      readHarnessSessionStart({
+        cfg,
+        sessionKey: "agent:restricted:chat:ffffffff-ffff-4fff-8fff-ffffffffffff",
+        cwd: undefined,
+        harness: "claude",
+      }),
+    ).rejects.toMatchObject({
+      code: "ACP_SESSION_INIT_FAILED",
+    });
+
+    const seededSelf = await readHarnessSessionStart({
+      cfg,
+      sessionKey: "agent:codex:acp:11111111-2222-3333-4444-555555555555",
+      cwd: undefined,
+      harness: "codex",
+    });
+    expect(seededSelf).toEqual({ additionalDirectories: [], readOnly: false });
+  });
+
+  it("refuses ordinary-agent gateway folders containing NUL bytes or symlinks pointing outside the workspace", async () => {
+    const plannerWs = path.join(stateDir, "workspaces", "planner");
+    const outsideDir = path.join(stateDir, "outside-workspace");
+    const insideSub = path.join(plannerWs, "sub");
+    fs.mkdirSync(insideSub, { recursive: true });
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.symlinkSync(outsideDir, path.join(plannerWs, "escape-link"));
+
+    const store = makeStore({
+      "anthropic:default-sub": {
+        type: "oauth",
+        provider: "anthropic",
+        access: "tok-d",
+        expires: Date.now() + 3_600_000,
+      },
+    });
+    saveAuthProfileStore(store);
+
+    const familyDeps = { familyHarnessesOf: (p: string) => (p === "anthropic" ? ["claude"] : []) };
+    const allowed = await resolveSessionStartTarget(
+      {
+        agentId: "planner",
+        cfg,
+        store,
+        requestedHarness: "claude",
+        folder: "sub",
+      },
+      familyDeps,
+    );
+    expect(allowed).toMatchObject({ kind: "target", target: { cwd: insideSub } });
+
+    const nulResult = await resolveSessionStartTarget(
+      {
+        agentId: "planner",
+        cfg,
+        store,
+        requestedHarness: "claude",
+        folder: "sub\0dir",
+      },
+      familyDeps,
+    );
+    expect(nulResult).toMatchObject({ kind: "refused", code: "ordinary_agent_folder_outside_workspace" });
+
+    const symlinkResult = await resolveSessionStartTarget(
+      {
+        agentId: "planner",
+        cfg,
+        store,
+        requestedHarness: "claude",
+        folder: "escape-link/nested",
+      },
+      familyDeps,
+    );
+    expect(symlinkResult).toMatchObject({ kind: "refused", code: "ordinary_agent_folder_outside_workspace" });
+  });
 });

@@ -39,6 +39,28 @@ export interface TemporaryFallbackNotice {
   fallbackModel: string;
   reason: string;
   retryAt?: number;
+  pinGone?: true;
+}
+
+/** Single home for gone-pin words (button, tooltip, banner, and picker bottom bar). */
+export function gonePinWords(fallback: {
+  pinnedLabel: string;
+  fallbackLabel: string;
+  billing?: string;
+}): { buttonModel: string; tooltip: string; banner: string; bar: string } {
+  const { pinnedLabel, fallbackLabel, billing } = fallback;
+  if (fallbackLabel) {
+    const bill = billing ? ` (${billing})` : "";
+    const gone = `${pinnedLabel} is no longer on this install; your pick is kept in case it comes back.`;
+    return {
+      buttonModel: fallbackLabel,
+      tooltip: `${fallbackLabel} answers now. ${gone}`,
+      banner: `${fallbackLabel} answers now${bill}. ${gone} Pick a model to switch for good.`,
+      bar: `${fallbackLabel} answers in this chat now.`,
+    };
+  }
+  const gone = `${pinnedLabel} is no longer on this install. Pick another model.`;
+  return { buttonModel: "Select a model", tooltip: gone, banner: gone, bar: "Choose a model for this chat." };
 }
 
 export interface RepinNotice {
@@ -128,17 +150,19 @@ export function readTemporaryFallback(value: unknown): TemporaryFallbackNotice |
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   if (record.active !== true) return null;
+  const pinGone = record.pinGone === true;
   const pinnedModel = rawNonEmptyString(record.pinnedModel);
-  const fallbackModel = rawNonEmptyString(record.fallbackModel);
-  if (!pinnedModel || !fallbackModel) return null;
+  const fallbackModel = rawNonEmptyString(record.fallbackModel) ?? "";
+  if (!pinnedModel || (!fallbackModel && !pinGone)) return null;
   const reason = nonEmptyString(record.reason) ?? "Temporary limit on the pinned model";
-  const retryAt = finitePositiveNumber(record.retryAt);
+  const retryAt = pinGone ? undefined : finitePositiveNumber(record.retryAt);
   return {
     active: true,
     pinnedModel,
     fallbackModel,
     reason,
     ...(retryAt !== undefined ? { retryAt } : {}),
+    ...(pinGone ? { pinGone: true as const } : {}),
   };
 }
 
@@ -204,7 +228,8 @@ export function sameTemporaryFallback(
     a.pinnedModel === b.pinnedModel &&
     a.fallbackModel === b.fallbackModel &&
     a.reason === b.reason &&
-    a.retryAt === b.retryAt
+    a.retryAt === b.retryAt &&
+    a.pinGone === b.pinGone
   );
 }
 

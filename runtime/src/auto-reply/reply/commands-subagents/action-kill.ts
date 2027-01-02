@@ -1,4 +1,9 @@
-import { killAllControlledSubagentRuns, killControlledSubagentRun } from "../../../agents/subagent-control.js";
+import {
+  describeBranchStopGaps,
+  describeHalt,
+  killAllControlledSubagentRuns,
+  killControlledSubagentRun,
+} from "../../../agents/subagent-control.js";
 import type { CommandHandlerResult } from "../commands-types.js";
 import { formatRunLabel } from "../subagents-utils.js";
 import {
@@ -8,6 +13,20 @@ import {
   resolveSubagentEntryForToken,
   stopWithText,
 } from "./shared.js";
+
+function formatKillWarnings(gaps: {
+  failed?: readonly string[];
+  stillStarting?: string[];
+  commandsNotEnded?: string[];
+}): string {
+  return (
+    describeBranchStopGaps({ failed: gaps.failed }) +
+    describeHalt({
+      ...(gaps.stillStarting ? { stillStarting: gaps.stillStarting } : {}),
+      ...(gaps.commandsNotEnded ? { commandsNotEnded: gaps.commandsNotEnded } : {}),
+    })
+  ).trim();
+}
 
 export async function handleSubagentsKillAction(ctx: SubagentsCommandContext): Promise<CommandHandlerResult> {
   const { params, handledPrefix, requesterKey, runs, restTokens } = ctx;
@@ -26,8 +45,13 @@ export async function handleSubagentsKillAction(ctx: SubagentsCommandContext): P
     if (result.status === "forbidden") {
       return stopWithText(`⚠️ ${result.error}`);
     }
-    if (result.killed > 0) {
-      return { shouldContinue: false };
+    const warning = formatKillWarnings({
+      failed: result.failed,
+      stillStarting: result.stillStarting,
+      commandsNotEnded: result.commandsNotEnded,
+    });
+    if (warning) {
+      return stopWithText(warning);
     }
     return { shouldContinue: false };
   }
@@ -51,6 +75,14 @@ export async function handleSubagentsKillAction(ctx: SubagentsCommandContext): P
   }
   if (result.status === "done") {
     return stopWithText(result.text);
+  }
+  const warning = formatKillWarnings({
+    failed: result.cascadeFailed,
+    stillStarting: result.stillStarting,
+    commandsNotEnded: result.commandsNotEnded,
+  });
+  if (warning) {
+    return stopWithText(warning);
   }
   return { shouldContinue: false };
 }

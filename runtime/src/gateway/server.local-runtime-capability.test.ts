@@ -61,7 +61,7 @@ describe("gateway local runtime capability authentication", () => {
       });
       expect(connected.ok).toBe(true);
       expect(connected.payload?.type).toBe("hello-ok");
-      expect(connected.payload?.features).toEqual({ methods: ["health"], events: [] });
+      expect(connected.payload?.features).toEqual({ methods: ["health"], events: [], capabilities: [] });
       expect(connected.payload?.snapshot).toMatchObject({ presence: [], health: {} });
       expect(connected.payload?.snapshot as { configPath?: unknown; sessionDefaults?: unknown }).not.toHaveProperty(
         "configPath",

@@ -334,6 +334,7 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
           dropOwedExits() {},
         }),
         leaveLockQueues: async () => [],
+        giveUpUnstartedLocks: async () => [],
         nameOf: () => undefined,
         listBelow: () => [
           [{ key: WORKER_KEY, kind: "subagent", depth: 1, parentKey: LEAD_KEY, state: "waiting" } as SessionTreeNode],

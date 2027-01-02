@@ -114,6 +114,8 @@ export const InputProvenanceSchema = Type.Object(
     scheduledJobMakers: Type.Optional(ScheduledJobMakersSchema),
     // The session the runtime vouches sent it to a coding harness, which only the runtime's own connection states.
     driverSessionKey: Type.Optional(Type.String({ minLength: 1 })),
+    // Owner authority withheld on the sending turn; only the runtime's own connection states it.
+    ownerAuthorityWithheld: Type.Optional(Type.Literal(true)),
     // The team-chat chain a harness session's report continues, so the turn it starts counts toward the loop limit
     // (`sessions/team-chat-turn-chain.ts`).
     chain: Type.Optional(

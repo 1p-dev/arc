@@ -1232,37 +1232,35 @@ function ProjectHeaderEditor({
     }
   };
 
-  const saveAvatar = useCallback(async (
-    avatar: Exclude<ProjectAvatar, { kind: "image" }>,
-  ): Promise<boolean> => {
-    setSavingField("avatar");
+  const runDialogSave = useCallback(async (field: "name" | "avatar", work: () => Promise<unknown>) => {
+    setSavingField(field);
     try {
-      await setProjectAvatar(gateway, project.id, avatar);
+      await work();
       await projectsMonitor.refresh();
-      toast.success("Project avatar updated.");
-      return true;
-    } catch (error) {
-      reportError(error);
-      return false;
     } finally {
       setSavingField(null);
     }
-  }, [gateway, project.id, reportError]);
+  }, []);
 
-  const uploadAvatar = useCallback(async (image: Blob): Promise<boolean> => {
-    setSavingField("avatar");
-    try {
-      await uploadProjectAvatar(gateway, project.id, image);
-      await projectsMonitor.refresh();
-      toast.success("Project image updated.");
-      return true;
-    } catch (error) {
-      reportError(error);
-      return false;
-    } finally {
-      setSavingField(null);
-    }
-  }, [gateway, project.id, reportError]);
+  const saveAvatar = useCallback(
+    (avatar: Exclude<ProjectAvatar, { kind: "image" }>) =>
+      runDialogSave("avatar", () => setProjectAvatar(gateway, project.id, avatar)).then(() => true),
+    [gateway, project.id, runDialogSave],
+  );
+
+  const uploadAvatar = useCallback(
+    (image: Blob) => runDialogSave("avatar", () => uploadProjectAvatar(gateway, project.id, image)).then(() => true),
+    [gateway, project.id, runDialogSave],
+  );
+
+  const renameFromDialog = useCallback(
+    (nextName: string) => runDialogSave("name", () => updateProject(gateway, project.id, { name: nextName })),
+    [gateway, project.id, runDialogSave],
+  );
+
+  const notifyDialogSaved = useCallback(() => {
+    toast.success("Saved.");
+  }, []);
 
   const searchAvatars = useCallback(
     (query: string) => searchProjectAvatarIcons(gateway, query),
@@ -1278,8 +1276,10 @@ function ProjectHeaderEditor({
         <ProjectAvatarPicker
           project={project}
           editable={editable}
+          onRename={renameFromDialog}
           onChange={saveAvatar}
           onUpload={uploadAvatar}
+          onSaved={notifyDialogSaved}
           onSearch={searchAvatars}
         />
       </div>

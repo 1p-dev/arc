@@ -1,4 +1,4 @@
-import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
+import { isHarnessSessionRow } from "../../acp/runtime/session-meta.js";
 import type { GatewayRequestHandlerOptions } from "./types.js";
 
 /**
@@ -52,6 +52,7 @@ export function agentRequestJoinsRunningTurn(params: {
   request: Record<string, unknown>;
   client: GatewayRequestHandlerOptions["client"];
   sessionKey: string;
+  sessionEntry?: { acp?: unknown } | null;
   runActive: boolean;
   agentIsPassthrough: boolean;
   /** The sender holds the owner's authority (agent.ts `senderIsOwner`), so the page's context is the operator's. */
@@ -60,7 +61,11 @@ export function agentRequestJoinsRunningTurn(params: {
   if (!params.runActive) {
     return false;
   }
-  if (params.client?.internal || params.agentIsPassthrough || isAcpSessionKey(params.sessionKey)) {
+  if (
+    params.client?.internal ||
+    params.agentIsPassthrough ||
+    isHarnessSessionRow(params.sessionKey, params.sessionEntry)
+  ) {
     return false;
   }
   if (typeof params.request.message !== "string" || !params.request.message.trim()) {

@@ -393,8 +393,8 @@ export function editHarnessPool(params: {
         };
       }
     }
-    // Listed with a yes that still holds: moving it needs no new one.
-    const listedYes = list.find((account) => account.profileId === edit.profileId && account.yes && !account.needsOk);
+    // Listed, and on for chat or with a yes that still holds: moving it needs no new one.
+    const listedYes = list.find((account) => account.profileId === edit.profileId && !account.needsOk);
     const hasValidOtherProjectYes = Boolean(
       otherProject && listedYes?.yes?.otherProject && listedYes.yes.otherProject === otherProject.accountProject,
     );

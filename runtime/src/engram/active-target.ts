@@ -100,7 +100,9 @@ export async function requireActiveNativeEngramTarget(
       provider,
       assertActive: async () => {
         await coordinator.assertOperationActive(lease.id);
-        return await readVerifiedSnapshot(provider, lease.target);
+        const snapshot = await readVerifiedSnapshot(provider, lease.target);
+        await coordinator.assertOperationActive(lease.id, { verifyBinding: false });
+        return snapshot;
       },
       release,
     };

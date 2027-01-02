@@ -110,8 +110,8 @@ export function harnessSessionModelId(agent: string, sessionKey: string | undefi
  * Claude Code's `ANTHROPIC_MODEL`, Codex's `config.toml`, the others' settings), by the name that harness takes behind
  * the endpoint. Asking it for its harness's rule's model overrode that: in a live check (23 Nov 2026) Codex on a GPT-6
  * Luna profile ran its turns on GPT-6.2 Sol. Otherwise an operator route on scope `harness:<agent>` is a pin, else the
- * catalogue's recommended coding model for the harness's provider, never a hardcoded id. Nothing for a per-token
- * harness (gemini) without an operator route, so it keeps its baked default rather than silently spending. The level
+ * catalogue's recommended coding model for the harness's provider that the one rule lets run by itself (switched-on
+ * accounts serve it; switched-off ones do not), never a hardcoded id. The level
  * written on a rule's chain entry (`provider/model[level]`) comes with it.
  */
 function resolveHarnessModelRequest(params: { cfg: PlayerOneConfig; meta: SessionAcpMeta; sessionKey?: string }): {

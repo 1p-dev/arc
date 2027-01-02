@@ -148,6 +148,35 @@ describe("a translating route, with the provider's switch", () => {
     flip(true);
     expect((await ask()).profileId).toBe(profile);
   });
+
+  it("refuses a harness whose every account is behind a switched-off router, naming the router", async () => {
+    const via = "anthropic:via:cliproxy:a1";
+    const routed = {
+      version: 1,
+      profiles: {
+        [via]: {
+          type: "api_key",
+          provider: "anthropic",
+          key: "fixture", // secret-scan-ok: test fixture
+          accountKind: "subscription",
+          servedModels: [],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a1",
+            ref: "a1",
+            label: "Router",
+          },
+        },
+      },
+    } as unknown as AuthProfileStore;
+    upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: false, discovery: false }, "operator");
+    await expect(
+      servedFromHarnessList({ resolved: resolved(via), apiKeyId: "ak_seat", pool: { ...pool([via]), store: routed } }),
+    ).rejects.toMatchObject({ status: 403, message: expect.stringContaining('Provider "cliproxy" is switched off.') });
+    expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
+  });
 });
 
 describe("a harness's key when no account can serve", () => {
@@ -362,6 +391,29 @@ describe("a harness's key on a translating route", () => {
       pool: pool(["anthropic:work"]),
     });
     expect(out.apiKey).toBe("resolved-anthropic:work");
+  });
+
+  it("is never served by an account that is turned off, though its model resolved to it", async () => {
+    const OFF = "anthropic:key";
+    const ON = "anthropic:key-2";
+    const of = {
+      ...store,
+      profiles: {
+        ...store.profiles,
+        [ON]: { type: "api_key", provider: "anthropic", key: "sk-test-2" }, // secret-scan-ok: a test fixture
+      },
+      operatorDisabled: { [OFF]: { setAt: 1 } },
+    } as unknown as AuthProfileStore;
+    const ask = (listed: string[]) =>
+      servedFromHarnessList({
+        resolved: resolved(OFF),
+        apiKeyId: "ak_seat",
+        pool: { ...pool(listed), store: of },
+      });
+
+    await expect(ask([OFF])).rejects.toMatchObject({ status: 503 });
+    expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
+    expect((await ask([OFF, ON])).profileId).toBe(ON);
   });
 
   it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(

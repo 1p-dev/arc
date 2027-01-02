@@ -30,6 +30,7 @@ vi.mock("sonner", () => ({ toast: state.toast }));
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => state.gateway,
   useGatewayStatus: () => ({ status: "connected" }),
+  useFeatures: () => null,
 }));
 vi.mock("@/gateway/harnessPool", async (original) => ({
   ...(await original<typeof import("@/gateway/harnessPool")>()),
@@ -858,6 +859,100 @@ describe("the composer's account pool chip", () => {
       state.harnessError = "harnesses.pool.get failed";
       const { container } = render(chip(SESSION));
       expect(await trigger(container)).toHaveAccessibleName("Account pool: Couldn't be read");
+    });
+
+    it("says Pool unavailable and never names Default Pool when harnesses.pool.get sets poolUnreadable", async () => {
+      answerOwnRead(fails);
+      setRoute(DEFAULT_CONTEXT);
+      state.viewOf = {
+        claude: {
+          transportMode: "endpoint-routed",
+          storedSettings: { state: "ok" },
+          poolUnreadable: true,
+        },
+      };
+      const { container } = render(chip(null));
+      const link = await trigger(container);
+      expect(link).toHaveAccessibleName("Account pool: Pool unavailable, Unavailable");
+      expect(link.getAttribute("data-composer-pool-readonly")).toBe("unreadable");
+      expect(link).toHaveAttribute("href", "/admin/harnesses/claude");
+      fireEvent.focus(link);
+      const words = (await screen.findByRole("tooltip")).textContent;
+      expect(words).toContain("Pool unavailable");
+      expect(words).toContain(
+        "If you send a message, an account you can't see here may pay for it. Reload the page to try again. If this keeps happening, restart Arc.",
+      );
+      expect(words).not.toContain("Default Pool");
+    });
+
+    it("shows Pool unavailable on a single-pool install when harnesses.pool.get sets poolUnreadable", async () => {
+      state.request.mockImplementation(async (method: string) =>
+        method === "pools.list"
+          ? { ok: true, payload: { defaultPoolId: "default", pools: [POOLS[0]], agentPools: {} } }
+          : { ok: false, error: { message: "The store is busy." } },
+      );
+      setRoute(DEFAULT_CONTEXT);
+      state.viewOf = {
+        claude: {
+          transportMode: "endpoint-routed",
+          storedSettings: { state: "ok" },
+          poolUnreadable: true,
+        },
+      };
+      const { container } = render(chip(null));
+      expect(await trigger(container)).toHaveAccessibleName("Account pool: Pool unavailable, Unavailable");
+    });
+
+    it("shows Pool unavailable in a started chat on an unbound harness when harnesses.pool.effective answers legacy with no poolId and poolUnreadable is true", async () => {
+      answerOwnRead(async () => ({
+        ok: true,
+        payload: {
+          sessionKey: SESSION,
+          harness: "claude",
+          source: "legacy",
+          poolId: null,
+          poolName: null,
+          unreadable: false,
+        },
+      }));
+      setRoute(DEFAULT_CONTEXT);
+      state.viewOf = {
+        claude: {
+          transportMode: "endpoint-routed",
+          storedSettings: { state: "ok" },
+          poolUnreadable: true,
+        },
+      };
+      const { container } = render(chip(SESSION));
+      const link = await trigger(container);
+      expect(link).toHaveAccessibleName("Account pool: Pool unavailable, Unavailable");
+      expect(link.getAttribute("data-composer-pool-readonly")).toBe("unreadable");
+      expect(link).toHaveAttribute("href", "/admin/harnesses/claude");
+      fireEvent.focus(link);
+      const words = (await screen.findByRole("tooltip")).textContent;
+      expect(words).toContain("Pool unavailable");
+      expect(words).toContain(
+        "If you send a message, an account you can't see here may pay for it. Reload the page to try again. If this keeps happening, restart Arc.",
+      );
+      expect(words).not.toContain("Default Pool");
+    });
+
+    it("keeps naming a picked or project pool even when the harness's own pool is unreadable", async () => {
+      answerOwnRead(fails);
+      setRoute({
+        ...DEFAULT_CONTEXT,
+        activePool: { ...DEFAULT_CONTEXT.activePool!, id: "claude-code", name: "Claude Code", source: "project" as const },
+      });
+      state.viewOf = {
+        claude: {
+          transportMode: "endpoint-routed",
+          storedSettings: { state: "ok" },
+          poolUnreadable: true,
+        },
+      };
+      const { container } = render(chip(null));
+      await settled(null);
+      expect(shown(container)).toBe("Claude Code");
     });
 
     it("doesn't name the harness's pool while the route says the chat inherited one, or can't read the pools", async () => {

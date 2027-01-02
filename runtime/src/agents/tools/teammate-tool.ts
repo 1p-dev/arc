@@ -72,7 +72,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 512,
       description:
-        "send: targets an EXISTING session by its unique label when its sessionKey is not at hand. start: optional, the unique label the new session takes, its position in a team; refused while another session holds it, unless that one is below you and has ended, when its label moves to <label>~<id>. move: the session, by label.",
+        "send: targets an EXISTING session by its unique label when its sessionKey is not at hand. start: optional, the unique label the new session takes, its position in a team; refused while another session holds it, unless that one is below you and has ended, when its label moves to <label>~<id>; coding sessions keep theirs. move: the session, by label.",
     }),
   ),
   title: Type.Optional(
@@ -673,6 +673,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         replyId: details.replyId,
         sessionKey: details.sessionKey,
         hopsRemaining: details.hopsRemaining,
+        ...(details.redacted === true ? { redacted: true, redactionNote: details.redactionNote } : {}),
         // A working coding harness: whether its running turn takes the message, or it is queued for a turn of its own.
         ...(details.harnessDelivery !== undefined
           ? {

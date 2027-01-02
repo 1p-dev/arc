@@ -17,7 +17,6 @@ import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { resolveSessionStoreKey } from "../../gateway/session-utils.lookup.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { readJobOriginForSession } from "../../jobs/store/job-origin.js";
-import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { getSessionProjectId, inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
@@ -318,9 +317,20 @@ export type StartedTeamChatExchange = {
   pairedWith?: string;
   /** The send took a trusted contact's own path into one of the operator's chats (`trusted-contact.ts`). */
   trustedOutside?: true;
+  /** True when the message had secret-shaped text hidden before delivery. */
+  redacted?: true;
+  /** The delivery idempotency key had already been accepted, so nothing new was sent. */
+  duplicate?: true;
   /** The provenance actually delivered to the target session (differs from sender's only on approved hook relays). */
   deliveredProvenance?: InputProvenance;
 };
+
+export const SENDER_REDACTION_NOTICE =
+  "Some words in this message looked like a secret and were hidden before delivery. If they weren't one, say it in other words.";
+
+export function senderRedactionFields(redacted?: boolean): { redacted?: true; redactionNote?: string } {
+  return redacted ? { redacted: true, redactionNote: SENDER_REDACTION_NOTICE } : {};
+}
 
 const EXTERNAL_CONTENT_MARKER_ID_RE = /(<<<(?:END_)?EXTERNAL_UNTRUSTED_CONTENT id=")[0-9a-f]{16}(">>>)/gu;
 
@@ -731,38 +741,11 @@ export async function resolveTeamChatThread(params: {
 }
 
 /**
- * A teammate's words, with anything secret-shaped masked.
- *
- * The 0.3.197 shakedown, abnormality 14: a planted `CONTROL-TOKEN sk-…` came
- * back from `oc_sessions_history` under a "sensitive content redacted" notice
- * and arrived over TEAM CHAT complete and unredacted. Same string, two ways
- * into another agent's context, two behaviours.
- *
- * The record decides it. `sessions_history` redacts because of the reason in
- * its own code -- "prevents sensitive data leakage via sessions_history"
- * (OC-07) -- and `logging.redactSensitive` describes the mode as masking
- * "sensitive tool/config payload fields ... in shared logs". Both are about one
- * thing: content crossing out of the session that wrote it into somewhere else
- * that reads it. A teammate delivery is exactly that crossing, and it is the
- * cheaper one to make: the recipient did not ask for a transcript, it was
- * handed one. So both redact.
- *
- * Nothing legitimate is lost. Credentials on this platform travel as vault
- * references (`vault:{id}`) precisely so they are never message text, so a
- * secret-shaped literal in a teammate message is a mistake in every case the
- * platform supports.
+ * A teammate's words, as they were written. Arc hides nothing in a chat: a guess at what is
+ * a key broke links and plain words. What goes to another installation has its own rule (`a2a/projection/public.ts`).
  */
 export function redactTeamChatMessage(message: string): { text: string; redacted: boolean } {
-  const sanitized = redactSensitiveText(message);
-  if (sanitized === message) {
-    return { text: message, redacted: false };
-  }
-  // Said in the message rather than beside it: the recipient reads the message,
-  // and a masked token with no explanation reads as the sender's own typo.
-  return {
-    text: `${sanitized}\n\n[Notice: sensitive content redacted before delivery.]`,
-    redacted: true,
-  };
+  return { text: message, redacted: false };
 }
 
 function buildRunContext(record: TeamChatRecord): TeamChatRunContext {
@@ -1316,7 +1299,7 @@ export type TeamChatSessionIdentity = {
  * as a send to it would be (`target.ts`). Closed when either project is
  * unknown.
  */
-async function mayReachSession(params: {
+export async function mayReachSession(params: {
   context: AgentChatToolContext;
   callerKey: string;
   holderKey: string;
@@ -1478,8 +1461,7 @@ export async function startTeamChatExchange(params: {
       direction: "incoming",
       jobId,
       taskId,
-      // Masked as the message is (`redactTeamChatMessage`), so the record, the delivery and a take-on card agree.
-      ...(params.headline ? { headline: redactSensitiveText(params.headline) } : {}),
+      ...(params.headline ? { headline: params.headline } : {}),
       ...(shouldCreateSession && params.pairWith
         ? {
             replyTargetSessionKey: params.pairWith.sessionKey,
@@ -1508,7 +1490,8 @@ export async function startTeamChatExchange(params: {
       ...deliveredOriginStamp,
       ...harnessDriverStamp(oriented.senderSessionKey, oriented.recipientSessionKey, params.context.cfg),
     };
-    const redactedMessage = redactTeamChatMessage(params.message).text;
+    const redacted = redactTeamChatMessage(params.message);
+    const redactedMessage = redacted.text;
     const baseMessageText = approvedHookRelay
       ? wrapRelayedWebhookMessage(redactedMessage, oriented.senderSessionKey)
       : trustedOutside
@@ -1694,6 +1677,8 @@ export async function startTeamChatExchange(params: {
           ...(created?.coreTeam ? { coreTeam: created.coreTeam } : {}),
           ...(shouldCreateSession && params.pairWith ? { pairedWith: params.pairWith.sessionKey } : {}),
           ...(trustedOutside ? { trustedOutside: true as const } : {}),
+          ...(redacted.redacted ? { redacted: true as const } : {}),
+          ...(delivery.status === "duplicate" || delivery.status === "processed" ? { duplicate: true as const } : {}),
           deliveredProvenance: provenance,
         },
       };
@@ -1799,7 +1784,8 @@ export async function queueTeamChatPost(params: {
       context: params.context,
       targetSessionKey: oriented.recipientSessionKey,
     });
-    const redactedMessage = redactTeamChatMessage(params.message).text;
+    const redacted = redactTeamChatMessage(params.message);
+    const redactedMessage = redacted.text;
     const basePostText = approvedHookRelay
       ? wrapRelayedWebhookMessage(redactedMessage, oriented.senderSessionKey)
       : redactedMessage;
@@ -1887,6 +1873,7 @@ export async function queueTeamChatPost(params: {
             deliveryId: existing.postId,
             incoming,
             outgoing: outgoingCopy(incoming),
+            ...(redacted.redacted ? { redacted: true as const } : {}),
           },
         };
       }
@@ -1924,7 +1911,7 @@ export async function queueTeamChatPost(params: {
         threadId: current.threadId,
         targetSessionKey: oriented.recipientSessionKey,
         descriptor: {
-          // Stored already masked (and fenced on approved webhook relays), so
+          // Stored as delivered (fenced on approved webhook relays), so
           // the queued path and the wake path hand the recipient the same bytes.
           message: deliveredPostText,
           teamChat: incoming,
@@ -1968,6 +1955,7 @@ export async function queueTeamChatPost(params: {
         deliveryId: postId,
         incoming,
         outgoing: outgoingCopy(incoming),
+        ...(redacted.redacted ? { redacted: true as const } : {}),
       },
     };
   });

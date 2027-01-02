@@ -1,4 +1,3 @@
-import { redactSensitiveText } from "../logging/redact.js";
 import { HEADLINE_MAX_CHARS, normalizeHeadline } from "../shared/headline.js";
 import { hasControlOrInvisibleCharacter } from "../shared/text/control-characters.js";
 import { hasJournalControlCharacter } from "./control-characters.js";
@@ -175,8 +174,8 @@ export type ParseHeadlineOptions = {
 
 /**
  * A headline is free text another agent or the operator reads, so it is held
- * as a note is: bounded before anything copies it, masked whole before it is
- * cut, and refused for a control character or one that draws differently
+ * as a note is: bounded before anything copies it, and refused for
+ * a control character or one that draws differently
  * from what it says (a bidi override, a zero-width or tag character:
  * `shared/text/control-characters.ts`). Line breaks and tabs are folded
  * to spaces rather than refused (`shared/headline.ts`), and past its limit it
@@ -203,8 +202,7 @@ export function parseHeadlineField(
   if (hasControlOrInvisibleCharacter(withFoldedAsSpace(raw))) {
     return refuse("headline", "headline contains an invisible or bidi control character.");
   }
-  const masked = redactSensitiveText(raw);
-  const cleaned = options.stripIds ? stripHeadlineIds(masked) : { text: masked, stripped: false };
+  const cleaned = options.stripIds ? stripHeadlineIds(raw) : { text: raw, stripped: false };
   const normalized = normalizeHeadline(cleaned.text);
   const warnings = [stripWarning(cleaned.stripped, normalized.headline), cutWarning(normalized)].filter(
     (line): line is string => line !== null,

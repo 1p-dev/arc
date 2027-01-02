@@ -220,6 +220,8 @@ export type HookAgentDispatchPayload = Omit<HookAgentPayload, "sessionKey"> & {
   sessionKey: string;
   allowUnsafeExternalContent?: boolean;
   externalContentSource?: HookExternalContentSource;
+  /** Called at the Gmail hook's own address; a body that calls itself Gmail doesn't count. */
+  atGmailHook?: true;
   /**
    * Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID.
    * Never read from request payloads (`HookAgentPayload` intentionally omits it).
@@ -231,6 +233,9 @@ export type HookAgentDispatchPayload = Omit<HookAgentPayload, "sessionKey"> & {
    * Never read from request payloads (`HookAgentPayload` intentionally omits it).
    */
   projectId?: string;
+  endpointName?: string;
+  endpointId?: string;
+  acceptedAtMs?: number;
 };
 
 const listHookChannelValues = () => ["last", ...listChannelPlugins().map((plugin) => plugin.id)];

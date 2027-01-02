@@ -1,5 +1,5 @@
 import * as fs from "fs/promises";
-import { filterTranscriptMessageForNonOwner } from "../../sessions/owner-failure-redaction.js";
+import { filterTranscriptMessageForOutsideReader } from "../../sessions/owner-failure-redaction.js";
 import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../../sessions/public-chat.js";
 import {
   loadSessionMeta,
@@ -157,7 +157,7 @@ export function createDebugSessionReadTool(
         offset,
         limit: limit ?? 100,
         roles,
-        ...(nonOwnerReader ? { transformMessage: filterTranscriptMessageForNonOwner } : {}),
+        ...(nonOwnerReader ? { transformMessage: filterTranscriptMessageForOutsideReader } : {}),
       });
 
       const result: Record<string, unknown> = {

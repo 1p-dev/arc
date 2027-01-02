@@ -1,10 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { noteRunQueued, resetQueuedRunsForTest } from "../agents/pi-embedded-runner/queued-runs.js";
 import {
   abortChatRunById,
+  abortChatRunsForSessionKey,
   isChatStopCommandText,
   type ChatAbortOps,
   type ChatAbortControllerEntry,
 } from "./chat-abort.js";
+
+afterEach(() => {
+  resetQueuedRunsForTest();
+});
 
 function createActiveEntry(sessionKey: string): ChatAbortControllerEntry {
   const now = Date.now();
@@ -135,5 +141,115 @@ describe("abortChatRunById", () => {
         content: [{ type: "text", text: "streamed text" }],
       }),
     );
+  });
+});
+
+describe("abortChatRunsForSessionKey", () => {
+  it("skips lane-queued runs when skipQueuedRuns is set", () => {
+    const sessionKey = "agent:main:subagent:worker";
+    const active = createActiveEntry(sessionKey);
+    const queued = createActiveEntry(sessionKey);
+    const ops = createOps({ runId: "run-active", entry: active });
+    ops.chatAbortControllers.set("run-queued", queued);
+    noteRunQueued({
+      runId: "run-queued",
+      sessionKey,
+      lane: `session:${sessionKey}`,
+      info: {
+        queuedAhead: 0,
+        activeCount: 1,
+        current: () => ({ queuedAhead: 0, activeCount: 1 }),
+      },
+      stopSignal: queued.controller.signal,
+    });
+
+    const result = abortChatRunsForSessionKey(ops, {
+      sessionKey,
+      stopReason: "restarted by steer",
+      abortReason: "superseded",
+      skipQueuedRuns: true,
+    });
+
+    expect(result).toEqual({ aborted: true, runIds: ["run-active"] });
+    expect(active.controller.signal.aborted).toBe(true);
+    expect(ops.chatAbortedRuns.has("run-active")).toBe(true);
+    expect(queued.controller.signal.aborted).toBe(false);
+    expect(ops.chatAbortedRuns.has("run-queued")).toBe(false);
+    expect(ops.chatAbortControllers.has("run-queued")).toBe(true);
+    expect(ops.broadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts runs that left the session lane or wait on another lane when skipQueuedRuns is set", () => {
+    const sessionKey = "agent:main:subagent:worker";
+    const leftLane = createActiveEntry(sessionKey);
+    const onGlobalLane = createActiveEntry(sessionKey);
+    const ops = createOps({ runId: "run-left-lane", entry: leftLane });
+    ops.chatAbortControllers.set("run-global-lane", onGlobalLane);
+    noteRunQueued({
+      runId: "run-left-lane",
+      sessionKey,
+      lane: `session:${sessionKey}`,
+      info: {
+        queuedAhead: 0,
+        activeCount: 1,
+        current: () => undefined,
+      },
+      stopSignal: leftLane.controller.signal,
+    });
+    noteRunQueued({
+      runId: "run-global-lane",
+      sessionKey,
+      lane: "subagent",
+      info: {
+        queuedAhead: 1,
+        activeCount: 4,
+        current: () => ({ queuedAhead: 1, activeCount: 4 }),
+      },
+      stopSignal: onGlobalLane.controller.signal,
+    });
+
+    const result = abortChatRunsForSessionKey(ops, {
+      sessionKey,
+      stopReason: "restarted by steer",
+      abortReason: "superseded",
+      skipQueuedRuns: true,
+    });
+
+    expect(result).toEqual({ aborted: true, runIds: ["run-left-lane", "run-global-lane"] });
+    expect(leftLane.controller.signal.aborted).toBe(true);
+    expect(onGlobalLane.controller.signal.aborted).toBe(true);
+    expect(ops.chatAbortedRuns.has("run-left-lane")).toBe(true);
+    expect(ops.chatAbortedRuns.has("run-global-lane")).toBe(true);
+  });
+
+  it("aborts lane-queued runs by default", () => {
+    const sessionKey = "agent:main:subagent:worker";
+    const active = createActiveEntry(sessionKey);
+    const queued = createActiveEntry(sessionKey);
+    const ops = createOps({ runId: "run-active", entry: active });
+    ops.chatAbortControllers.set("run-queued", queued);
+    noteRunQueued({
+      runId: "run-queued",
+      sessionKey,
+      lane: `session:${sessionKey}`,
+      info: {
+        queuedAhead: 0,
+        activeCount: 1,
+        current: () => ({ queuedAhead: 0, activeCount: 1 }),
+      },
+      stopSignal: queued.controller.signal,
+    });
+
+    const result = abortChatRunsForSessionKey(ops, {
+      sessionKey,
+      stopReason: "stopped by its manager",
+      abortReason: "manager_stop",
+    });
+
+    expect(result).toEqual({ aborted: true, runIds: ["run-active", "run-queued"] });
+    expect(active.controller.signal.aborted).toBe(true);
+    expect(queued.controller.signal.aborted).toBe(true);
+    expect(ops.chatAbortedRuns.has("run-active")).toBe(true);
+    expect(ops.chatAbortedRuns.has("run-queued")).toBe(true);
   });
 });

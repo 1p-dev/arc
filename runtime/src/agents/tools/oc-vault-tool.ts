@@ -1,4 +1,5 @@
 import { askOperator } from "../../channels/operator/registry.js";
+import { closeVaultInboxEntry } from "../../channels/operator/vault-request-sync.js";
 import { resolveGatewayRuntimeIdentity } from "../../infra/exec-runtime.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -12,6 +13,7 @@ import {
 } from "../../vault/access.js";
 import { VAULT_REQUEST_PENDING_TEXT } from "../../vault/approval-entries.js";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../../vault/broker-control.js";
+import { parseFlowConnectionPrincipalId } from "../../vault/flow-connection-grant.js";
 import {
   InvalidVaultGenerateSpecError,
   VAULT_GENERATE_FORMATS,
@@ -57,6 +59,7 @@ import {
   stringArray,
   text,
   VAULT_REF_SCHEMA,
+  vaultRef,
   boolean,
 } from "./oc-vault-tool.params.js";
 import {
@@ -114,6 +117,7 @@ export function createOcVaultTool(
             "request",
             "access_request",
             "access_request_status",
+            "access_request_cancel",
             "share",
             "grant_revoke",
             "release",
@@ -263,6 +267,12 @@ export function createOcVaultTool(
           description: "Recipient project. Omit for the current project.",
         },
         grantId: { type: "string", maxLength: 200 },
+        requestId: {
+          type: "string",
+          maxLength: 200,
+          description:
+            "access_request_cancel: id of a pending access request from access_request or access_request_status.",
+        },
         confirm: { type: "string", maxLength: 200 },
         reason: {
           type: "string",
@@ -605,6 +615,18 @@ export function createOcVaultTool(
           if (flowWebhook && !flowWebhook.ok) {
             return errorResult("invalid_request", { reason: flowWebhook.reason, message: flowWebhook.message });
           }
+          const requestedRawPrincipal = text(raw.principalId);
+          const flowConnectionTarget =
+            principalType === "agent" && requestedRawPrincipal
+              ? parseFlowConnectionPrincipalId(requestedRawPrincipal)
+              : null;
+          if (flowConnectionTarget && (raw.action !== "access_request" || raw.access !== "use")) {
+            return errorResult("invalid_request", {
+              reason: "flow_connection_request_only",
+              message:
+                "A flow's connected-account access is asked for with access_request and access use; only a person can approve it.",
+            });
+          }
           if (
             principalType !== "agent" &&
             principalType !== "project" &&
@@ -647,17 +669,19 @@ export function createOcVaultTool(
                 : (text(context.agentId) ?? authorization.principalId));
           const principalId = flowWebhook
             ? flowWebhook.principalId
-            : principalType === "project"
-              ? requestedPrincipal
-                ? resolveVaultProjectId(requestedPrincipal, dependencies.resolveProjectId)
-                : undefined
-              : principalType === "harness"
+            : flowConnectionTarget
+              ? requestedRawPrincipal
+              : principalType === "project"
                 ? requestedPrincipal
-                  ? resolveVaultHarnessId(context.config, requestedPrincipal)
+                  ? resolveVaultProjectId(requestedPrincipal, dependencies.resolveProjectId)
                   : undefined
-                : requestedPrincipal
-                  ? resolveConfiguredVaultAgentId(context.config, requestedPrincipal)
-                  : undefined;
+                : principalType === "harness"
+                  ? requestedPrincipal
+                    ? resolveVaultHarnessId(context.config, requestedPrincipal)
+                    : undefined
+                  : requestedPrincipal
+                    ? resolveConfiguredVaultAgentId(context.config, requestedPrincipal)
+                    : undefined;
           if (!principalId) {
             const missing =
               principalType === "project"
@@ -735,7 +759,8 @@ export function createOcVaultTool(
             target: { principalType, principalId, projectId },
             effect: access.effect,
             // An integration is granted use and nothing else (`authorizeVaultAction`).
-            actions: flowWebhook ? ["use"] : access.actions,
+            // A flow connected-account grant needs discover and use.
+            actions: flowWebhook ? ["use"] : flowConnectionTarget ? ["discover", "use"] : access.actions,
             reason: text(raw.reason),
           });
           if (requested.status === "already-granted") {
@@ -860,14 +885,55 @@ export function createOcVaultTool(
         }
 
         if (raw.action === "access_request_status") {
+          const ref = raw.ref === undefined ? undefined : parseRef(raw.ref);
+          if (raw.ref !== undefined && !ref) {
+            return errorResult("invalid_request", {
+              reason: "invalid_ref",
+              message: 'ref must be a native Vault reference ({ source: "vault", provider: "player-one", id })',
+            });
+          }
           const status = text(raw.status) as VaultAccessRequestStatus | undefined;
           const service = await getVaultService();
           const authorization = createVaultAgentContext(context, {
             consumer: "oc_vault",
             purpose: "inspect vault access requests",
           });
-          const requests = await service.listOwnAccessRequests(authorization, status);
-          return jsonResult({ ok: true, requests, help: VAULT_USE_HELP });
+          const requests = (await service.listOwnAccessRequests(authorization, { status, itemId: ref?.id })).map(
+            (request) => ({ ...request, ref: vaultRef(request.itemId) }),
+          );
+          return jsonResult({ ok: true, ...(ref ? { ref } : {}), requests, help: VAULT_USE_HELP });
+        }
+
+        if (raw.action === "access_request_cancel") {
+          const requestId = text(raw.requestId);
+          if (!requestId) {
+            return errorResult("invalid_request", {
+              reason: "missing_request_id",
+              message: "access_request_cancel takes the requestId of a pending access request you raised",
+            });
+          }
+          const authorization = createVaultAgentContext(context, {
+            consumer: "oc_vault",
+            purpose: text(raw.reason) ?? "cancel vault access request",
+          });
+          const service = await getVaultService();
+          const request = await service.cancelAccessRequest(authorization, requestId, {
+            reason: text(raw.reason),
+          });
+          await closeVaultInboxEntry({
+            kind: "access",
+            requestId: request.id,
+            status: request.status,
+          }).catch(() => undefined);
+          if (request.status !== "cancelled") {
+            return errorResult("invalid_request", {
+              reason: "request_not_pending",
+              status: request.status,
+              request,
+              message: `This access request is already ${request.status} and cannot be cancelled.`,
+            });
+          }
+          return jsonResult({ ok: true, status: "cancelled", request });
         }
 
         if (raw.action !== "read") {

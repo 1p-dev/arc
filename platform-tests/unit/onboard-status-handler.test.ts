@@ -45,7 +45,7 @@ const { onboardHandlers } = await import("../../runtime/src/gateway/server-metho
 
 type Responder = (ok: boolean, data?: unknown, err?: unknown) => void;
 
-function invokeWith(respond: Responder, now?: () => number) {
+function invokeWith(respond: Responder, now?: () => number, client?: unknown) {
   const warns: string[] = [];
   const errors: string[] = [];
   if (now) vi.spyOn(Date, "now").mockImplementation(now);
@@ -58,7 +58,7 @@ function invokeWith(respond: Responder, now?: () => number) {
   };
   const handler = onboardHandlers[METHOD];
   expect(handler, `${METHOD} is not a core handler`).toBeDefined();
-  return { done: handler!({ respond, context } as never), warns, errors };
+  return { done: handler!({ respond, context, ...(client !== undefined ? { client } : {}) } as never), warns, errors };
 }
 
 beforeEach(() => {
@@ -116,6 +116,71 @@ describe("the onboard.status handler", () => {
     const slow = invokeWith(vi.fn(), () => (tick++ === 0 ? 0 : 900));
     await slow.done;
     expect(slow.warns.join("\n")).toContain("slow: 900ms");
+  });
+
+  it("refuses non-owner callers and allows owner, owner-minted app, and internal loopback tool callers", async () => {
+    const writeOnlyDevice = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        device: { id: "dev-write-only" },
+        client: { id: "player-one-control-ui", mode: "ui" },
+      },
+    };
+    const nonOwnerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: false },
+      },
+    };
+    const ownerDevice = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.admin", "operator.read", "operator.write"],
+        client: { id: "player-one-control-ui", mode: "ui" },
+      },
+    };
+    const ownerApp = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.read", "operator.write"],
+        client: { id: "player-one-app", mode: "app" },
+      },
+      internal: {
+        app: { source: "arc", name: "arc-live", title: "Live arc", mintedByOwner: true },
+      },
+    };
+    const loopbackTool = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.admin", "operator.read", "operator.write"],
+        client: { id: "gateway-client", mode: "backend" },
+      },
+    };
+
+    for (const caller of [writeOnlyDevice, nonOwnerApp]) {
+      const respond = vi.fn();
+      await invokeWith(respond, undefined, caller).done;
+      expect(respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({
+          code: "INVALID_REQUEST",
+          details: { code: "owner_only" },
+        }),
+      );
+    }
+    expect(backfillCalls).toHaveLength(0);
+
+    for (const caller of [ownerDevice, ownerApp, loopbackTool]) {
+      const respond = vi.fn();
+      await invokeWith(respond, undefined, caller).done;
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ hasCredentials: true }));
+    }
   });
 });
 

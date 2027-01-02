@@ -65,18 +65,24 @@ import { type A2aHostedRecipientDeps, chooseA2aHostedRecipient } from "../../a2a
 import { a2aHostedCrossing, isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
 import { buildA2aPeerSendRecord } from "../../a2a/conversation/peer-send.js";
 import { isTerminalA2aTaskState } from "../../a2a/conversation/task-state.js";
+import { a2aFilesNamedInText, a2aHostedReplyMayOfferFiles } from "../../a2a/files/conversation-files-offer.js";
 import { readA2aContextReplyPokeUrl } from "../../a2a/store/contexts.js";
 import { listA2aTasksForContext } from "../../a2a/store/tasks.js";
 import { watchForA2aLateReply } from "../../a2a/transport/late-reply-watch.js";
-import { turnIsInside } from "../../sessions/message-origin.js";
-import type { TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
+import { turnIsInside, turnProvenanceStamp } from "../../sessions/message-origin.js";
+import {
+  TEAM_CHAT_MAX_CAUSAL_HOPS,
+  type TeamChatCausalChain,
+  teamChatHopLimitReached,
+  type TeamChatMessageDescriptor,
+} from "../../sessions/team-chat.js";
 import { isOutsideTurnForGate } from "../tools/policy/outside-turn-gate.js";
 import { API_TURN_TEAM_CHAT_TREE_REFUSAL } from "./api-turn-tree.js";
 import { OUTSIDE_TEAM_CHAT_TARGET_REFUSAL, type AgentChatToolContext } from "./target.js";
 
 export type HostedPeerSendAnswer =
   | { kind: "local" }
-  | { kind: "refused"; error: string }
+  | { kind: "refused"; error: string; hopLimit?: true }
   | {
       kind: "answered";
       payload: Record<string, unknown>;
@@ -111,6 +117,9 @@ const NOBODY_LEFT =
 const SENT_AFTER_THEIR_REQUEST_ENDED =
   "Sent. The other side has no request open, so their instance is told a message is waiting once this turn ends. It reaches them if they are still expecting a reply: for a day after their last message, longer if they asked to wait, and not at all if they stopped the conversation.";
 
+const FILE_NOT_SENT =
+  "The message was sent without its file: from this chat a file goes only when your operator asks for it here.";
+
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -133,6 +142,7 @@ export function answerHostedPeerSend(params: {
   args: Record<string, unknown>;
   context: Pick<AgentChatToolContext, "requesterSessionKey"> &
     Partial<Pick<AgentChatToolContext, "senderOrigin" | "outsideTurn" | "hostedOwnerTurn">>;
+  parentChain?: TeamChatCausalChain;
   deps?: HostedPeerSendDeps;
 }): HostedPeerSendAnswer {
   if (params.action !== "send") {
@@ -175,6 +185,13 @@ export function answerHostedPeerSend(params: {
   }
   if (choice.kind === "refused") {
     return choice;
+  }
+  if (teamChatHopLimitReached(params.parentChain)) {
+    return {
+      kind: "refused",
+      hopLimit: true,
+      error: `This team-chat chain reached the ${TEAM_CHAT_MAX_CAUSAL_HOPS}-hop loop limit. A new independent turn can continue the conversation.`,
+    };
   }
   // In a hosted chat, the owner's own turn or a reply on the remote peer's own
   // turn (`origin === "remote"`) may cross back on the thread the remote agent
@@ -236,6 +253,13 @@ export function answerHostedPeerSend(params: {
     ...(choice.recipient.handle ? { handle: choice.recipient.handle } : {}),
     name: choice.recipient.name,
   };
+  const turn = params.context.senderOrigin;
+  const stamp = turnProvenanceStamp(
+    turn ? { ...turn, sessionRefused: isOwnersOwnTurn(params.context) ? undefined : true } : undefined,
+  );
+  const fileNotSent =
+    a2aFilesNamedInText(message).length > 0 &&
+    !a2aHostedReplyMayOfferFiles(conversation, { turnOrigin: stamp.origin, scheduledJobs: stamp.scheduledJobs });
   return {
     kind: "answered",
     recipient,
@@ -250,12 +274,13 @@ export function answerHostedPeerSend(params: {
       // subject id (operator, 2026-09-23); no route is needed to send again.
       to: recipient,
       ...(theirsIsOpen ? {} : { delivery: SENT_AFTER_THEIR_REQUEST_ENDED }),
+      ...(fileNotSent ? { warning: FILE_NOT_SENT } : {}),
     },
     teamChatMessages: [
       {
         message,
         teamChat: buildA2aPeerSendRecord({ conversation, replyId, replyTo, ...(addressee ? { addressee } : {}) }),
-        provenance: { kind: "inter_session", sourceSessionKey: requester, sourceTool: "teammate" },
+        provenance: { kind: "inter_session", sourceSessionKey: requester, sourceTool: "teammate", ...stamp },
       },
     ],
   };

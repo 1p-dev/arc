@@ -122,6 +122,7 @@ export type ElementBox = { x: number; y: number; width: number; height: number }
 export type FriendlyErrorHints = {
   box?: ElementBox | null;
   viewport?: { width: number; height: number } | null;
+  tabHidden?: boolean;
 };
 
 /** A skip link is clipped to about a pixel: at most this wide and this high. */
@@ -168,11 +169,45 @@ export function classifyBlocked(params: {
   return box !== null && viewport && boxOutsideViewport(box, viewport) ? "unreachable" : "covered";
 }
 
+const CALL_LOG_ESC = String.fromCharCode(27);
+const CLICK_DISPATCH_LINE =
+  /^(?:- |\d+\s*×\s*)(?:performing (?:click|dblclick|tap) action|(?:click|dblclick|tap) action done|waiting for scheduled navigations to finish)$/;
+const PRE_DISPATCH_LINE =
+  /^(?:- |\d+\s*×\s*)(?:attempting |retrying |waiting for (?:locator|element)|scrolling into view|element is not |element is outside )|intercepts pointer events|not receiv(?:e|ing) pointer events/;
+const TRIAL_RUN_LINE = /^(?:- |\d+\s*×\s*)(?:attempting|retrying) .+ \(trial run\)$/;
+
+/** True when Playwright's call log reached click dispatch (or post-click wait) on its last attempt. */
+function failedAfterClickDispatch(message: string): boolean {
+  const callLogAt = message.indexOf("Call log:");
+  if (callLogAt < 0) {
+    return false;
+  }
+  const raw = message.slice(callLogAt).replaceAll(`${CALL_LOG_ESC}[2m`, "").replaceAll(`${CALL_LOG_ESC}[22m`, "");
+  let dispatched = false;
+  for (const entry of raw.split("\n")) {
+    const line = entry.trim();
+    if (TRIAL_RUN_LINE.test(line)) {
+      return false;
+    }
+    if (CLICK_DISPATCH_LINE.test(line)) {
+      dispatched = true;
+    } else if (PRE_DISPATCH_LINE.test(line)) {
+      dispatched = false;
+    }
+  }
+  return dispatched;
+}
+
 const HIDDEN_SENTENCE = (selector: string): string =>
   `Element "${selector}" is on the page but hidden. ` +
   `That is normal for links only a screen reader can see, such as "Skip to main content" or ` +
   `"View keyboard shortcuts", which are often the first links in a snapshot. ` +
   `The ref is good and a new snapshot will not change this: choose a different element.`;
+
+const BACKGROUND_TAB_SENTENCE = (selector: string): string =>
+  `Element "${selector}" could not be acted on because this tab is in the background ` +
+  `(hidden or has no viewport height). Bring the tab to the front with the browser tool's ` +
+  `focus action, then try again.`;
 
 export function toAIFriendlyError(error: unknown, selector: string, hints?: FriendlyErrorHints): Error {
   const message = error instanceof Error ? error.message : String(error);
@@ -196,6 +231,15 @@ export function toAIFriendlyError(error: unknown, selector: string, hints?: Frie
         `Take a snapshot to see where it still appears.`,
     );
   }
+  if (timedOut && failedAfterClickDispatch(message)) {
+    const lead = message.includes("Timeout")
+      ? `Timed out waiting for the page to settle after clicking "${selector}"`
+      : `Click on "${selector}" did not finish cleanly`;
+    return new Error(
+      `${lead}. The click may have worked (for example, opening a new tab or starting a slow navigation). ` +
+        `Check the page or open tabs before trying again.`,
+    );
+  }
   const covered = Math.max(
     lastAt(message, "intercepts pointer events"),
     lastAt(message, "not receive pointer events"),
@@ -204,6 +248,7 @@ export function toAIFriendlyError(error: unknown, selector: string, hints?: Frie
   const offScreen = lastAt(message, "outside of the viewport");
   const hidden = lastAt(message, "not visible");
   const stopped = Math.max(covered, offScreen, hidden);
+  const zeroHeight = hints?.viewport != null && hints.viewport.height <= 0;
 
   // Found, and still could not be acted on: Playwright's call log says why, and the reasons have different
   // remedies, so they are told apart by the last thing the log says AND by the element's box. Live on
@@ -228,6 +273,9 @@ export function toAIFriendlyError(error: unknown, selector: string, hints?: Frie
       );
     }
     if (kind === "unreachable") {
+      if (timedOut && zeroHeight) {
+        return new Error(BACKGROUND_TAB_SENTENCE(selector));
+      }
       return new Error(
         `Element "${selector}" is on the page but cannot be reached where it is: it is outside the visible area, ` +
           `and Playwright already tried to scroll to it. ` +
@@ -240,6 +288,15 @@ export function toAIFriendlyError(error: unknown, selector: string, hints?: Frie
         `or it is hidden or off screen. The ref is good and a new snapshot will not change this: choose a ` +
         `different element, or look at the page for a pop-up in front of it.`,
     );
+  }
+
+  if (
+    timedOut &&
+    (hints?.tabHidden === true || zeroHeight) &&
+    message.includes("locator resolved to") &&
+    !message.includes("not enabled")
+  ) {
+    return new Error(BACKGROUND_TAB_SENTENCE(selector));
   }
 
   if (timedOut && message.includes("locator resolved to") && stopped >= 0 && stopped === hidden) {

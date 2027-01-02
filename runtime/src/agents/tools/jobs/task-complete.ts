@@ -6,6 +6,7 @@ import {
   type SessionInputDeliverFn,
   wakeCoordinatorForTaskEvent,
 } from "../../../jobs/orchestrator/coordinator-wake.js";
+import { withdrawJobInboxEntrySafely } from "../../../jobs/orchestrator/job-inbox-entry.js";
 import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { readReleasedAttemptResult } from "../../../jobs/orchestrator/task-attempt-terminal.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
@@ -309,7 +310,7 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
       // FAILED task/run means the job didn't finish cleanly -- park it for the
       // operator instead of flipping to `completed`.
       {
-        await withJobLock(jobId, async () => {
+        const completed = await withJobLock(jobId, async () => {
           // Re-read every terminal input under the same lock used by operator
           // input transitions. This prevents a final task from completing the
           // job with a stale snapshot while a question is being raised.
@@ -326,6 +327,7 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
             job.orchestrator = clearOperatorAttention(job.orchestrator);
             job.updatedAt = new Date().toISOString();
             await saveJob(job);
+            return true;
           } else if (term.hasFailures) {
             job.orchestrator = {
               ...job.orchestrator,
@@ -336,6 +338,9 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
             await saveJob(job);
           }
         });
+        if (completed) {
+          await withdrawJobInboxEntrySafely(jobId, "job_completed");
+        }
       }
 
       return {

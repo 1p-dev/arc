@@ -7,6 +7,11 @@ import { useJobsApi, type WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
 import { ChatHeaderControls } from "@/components/assistant-ui/thread/ChatHeaderControls";
 import { NewChatControls } from "@/components/assistant-ui/thread/NewChatControls";
+import {
+  AddAccountFromChatProvider,
+  AddAiAccountButton,
+  useAddAccountFromChat,
+} from "@/components/add-account/AddAccountFromChat";
 import { AgentSlider } from "@/components/chat/AgentSlider";
 import type { WorkspaceOpenTarget } from "@/components/assistant-ui/thread";
 import {
@@ -39,12 +44,14 @@ import { setMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { setPanelsOpen } from "@/lib/panels-open-store";
 import { readPanelsCollapsed, readTabsSeen, writePanelsCollapsed, writeTabsSeen } from "@/lib/chat-panels-memory";
 import { setPanelsToggle } from "@/lib/panels-toggle-store";
-import { onPanelsReveal } from "@/lib/panels-reveal";
+import { onChatReveal, onPanelsReveal } from "@/lib/panels-reveal";
 import PanelHost from "@/components/panels/PanelHost";
 import { ChatPoolOnScreen } from "@/components/pools/ChatPoolOnScreen";
 import { CHAT_SPLIT, readPanelsSplit, savePanelsSplit } from "@/components/panels/panels-split";
 import { usePanelsSideValue } from "@/hooks/usePanelsSideValue";
+import { clipTabTitle } from "@/components/panels/tab-title";
 import { usePanels } from "@/components/panels/usePanels";
+import { ChatItemsProvider } from "@/components/chat-items/ChatItemsProvider";
 import { loadPanels } from "@/components/panels/panels-store";
 
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
@@ -165,12 +172,6 @@ interface InitialHydration {
 }
 
 /** A tab's title from a path or a host: its last part, at most 24 characters (the runtime's limit). */
-/** A name for a tab as it is, words with slashes included ("Before/after demo"), cut to the band's 24 characters. */
-function clipTabTitle(name: string): string {
-  const chars = [...name.replace(/\s+/g, " ").trim()];
-  return chars.length <= 24 ? chars.join("") : `${chars.slice(0, 23).join("")}…`;
-}
-
 function tabTitleFor(pathOrName: string): string {
   const name = pathOrName.replace(/\/+$/, "").split("/").pop() || pathOrName || "Preview";
   const chars = [...name];
@@ -289,7 +290,7 @@ function ChatArtifactWorkspaceView({
   entryNavigationTarget,
   hideAttachments,
   hideChatHeaderControls,
-  topRight,
+  topRight: ownTopRight,
   hideRightPanel,
   previewsInWindow,
   hideTranscriptScrollbar,
@@ -347,6 +348,11 @@ function ChatArtifactWorkspaceView({
   forgeGallery?: boolean;
   flowEditTarget?: { workspaceId: string; path: string; flowName?: string };
 }) {
+  // The setup screen hands its own in; the welcome's chat in the app keeps the button while the free trial is all
+  // they have, beside the page's floating corner (`--shell-corner-w`).
+  const offerAddAccount = useAddAccountFromChat()?.offerInCorner === true;
+  const topRight =
+    ownTopRight ?? (offerAddAccount ? <div className="mr-[var(--shell-corner-w,0px)]"><AddAiAccountButton /></div> : undefined);
   const isMobile = useIsMobile();
   // Which side of the chat the tabs open on is the person's setting (lib/panels-side.ts); a phone has no side, its
   // tabs are a tab of their own, so only the desktop and wide windows read it.
@@ -841,6 +847,8 @@ function ChatArtifactWorkspaceView({
   }, [setPanelsCollapsed, isMobile]);
   // A card's pointer line in the transcript brings its tab forward the same way (private-repo/1p/plans/panels/ phase 3).
   useEffect(() => onPanelsReveal(sessionKey, revealTabs), [sessionKey, revealTabs]);
+  // And one put back in the chat, on a phone: the chat, never another of its tabs.
+  useEffect(() => onChatReveal(sessionKey, () => setMobileTab("chat")), [sessionKey]);
 
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
     // The Sidekick side panel has no pane beside the chat, so a file opens in
@@ -1409,6 +1417,7 @@ function ChatArtifactWorkspaceView({
       onRunComplete={handleRunComplete}
       onChatStarted={onChatStarted}
     >
+      <ChatItemsProvider sessionKey={sessionKey} panels={panels} showsTabs={!hideRightPanel} readOnly={!!readOnly}>
       <div className={cn("h-full min-h-0 min-w-0 w-full", className)}>
         <div className="h-full min-h-0 min-w-0 w-full">
           {isMobile ? (
@@ -1567,6 +1576,7 @@ function ChatArtifactWorkspaceView({
           )}
         </div>
       </div>
+      </ChatItemsProvider>
     </AgentRuntimeProvider>
   );
 }
@@ -1673,6 +1683,7 @@ export default function ChatArtifactWorkspace({
     <ChatModelProvider agentId={agentName}>
     <ChatPoolOnScreen sessionKey={effectiveSessionKey ?? null} />
     <RightPanelProvider>
+    <AddAccountFromChatProvider sessionKey={effectiveSessionKey} readOnly={readOnly}>
       <ChatArtifactWorkspaceView
         agentName={agentName}
         sessionKey={effectiveSessionKey}
@@ -1720,6 +1731,7 @@ export default function ChatArtifactWorkspace({
         forgeGallery={forgeGallery}
         flowEditTarget={flowEditTarget}
       />
+    </AddAccountFromChatProvider>
     </RightPanelProvider>
     </ChatModelProvider>
   );

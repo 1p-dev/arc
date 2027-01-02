@@ -125,6 +125,9 @@ function resolveBotDisplayName(params: { accountName?: string; agentId: string; 
   return getGoogleChatRuntime().agent.resolveAgentName(config, agentId);
 }
 
+export const isGoogleChatGroupSpace = (space: NonNullable<GoogleChatEvent["space"]>): boolean =>
+  !(space.singleUserBotDm ?? ["DM", "DIRECT_MESSAGE"].includes((space.spaceType ?? space.type ?? "").toUpperCase()));
+
 async function processMessageWithPipeline(params: {
   event: GoogleChatEvent;
   account: ResolvedGoogleChatAccount;
@@ -145,8 +148,7 @@ async function processMessageWithPipeline(params: {
   if (!spaceId) {
     return;
   }
-  const spaceType = (space.type ?? "").toUpperCase();
-  const isGroup = spaceType !== "DM";
+  const isGroup = isGoogleChatGroupSpace(space);
   const sender = message.sender ?? event.user;
   const senderId = sender?.name ?? "";
   const senderName = sender?.displayName ?? "";

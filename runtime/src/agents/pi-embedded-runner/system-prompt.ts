@@ -59,6 +59,7 @@ export function buildEmbeddedSystemPrompt(params: {
   userTimeFormat?: ResolvedTimeFormat;
   contextFiles?: EmbeddedContextFile[];
   memoryCitationsMode?: MemoryCitationsMode;
+  hideHostPaths?: boolean;
   /** Section names to suppress (e.g. "replyTags", "messaging", "heartbeats"). */
   suppressSections?: Set<string>;
 }): string {
@@ -93,6 +94,7 @@ export function buildEmbeddedSystemPrompt(params: {
     userTimeFormat: params.userTimeFormat,
     contextFiles: params.contextFiles,
     memoryCitationsMode: params.memoryCitationsMode,
+    hideHostPaths: params.hideHostPaths,
     suppressSections: params.suppressSections,
   });
 }

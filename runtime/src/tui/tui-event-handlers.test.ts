@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { appendAttachmentManifestToText } from "../sessions/chat-attachment-manifest-codec.js";
 import { createEventHandlers } from "./tui-event-handlers.js";
 import type { AgentEvent, BtwEvent, ChatEvent, TuiStateAccess } from "./tui-types.js";
 
@@ -579,5 +580,51 @@ describe("tui-event-handlers: handleAgentEvent", () => {
     });
 
     expect(loadHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("strips raw <chat-attachments> manifests from live delta and final assistant events", () => {
+    const { state, chatLog, handleChatEvent } = createHandlersHarness({
+      state: { activeChatRunId: null },
+    });
+    const chartRef = {
+      workspaceId: "ws-main",
+      path: "media/generated/chart.png",
+      fileName: "chart.png",
+      mimeType: "image/png",
+      size: 4096,
+    };
+
+    handleChatEvent({
+      runId: "run-live-file",
+      sessionKey: state.currentSessionKey,
+      state: "delta",
+      message: {
+        role: "assistant",
+        content: appendAttachmentManifestToText("Chart ready.", [chartRef]),
+      },
+    });
+    expect(chatLog.updateAssistant).toHaveBeenCalledWith("Chart ready.", "run-live-file");
+
+    handleChatEvent({
+      runId: "run-live-file",
+      sessionKey: state.currentSessionKey,
+      state: "final",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: appendAttachmentManifestToText("Chart ready.", [chartRef]) }],
+      },
+    });
+    expect(chatLog.finalizeAssistant).toHaveBeenCalledWith("Chart ready.", "run-live-file");
+
+    handleChatEvent({
+      runId: "run-live-file-only",
+      sessionKey: state.currentSessionKey,
+      state: "final",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: appendAttachmentManifestToText("", [chartRef]) }],
+      },
+    });
+    expect(chatLog.finalizeAssistant).toHaveBeenCalledWith("Attached file", "run-live-file-only");
   });
 });

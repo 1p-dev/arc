@@ -175,7 +175,7 @@ describe("the probe keeps the email it saw", () => {
     expect(recordProbedHome).toHaveBeenCalledWith(
       expect.objectContaining({
         nodeId: "node-wsl",
-        change: { kind: "probed", email: "own-coder@example.test" }, // pii-ok
+        change: { kind: "probed", begunAt: NOW, email: "own-coder@example.test" }, // pii-ok
       }),
     );
     const call = (recordProbedHome.mock.calls as unknown as Array<[{ home?: string }]>)[0]?.[0];

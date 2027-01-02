@@ -14,7 +14,7 @@ import {
 import type { TableCell, TableColumn } from "../../canon/a2ui-chat-catalogue.mjs";
 import { truncateUtf16Safe } from "../../utils.js";
 import { readDataPath } from "../spec-fields.js";
-import type { A2UIComponent, CardRecord } from "../types.js";
+import { type A2UIComponent, type CardRecord, OPEN_ADD_ACCOUNT_ACTION } from "../types.js";
 import { multiBarChartLines } from "./project-bars-multi.js";
 import { flowLines } from "./project-flow.js";
 import { orgChartLines } from "./project-org-chart.js";
@@ -600,6 +600,9 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
   }
   const { data } = walk;
   const kind = component.component;
+  if (kind === "Button" && actionNameOf(component) === OPEN_ADD_ACCOUNT_ACTION) {
+    return [`${buttonLabel(component, walk.byId, data) ?? "Add AI account"}: in Arc, under Admin > Accounts`];
+  }
   if (SILENT_COMPONENTS.has(kind)) {
     return [];
   }
@@ -972,7 +975,13 @@ function finalButtons(
       continue;
     }
     const action = actionNameOf(component);
-    if (!action || action === except || seen.has(action) || !card.finalActions.includes(action)) {
+    if (
+      !action ||
+      action === except ||
+      action === OPEN_ADD_ACCOUNT_ACTION ||
+      seen.has(action) ||
+      !card.finalActions.includes(action)
+    ) {
       continue;
     }
     seen.add(action);

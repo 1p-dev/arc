@@ -25,14 +25,27 @@ import {
  * hears Escape on the document before either control does, so it lets those by.
  */
 function keepEscapeInMenu(event: KeyboardEvent): void {
+  if (document.querySelector("[data-phone-panel-sheet]")) {
+    event.preventDefault();
+    return;
+  }
   const target = event.target;
   if (target instanceof HTMLInputElement && target.value !== "" && target.closest("[data-sidebar-chat-search]")) {
     event.preventDefault();
     return;
   }
-  if (target instanceof Element && target.closest("[data-sidebar-agent-picker]")) {
+  if (
+    (target instanceof Element && target.closest("[data-sidebar-agent-picker], [data-drawer-projects-panel]")) ||
+    document.querySelector(
+      '[role="dialog"][data-state="open"]:not([data-mobile-navigation-drawer]), [role="alertdialog"][data-state="open"]',
+    )
+  ) {
     event.preventDefault();
   }
+}
+
+function keepOutsideWhileNestedSheetOpen(event: Event): void {
+  if (document.querySelector("[data-phone-panel-sheet]")) event.preventDefault();
 }
 
 export interface PhoneMenuProps {
@@ -106,6 +119,8 @@ export default function PhoneMenu({
           // not replace the side sheet's top-safe-top, and the Menu would start a clock's room down.
           style={{ ...closeSwipe.style, top: 0 }}
           onEscapeKeyDown={keepEscapeInMenu}
+          onPointerDownOutside={keepOutsideWhileNestedSheetOpen}
+          onInteractOutside={keepOutsideWhileNestedSheetOpen}
           onCloseAutoFocus={(event) => {
             if (!triggerRef?.current) return;
             event.preventDefault();

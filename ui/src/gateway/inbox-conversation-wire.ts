@@ -36,7 +36,7 @@ export type InboxEntryOption = {
   fromCard?: InboxOptionFromCard;
 };
 
-export type InboxConversationState = "answering" | "replied" | "no_reply_yet" | "not_delivered";
+export type InboxConversationState = "answering" | "replied" | "no_reply_yet" | "not_delivered" | "refused";
 
 export type InboxHeldReplyKind = "reply" | "answer";
 export type InboxHeldReplyState = "waiting" | "held";
@@ -148,12 +148,23 @@ export type InboxThreadContentPart =
   | InboxThreadCardToolCallPart
   | InboxThreadCardToolResultPart;
 
+export type InboxThreadAudioTranscriptRef = {
+  path: string;
+  bytes: number;
+};
+
 export type InboxThreadMessage = {
   id: string;
   role: "operator" | "agent";
   at: string;
   runId?: string;
   parts: InboxThreadContentPart[];
+  system?: { type: string; severity: "info" | "warn" | "error"; rollupKey?: string; data?: Record<string, unknown> };
+  /**
+   * Saved transcript coordinates kept for agent prompt summaries (`summarizeRecentThreadForPrompt`),
+   * omitted from person-facing `operator.inboxThread` responses.
+   */
+  audioTranscript?: InboxThreadAudioTranscriptRef;
 };
 
 export type InboxThreadReplyTarget = {

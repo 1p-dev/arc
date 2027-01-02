@@ -53,7 +53,10 @@ function reachOf(details: ConfirmRequired): string[] {
     return [`- ${details.target}`];
   }
   return [
-    ...details.targets.map((target) => `- ${target.path}${target.exists ? "" : " (not there)"}`),
+    ...details.targets.map(
+      (target) =>
+        `- ${target.path}${target.localLookup ? ` (${target.localLookup})` : target.exists ? "" : " (not there)"}`,
+    ),
     ...(details.moreTargets ? [`- and ${details.moreTargets} more`] : []),
     ...details.unresolved.map((operand) => `- ${operand.operand}: ${operand.reason}`),
   ];
@@ -61,9 +64,11 @@ function reachOf(details: ConfirmRequired): string[] {
 
 export function confirmRequiredText(command: string, details: ConfirmRequired): string {
   const minutes = Math.max(1, Math.floor(details.confirm.expiresInSeconds / 60));
+  const note = "localLookupNote" in details && details.localLookupNote ? [details.localLookupNote] : [];
   return [
     `⚠️ bash did not run: ${command}`,
     `It needs your confirmation (${details.classLabel}):`,
+    ...note,
     ...reachOf(details),
     `To run it, send ! confirm within ${minutes} minute${minutes === 1 ? "" : "s"}.`,
   ].join("\n");

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { scrubHarnessText } from "./harness-text.js";
 
 /**
- * What a coding harness writes into a chat is masked as an embedded tool's result is: the exact stored values a
- * harness read from its key files, which no shape finds, and the known secret shapes (security review of lane J, H1).
+ * What a coding harness writes into a chat is masked as an embedded tool's result is: of the exact stored values a
+ * harness read from its key files, and of nothing that only looks like a key.
  */
 
 const STORED = "plainStoredSecretNoShape0123456789"; // secret-scan-ok: a fixture, stored nowhere
@@ -25,10 +25,18 @@ describe("a harness's text in a chat", () => {
     expect(scrubHarnessText(`read: ${STORED.slice(0, 5)}`, [STORED])).toBe(`read: ${STORED.slice(0, 5)}`);
   });
 
-  it("has known secret shapes masked with or without stored values, and is otherwise left as it came", () => {
-    const eh = `eh_${"Z9y8".repeat(11)}`; // secret-scan-ok: a fixture, minted nowhere
-    expect(scrubHarnessText(`token ${eh}`, [])).not.toContain(eh);
-    expect(scrubHarnessText(`token ${eh}`, [STORED])).not.toContain(eh);
+  it("is otherwise left as it came, also where it looks like a key", () => {
+    const shaped = `eh_${"Z9y8".repeat(11)}`; // secret-scan-ok: a fixture, minted nowhere
+    for (const text of [
+      `token ${shaped}`,
+      `https://app.example.test/callback?token=${"z9Y8x7".repeat(6)}&state=${"aB3dE5gH7".repeat(5)}`,
+      ["Authorization:", "Bearer", "abcdefghijklmnopqrstu"].join(" "),
+      ["-----BEGIN PRIVATE KEY-----", "Q".repeat(40), "-----END PRIVATE KEY-----"].join("\n"), // secret-scan-ok: a fixture
+    ]) {
+      expect(scrubHarnessText(text, [])).toBe(text);
+      expect(scrubHarnessText(text, [STORED])).toBe(text);
+    }
+    expect(scrubHarnessText(`token ${shaped}`, [shaped])).toBe("token [masked]");
     expect(scrubHarnessText("Read src/app.ts", [STORED])).toBe("Read src/app.ts");
     expect(scrubHarnessText("", [STORED])).toBe("");
   });

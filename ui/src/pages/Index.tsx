@@ -1,6 +1,6 @@
 import { Search, ChevronDown, Users } from "lucide-react";
 import { ComposerActionTooltip, EXPANDING_CONTROL_TOOLTIP_DELAY_MS } from "@/components/chat/ComposerActionTooltip";
-import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useContext } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useChatRuntimeKey } from "@/hooks/useChatRuntimeKey";
 
@@ -15,9 +15,10 @@ import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorks
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
+import { useReadOnlyTranscript } from "@/hooks/useReadOnlyTranscript";
 import { useAgentsMonitor, useSessionGroup } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
-import { canChatWithAgent, composerAgentChip, composerControlsForAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession, isRemoteAgent, resolveChatAgent, routeAgentOutsideScope } from "@/lib/agent-detail-policy";
+import { canChatWithAgent, composerAgentChip, composerControlsForAgent, filterChatCapableAgents, isRemoteAgent, resolveChatAgent, routeAgentOutsideScope } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { composerPlaceholder } from "@/lib/composer-placeholder";
@@ -28,8 +29,6 @@ import {
   acpHarnessDisplayName,
   acpHarnessIdFromSessionKey,
   harnessChatAddressee,
-  harnessSubagentOfChat,
-  isAcpSessionEnded,
 } from "@/lib/acp-harness";
 import { HarnessSubagentNotice } from "@/components/chat/HarnessSubagentNotice";
 import { useAdoptChatProject } from "@/hooks/useAdoptChatProject";
@@ -42,6 +41,10 @@ import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useGatewayStatus } from "@/gateway/hooks";
+import { GatewayContext } from "@/gateway/store";
+import type { AutoSendMessageConfig } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { setChatPicture } from "@/components/sidebar/recent-chats/chat-picture-save";
+import { endStarterChatLaunch, markStarterChatUsed } from "@/components/sidebar/recent-chats/useStarterChats";
 import { chatComposerDraftId } from "@/lib/composer-drafts";
 import {
   resolveBlankChatAgentIndexAfterProjectSwitch,
@@ -66,7 +69,6 @@ import { NewChatProjectLine } from "@/components/chat/NewChatProjectLine";
 import { HomeNotices } from "@/components/chat-home/notices/HomeNotices";
 import { PlayerOneInlineMark } from "@/components/PlayerOneInlineMark";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
-import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
 import {
   parseEntryNavigationTarget,
   type EntryNavigationTarget,
@@ -710,6 +712,9 @@ export default function Dashboard() {
   }, [heroFontReady, playHeroIntro]);
   const api = useJobsApi();
   const { status: gwStatus } = useGatewayStatus();
+  const gateway = useContext(GatewayContext);
+  const gatewayRef = useRef(gateway);
+  gatewayRef.current = gateway;
 
   // Freeze trick for chats started from this page mount: when the first
   // user message fires, the URL flips from `/` -> `/chat/<key>` and the
@@ -1218,20 +1223,27 @@ export default function Dashboard() {
   // `autoSendMessage` referentially stable: the provider's auto-send effect
   // deps include it, so a changed identity would run the cleanup and clear the
   // armed 150ms timer, silently dropping the very send we are trying to make.
-  const latchedKickoffRef = useRef<{
-    path: string;
-    value: ReturnType<typeof resolveChatKickoffAutoSend>;
-  } | null>(null);
+  const latchedKickoffRef = useRef<{ path: string; value: AutoSendMessageConfig | undefined } | null>(null);
   const kickoffAutoSend = useMemo(() => {
-    const resolved = resolveChatKickoffAutoSend(location.state as ChatKickoffState | null);
+    const kickoffState = location.state as ChatKickoffState | null;
+    const resolved = resolveChatKickoffAutoSend(kickoffState);
     if (resolved) {
-      latchedKickoffRef.current = { path: location.pathname, value: resolved };
-      return resolved;
+      const starterId = kickoffState?.kickoff?.starterId;
+      const picture = kickoffState?.kickoff?.picture;
+      const value: AutoSendMessageConfig = starterId || picture
+        ? {
+            ...resolved,
+            onAccepted: (acceptedKey) => {
+              if (starterId) markStarterChatUsed(gatewayRef.current, starterId);
+              if (picture) void setChatPicture(gatewayRef.current, acceptedKey, { kind: "icon", value: picture }).catch(() => {});
+            },
+            ...(starterId ? { onRefused: () => endStarterChatLaunch(gatewayRef.current, starterId) } : {}),
+          }
+        : resolved;
+      latchedKickoffRef.current = { path: location.pathname, value };
+      return value;
     }
-    if (latchedKickoffRef.current?.path === location.pathname) {
-      return latchedKickoffRef.current.value;
-    }
-    return undefined;
+    return latchedKickoffRef.current?.path === location.pathname ? latchedKickoffRef.current.value : undefined;
   }, [location.state, location.pathname]);
 
   // Consume the kickoff state once it has been latched. `location.state` is
@@ -1266,25 +1278,7 @@ export default function Dashboard() {
     () => (isWelcomeSessionKey(sessionKeyFromPath) ? WELCOME_KICKOFF : undefined),
     [sessionKeyFromPath],
   );
-  const readOnlyEngramSession = isEngramSession(renderSessionKey ?? "");
-  // ACP harness children are a first-class conversation surface: typing sends
-  // a prompt turn on the named harness session (the runtime routes by the
-  // session key). They only revert to read-only once the session has ENDED --
-  // deliberately closed, or a one-shot whose task finished. A dead queue
-  // owner is NOT ended (the next prompt revives the session). The liveness
-  // signal rides the session-group query this chat already issues (same
-  // react-query key as the header controls; refreshed by the existing
-  // session-index event subscription) -- no extra RPCs, no polling.
-  const acpChatSession = isAcpHarnessSession(renderSessionKey);
-  const acpSessionGroup = useSessionGroup(acpChatSession ? (renderSessionKey ?? null) : null);
-  const acpEnded =
-    acpChatSession && isAcpSessionEnded({ sessionKey: renderSessionKey, group: acpSessionGroup });
-  // A harness's own subagent is a helper session only its harness chat runs: no composer, and a notice
-  // pointing at that chat. Read from its row (runtime state), on the same cached group query.
-  const subagentShaped = Boolean(renderSessionKey?.includes(":subagent:"));
-  const subagentGroup = useSessionGroup(subagentShaped ? (renderSessionKey ?? null) : null);
-  const harnessSubagent = harnessSubagentOfChat({ sessionKey: renderSessionKey, group: subagentGroup });
-  const readOnlyTranscript = readOnlyEngramSession || acpEnded || harnessSubagent !== null;
+  const { readOnly: readOnlyTranscript, acpEnded, harnessSubagent } = useReadOnlyTranscript(renderSessionKey);
 
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
@@ -1488,7 +1482,6 @@ export default function Dashboard() {
               // (components/chat-home/parked); the stack keeps its spacing so
               // the hero sits where it did relative to the composer.
               <div className="w-full space-y-10 pb-10 pt-[15vh] md:pt-0">
-                <HomeAnnouncementModal />
                 {/* Hero: the Player One mark, then the big serif greeting
                     with the current agent's name as a clickable, underlined
                     picker. The mark is drawn inline (PlayerOneInlineMark) so

@@ -1,7 +1,7 @@
 /**
- * A model set to Pay per use on an account that otherwise adds nothing to a bill (a router or custom connection on Flat
- * rate or Free, a subscription) is used by itself only with the operator's yes to that model
- * (`agents/auth-profiles/routability.ts`, `modelWaitsForYes`). A coding harness reaches one through its routing profile,
+ * A model that bills on an account that otherwise adds nothing to a bill follows its account while that is on for chat.
+ * On one that is off, and always for a model a local Ollama passes on to Ollama Cloud, it is used by itself only with the
+ * operator's yes to that model (`agents/auth-profiles/routability.ts`, `modelWaitsForYes`). A coding harness reaches one through its routing profile,
  * its rule or a background model it names itself, so its pool asks here, for the model each request is served with.
  *
  * Without the yes the account is left out for that request. When nothing else serves it, the operator is asked on a

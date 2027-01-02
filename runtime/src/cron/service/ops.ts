@@ -15,7 +15,7 @@ import {
   findJobOrThrow,
   isJobDue,
   nextWakeAtMs,
-  recomputeNextRuns,
+  recomputeJobNextRunAtMs,
   recomputeNextRunsForMaintenance,
 } from "./jobs.js";
 import { locked } from "./locked.js";
@@ -105,7 +105,12 @@ async function ensureLoadedForRead(state: CronServiceState) {
   }
 }
 
-export async function start(state: CronServiceState) {
+export type CronStartOptions = {
+  /** Recurring jobs whose cut-off turn was already resumed in their chat at boot. */
+  resumedJobIds?: ReadonlySet<string>;
+};
+
+export async function start(state: CronServiceState, opts?: CronStartOptions) {
   if (!state.deps.cronEnabled) {
     state.deps.log.info({ enabled: false }, "cron: disabled");
     return;
@@ -118,6 +123,13 @@ export async function start(state: CronServiceState) {
   // startup replay of missed jobs, and its first pass is a minute out anyway.
   startSessionReaper(state);
 
+  let skipCatchup = false;
+  try {
+    skipCatchup = state.deps.skipStartupCatchup?.() === true;
+  } catch {
+    /* fail open: run the catch-up */
+  }
+
   const startupInterruptedJobIds = new Set<string>();
   let droppedOnStart: string[] = [];
   await locked(state, async () => {
@@ -129,7 +141,8 @@ export async function start(state: CronServiceState) {
       return;
     }
     droppedOnStart = dropJobsOnStart(state);
-    let clearedActedMark = false;
+    let storeDirty = false;
+    const now = state.deps.nowMs();
     const jobs = state.store?.jobs ?? [];
     for (const job of jobs) {
       // A one-time job that may already have done part of its work before Arc stopped, by a crash or an orderly stop:
@@ -141,25 +154,48 @@ export async function start(state: CronServiceState) {
           error: "Arc restarted while this task was running.",
           deliveryOutcome: "not-requested",
           startedAt: job.state.runningAtMs ?? job.state.actedAtMs,
-          endedAt: state.deps.nowMs(),
+          endedAt: now,
         });
         startupInterruptedJobIds.add(job.id);
+        storeDirty = true;
         continue;
       }
       if (typeof job.state.actedAtMs === "number") {
         // A recurring job's run cut short: the mark decides nothing for it, and must not outlive the run, or the job
         // would be settled above once it is changed into a one-time one.
         job.state.actedAtMs = undefined;
-        clearedActedMark = true;
+        storeDirty = true;
       }
-      if (typeof job.state.runningAtMs === "number") {
+      const hadStaleRunning = typeof job.state.runningAtMs === "number";
+      const resumedInChat = job.schedule.kind !== "at" && opts?.resumedJobIds?.has(job.id) === true;
+      if (hadStaleRunning) {
         const runningAtMs = job.state.runningAtMs;
         state.deps.log.warn({ jobId: job.id, runningAtMs }, "cron: clearing stale running marker on startup");
         job.state.runningAtMs = undefined;
         startupInterruptedJobIds.add(job.id);
+        storeDirty = true;
+      }
+      if (resumedInChat) {
+        state.deps.log.info({ jobId: job.id }, "cron: skipping startup catch-up for recurring job resumed in chat");
+        job.state.resumedAtMs = now;
+        startupInterruptedJobIds.add(job.id);
+        storeDirty = true;
+      }
+      const alreadySucceededAt =
+        job.schedule.kind === "at" && job.state.lastStatus === "ok" && typeof job.state.lastRunAtMs === "number";
+      const shouldRecomputeStartSlot =
+        alreadySucceededAt || ((resumedInChat || (hadStaleRunning && !skipCatchup)) && job.schedule.kind !== "at");
+      if (shouldRecomputeStartSlot && job.enabled) {
+        const nextRun = job.state.nextRunAtMs;
+        if (
+          (typeof nextRun !== "number" || !Number.isFinite(nextRun) || now >= nextRun) &&
+          recomputeJobNextRunAtMs({ state, job, nowMs: now })
+        ) {
+          storeDirty = true;
+        }
       }
     }
-    if (startupInterruptedJobIds.size > 0 || droppedOnStart.length > 0 || clearedActedMark) {
+    if (storeDirty || droppedOnStart.length > 0) {
       await persist(state);
     }
   });
@@ -175,15 +211,6 @@ export async function start(state: CronServiceState) {
   // missed-jobs replay is exactly the workload rebuild we must not do. Skip
   // it entirely — past-due jobs re-evaluate on the regular timer ticks, where
   // planGovernorDeferral staggers them out as the hold releases.
-  let skipCatchup = false;
-  try {
-    skipCatchup = state.deps.skipStartupCatchup?.() === true;
-  } catch {
-    /* fail open: run the catch-up */
-  }
-  if (state.stopped) {
-    return;
-  }
   if (skipCatchup) {
     state.deps.log.warn({}, "cron: startup missed-job catch-up skipped (safe mode); jobs re-evaluate on regular ticks");
   } else {
@@ -204,13 +231,10 @@ export async function start(state: CronServiceState) {
     if (state.stopped) {
       return;
     }
-    // With the catch-up skipped (safe mode), the full recompute would advance
-    // past-due recurring slots to their NEXT occurrence without execution —
-    // silently dropping the missed runs (#13992 bug class). Maintenance-only
-    // recompute preserves past-due values so the first regular tick sees
-    // them, where planGovernorDeferral staggers them out while the hold
-    // lasts (deferral pushes nextRunAtMs forward, so no armTimer hot loop).
-    const changed = skipCatchup ? recomputeNextRunsForMaintenance(state) : recomputeNextRuns(state);
+    // Interrupted jobs already advanced in the first locked block. Maintenance-
+    // only recompute preserves safe-mode missed slots and jobs that became due
+    // while runMissedJobs ran.
+    const changed = recomputeNextRunsForMaintenance(state, { recomputeExpired: true });
     if (changed) {
       await persist(state);
     }
@@ -387,13 +411,14 @@ export async function listPage(state: CronServiceState, opts?: CronListPageOptio
 export async function add(state: CronServiceState, input: CronJobCreate) {
   return await locked(state, async () => {
     warnIfDisabled(state, "add");
-    await ensureLoaded(state);
+    await ensureLoaded(state, { skipRecompute: true });
     const normalizedInput = normalizeCronCreateDeliveryInput(input);
     const job = createJob(state, normalizedInput);
     state.store?.jobs.push(job);
 
-    // Defensive: recompute all next-run times to ensure consistency
-    recomputeNextRuns(state);
+    // Maintenance-only recompute fills missing nextRunAtMs and clears stuck
+    // markers without advancing another job's past-due slot before it runs.
+    recomputeNextRunsForMaintenance(state);
 
     await persist(state);
     armTimer(state);
@@ -425,7 +450,7 @@ export async function add(state: CronServiceState, input: CronJobCreate) {
 export async function restorePortable(state: CronServiceState, input: CronJob, opts: { overwrite: boolean }) {
   return await locked(state, async () => {
     warnIfDisabled(state, "restore");
-    await ensureLoaded(state);
+    await ensureLoaded(state, { skipRecompute: true });
     const id = typeof input.id === "string" ? input.id.trim() : "";
     if (!id) {
       throw new Error("cron restore requires a stable id");
@@ -462,7 +487,7 @@ export async function restorePortable(state: CronServiceState, input: CronJob, o
     } else {
       state.store.jobs.push(job);
     }
-    recomputeNextRuns(state);
+    recomputeNextRunsForMaintenance(state);
     await persist(state);
     armTimer(state);
     emit(state, {
@@ -572,7 +597,7 @@ export async function update(state: CronServiceState, id: string, patch: CronJob
 export async function remove(state: CronServiceState, id: string) {
   return await locked(state, async () => {
     warnIfDisabled(state, "remove");
-    await ensureLoaded(state);
+    await ensureLoaded(state, { skipRecompute: true });
     const before = state.store?.jobs.length ?? 0;
     if (!state.store) {
       return { ok: false, removed: false } as const;

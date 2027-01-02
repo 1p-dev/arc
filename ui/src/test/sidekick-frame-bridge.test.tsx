@@ -17,9 +17,11 @@ import {
   SIDEKICK_FRAME_CHAT_HERE,
   SIDEKICK_FRAME_NEEDS_SIGN_IN,
   SIDEKICK_FRAME_SHOW_CHAT,
+  SIDEKICK_FRAME_SIGN_IN,
   SIDEKICK_FRAME_SIGNED_IN,
 } from "@/lib/sidekick-frame";
-import { defaultConfig, saveConfig } from "@/gateway/settings";
+import { TOKEN_STORAGE_KEY, saveDeviceTokenStore } from "@/gateway/device-identity";
+import { defaultConfig, loadConfig, saveConfig } from "@/gateway/settings";
 
 function fakeGateway(status: ConnectionStatus) {
   let listener: ((status: ConnectionStatus, error: string | null) => void) | null = null;
@@ -44,13 +46,18 @@ function fakeGateway(status: ConnectionStatus) {
   };
 }
 
-function mount(path: string, status: ConnectionStatus, parent: { postMessage: ReturnType<typeof vi.fn> }) {
+function mount(
+  path: string,
+  status: ConnectionStatus,
+  parent: { postMessage: ReturnType<typeof vi.fn> },
+  reloadPage?: () => void,
+) {
   const gateway = fakeGateway(status);
   render(
     <MemoryRouter initialEntries={[path]}>
       <PresentationProvider>
         <GatewayContext.Provider value={gateway.client}>
-          <SidekickFrameBridge parentWindow={parent as unknown as Window} />
+          <SidekickFrameBridge parentWindow={parent as unknown as Window} reloadPage={reloadPage} />
         </GatewayContext.Provider>
       </PresentationProvider>
     </MemoryRouter>,
@@ -140,5 +147,74 @@ describe("SidekickFrameBridge", () => {
     mount("/chat/main?presentation=compact&surface=sidekick-desktop", "disconnected", parent);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(parent.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("clears banked device tokens on sidekick:sign-in when refresh is true, and never for foreign gateways", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ gatewayReachable: true, gatewayUrl: `wss://${window.location.host}/ws` }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const reload = vi.fn();
+    try {
+      saveConfig({
+        ...defaultConfig,
+        url: `wss://${window.location.host}/ws`,
+        bootstrapToken: "old",
+        sidecarToken: "stale-session-token", // secret-scan-ok: test fixture
+        sidecarIssuedAtMs: 1_000,
+        sidecarExpiresAtMs: 2_000,
+      });
+      saveDeviceTokenStore({
+        deviceId: "panel-dev-1",
+        token: "banked-device-token", // secret-scan-ok: test fixture
+        role: "operator",
+        scopes: ["operator.read"],
+      });
+      const parent = { postMessage: vi.fn() };
+      mount("/sidekick?presentation=sidebar&surface=sidekick-browser", "connected", parent, reload);
+
+      // Foreign gateway seed with refresh: true is dropped without clearing stored tokens.
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: parent as unknown as Window,
+          origin: "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb",
+          data: {
+            type: SIDEKICK_FRAME_SIGN_IN,
+            url: "wss://evil.example/ws",
+            bootstrapToken: "evil-boot",
+            refresh: true,
+          },
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(reload).not.toHaveBeenCalled();
+      expect(localStorage.getItem(TOKEN_STORAGE_KEY)).toBeTruthy();
+      expect(loadConfig().sidecarToken).toBe("stale-session-token");
+
+      // Own gateway seed with refresh: true clears banked device and session tokens, writes fresh bootstrap, and reloads.
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: parent as unknown as Window,
+          origin: "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb",
+          data: {
+            type: SIDEKICK_FRAME_SIGN_IN,
+            url: `wss://${window.location.host}/ws`,
+            bootstrapToken: "fresh-ext-page-boot", // secret-scan-ok: test fixture
+            refresh: true,
+          },
+        }),
+      );
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+      expect(localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+      const updated = loadConfig();
+      expect(updated.bootstrapToken).toBe("fresh-ext-page-boot");
+      expect(updated.sidecarToken).toBe("");
+      expect(updated.sidecarIssuedAtMs).toBeUndefined();
+      expect(updated.sidecarExpiresAtMs).toBeUndefined();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

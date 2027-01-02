@@ -49,6 +49,8 @@ vi.mock("../../a2a/transport/late-reply-watch.js", () => ({ watchForA2aLateReply
 
 import { buildA2aPeerSendRecord } from "../../a2a/conversation/peer-send.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "../../a2a/open/types.js";
+import { __testing as turnChainTesting, advanceTeamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { answerHostedPeerSend } from "../team-chat/hosted-peer-send.js";
 import { createRemoteSendTool, REMOTE_SEND_TOOL_NAME } from "./remote-send-tool.js";
 
@@ -79,6 +81,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  turnChainTesting.reset();
   vi.clearAllMocks();
 });
 
@@ -189,5 +192,36 @@ describe("remote_send anywhere else", () => {
     expect(result.details.teamChatMessages).toBeUndefined();
     // Its own chat is not a shared one, so no conversation is even looked up.
     expect(listConversations).not.toHaveBeenCalled();
+  });
+
+  it("refuses sends to another Arc once the turn chain or a steered chain reaches the 500-hop limit", async () => {
+    const directTool = createRemoteSendTool({
+      sessionKey: HOSTED,
+      teamChatChain: { id: "c-remote", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
+    });
+    const direct = (await directTool.execute("call-limit", { message: "Over limit" } as never)) as {
+      details: Details;
+    };
+    expect(direct.details).toMatchObject({
+      status: "error",
+      code: "team_chat_causal_hop_limit",
+      hopsRemaining: 0,
+    });
+
+    // A busy turn whose starting chain was below 500 still refuses once a steer advances it to 500.
+    advanceTeamChatTurnChain(HOSTED, { id: "c-steered", hop: TEAM_CHAT_MAX_CAUSAL_HOPS });
+    const steeredTool = createRemoteSendTool({
+      sessionKey: HOSTED,
+      teamChatChain: { id: "c-steered", hop: 2 },
+    });
+    const steered = (await steeredTool.execute("call-steered-limit", { message: "Steered over limit" } as never)) as {
+      details: Details;
+    };
+    expect(steered.details).toMatchObject({
+      status: "error",
+      code: "team_chat_causal_hop_limit",
+      chain: { id: "c-steered", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
+      hopsRemaining: 0,
+    });
   });
 });

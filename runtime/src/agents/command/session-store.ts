@@ -295,7 +295,12 @@ export async function updateSessionStoreAfterAgentRun(params: {
 
   const marksSessionAsOwners = runMarksSessionAsOwners(params);
   const updatedAt = Date.now();
-  const cliSessionId = isCliProvider(providerUsed, cfg) ? result.meta.agentMeta?.sessionId?.trim() : undefined;
+  const cliSessionId =
+    isCliProvider(providerUsed, cfg) &&
+    !result.meta.agentMeta?.cliSessionPersisted &&
+    !(result.meta.aborted && result.meta.abortReason === "superseded")
+      ? result.meta.agentMeta?.sessionId?.trim()
+      : undefined;
   const tokenSnapshot = deriveSessionTokenUsageSnapshot({
     usage,
     lastCallUsage,

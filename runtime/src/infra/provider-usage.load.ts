@@ -26,7 +26,7 @@ import {
   withHeldLimitResets,
 } from "./provider-usage.limit-reset-reads.js";
 import {
-  ProviderUsageOrchestrator,
+  providerUsageOrchestrator,
   type ProviderUsageInvalidationTarget,
   type UsageRefreshContext,
 } from "./provider-usage.orchestrator.js";
@@ -42,6 +42,19 @@ import { withTimeout } from "./timeout.js";
 
 type UsageSummaryOptions = {
   force?: boolean;
+  /**
+   * Await any refresh that is due and starts (or is already in flight) without
+   * bypassing any floor, normal interval, rate-limit backoff, or Retry-After.
+   */
+  awaitRefresh?: boolean;
+  /**
+   * Use only an already-valid stored token: enforce the orchestrator's active
+   * floor/backoff/Retry-After before resolving credentials, never refresh an
+   * expired OAuth token, and skip accounts without a valid token.
+   */
+  noRefresh?: boolean;
+  /** Skip the separate per-provider limit-reset read pass (e.g. Claude limit resets). */
+  skipLimitResets?: boolean;
   now?: number;
   timeoutMs?: number;
   providers?: UsageProviderId[];
@@ -260,7 +273,6 @@ async function fetchProviderUsageSnapshot(params: {
   );
 }
 
-const providerUsageOrchestrator = new ProviderUsageOrchestrator();
 const recentVirtualPlanBackstopAttempts = new Map<string, number>();
 
 function errorMessage(error: unknown): string {
@@ -270,12 +282,26 @@ function errorMessage(error: unknown): string {
 export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): Promise<UsageSummary> {
   const now = opts.now ?? Date.now();
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const config = opts.config ?? loadConfig();
-  const env = opts.env ?? process.env;
   const fetchFn = resolveFetch(opts.fetch);
   if (!fetchFn) {
     throw new Error("fetch is not available");
   }
+
+  // Enforce active orchestrator floors, backoffs, Retry-After, and in-flight
+  // reads before resolving credentials so a refused read never touches Vault or
+  // OAuth refresh and a rotated token never resets a 429 backoff.
+  if (opts.noRefresh && !opts.force && opts.profileId) {
+    const held = providerUsageOrchestrator.peekBlockedProfile(opts.profileId, now);
+    if (held) {
+      return {
+        updatedAt: held.lastSuccessAt ?? held.observedAt ?? now,
+        providers: [held],
+      };
+    }
+  }
+
+  const config = opts.config ?? loadConfig();
+  const env = opts.env ?? process.env;
 
   const providerAuths = await resolveProviderAuths({
     providers:
@@ -285,6 +311,8 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
         workspaceDir: opts.workspaceDir,
         env,
       }),
+    ...(opts.profileId ? { profileId: opts.profileId } : {}),
+    ...(opts.noRefresh ? { readOnly: true } : {}),
     auth: opts.auth,
     agentDir: opts.agentDir,
     config,
@@ -293,14 +321,19 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
   const resolvedAuths = opts.profileId
     ? providerAuths.filter((auth) => !auth.profileId || auth.profileId === opts.profileId)
     : providerAuths;
-  if (resolvedAuths.length === 0) {
+  const usableAuths = opts.noRefresh
+    ? resolvedAuths.filter(
+        (auth) => auth.token.length > 0 && !auth.readSkip && (!opts.profileId || auth.profileId === opts.profileId),
+      )
+    : resolvedAuths;
+  if (usableAuths.length === 0) {
     return { updatedAt: now, providers: [] };
   }
 
   // Stamp manifest-declared usageKind on every auth (including caller-supplied auths in tests)
   // so orchestrator placeholder snapshots, outer Timeouts, thrown reads and unsupported fallbacks keep it.
   // Per-profile derived router accounts are ordinary per-account snapshots, never `"router-accounts"` tiles.
-  const auths = resolvedAuths.map((auth) => {
+  const auths = usableAuths.map((auth) => {
     if (auth.usageKind) {
       return auth;
     }
@@ -320,6 +353,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     auths,
     now,
     force: opts.force,
+    awaitRefresh: opts.awaitRefresh,
     onCommit: async (snapshot, auth, refreshContext) => {
       if (!snapshot.profileId || snapshot.error || snapshot.refreshIssue || snapshot.stale === true) {
         return;
@@ -436,6 +470,10 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     }
     return !ignoredErrors.has(entry.error);
   });
+
+  if (opts.skipLimitResets) {
+    return { updatedAt: summary.updatedAt, providers };
+  }
 
   // Apart from the usage read above and after it, so nothing about resets can delay or change it.
   await refreshLimitResets({ auths, fetchFn, now });

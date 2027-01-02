@@ -90,6 +90,41 @@ describe("teammate and teammate_send queued-behind-turn forwarding", () => {
     expect(sendRes.details).not.toHaveProperty("holdReason");
     expect(sendRes.details).not.toHaveProperty("holdNote");
     expect(sendRes.details).not.toHaveProperty("targetQueue");
+    expect(sendRes.details).not.toHaveProperty("redacted");
+    expect(sendRes.details).not.toHaveProperty("redactionNote");
+  });
+
+  it("forwards redacted and redactionNote through both teammate and teammate_send on accepted, posted, and not_placed", async () => {
+    const redactionNote =
+      "Some words in this message looked like a secret and were hidden before delivery. If they weren't one, say it in other words.";
+    const teammate = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const sendTool = createTeammateSendTool({ agentSessionKey: "agent:main:main", config });
+
+    for (const status of ["accepted", "posted", "not_placed"] as const) {
+      hoisted.details = {
+        status,
+        sessionKey: TARGET,
+        hopsRemaining: 99,
+        redacted: true,
+        redactionNote,
+      };
+      const teammateRes = await teammate.execute(`call-redacted-${status}`, {
+        action: "send",
+        sessionKey: TARGET,
+        message: "hello",
+      });
+      expect(teammateRes.details).toMatchObject({ status, redacted: true, redactionNote });
+    }
+
+    hoisted.details = {
+      status: "accepted",
+      sessionKey: TARGET,
+      hopsRemaining: 99,
+      redacted: true,
+      redactionNote,
+    };
+    const sendRes = await sendTool.execute("call-redacted-send", { sessionKey: TARGET, message: "hello" });
+    expect(sendRes.details).toMatchObject({ status: "accepted", redacted: true, redactionNote });
   });
 
   it("forwards turnHeld, holdReason and holdNote through both teammate and teammate_send", async () => {

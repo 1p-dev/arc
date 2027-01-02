@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { buildLargeTranscriptReferenceMessage } from "../media-understanding/workspace-attachment-preprocessor.js";
+import { appendAttachmentManifestToText } from "./chat-attachment-manifest-codec.js";
 import {
   SILENT_CONTROL_TOKENS,
   effectiveTeamChatDisplayMode,
@@ -439,5 +441,41 @@ describe("unread-visible-text pure rules (T-1214)", () => {
         hasReadingSurface: () => false,
       }),
     ).toMatchObject({ hidden: false, visibleText: "", unread: undefined });
+  });
+
+  it("strips long-recording agent instructions from indexed visible text while preserving typed words and pasted text", () => {
+    const voiceRef = {
+      workspaceId: "ws-main",
+      path: "voice/recording.webm",
+      fileName: "recording.webm",
+      mimeType: "audio/webm",
+      size: 55_000,
+      origin: "voice-recorder" as const,
+    };
+    const transcriptPath = "attachments/transcripts/audio-transcript-index-1.txt";
+    const base = appendAttachmentManifestToText("Walk through the rollout steps.", [voiceRef]);
+    const stored = buildLargeTranscriptReferenceMessage({
+      userMessage: base,
+      relativePath: transcriptPath,
+      transcriptBytes: 13_400,
+    });
+    const decision = evaluateVisibleIndexMessage({
+      sessionKey: OP_CHAT,
+      message: { role: "user", content: stored },
+      hasReadingSurface: () => false,
+    });
+    expect(decision).toMatchObject({ hidden: false, visibleText: base });
+
+    const pasted = buildLargeTranscriptReferenceMessage({
+      userMessage: "Quoted prompt:",
+      relativePath: transcriptPath,
+      transcriptBytes: 13_400,
+    });
+    const pastedDecision = evaluateVisibleIndexMessage({
+      sessionKey: OP_CHAT,
+      message: { role: "user", content: pasted },
+      hasReadingSurface: () => false,
+    });
+    expect(pastedDecision).toMatchObject({ hidden: false, visibleText: pasted });
   });
 });

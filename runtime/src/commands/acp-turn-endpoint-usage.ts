@@ -13,12 +13,14 @@
  */
 
 import { CLAUDE_SIGN_IN_REFUSED, CLAUDE_SIGN_IN_REFUSED_MESSAGE } from "../gateway/claude-sign-in-refusal.js";
+import { readProxyEndpointRefusal, type ProxyEndpointRefusal } from "../gateway/protocol-proxy-shared.js";
 import {
   summarizeUsageEventOutcomes,
   sumUsageEvents,
   type UsageEventLastCall,
   type UsageEventOutcomeSummary,
 } from "../gateway/usage-db/store.js";
+import { redactSensitiveText } from "../logging/redact.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { heldHarnessSessionKey } from "../seat-keys/harness-session-registry.js";
 import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
@@ -161,4 +163,31 @@ export function failedTurnProxyCallMessage(
     return `${lead}${forModel}${suffix}.`;
   }
   return `Last model proxy call failed${forModel} after the turn's last output${suffix}.`;
+}
+
+export function harnessTurnEndpointRefusal(
+  params: { sessionKey: string; sinceMs: number },
+  opts?: { clear?: true },
+): ProxyEndpointRefusal | undefined {
+  const keyId = DEFAULT_CALLS_DEPS.keyIdOf(params.sessionKey);
+  return keyId ? readProxyEndpointRefusal(keyId, params.sinceMs, opts) : undefined;
+}
+
+const MAX_REFUSAL_MATCH_CHARS = 200;
+
+/** Pure. Refusal sentence when a local endpoint refusal ended the turn without answer text or matched the redacted tail. */
+export function endpointRefusalTurnMessage(
+  calls: HarnessTurnEndpointCalls | undefined,
+  refusal: ProxyEndpointRefusal | undefined,
+  hasAnswerText: boolean,
+  answerTextTail: string,
+): string | undefined {
+  const sentence = refusal?.message.trim();
+  if (!sentence || !refusal || (calls?.lastCall && calls.lastCall.ts > refusal.ts)) {
+    return undefined;
+  }
+  const matched =
+    !hasAnswerText ||
+    redactSensitiveText(answerTextTail, { mode: "tools" }).includes(sentence.slice(0, MAX_REFUSAL_MATCH_CHARS));
+  return matched ? sentence : undefined;
 }

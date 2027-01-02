@@ -191,8 +191,9 @@ export class SkillCatalog {
       }
       throw err;
     }
-    this.markChecked(state, liveRoot, Date.now());
-    if (scan.signature === state.signature) {
+    const sameSignature = scan.signature === state.signature;
+    this.markChecked(state, liveRoot, Date.now(), scan.incomplete === true && !sameSignature);
+    if (sameSignature) {
       return false;
     }
     this.applyScan(state, scan);
@@ -217,8 +218,9 @@ export class SkillCatalog {
         }
         throw err;
       }
-      this.markChecked(state, liveRoot, nowMs);
-      if (scan.signature !== state.signature) {
+      const changedSource = scan.signature !== state.signature;
+      this.markChecked(state, liveRoot, nowMs, scan.incomplete === true && changedSource);
+      if (changedSource) {
         this.applyScan(state, scan);
         changed.push(sourceIdOf(state));
       }
@@ -274,7 +276,11 @@ export class SkillCatalog {
         }
         throw err;
       }
-      this.markChecked(state, liveRoot, nowMs);
+      const sameSignature = scan.signature === state.signature;
+      this.markChecked(state, liveRoot, nowMs, scan.incomplete === true && !sameSignature);
+      if (sameSignature) {
+        continue;
+      }
       this.applyScan(state, scan);
       changed.push(sourceIdOf(state));
     }
@@ -479,9 +485,9 @@ export class SkillCatalog {
 
   // ── Internals ──────────────────────────────────────────────────────────────
 
-  private markChecked(state: SourceState, liveRoot: RootDirStamp, nowMs: number): void {
+  private markChecked(state: SourceState, liveRoot: RootDirStamp, nowMs: number, incomplete = false): void {
     state.rootStamp = liveRoot;
-    state.dirty = false;
+    state.dirty = incomplete;
     state.lastFullCheckAtMs = nowMs;
     state.unreadable = false;
   }
@@ -504,7 +510,7 @@ export class SkillCatalog {
   private async rescanForBoot(state: SourceState, liveRoot: RootDirStamp, nowMs: number): Promise<void> {
     const scan = await scanSourceRoot(state.rootDir, state.ref);
     this.applyScan(state, scan);
-    this.markChecked(state, liveRoot, nowMs);
+    this.markChecked(state, liveRoot, nowMs, scan.incomplete === true);
   }
 
   private applyScan(state: SourceState, scan: SourceScan): void {

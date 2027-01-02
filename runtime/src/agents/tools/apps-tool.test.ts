@@ -89,6 +89,11 @@ describe("the apps tool", () => {
     expect(AppsInput.properties.place.description).toContain("window");
   });
 
+  it("does not claim side panel apps appear in an add menu", () => {
+    expect(AppsInput.properties.action.description).not.toContain("add menu");
+    expect(AppsInput.properties.action.description).toContain("as a side panel (panel)");
+  });
+
   it("lets a coding agent list, get, add, copy and manage pages, while still refusing remove and placements", async () => {
     profile = "coding";
     for (const action of ["pages", "page_create", "page_update", "page_delete", "page_reset"]) {
@@ -377,7 +382,7 @@ describe("the apps tool", () => {
     };
 
     // Denied: card raised, nothing written.
-    const deny = vi.fn(async (_ask: { line: string }) => false);
+    const deny = vi.fn(async (_ask: { line: string; operatorOnly?: boolean }) => false);
     const denied = payload(
       await tool(
         { sessionKey: SESSION, agentId: "coder", senderIsOwner: true },
@@ -386,6 +391,7 @@ describe("the apps tool", () => {
     );
     expect(deny).toHaveBeenCalledTimes(1);
     expect(deny.mock.calls[0]?.[0]?.line).toBe("Let Wren show sales across every project on your Company page?");
+    expect(deny.mock.calls[0]?.[0]?.operatorOnly).toBe(true);
     expect(denied).toMatchObject({ error: "approval_denied" });
     expect(service.createPage).not.toHaveBeenCalled();
 

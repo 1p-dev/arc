@@ -234,6 +234,7 @@ describe("a turn on the recommended model its connection refuses", () => {
       command: await import("../../commands/agent.js"),
       cron: await import("../../cron/isolated-agent.js"),
       authStore: await import("../../agents/auth-profiles/store.js"),
+      places: await import("../../agents/auth-profiles/account-place.js"),
       sessionsDb: await import("../../config/sessions/sessions-db.js"),
       sessions: await import("../../config/sessions.js"),
       routing: await import("../../agents/routing/store.js"),
@@ -501,7 +502,7 @@ describe("a turn on the recommended model its connection refuses", () => {
   async function pick(
     chat: string,
     model: string,
-    initiatedBy?: "auto",
+    initiatedBy?: "auto" | "agent",
     origin: { via: "auto" | "classified"; route?: string; rule?: string } = { via: "auto" },
   ): Promise<void> {
     const { resolveStorePath, upsertSessionStoreEntry } = modules.sessions;
@@ -511,7 +512,7 @@ describe("a turn on the recommended model its connection refuses", () => {
       selection: { provider: "anthropic", model },
       ...(initiatedBy ? { initiatedBy } : {}),
     });
-    if (initiatedBy) {
+    if (initiatedBy === "auto") {
       entry.autoModelChoice = { ...origin, model: `anthropic/${model}` };
     }
     await upsertSessionStoreEntry({
@@ -2554,6 +2555,31 @@ describe("a turn on the recommended model its connection refuses", () => {
     );
   });
 
+  it.each(["channel", "command", "job"])(
+    "starts a chat on an account the owner keeps back only when the pool's others have no room: %s",
+    async (path) => {
+      const other = `anthropic:room-${path}`;
+      await install({ "anthropic:reserved": SIGN_IN, [other]: SECOND_SIGN_IN }, [BEFORE.ref]);
+      modules.pools.writeAccountPool({
+        id: "default",
+        name: "Default",
+        isDefault: true,
+        strategy: { kind: "inherit" },
+        accountOrder: ["anthropic:reserved", other],
+        placement: "reserve",
+      });
+      const start = async (chat: string) => {
+        sentWith.length = 0;
+        await (path === "channel" ? say(chat) : path === "command" ? sayByCommand(chat) : runJob({}));
+        return sentWith.at(-1);
+      };
+      expect(await start(`room-first-${path}`)).toBe("Bearer sk-ant-oat01-second");
+      limited = "oat01-second";
+      expect(await start(`room-second-${path}`)).toBe("Bearer sk-ant-oat01-test");
+    },
+    TURN_BUDGET_MS,
+  );
+
   describe("a side question while the chat's account rests after an overload", () => {
     const OWN = "anthropic:own";
     const [OWN_KEY, OTHER_KEY] = ["sk-ant-api03-test", "Bearer sk-ant-oat01-test"];
@@ -2752,6 +2778,178 @@ describe("a turn on the recommended model its connection refuses", () => {
         } finally {
           cfg = shared;
         }
+      },
+      TURN_BUDGET_MS,
+    );
+  });
+
+  describe("a chat whose account is set to only when picked later, with no other of its provider on", () => {
+    const PAID = "sk-ant-api03-test"; // secret-scan-ok: inert fixture
+    const STILL_ON = "sk-kimi-test"; // secret-scan-ok: inert fixture
+    const WAYS = {
+      "a channel message": async (chat: string) => void (await say(chat)),
+      "a web message": async (chat: string) => void (await sayByCommand(chat)),
+      "a scheduled job aimed at the chat": async (chat: string) => {
+        expect(await runJob({}, chat)).toMatchObject({ status: "ok" });
+      },
+    };
+    type Way = keyof typeof WAYS;
+
+    /** The keys that paid for one turn of `chat`, each once. */
+    async function paidBy(way: Way, chat: string): Promise<string[]> {
+      const from = sentWith.length;
+      await WAYS[way](chat);
+      return [...new Set(sentWith.slice(from).map((credential) => credential.replace("Bearer ", "")))];
+    }
+
+    function changeStore(change: Partial<AuthProfileStore>): void {
+      const { ensureAuthProfileStore, saveAuthProfileStore } = modules.authStore;
+      const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      saveAuthProfileStore({ ...store, ...change });
+      modules.router.flushRouterCaches({ keepPrimedCatalog: true });
+    }
+
+    /** A chat on the key's model, its first turn paid by that key; then the owner sets the key to only when picked. */
+    async function switchedOffAfter(
+      way: Way,
+      by?: "auto" | "agent" | "fallback",
+      others: Record<string, AuthProfileCredential> = {},
+      key: Partial<AuthProfileStore> = {},
+    ): Promise<string> {
+      await install({ "anthropic:key": KEY, ...others, "kimi:key": OTHER_PROVIDER }, undefined, "fill");
+      changeStore(key);
+      const chat = `off-later-${by ?? "person"}-${installs}`;
+      await pick(chat, BEFORE.id, by === "fallback" ? undefined : by);
+      if (by === "fallback") {
+        // As a saved fallback is written: the model, and the one that failed.
+        const storePath = modules.sessions.resolveStorePath(undefined, { agentId: "main" });
+        const sessionKey = `agent:main:webchat:${chat}`;
+        const row = modules.sessions.getSessionEntry(storePath, sessionKey)!;
+        const entry = { ...row, modelPromotedFrom: "kimi/earlier" };
+        await modules.sessions.upsertSessionStoreEntry({ storePath, sessionKey, entry });
+      }
+      expect(await paidBy(way, chat)).toEqual([PAID]);
+      const placed = await modules.places.placeAccountForKind({ profileId: "anthropic:key", place: "not_routable" });
+      expect(placed.found).toBe(true);
+      modules.router.flushRouterCaches({ keepPrimedCatalog: true });
+      return chat;
+    }
+
+    it.each(Object.keys(WAYS) as Way[])(
+      "Auto's chat is no longer paid by it: %s",
+      async (way) => {
+        const chat = await switchedOffAfter(way, "auto");
+        expect(await paidBy(way, chat)).toEqual([STILL_ON]);
+      },
+      TURN_BUDGET_MS,
+    );
+
+    it.each(Object.keys(WAYS) as Way[])(
+      "nor by one that bills and whose last step of adding is still open: %s",
+      async (way) => {
+        const stepOpen = { accountKindPlaces: { "anthropic:key": { stepOpenAt: 1 } } };
+        const chat = await switchedOffAfter(way, "auto", {}, stepOpen);
+        expect(await paidBy(way, chat)).toEqual([STILL_ON]);
+      },
+      TURN_BUDGET_MS,
+    );
+
+    it(
+      "a key that is on and only waits for the owner's yes moves no chat",
+      async () => {
+        await install({ "anthropic:key": KEY, "kimi:key": OTHER_PROVIDER });
+        changeStore({ accountYesSince: 1 });
+        await pick("waits-for-yes", BEFORE.id, "auto");
+        const { row } = await say("waits-for-yes");
+        expect(row).toMatchObject({ modelOverride: BEFORE.id, modelInitiatedBy: "auto" });
+        expect(row?.repinNotice).toBeUndefined();
+        expect(sentWith.at(-1)).toContain(PAID);
+      },
+      TURN_BUDGET_MS,
+    );
+
+    it.each([
+      ["a fallback Arc saved on the chat moves", "fallback", STILL_ON],
+      ["an agent's model stays, as the owner may have allowed it", "agent", PAID],
+    ] as const)(
+      "%s",
+      async (_name, by, payer) => {
+        const chat = await switchedOffAfter("a channel message", by);
+        expect(await paidBy("a channel message", chat)).toEqual([payer]);
+      },
+      TURN_BUDGET_MS,
+    );
+
+    it.each(Object.keys(WAYS) as Way[])(
+      "another account of the provider that is on pays, and the chat keeps its model: %s",
+      async (way) => {
+        const chat = await switchedOffAfter(way, "auto", { "anthropic:sign-in": SIGN_IN });
+        expect(await paidBy(way, chat)).toEqual(["sk-ant-oat01-test"]);
+        const { row } = await say(chat);
+        expect(row).toMatchObject({ modelOverride: BEFORE.id, modelInitiatedBy: "auto" });
+        expect(row?.repinNotice).toBeUndefined();
+      },
+      TURN_BUDGET_MS,
+    );
+
+    it.each(Object.keys(WAYS) as Way[])(
+      "it doesn't pay either while another account of the provider is on outside the chat's pool: %s",
+      async (way) => {
+        const chat = await switchedOffAfter(way, "auto", { "anthropic:sign-in": SIGN_IN });
+        const pool = { strategy: { kind: "inherit" as const } };
+        modules.pools.writeAccountPool({
+          ...pool,
+          id: "default",
+          name: "Default",
+          isDefault: true,
+          accountOrder: ["anthropic:key", "kimi:key"],
+        });
+        modules.pools.writeAccountPool({
+          ...pool,
+          id: "other",
+          name: "Other",
+          isDefault: false,
+          accountOrder: ["anthropic:sign-in"],
+        });
+        modules.router.flushRouterCaches({ keepPrimedCatalog: true });
+        expect(await paidBy(way, chat)).toEqual([STILL_ON]);
+      },
+      TURN_BUDGET_MS,
+    );
+
+    it.each([
+      ["its own message", false],
+      ["a scheduled job", true],
+    ])(
+      "the chat stays on Auto and says once that it moved: %s",
+      async (_name, byJob) => {
+        const chat = await switchedOffAfter("a channel message", "auto");
+        if (byJob) {
+          // The shared test setup turns this on, and a job then saves nothing to the chat's row.
+          vi.stubEnv("PLAYER_ONE_TEST_FAST", undefined);
+          expect(await paidBy("a scheduled job aimed at the chat", chat)).toEqual([STILL_ON]);
+          vi.stubEnv("PLAYER_ONE_TEST_FAST", "1");
+        }
+        const hear = () => say(chat, "telegram", {}, "hello", { SessionOwnerAuthority: true });
+        const first = await hear();
+        expect(first.text).toMatch(new RegExp(`^Switched from ${BEFORE.ref} to kimi/`));
+        expect(first.row).toMatchObject({ providerOverride: "kimi", modelInitiatedBy: "auto" });
+        await first.delivered();
+        const again = await hear();
+        expect(again.text).not.toContain("Switched from");
+        expect(again.row?.repinNotice).toEqual(first.row?.repinNotice);
+        expect(again.row?.modelInitiatedBy).toBe("auto");
+        expect(sentWith.at(-1)).toContain(STILL_ON);
+      },
+      TURN_BUDGET_MS,
+    );
+
+    it(
+      "a new chat isn't paid by it, and one whose model a person picked still is",
+      async () => {
+        const chat = await switchedOffAfter("a channel message");
+        expect(await paidBy("a channel message", `new-${installs}`)).toEqual([STILL_ON]);
+        expect(await paidBy("a channel message", chat)).toEqual([PAID]);
       },
       TURN_BUDGET_MS,
     );

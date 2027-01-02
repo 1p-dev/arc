@@ -86,8 +86,11 @@ export type VoiceStep = {
   replaced?: { model: string; by?: string; why: string };
 };
 
-/** A function that cannot run, with the sentence a person is shown. */
-export type VoiceRefusal = { code: string; message: string; provider?: string };
+/**
+ * A function that cannot run, with the sentence a person is shown. `agentMessage` is what the voice tool tells the agent
+ * when that differs: the tool action that changes it, which a person has no use for.
+ */
+export type VoiceRefusal = { code: string; message: string; agentMessage?: string; provider?: string };
 
 export type VoiceAnswer = {
   fn: VoiceFunction;

@@ -408,6 +408,30 @@ describe("where a harness runs on a paired computer, per kind of computer", () =
         expect(patterns.some((p) => p.test("⚠ INTERNAL (code 500): Internal error."))).toBe(true);
         expect(patterns.some((p) => p.test("Saw ⚠ NOT_FOUND (code 404): mid-sentence"))).toBe(false);
         expect(patterns.some((p) => p.test("⚠ OK (code 200): done"))).toBe(false);
+        const matches = (line: string) => patterns.some((p) => p.test(line));
+        const own = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits.";
+        const others =
+          "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits.";
+        for (const time of ["115h45m32s", "2h54m", "45m", "1d3h"]) {
+          expect(matches(`${own} Resets in ${time}.`), time).toBe(true);
+          expect(matches(`${others} Resets in ${time}.`), time).toBe(true);
+        }
+        for (const line of [
+          `${own} Resets in 0h0m0s.`,
+          `${own} Resets in soon.`,
+          `${own} Resets in .`,
+          `${own} Resets in 2h54m. That is what the page says.`,
+          `${own} Resets in 2h54m.\nShall I go on?`,
+          "⚠ Individual quota reached. Resets in 2h54m.",
+        ]) {
+          expect(matches(line), line).toBe(false);
+        }
+        expect(
+          matches(
+            "⚠ Our servers are experiencing high traffic right now, please try again in a minute. (UNAVAILABLE (code 503): No capacity available for model gemini-4-neon-high on the server)",
+          ),
+        ).toBe(true);
+        expect(matches("⚠ Individual quota reached is what the page now says.")).toBe(false);
       } else {
         expect(harnessDefinition(id).acp.terminalErrorChunks, id).toBeUndefined();
       }

@@ -51,6 +51,7 @@ const ROWS: Row[] = [
     headline: "Selected model is not included in any connected account's plan",
   },
   { reason: "gateway_restarting", headline: "This instance is restarting" },
+  { reason: "own_fault", headline: "Arc couldn't finish this message" },
   { reason: "billing", headline: "Selected model has a billing problem on the account" },
   { reason: "rate_limit", headline: "Selected model rate-limited" },
   { reason: "overloaded", headline: "Selected model's provider overloaded" },

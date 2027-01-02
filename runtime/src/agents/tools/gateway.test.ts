@@ -189,4 +189,30 @@ describe("gateway tool defaults", () => {
       callGatewayTool("health", { gatewayUrl: "ws://169.254.169.254", gatewayToken: "t" }, {}),
     ).rejects.toThrow(/gatewayUrl override rejected/i);
   });
+
+  it("gives node.invoke a 5s gateway margin so the computer's own timeout fires first", async () => {
+    callGatewayMock.mockResolvedValue({ ok: true });
+    await callGatewayTool(
+      "node.invoke",
+      { timeoutMs: 10_000 },
+      { nodeId: "n1", command: "shell.run", timeoutMs: 10_000 },
+    );
+    expect(callGatewayMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ method: "node.invoke", timeoutMs: 15_000 }),
+    );
+
+    await callGatewayTool("node.invoke", {}, { nodeId: "n1", command: "system.notify" });
+    expect(callGatewayMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ method: "node.invoke", timeoutMs: 35_000 }),
+    );
+
+    await callGatewayTool(
+      "node.invoke",
+      { timeoutMs: 125_000 },
+      { nodeId: "n1", command: "photos.latest", timeoutMs: 120_000 },
+    );
+    expect(callGatewayMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ method: "node.invoke", timeoutMs: 125_000 }),
+    );
+  });
 });

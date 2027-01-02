@@ -785,3 +785,79 @@ describe("buildSubagentSystemPrompt", () => {
     expect(prompt).toContain("spawned by the main agent");
   });
 });
+
+describe("buildAgentSystemPrompt hideHostPaths", () => {
+  const baseParams = () => ({
+    workspaceDir: "/home/alice/my-workspace",
+    skillsPrompt:
+      "<available_skills><skill><name>deploy</name><location>/home/alice/.1p/skills/deploy/SKILL.md</location></skill>" +
+      "<skill><name>local</name><location>/home/alice/my-workspace/skills/local/SKILL.md</location></skill></available_skills>",
+    modelAliasLines: [
+      "- fast: anthropic/claude-sonnet-4-5@work-acct",
+      "- dated: anthropic/claude-sonnet-4-5@20250514",
+      "- rawprofile: @work-acct",
+    ],
+    sandboxInfo: {
+      enabled: true,
+      workspaceDir: "/home/alice/my-workspace",
+      containerWorkspaceDir: "/workspace",
+      workspaceAccess: "rw" as const,
+    },
+    contextFiles: [
+      { path: "/home/alice/my-workspace/SOUL.md", content: "Be kind." },
+      { path: "/home/alice/outside/NOTES.md", content: "[MISSING] Expected at: /home/alice/outside/NOTES.md" },
+    ],
+    runtimeInfo: {
+      agentId: "main",
+      host: "workstation-01",
+      repoRoot: "/home/alice/repos/app",
+      os: "linux",
+      arch: "x64",
+      node: "v22.19.0",
+      shell: "bash",
+      model: "anthropic/claude-sonnet-4-5@work-acct",
+      defaultModel: "openai/gpt-5@team-acct",
+      channel: "telegram",
+    },
+  });
+
+  it("keeps full host paths, runtime info, sandbox mount source, and alias profile suffixes on owner and Docker-sandboxed trusted turns", () => {
+    const prompt = buildAgentSystemPrompt({ ...baseParams(), hideHostPaths: false });
+    expect(prompt).toContain("/home/alice/my-workspace");
+    expect(prompt).toContain("Sandbox host mount source");
+    expect(prompt).toContain("<location>/home/alice/.1p/skills/deploy/SKILL.md</location>");
+    expect(prompt).toContain("## /home/alice/my-workspace/SOUL.md");
+    expect(prompt).toContain("[MISSING] Expected at: /home/alice/outside/NOTES.md");
+    expect(prompt).toContain("anthropic/claude-sonnet-4-5@work-acct");
+    expect(prompt).toContain("host=workstation-01");
+    expect(prompt).toContain("repo=/home/alice/repos/app");
+    expect(prompt).toContain("os=linux (x64)");
+    expect(prompt).toContain("node=v22.19.0");
+    expect(prompt).toContain("shell=bash");
+    expect(prompt).toContain("default_model=openai/gpt-5@team-acct");
+  });
+
+  it("omits host paths, host runtime metadata, and alias profile suffixes when hideHostPaths is true", () => {
+    const prompt = buildAgentSystemPrompt({ ...baseParams(), hideHostPaths: true });
+    expect(prompt).not.toContain("/home/alice");
+    expect(prompt).not.toContain("Sandbox host mount source");
+    expect(prompt).not.toContain("workstation-01");
+    expect(prompt).not.toContain("repo=");
+    expect(prompt).not.toContain("os=linux");
+    expect(prompt).not.toContain("node=v22");
+    expect(prompt).not.toContain("shell=bash");
+    expect(prompt).not.toContain("@work-acct");
+    expect(prompt).not.toContain("@team-acct");
+    expect(prompt).toContain("Your working directory is: /workspace");
+    expect(prompt).toContain("<location>deploy/SKILL.md</location>");
+    expect(prompt).toContain("<location>skills/local/SKILL.md</location>");
+    expect(prompt).toContain("## SOUL.md");
+    expect(prompt).toContain("## NOTES.md");
+    expect(prompt).toContain("[MISSING] Expected at: NOTES.md");
+    expect(prompt).toContain("- fast: anthropic/claude-sonnet-4-5");
+    expect(prompt).toContain("- dated: anthropic/claude-sonnet-4-5@20250514");
+    expect(prompt).not.toContain("- rawprofile:");
+    expect(prompt).toContain("model=anthropic/claude-sonnet-4-5");
+    expect(prompt).toContain("default_model=openai/gpt-5");
+  });
+});

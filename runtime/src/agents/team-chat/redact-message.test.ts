@@ -3,46 +3,42 @@ import { redactSensitiveText } from "../../logging/redact.js";
 import { redactTeamChatMessage } from "./runtime-thread.js";
 
 /**
- * 0.3.197 shakedown, abnormality 14. The driver planted
- * `CONTROL-TOKEN sk-shakedown-…-planted-for-scan` in a teammate delivery. It
- * came back from `oc_sessions_history` as `sk-sha…scan` under a "sensitive
- * content redacted" notice, and arrived in the driver's chat over team chat
- * COMPLETE AND UNREDACTED. One string, two ways into another agent's context,
- * two behaviours.
- *
- * The record decides which way to close it. `sessions_history` redacts because
- * of the reason written in its own code -- "prevents sensitive data leakage via
- * sessions_history" (OC-07) -- and `logging.redactSensitive` describes the mode
- * as masking sensitive payload fields in shared output. Both are about content
- * crossing out of the session that wrote it into one that reads it, which is
- * precisely what a teammate delivery is. So both redact, and these pins say
- * they agree on the same string.
+ * Two things. A teammate's message arrives as it was written (`redactTeamChatMessage`: a guess
+ * at what is a key broke links and plain words). And the shared rules that logs, exports and readers outside still use
+ * (`redactSensitiveText`) hide real keys and leave plain words alone: `hide` below is that function, with whether it
+ * changed anything.
  */
+
+function hide(message: string): { text: string; redacted: boolean } {
+  const text = redactSensitiveText(message);
+  return { text, redacted: text !== message };
+}
 
 const PLANTED = "CONTROL-TOKEN sk-shakedown-NOTAREALSECRET-4c1f9d2e-planted-for-scan";
 
-describe("a teammate message carrying a secret-shaped string", () => {
+describe("a teammate's message", () => {
+  it.each([
+    ["the shakedown's planted control", PLANTED],
+    ["an openai-shaped key", "here you go: sk-abcd1234efgh5678"],
+    ["a bearer header", "Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345"],
+    ["an env assignment", 'API_TOKEN="hunter2-hunter2-hunter2"'],
+    [
+      "a sign-in link",
+      `https://claude.ai/oauth/authorize?code=true&state=${"aB3dE5gH7".repeat(5)}&token=${"z9Y8x7".repeat(6)}`,
+    ],
+    ["plain words after a label", "its key: the one Alice named"],
+  ])("arrives as it was written: %s", (_label, message) => {
+    expect(redactTeamChatMessage(message)).toEqual({ text: message, redacted: false });
+  });
+});
+
+describe("the shared rules on a message carrying a secret-shaped string", () => {
   it("masks the shakedown's own planted control", () => {
-    const { text, redacted } = redactTeamChatMessage(`Verdict 2.1 passed. ${PLANTED}`);
+    const { text, redacted } = hide(`Verdict 2.1 passed. ${PLANTED}`);
 
     expect(redacted).toBe(true);
     expect(text).not.toContain(PLANTED);
     expect(text).toContain("Verdict 2.1 passed.");
-  });
-
-  it("agrees with the read path on the same string", () => {
-    // The two surfaces the shakedown found disagreeing. `sessions_history`
-    // sanitises with exactly this function, so comparing against it is the
-    // agreement, not a restatement of the pattern list.
-    const { text } = redactTeamChatMessage(PLANTED);
-
-    expect(text.startsWith(redactSensitiveText(PLANTED))).toBe(true);
-  });
-
-  it("tells the recipient it happened, in the message it reads", () => {
-    const { text } = redactTeamChatMessage(PLANTED);
-
-    expect(text).toContain("[Notice: sensitive content redacted before delivery.]");
   });
 
   it.each([
@@ -51,15 +47,15 @@ describe("a teammate message carrying a secret-shaped string", () => {
     ["an env assignment", 'API_TOKEN="hunter2-hunter2-hunter2"'],
     ["a Player One telephony line key", "the line key is ek_abcd1234efgh"],
   ])("masks %s", (_label, message) => {
-    const { text, redacted } = redactTeamChatMessage(message);
+    const { text, redacted } = hide(message);
 
     expect(redacted).toBe(true);
-    expect(text).toContain("Notice: sensitive content redacted");
+    expect(text).not.toBe(message);
   });
 
   it("leaves an ordinary message exactly as the sender wrote it", () => {
     const message = "Lane 2.1 is green. The receiver answered on its next turn, once.";
-    const { text, redacted } = redactTeamChatMessage(message);
+    const { text, redacted } = hide(message);
 
     expect(redacted).toBe(false);
     // Byte-identical, and no notice bolted onto a message that needed none.
@@ -67,7 +63,7 @@ describe("a teammate message carrying a secret-shaped string", () => {
   });
 
   it("does not mistake an ordinary hyphenated word for a token", () => {
-    const { redacted } = redactTeamChatMessage("the sk-team will review it");
+    const { redacted } = hide("the sk-team will review it");
 
     expect(redacted).toBe(false);
   });
@@ -79,7 +75,7 @@ describe("a teammate message carrying a secret-shaped string", () => {
       "session key=agent:general:subagent:a2a-21035f2d-891c-48bf-abef-88341e15e123, then report",
       "Token: agent:arc-coder:acp:972391cf-98b9-402e-9575-658a0d8b68c6", // secret-scan-ok -- a session key, the point of the test
     ]) {
-      const { text, redacted } = redactTeamChatMessage(message);
+      const { text, redacted } = hide(message);
 
       expect(redacted).toBe(false);
       expect(text).toBe(message);
@@ -88,7 +84,7 @@ describe("a teammate message carrying a secret-shaped string", () => {
 
   it("still masks a real secret after 'key:', beside a session key", () => {
     const message = "API key: hunter2-correct-horse-battery for agent:main:aa:19b1fa71-d094-4a00-b391-fbb7a67b4e7b";
-    const { text, redacted } = redactTeamChatMessage(message);
+    const { text, redacted } = hide(message);
 
     expect(redacted).toBe(true);
     expect(text).not.toContain("hunter2-correct-horse-battery");
@@ -98,7 +94,7 @@ describe("a teammate message carrying a secret-shaped string", () => {
   it("masks a value that only starts like a session key", () => {
     // Spaces, quotes and other non-key characters end the value, so this is not a session key's shape.
     const planted = "password=agent:x:s3cr3t!pa$$word-long-enough"; // secret-scan-ok -- a planted fake
-    const { text } = redactTeamChatMessage(planted);
+    const { text } = hide(planted);
 
     expect(text).not.toContain("s3cr3t!pa$$word-long-enough");
   });
@@ -112,7 +108,7 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
       "client key: CLIProxyAPI has no usage route on that host",
       "Blocked on the key: Vault won't show me the entry without approval",
     ]) {
-      const { text, redacted } = redactTeamChatMessage(message);
+      const { text, redacted } = hide(message);
       expect(redacted, message).toBe(false);
       expect(text, message).toBe(message);
     }
@@ -124,7 +120,7 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
       "See key: runtime/src/auth/api-key.ts and secret: ./src/provider-key.ts", // secret-scan-ok: sighting fixture, file paths not credentials
       "Mapping:\n- claude-api-key: Anthropic API\n- codex-api-key: OpenAI API",
     ]) {
-      const { text, redacted } = redactTeamChatMessage(message);
+      const { text, redacted } = hide(message);
       expect(redacted, message).toBe(false);
       expect(text, message).toBe(message);
     }
@@ -136,7 +132,7 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
       "In workflow.yml, `holdsLegacySecret=false` and `persist-credentials: false` are set.",
       "actions/checkout uses persist-credentials: false on that job",
     ]) {
-      const { text, redacted } = redactTeamChatMessage(message);
+      const { text, redacted } = hide(message);
       expect(redacted, message).toBe(false);
       expect(text, message).toBe(message);
     }
@@ -150,7 +146,7 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
       "Verify ?token=code and ?token=<token> on the OAuth callback route.",
       "Mentioning fold_indexing, fold_relocate, and re_authenticate_session in notes.",
     ]) {
-      const { text, redacted } = redactTeamChatMessage(message);
+      const { text, redacted } = hide(message);
       expect(redacted, message).toBe(false);
       expect(text, message).toBe(message);
     }
@@ -166,7 +162,7 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
       "API_KEY=vault:{551135d4-2242-404e-a29a-f1f1659c6446}",
       "TOKEN=$MY_RUNTIME_TOKEN",
     ]) {
-      const { text, redacted } = redactTeamChatMessage(message);
+      const { text, redacted } = hide(message);
       expect(redacted, message).toBe(false);
       expect(text, message).toBe(message);
     }
@@ -204,18 +200,14 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
     ];
 
     for (const [label, message, secret] of cases) {
-      const { text, redacted } = redactTeamChatMessage(message);
+      const { text, redacted } = hide(message);
       expect(redacted, label).toBe(true);
       expect(text, label).not.toContain(secret);
-      expect(text, label).toContain("[Notice: sensitive content redacted before delivery.]");
-      // Agreements with redactSensitiveText and idempotence.
-      const deliveredBody = text.replace("\n\n[Notice: sensitive content redacted before delivery.]", "");
-      expect(deliveredBody, label).toBe(redactSensitiveText(message));
-      expect(redactSensitiveText(deliveredBody), `${label} idempotence`).toBe(deliveredBody);
+      expect(redactSensitiveText(text), `${label} idempotence`).toBe(text);
     }
 
     // URL query param masking keeps sibling non-secret params readable.
-    const urlResult = redactTeamChatMessage(`https://example.test/cb?${["token", highEntropy].join("=")}&state=ok`);
+    const urlResult = hide(`https://example.test/cb?${["token", highEntropy].join("=")}&state=ok`);
     expect(urlResult.text).toContain("&state=ok");
   });
 
@@ -299,20 +291,16 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
     ];
 
     for (const [label, message, secrets] of cases) {
-      const { text, redacted } = redactTeamChatMessage(message);
+      const { text, redacted } = hide(message);
       expect(redacted, label).toBe(true);
       for (const secret of secrets) {
         expect(text, label).not.toContain(secret);
       }
-      const deliveredBody = text.replace("\n\n[Notice: sensitive content redacted before delivery.]", "");
-      expect(deliveredBody, label).toBe(redactSensitiveText(message));
-      expect(redactSensitiveText(deliveredBody), `${label} idempotence`).toBe(deliveredBody);
+      expect(redactSensitiveText(text), `${label} idempotence`).toBe(text);
     }
 
     // F5(a) keeps the plain `token=state` param readable while masking `sig`.
-    const sigResult = redactTeamChatMessage(
-      `https://example.test/cb?${["token", "state"].join("=")}&${["sig", sigHex64].join("=")}`,
-    );
+    const sigResult = hide(`https://example.test/cb?${["token", "state"].join("=")}&${["sig", sigHex64].join("=")}`);
     expect(sigResult.text).toContain(`?${["token", "state"].join("=")}&sig=`);
   });
 
@@ -343,18 +331,14 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
     ];
 
     for (const [label, message, secret] of cases) {
-      const { text, redacted } = redactTeamChatMessage(message);
+      const { text, redacted } = hide(message);
       expect(redacted, label).toBe(true);
       expect(text, label).not.toContain(secret);
-      const deliveredBody = text.replace("\n\n[Notice: sensitive content redacted before delivery.]", "");
-      expect(deliveredBody, label).toBe(redactSensitiveText(message));
-      expect(redactSensitiveText(deliveredBody), `${label} idempotence`).toBe(deliveredBody);
+      expect(redactSensitiveText(text), `${label} idempotence`).toBe(text);
     }
 
     // G2 keeps the plain `token=state` prefix intact while masking hyphenated tail params.
-    const g2Out = redactTeamChatMessage(
-      `https://example.test/cb?${["token", "state"].join("=")}&${["access-token", tok14].join("=")}`,
-    );
+    const g2Out = hide(`https://example.test/cb?${["token", "state"].join("=")}&${["access-token", tok14].join("=")}`);
     expect(g2Out.text).toContain(`?${["token", "state"].join("=")}&access-token=***`);
   });
 
@@ -381,7 +365,7 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
       `s/password=${val}!`,
     ];
     for (const msg of maskedInputs) {
-      const { text, redacted } = redactTeamChatMessage(msg);
+      const { text, redacted } = hide(msg);
       expect(redacted, msg).toBe(true);
       expect(text, msg).not.toContain(val);
       expect(text, msg).not.toContain(alphaVal);
@@ -404,9 +388,113 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
       "<AuthBadge auth={mode ?? 'basic'} />",
     ];
     for (const msg of readableInputs) {
-      const { text, redacted } = redactTeamChatMessage(msg);
+      const { text, redacted } = hide(msg);
       expect(redacted, msg).toBe(false);
       expect(text, msg).toBe(msg);
+    }
+  });
+
+  it("leaves bold labels, emphasized plain words, and prose intact while masking real keys behind marks", () => {
+    const opaqueShort = ["k9M2", "xP7q", "L4vN"].join("");
+    const opaqueLong = ["k9M2xP7q", "L4vN8wR1", "tY5zB3cF"].join("");
+    const realPw = ["hunt", "er2"].join("");
+
+    for (const message of [
+      "omitted sessionKey: expected 200 to be 403",
+      "Keep the password: the installer asks for it when it sets up Docker",
+      "**Stripe key:** the test was not run, so the check stayed pending.",
+      "- **Only a router without 5.6, no paid key:** nothing saved, or a 5.5 picked",
+      "**DB password:** the installer asks for it when it sets up Docker",
+      "*API key:* not configured on this host",
+      "__Stripe key:__ not configured on this host",
+      "you get a key: **Opus 5.6**",
+      "you get a key: **Opus**.",
+      "New password: The user enters a new password",
+      "**New password:** The user enters a new password",
+      "New password: (optional)",
+      "**New password:** (optional)",
+      "**New password:** [required]",
+    ]) {
+      const { text, redacted } = hide(message);
+      expect(redacted, message).toBe(false);
+      expect(text, message).toBe(message);
+    }
+
+    for (const [label, message, secret] of [
+      ["opaque key straight after bold label", `**Stripe key:** ${opaqueShort}`, opaqueShort],
+      ["long key straight after bold label", `**Stripe key:** ${opaqueLong}`, opaqueLong],
+      ["password straight after bold label", `**DB password:** ${realPw}`, realPw],
+      ["short password after New password:", `New password: ${realPw}`, realPw],
+      ["short password after bold New password:", `**New password:** ${realPw}`, realPw],
+      ["standalone capitalized function word after bold label", "**New password:** The", "The"],
+      ["capitalized function word followed by parenthetical note", "New password: The (rotate tomorrow)", "The"],
+      ["capitalized function word followed by dash note", "New password: The — change soon", "The"],
+      [
+        "capitalized function word after bold label followed by parenthetical",
+        "**New password:** Use (temporary)",
+        "Use",
+      ],
+      [
+        "non-function word after bold New password:",
+        "**Then the new password:** made in the Vault, never shown",
+        "made",
+      ],
+      ["bracketed password after New password:", `New password: (${realPw})`, realPw],
+      ["bracketed password after bold New password:", `**New password:** (${realPw})`, realPw],
+      ["italic label followed by secret", `*API key:* ${opaqueShort}`, opaqueShort],
+      ["underscore label followed by secret", `__Stripe key:__ ${opaqueShort}`, opaqueShort],
+      ["bold label followed by bold secret", `**Stripe key:** **${opaqueShort}**`, opaqueShort],
+      ["opening bold wrapping a real secret", `you get a key: **${opaqueShort}**`, opaqueShort],
+      ["opening bold wrapping a secret before version", `you get a key: **${opaqueShort} 5.6**`, opaqueShort],
+    ] as const) {
+      const { text, redacted } = hide(message);
+      expect(redacted, label).toBe(true);
+      expect(text, label).not.toContain(secret);
+      expect(redactSensitiveText(text), `${label} idempotence`).toBe(text);
+    }
+  });
+
+  it("leaves exact %s placeholders and no-password yes/no flags intact while masking real keys", () => {
+    const secretVal = ["k9M2", "xP7q", "L4vN"].join("");
+    const realPw = ["hunt", "er2"].join("");
+
+    for (const message of [
+      "Run `printf 'BREVO_API_KEY=%s\\n' \"$BREVO_API_KEY\"` to write the env file.",
+      'Run `printf \'BREVO_API_KEY="%s"\\n\' "$BREVO_API_KEY"` to quote it.',
+      'BREVO_API_KEY=%s and DB_PASSWORD="%s"',
+      'Set SUDO_NOPASSWD="yes" or SUDO_NOPASSWD="no" before running the script.',
+      'Options: SUDO_NOPASSWD=\'yes\', NO_PASSWORD="true", SUDO_NO_PASSWORD="0", sudo_nopasswd: "1".',
+      "PASS: all five checks are green",
+    ]) {
+      const { text, redacted } = hide(message);
+      expect(redacted, message).toBe(false);
+      expect(text, message).toBe(message);
+    }
+
+    for (const [label, message, hidden] of [
+      ["placeholder with trailing secret", `BREVO_API_KEY=%s${secretVal}`, secretVal], // secret-scan-ok -- fixture
+      ["quoted placeholder with trailing secret", `BREVO_API_KEY="%s${secretVal}"`, secretVal], // secret-scan-ok -- fixture
+      ["secret with trailing placeholder", `BREVO_API_KEY=${secretVal}%s`, secretVal], // secret-scan-ok -- fixture
+      ["placeholder followed by escaped backslash secret", `BREVO_API_KEY=%s\\n${secretVal}`, "%s"], // secret-scan-ok -- fixture
+      ["nopasswd holding a real password", `SUDO_NOPASSWD="${realPw}"`, realPw],
+      ["nopasswd with secret suffix", `SUDO_NOPASSWD="yes-${secretVal}"`, secretVal], // secret-scan-ok -- fixture
+      ["nopasswd with non-flag value", 'SUDO_NOPASSWD="enabled"', "enabled"],
+      ["real password set to yes", 'SUDO_PASSWORD="yes"', "yes"],
+      ["real password set to 1", 'DB_PASSWORD="1"', "1"],
+      ["unrelated key ending in password", 'PIANO_PASSWORD="yes"', "yes"],
+      ["nopasswd secret key", 'NOPASSWD_SECRET="yes"', "yes"],
+      ["pass sentence containing an api key", `PASS: all five checks are green, API_KEY=${secretVal}`, secretVal], // secret-scan-ok -- fixture
+      [
+        "pass sentence containing a prefixed token",
+        `PASS: all five checks are green ${["sk", "proj", "aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW"].join("-")}`,
+        "aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW",
+      ],
+      ["prefixed DB_PASS with password", `DB_PASS: ${realPw}`, realPw],
+    ] as const) {
+      const { text, redacted } = hide(message);
+      expect(redacted, label).toBe(true);
+      expect(text, label).not.toContain(hidden);
+      expect(redactSensitiveText(text), `${label} idempotence`).toBe(text);
     }
   });
 });

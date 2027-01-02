@@ -39,8 +39,10 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { LEGACY_TRANSCRIPT_KEYS } from "../../../canon/legacy-names.js";
 import type { GatewayInterruptionFacts } from "../../../gateway/active-runs.js";
+import { cardDataOf } from "../../../gateway/answer-failed/stored-card.js";
 import { buildGatewayInjectedAssistantMessage } from "../../../gateway/server-methods/chat-transcript-inject.js";
 import { isAppendedWithoutRunMessage } from "../../../sessions/appended-without-run.js";
+import { readClientMessageId } from "../../../sessions/client-message-id.js";
 import { isScheduledTaskPost } from "../../../sessions/scheduled-task-post.js";
 import { normalizeSystemEntryMeta } from "../../../sessions/system-entry.js";
 import { REMOTE_LIVE_VOICE_FIELD } from "../../../voice/remote-live-voice.js";
@@ -128,6 +130,8 @@ export function closeInterruptedTurnIfNeeded(
 ): boolean {
   let hasDanglingUserTurn = false;
   let restarted = false;
+  // The request keys of the refusal cards met on the way back: each answers the message that carries its key.
+  const refused = new Set<unknown>();
   let interruptedAt: number | undefined;
   let cursor = sessionManager.getLeafEntry();
   while (cursor?.type === "message" && (cursor.message.role === "user" || isScheduledTaskPost(cursor.message))) {
@@ -139,14 +143,23 @@ export function closeInterruptedTurnIfNeeded(
     // An older build's row carries the metadata under the old key.
     const systemMeta = normalizeSystemEntryMeta(message.playerOneSystem ?? message[LEGACY_TRANSCRIPT_KEYS.system]);
     if (!systemMeta && !isAppendedWithoutRunMessage(message) && !isRealtimeCallLine(message)) {
-      hasDanglingUserTurn = true;
-      break;
+      // Refused with a card that says nothing ran: the card answered it.
+      const answered = [message.idempotencyKey, readClientMessageId(message)].some((key) => refused.has(key));
+      if (!answered) {
+        hasDanglingUserTurn = true;
+        break;
+      }
     }
     if (systemMeta?.type === "gateway-restart") {
       restarted = true;
       // The walk runs backwards, so the entry nearest the unanswered message,
       // the first interruption after it, is read last and wins.
       interruptedAt = readObservedInterruptedAt(systemMeta.data) ?? interruptedAt;
+    } else if (!restarted && cardDataOf(message)?.mayHaveActed === false) {
+      const runId = systemMeta?.data?.runId;
+      if (typeof runId === "string") {
+        refused.add(runId);
+      }
     }
     cursor = cursor.parentId ? sessionManager.getEntry(cursor.parentId) : undefined;
   }

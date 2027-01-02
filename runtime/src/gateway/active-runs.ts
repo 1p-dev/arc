@@ -88,6 +88,7 @@ type ActiveRun = {
   recovery?: "gateway-restart";
   recoveryRootRunId?: string;
   recoveryRestartCount?: number;
+  cronJobId?: string;
 };
 
 type StoredActiveRun = Omit<ActiveRun, "runAuthority"> & {
@@ -104,6 +105,7 @@ type GatewayRestartRecoveryRegistration = GatewayRestartChainMetadata & {
   entry: AppendSystemEntryParams;
   started: boolean;
   superseded: boolean;
+  cronJobId?: string;
 };
 
 const gatewayRestartRecoveryRuns = new Map<string, GatewayRestartRecoveryRegistration>();
@@ -127,6 +129,7 @@ const gatewayRestartOperatorTurnSessions = new Set<string>();
  */
 export function beginGatewayInstance(): void {
   currentInstanceId = randomUUID();
+  (globalThis as Record<symbol, unknown>)[Symbol.for("player-one.gatewayStartedAtMs")] = Date.now();
   gatewayRestartRecoveryRuns.clear();
   gatewayRunAuthorityRegistrations.clear();
   gatewayRestartOperatorTurnSessions.clear();
@@ -160,6 +163,8 @@ type InterruptedRunDelivery = {
    * that had acted and starts one that had not, once), so its cut-off turn is not resumed here as well.
    */
   scheduledJobDecides?: (sessionKey: string) => boolean | Promise<boolean>;
+  /** Called only when a cut-off turn is actually resumed (queued or alreadyOwned). */
+  onResumed?: (run: { sessionKey: string; runId: string; cronJobId?: string }) => void;
 };
 
 function activeRunsPath(): string {
@@ -184,7 +189,8 @@ function isStoredActiveRun(value: unknown): value is StoredActiveRun {
     (r.recoveryRestartCount === undefined ||
       (typeof r.recoveryRestartCount === "number" &&
         Number.isInteger(r.recoveryRestartCount) &&
-        r.recoveryRestartCount > 0))
+        r.recoveryRestartCount > 0)) &&
+    (r.cronJobId === undefined || (typeof r.cronJobId === "string" && r.cronJobId.length > 0))
   );
 }
 
@@ -202,6 +208,7 @@ function normalizeActiveRun(value: unknown): ActiveRun | undefined {
     ...(value.recovery ? { recovery: value.recovery } : {}),
     ...(value.recoveryRootRunId ? { recoveryRootRunId: value.recoveryRootRunId } : {}),
     ...(value.recoveryRestartCount ? { recoveryRestartCount: value.recoveryRestartCount } : {}),
+    ...(value.cronJobId ? { cronJobId: value.cronJobId } : {}),
   };
 }
 
@@ -290,9 +297,11 @@ export function registerGatewayRestartRecoveryRun(item: QueuedSessionInput): (()
   const chain: GatewayRestartChainMetadata = isCurrentRestartItem
     ? { rootRunId: rootRunId, restartCount: restartCount }
     : { rootRunId: interruptedRunId, restartCount: 1 };
+  const cronJobId = typeof data?.cronJobId === "string" && data.cronJobId.length > 0 ? data.cronJobId : undefined;
   const metadata: GatewayRestartRecoveryRegistration = {
     ...chain,
     sessionKey: item.sessionKey,
+    ...(cronJobId ? { cronJobId } : {}),
     entry: {
       sessionKey: item.sessionKey,
       type: input.type,
@@ -465,6 +474,7 @@ export type GatewayInterruptionFacts = {
    * not repeat it verbatim on the next turn.
    */
   deliveredChars?: number;
+  cronJobId?: string;
 };
 
 /**
@@ -509,6 +519,7 @@ export function buildGatewayInterruptionInput(facts: GatewayInterruptionFacts): 
         ...(facts.loopedAfterRelease ? { loopedAfterRelease: true } : {}),
         ...(facts.resumeExpired ? { resumeExpired: true } : {}),
         ...(facts.deliveredChars !== undefined ? { deliveredChars: facts.deliveredChars } : {}),
+        ...(facts.cronJobId ? { cronJobId: facts.cronJobId } : {}),
       },
     },
   };
@@ -559,6 +570,7 @@ function buildGatewayRestartInput(
       : {}),
     ...(options?.recoveryStopped ? { recoveryStopped: true } : {}),
     ...(options?.resumeExpired ? { resumeExpired: true } : {}),
+    ...(marker.cronJobId && restartCount < RESTART_LOOP_WARNING_AT ? { cronJobId: marker.cronJobId } : {}),
   });
 }
 
@@ -979,6 +991,14 @@ export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): 
       } else {
         summary.alreadyOwned += 1;
       }
+      if (result.status === "queued" || result.status === "duplicate") {
+        const nextRestartCount = chain.restartCount + 1;
+        delivery.onResumed?.({
+          sessionKey,
+          runId: marker.runId,
+          ...(marker.cronJobId && nextRestartCount < RESTART_LOOP_WARNING_AT ? { cronJobId: marker.cronJobId } : {}),
+        });
+      }
     } catch (error) {
       if (error instanceof SessionInputTargetNotFoundError) {
         settledSessions.add(sessionKey);
@@ -1019,7 +1039,7 @@ export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): 
  * surfaces it before dispatch, which clears the stale entry and makes this
  * fallback a no-op.
  */
-export function markRunActive(params: { sessionKey: string; runId: string }): void {
+export function markRunActive(params: { sessionKey: string; runId: string; cronJobId?: string }): void {
   if (!params.sessionKey || !params.runId) {
     return;
   }
@@ -1036,12 +1056,14 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
     runs = isRecovery
       ? runs.filter((run) => run.sessionKey !== params.sessionKey || run.instanceId === currentInstanceId)
       : detectInterruptedRun(runs, params.sessionKey, "after-active-run");
+    const cronJobId = params.cronJobId ?? recovery?.cronJobId;
     runs.push({
       sessionKey: params.sessionKey,
       runId: params.runId,
       instanceId: currentInstanceId,
       startedAt: Date.now(),
       ...(runAuthority ? { runAuthority } : {}),
+      ...(cronJobId ? { cronJobId } : {}),
       ...(recovery
         ? {
             recovery: "gateway-restart" as const,

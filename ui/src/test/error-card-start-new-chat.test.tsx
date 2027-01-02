@@ -14,7 +14,10 @@ const state = vi.hoisted(() => {
   };
 });
 
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: state.gateway.status }),
+}));
 vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => [],
   useConnectedModels: () => ({ models: [], loading: false }),

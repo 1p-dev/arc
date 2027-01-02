@@ -39,6 +39,8 @@ import {
   writePromptConfig,
 } from "../prompt-config/config.js";
 import { getAgentTitle, loadAgentTitleCache } from "../registry/title.js";
+import { readAgentPool, writeAgentPool } from "../routing/pools-store.js";
+import { closeRoutingStore, openRoutingStoreHandle, setRoutingDbPathForTests } from "../routing/store.js";
 import { getAgentOwner, loadAgentOwnershipCache } from "../sandbox/ownership.js";
 import { getAgentToolConfig, loadToolConfigCache, setAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import { PLUGIN_STATE_BASENAME, pluginStateFilePath } from "./plugin-state-file.js";
@@ -96,6 +98,7 @@ beforeEach(() => {
   process.env.PLAYER_ONE_HOME = path.join(stateDir, "home");
   closePlayerOneDb();
   setOrchestrationDbPathForTests(":memory:");
+  setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
   loadToolConfigCache();
   loadAgentOwnershipCache();
   loadAgentTitleCache();
@@ -110,6 +113,8 @@ afterEach(() => {
   promptConfigWrites.fail = false;
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
+  closeRoutingStore();
+  setRoutingDbPathForTests(null);
   closePlayerOneDb();
   for (const [key, value] of savedEnv) {
     if (value === undefined) {
@@ -213,6 +218,34 @@ describe("the contact card an earlier agent of the id left", () => {
     await settleNewAgentRecord("scout", { contactCardWrittenAtCreation: true });
 
     expect(readAgentCardName("scout")).toEqual(written);
+  });
+});
+
+describe("the account pool set for an earlier agent of the id", () => {
+  it("is cleared for a new agent, chosen profile or none, and another agent's stays", async () => {
+    writeAgentPool("scout", "studio");
+    writeAgentPool("nova", "studio");
+
+    expect(await settleNewAgentRecord("scout")).toEqual({ notes: [] });
+    expect(readAgentPool("scout")).toBeUndefined();
+
+    writeAgentPool("scout", "studio");
+    await settleNewAgentRecord("scout", { chosen: { profile: "worker" } });
+    expect(readAgentPool("scout")).toBeUndefined();
+    expect(readAgentPool("nova")).toBe("studio");
+  });
+
+  it("stays with a built-in agent the boot registers again", async () => {
+    writeAgentPool("scout", "studio");
+    await settleNewAgentRecord("scout", { keepsStoredRecord: true });
+    expect(readAgentPool("scout")).toBe("studio");
+  });
+
+  it("that could not be cleared is said to the creator, with where to look", async () => {
+    openRoutingStoreHandle()!.db.exec("DROP TABLE agent_pools");
+    const settled = await settleNewAgentRecord("scout");
+    expect(settled.notes).toEqual([expect.stringMatching(/account pool.*could not be cleared.*Models settings/)]);
+    expect(readAgentProfileRow("scout")).toMatchObject({ profile: "worker" });
   });
 });
 

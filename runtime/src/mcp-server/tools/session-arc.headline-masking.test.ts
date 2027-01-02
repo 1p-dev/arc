@@ -9,6 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { holdHarnessTurnOrigin, resetHarnessTurnOriginsForTests } from "../../acp/control-plane/harness-turn-origin.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import { setJournalDbPathForTests } from "../../journal/database.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import type { HarnessSessionPrincipal } from "../harness-session/credential.js";
@@ -69,22 +71,35 @@ const session: HarnessSessionPrincipal = {
 };
 
 let scratch = "";
+let releaseOwnerTurn: (() => void) | undefined;
 
 beforeAll(() => {
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-session-arc-headline-"));
   setJournalDbPathForTests(path.join(scratch, "journal.db"));
+  setSessionsDbPathForTests(path.join(scratch, "sessions.db"));
 });
 
 afterAll(() => {
+  closeSessionsDb();
+  setSessionsDbPathForTests(null);
   setJournalDbPathForTests(null);
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
 beforeEach(() => {
+  resetHarnessTurnOriginsForTests();
+  releaseOwnerTurn = holdHarnessTurnOrigin({
+    sessionKey: HARNESS,
+    runId: "run-session-arc-headline-owner",
+    origin: { origin: "operator", passedOn: false },
+  });
   setPlayerOneDbPathForTests(path.join(scratch, `1p-${Date.now()}-${Math.random()}.db`));
 });
 
 afterEach(() => {
+  releaseOwnerTurn?.();
+  releaseOwnerTurn = undefined;
+  resetHarnessTurnOriginsForTests();
   setPlayerOneDbPathForTests(null);
 });
 

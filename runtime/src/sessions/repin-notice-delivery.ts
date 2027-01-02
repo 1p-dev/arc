@@ -14,6 +14,8 @@
  * reason, recorded as `poolFenceNoticeSentKey` after the send. When only the account changed, the reason alone is the line.
  */
 
+import { ensureAuthProfileStore, getAuthStoreLoadError } from "../agents/auth-profiles/store.js";
+import { isPlayerOneTrialProvider } from "../canon/player-one-plans.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { type PoolFenceFallback, poolFenceFallbackOf } from "./pin-drop-notice.js";
@@ -59,9 +61,26 @@ export function pendingPoolFenceNotice(entry: SessionEntry | undefined): PoolFen
   return fallback && poolFenceNoticeKey(fallback) !== entry?.poolFenceNoticeSentKey ? fallback : undefined;
 }
 
+/** Returns `notice` unless its `newModel` belongs to a removed free trial (never mutates the stored entry). */
+export function visibleRepinNotice(notice: RepinNotice | undefined): RepinNotice | undefined {
+  const slash = notice?.newModel.indexOf("/") ?? -1;
+  if (!notice || slash <= 0 || !isPlayerOneTrialProvider(notice.newModel.slice(0, slash))) {
+    return notice;
+  }
+  try {
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    if (getAuthStoreLoadError()) {
+      return notice;
+    }
+    return Object.values(store.profiles).some((cred) => isPlayerOneTrialProvider(cred.provider)) ? notice : undefined;
+  } catch {
+    return notice;
+  }
+}
+
 /** The notice no channel or API reply has carried yet, if any. */
 export function pendingRepinNotice(entry: SessionEntry | undefined): RepinNotice | undefined {
-  const notice = entry?.repinNotice;
+  const notice = visibleRepinNotice(entry?.repinNotice);
   if (!notice || !Number.isFinite(notice.at)) {
     return undefined;
   }

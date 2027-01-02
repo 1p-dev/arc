@@ -258,7 +258,7 @@ case "${1:-}" in
     shift
     while (( $# > 0 )); do
       case "$1" in
-        --rm) shift ;;
+        --rm|-i) shift ;;
         -v)
           spec="$2"
           shift 2
@@ -274,6 +274,10 @@ case "${1:-}" in
           elif [[ "$mount_pt" == "/dst" && "$left" != /* ]]; then
             dst_vol="$left"
           elif [[ "$mount_pt" == "/src" && "$left" == /* ]]; then
+            if [[ "${STUB_FORBID_HOST_SRC_MOUNT:-0}" == "1" ]]; then
+              echo "stub error: host bind mount to /src is forbidden ($spec)" >&2
+              exit 1
+            fi
             src_dir="$left"
           fi
           ;;
@@ -305,17 +309,25 @@ case "${1:-}" in
       fi
       exit 0
     elif [[ "$cmd" == "tar" && "${2:-}" == "tzf" ]]; then
-      archive_name="$(basename "$3")"
-      tar -tzf "${src_dir}/${archive_name}" >/dev/null
+      if [[ "${3:-}" == "-" ]]; then
+        tar -tzf - >/dev/null
+      else
+        archive_name="$(basename "$3")"
+        tar -tzf "${src_dir}/${archive_name}" >/dev/null
+      fi
       exit $?
     elif [[ "$cmd" == "sh" && "${2:-}" == "-c" ]]; then
-      archive_name="${5:-}"
-      if [[ -n "${STUB_FAIL_EXTRACT_ARCHIVE:-}" && "$archive_name" == "$STUB_FAIL_EXTRACT_ARCHIVE" ]]; then
+      archive_name="${5:-${dst_vol#*_}.tar.gz}"
+      if [[ -n "${STUB_FAIL_EXTRACT_ARCHIVE:-}" && ( "$archive_name" == "$STUB_FAIL_EXTRACT_ARCHIVE" || "$dst_vol" == *"_${STUB_FAIL_EXTRACT_ARCHIVE%.tar.gz}" ) ]]; then
         echo "tar: short read" >&2
         exit 2
       fi
       rm -rf "${STATE}/volumes/${dst_vol:?}"/*
-      tar -xzf "${src_dir}/${archive_name}" -C "${STATE}/volumes/${dst_vol}"
+      if [[ -n "$src_dir" ]]; then
+        tar -xzf "${src_dir}/${archive_name}" -C "${STATE}/volumes/${dst_vol}"
+      else
+        tar -xzf - -C "${STATE}/volumes/${dst_vol}"
+      fi
       exit 0
     fi
     exit 0
@@ -1199,14 +1211,14 @@ if command -v script >/dev/null 2>&1; then
     {
       sleep 0.4; printf '%s\n' "$PIPED_TTY_DIR"
       sleep 0.6; printf 'bob\n'
-      sleep 0.3; printf 'tty-secret-99\n'
-      sleep 0.3; printf 'tty-secret-99\n'
-      sleep 0.3; printf 'http://localhost:8080\n'
-      sleep 0.3; printf '\n'
-      sleep 0.3; printf '9\n'
-      sleep 0.3; printf '3\n'
-      sleep 0.3; printf '\n'
-      sleep 0.3; printf 'n\n'
+      sleep 2; printf 'tty-secret-99\n'
+      sleep 2; printf 'tty-secret-99\n'
+      sleep 2; printf 'http://localhost:8080\n'
+      sleep 2; printf '\n'
+      sleep 2; printf '9\n'
+      sleep 2; printf '3\n'
+      sleep 2; printf '\n'
+      sleep 2; printf 'n\n'
     } | script -qec "$tty_driver_cmd" /dev/null > "${WORK_ROOT}/tty-6e.out" 2>&1
   ) &
   pid_6e=$!
@@ -1216,13 +1228,13 @@ if command -v script >/dev/null 2>&1; then
     {
       sleep 0.4; printf '%s\n' "$PIPED_TTY_FOLD_DIR"
       sleep 0.6; printf 'bob\n'
-      sleep 0.3; printf 'tty-secret-99\n'
-      sleep 0.3; printf 'tty-secret-99\n'
-      sleep 0.3; printf 'http://localhost:8080\n'
-      sleep 0.3; printf '1\n'
-      sleep 0.3; printf '\n'
-      sleep 0.3; printf 'tty-gemini-key-77\n'
-      sleep 0.3; printf 'n\n'
+      sleep 2; printf 'tty-secret-99\n'
+      sleep 2; printf 'tty-secret-99\n'
+      sleep 2; printf 'http://localhost:8080\n'
+      sleep 2; printf '1\n'
+      sleep 2; printf '\n'
+      sleep 2; printf 'tty-gemini-key-77\n'
+      sleep 2; printf 'n\n'
     } | script -qec "$tty_driver_cmd" /dev/null > "${WORK_ROOT}/tty-6f.out" 2>&1
   ) & # secret-scan-ok: fake test value
   pid_6f=$!
@@ -1232,12 +1244,12 @@ if command -v script >/dev/null 2>&1; then
     {
       sleep 0.4; printf '%s\n' "$PIPED_TTY_OR_DIR"
       sleep 0.6; printf 'bob\n'
-      sleep 0.3; printf 'tty-secret-99\n'
-      sleep 0.3; printf 'tty-secret-99\n'
-      sleep 0.3; printf 'http://localhost:8080\n'
-      sleep 0.3; printf '2\n'
-      sleep 0.3; printf 'tty-openrouter-key-55\n'
-      sleep 0.3; printf 'n\n'
+      sleep 2; printf 'tty-secret-99\n'
+      sleep 2; printf 'tty-secret-99\n'
+      sleep 2; printf 'http://localhost:8080\n'
+      sleep 2; printf '2\n'
+      sleep 2; printf 'tty-openrouter-key-55\n'
+      sleep 2; printf 'n\n'
     } | script -qec "$tty_driver_cmd" /dev/null > "${WORK_ROOT}/tty-6g.out" 2>&1
   ) & # secret-scan-ok: fake test value
   pid_6g=$!
@@ -7146,6 +7158,267 @@ assert_contains "$(cat "${S17_NOGRP_STATE}/docker.log")" "compose pull" "17c: st
 assert_contains "$(cat "${S17_NOGRP_STATE}/docker.log")" "compose up -d" "17c: stub docker ran compose up -d"
 assert_not_contains "$out" "You have been added to the docker group" "17c: failed usermod does not claim user was added"
 assert_contains "$out" "Could not add your user to the docker group automatically" "17c: failed usermod prints honest fallback"
+
+# ============================================================================
+# 18. install.sh --dry-run without --version resolves the latest release
+# ============================================================================
+S18_BIN="${WORK_ROOT}/s18-bin"
+mkdir -p "$S18_BIN"
+cat > "${S18_BIN}/curl" <<'STUBCURL'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${S18_CURL_FAIL:-0}" == "1" ]]; then
+  exit 22
+fi
+printf '{"tag_name":"v4.9.9"}\n'
+STUBCURL
+chmod +x "${S18_BIN}/curl"
+
+# 18a. Piped --dry-run (no SCRIPT_DIR, no --version, no --api-base-url) resolves latest release instead of fixed 4.1.0.
+set +e
+out="$(PATH="${S18_BIN}:${PATH}" ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --dry-run --os linux --install-docker --non-interactive --dir "${WORK_ROOT}/s18-piped" "${PROV[@]}" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "18a: piped --dry-run without --version succeeds when latest release lookup works"
+assert_contains "$out" "Arc installer (v4.9.9)" "18a: piped --dry-run prints resolved latest release in banner"
+assert_contains "$out" "ARC_VERSION=4.9.9" "18a: piped --dry-run prints resolved latest release in .env plan"
+assert_not_contains "$out" "ARC_VERSION=4.1.0" "18a: piped --dry-run does not print hardcoded 4.1.0"
+
+# 18b. Local checkout --dry-run without --version also resolves latest release rather than stale versions.env.
+set +e
+out="$(PATH="${S18_BIN}:${PATH}" ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --install-docker --non-interactive --dir "${WORK_ROOT}/s18-local" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "18b: local --dry-run without --version succeeds when latest release lookup works"
+assert_contains "$out" "Arc installer (v4.9.9)" "18b: local --dry-run prints resolved latest release"
+assert_contains "$out" "ARC_VERSION=4.9.9" "18b: local --dry-run writes resolved latest release in plan"
+
+# 18c. When latest release lookup fails during --dry-run without --version, fail honestly instead of faking 4.1.0.
+set +e
+out="$(PATH="${S18_BIN}:${PATH}" S18_CURL_FAIL=1 ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --dry-run --os linux --install-docker --non-interactive --dir "${WORK_ROOT}/s18-fail" "${PROV[@]}" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "18c: --dry-run without --version fails when latest release lookup fails"
+assert_contains "$out" "Could not check the latest Arc release from GitHub" "18c: failure names release lookup"
+
+# ============================================================================
+# 17. restore.sh streams archives over stdin with no host /src bind mount
+# ============================================================================
+echo "=== 17. restore.sh stdin streaming (no host /src bind mount) ==="
+
+# 17a. Clean restore succeeds when host /src bind mounts are forbidden (simulating containerised restore)
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+printf 'mutated-before-stream-restore\n' > "${UPG_STATE}/volumes/arc_player-one-state/vault.db"
+printf 'mutated-wal\n' > "${UPG_STATE}/volumes/arc_fold-data/fold.db-wal"
+printf 'fold_changed2_beforestream\n' > "${UPG_STATE}/volumes/arc_fold-secret/token" # secret-scan-ok: fake test value
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" STUB_FORBID_HOST_SRC_MOUNT=1 \
+  "${DEPLOY_DIR}/restore.sh" "$BACKUP_DIR" --dir "$INSTALL_DIR" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "17a: restore.sh succeeds with STUB_FORBID_HOST_SRC_MOUNT=1"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at:" "17a: streamed restore reports completion"
+assert_eq "$(cat "${UPG_STATE}/volumes/arc_player-one-state/vault.db")" "sqlite-v1" "17a: streamed restore restores vault.db"
+assert_eq "$(cat "${UPG_STATE}/volumes/arc_fold-data/fold.db-wal")" "wal-v1" "17a: streamed restore restores fold.db-wal"
+assert_eq "$(cat "${UPG_STATE}/volumes/arc_fold-secret/token")" "fold_abcd1234_faketoken" "17a: streamed restore restores fold-secret" # secret-scan-ok: fake test value
+assert_contains "$(cat "${UPG_STATE}/docker.log")" "run --rm -i " "17a: restore invokes docker run with -i for stdin streaming"
+assert_contains "$(cat "${UPG_STATE}/docker.log")" "tar tzf -" "17a: pre-verify reads archive from stdin"
+assert_contains "$(cat "${UPG_STATE}/docker.log")" "tar xzf - -C /dst" "17a: volume extract reads archive from stdin"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" ":/src:ro" "17a: restore never bind-mounts backup directory to /src:ro"
+
+# 17b. Corrupt archive still fails pre-verify over stdin before stopping live stack
+S17_BAD_TAR="${WORK_ROOT}/s17-bad-tar"
+cp -a "$BACKUP_DIR" "$S17_BAD_TAR"
+printf 'corrupted-stream-bytes\n' > "${S17_BAD_TAR}/player-one-state.tar.gz"
+(cd "$S17_BAD_TAR" && sha256sum ./*.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" STUB_FORBID_HOST_SRC_MOUNT=1 \
+  "${DEPLOY_DIR}/restore.sh" "$S17_BAD_TAR" --dir "$INSTALL_DIR" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "17b: corrupt archive fails stdin pre-verify"
+assert_contains "$out" 'archive "player-one-state.tar.gz" failed integrity test' "17b: reports failing archive name"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "stop" "17b: aborts before stopping live stack"
+
+# ============================================================================
+# 18. Containerised Windows helper mode (ARC_IN_CONTAINER=1)
+# ============================================================================
+echo "=== 18. Containerised Windows helper mode (ARC_IN_CONTAINER=1) ==="
+
+S18_STATE="${WORK_ROOT}/s18-state"
+S18_DIR="${WORK_ROOT}/s18-win-inst"
+mkdir -p "$S18_STATE"
+
+# 18a. Fresh install with ARC_IN_CONTAINER=1 prints Windows upgrade steps and Docker Desktop
+#      sign-in note on separate lines, with no && and no ./upgrade.sh.
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  ARC_IN_CONTAINER=1 ARC_HOST_DIR='C:\Users\alice\arc' \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --no-voice --skip-smoke "${PROV[@]}" \
+    --dir "$S18_DIR" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "18a: install.sh succeeds with ARC_IN_CONTAINER=1"
+assert_contains "$out" "Arc v4.1.0 is running at: http://localhost:8080" "18a: prints Windows URL"
+assert_contains "$out" 'cd "C:\Users\alice\arc"' "18a: prints Windows host folder path"
+assert_contains "$out" '.\upgrade.cmd <new-version>' "18a: prints Windows upgrade.cmd line"
+assert_contains "$out" '"Start Docker Desktop when you sign in to your computer"' "18a: tells user to enable Docker Desktop sign-in start"
+assert_contains "$out" "only after somebody has signed in to Windows." "18a: notes Arc restarts only after Windows sign-in"
+assert_not_contains "$out" "&&" "18a: Windows closing text contains no &&"
+assert_not_contains "$out" "./upgrade.sh" "18a: Windows closing text does not suggest ./upgrade.sh"
+
+# 18b. Re-running install.sh on an existing install in container mode prints two-line
+#      Windows upgrade hint with no && and no ./upgrade.sh.
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  ARC_IN_CONTAINER=1 ARC_HOST_DIR='C:\Users\alice\arc' \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --version v4.2.0 \
+    --dir "$S18_DIR" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "18b: re-run install.sh with ARC_IN_CONTAINER=1 exits 0"
+assert_contains "$out" 'cd "C:\Users\alice\arc"' "18b: re-run hint shows Windows host dir"
+assert_contains "$out" '.\upgrade.cmd v4.2.0' "18b: re-run hint shows Windows upgrade.cmd with target version"
+assert_not_contains "$out" "&&" "18b: re-run hint contains no &&"
+assert_not_contains "$out" "./upgrade.sh" "18b: re-run hint does not suggest ./upgrade.sh"
+
+# 18c. check_fold_ollama keeps host.docker.internal inside container mode and rewrites to
+#      127.0.0.1 on native hosts.
+out="$(ARC_IN_CONTAINER=1 ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive \
+    --dir "${WORK_ROOT}/s18-ollama-container" --fold-ollama-url "http://host.docker.internal:11434" 2>&1)"
+assert_contains "$out" "http://host.docker.internal:11434/api/tags" "18c: container mode checks Ollama via host.docker.internal"
+assert_not_contains "$out" "http://127.0.0.1:11434/api/tags" "18c: container mode does not rewrite host.docker.internal to 127.0.0.1"
+
+out="$(env -u ARC_IN_CONTAINER ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive \
+    --dir "${WORK_ROOT}/s18-ollama-host" --fold-ollama-url "http://host.docker.internal:11434" 2>&1)"
+assert_contains "$out" "http://127.0.0.1:11434/api/tags" "18c: non-container mode still rewrites host.docker.internal to 127.0.0.1"
+
+# 18d. Native Windows shells are still refused directly by install.sh.
+set +e
+out="$("${DEPLOY_DIR}/install.sh" --dry-run --os windows --version v4.1.0 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "18d: install.sh still refuses native Windows shells directly"
+assert_contains "$out" "wsl --install" "18d: native Windows refusal keeps WSL2 guidance"
+assert_not_contains "$out" "install.ps1" "18d: native Windows refusal does not mention install.ps1"
+
+# 18e. smoke-check.sh with ARC_IN_CONTAINER=1 probes host.docker.internal for both
+#      Arc HTTP and Traefik port 8081 dashboard check.
+S18_SMK_DIR="${WORK_ROOT}/s18-smoke"
+S18_SMK_BIN="${WORK_ROOT}/s18-smoke-bin"
+mkdir -p "$S18_SMK_DIR" "$S18_SMK_BIN"
+cp "${DEPLOY_DIR}/smoke-check.sh" "${DEPLOY_DIR}/docker-compose.yml" "$S18_SMK_DIR/"
+printf 'HTTP_PORT=8080\n' > "${S18_SMK_DIR}/.env"
+cat > "${S18_SMK_BIN}/curl" <<'S18CURL'
+#!/usr/bin/env bash
+out_file="" hdr_file="" fmt="" url=""
+while (( $# > 0 )); do
+  case "$1" in
+    -o) out_file="$2"; shift 2 ;;
+    -D) hdr_file="$2"; shift 2 ;;
+    -w) fmt="$2"; shift 2 ;;
+    --max-time) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+printf '%s\n' "$url" >> "${S18_CURL_LOG:?}"
+case "$url" in
+  *:8081/api/rawdata)
+    if [[ "${STUB_DASH_EXPOSED:-0}" == "1" ]]; then
+      printf '{}'
+      exit 0
+    fi
+    exit 7
+    ;;
+  */health) body='{"ok":true}'; code=200 ;;
+  */) body='<div id="root"></div>'; code=200 ;;
+  *) body='{}'; code=401 ;;
+esac
+if [[ -n "$hdr_file" ]]; then
+  printf 'Content-Security-Policy: default-src self\r\nX-Content-Type-Options: nosniff\r\n' > "$hdr_file"
+fi
+if [[ -n "$out_file" && "$out_file" != /dev/null ]]; then
+  printf '%s' "$body" > "$out_file"
+fi
+fmt="${fmt//'%{http_code}'/$code}"
+fmt="${fmt//'%{content_type}'/application/json}"
+printf '%s' "$fmt"
+S18CURL
+chmod +x "${S18_SMK_BIN}/curl"
+
+: > "${S18_STATE}/curl-18e.log"
+set +e
+# A BASE_URL in the caller's environment (such as Vitest's BASE_URL=/) would override SMOKE_HOST.
+out="$(env -u BASE_URL PATH="${S18_SMK_BIN}:$PATH" S18_CURL_LOG="${S18_STATE}/curl-18e.log" \
+  ARC_IN_CONTAINER=1 SMOKE_CHECK_DOCKER=0 SMOKE_TIMEOUT_S=1 \
+  "${S18_SMK_DIR}/smoke-check.sh" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "18e: smoke-check.sh passes with ARC_IN_CONTAINER=1 when 8081 is closed"
+assert_contains "$(cat "${S18_STATE}/curl-18e.log")" "http://host.docker.internal:8080/health" "18e: smoke-check probes host.docker.internal for /health"
+assert_contains "$(cat "${S18_STATE}/curl-18e.log")" "http://host.docker.internal:8081/api/rawdata" "18e: smoke-check probes host.docker.internal:8081 for Traefik dashboard"
+assert_not_contains "$(cat "${S18_STATE}/curl-18e.log")" "localhost:8080" "18e: container mode does not probe localhost:8080"
+assert_not_contains "$(cat "${S18_STATE}/curl-18e.log")" "127.0.0.1:8081" "18e: container mode does not probe 127.0.0.1:8081"
+
+: > "${S18_STATE}/curl-18e-dash.log"
+set +e
+out="$(env -u BASE_URL PATH="${S18_SMK_BIN}:$PATH" S18_CURL_LOG="${S18_STATE}/curl-18e-dash.log" \
+  ARC_IN_CONTAINER=1 STUB_DASH_EXPOSED=1 SMOKE_CHECK_DOCKER=0 SMOKE_TIMEOUT_S=1 \
+  "${S18_SMK_DIR}/smoke-check.sh" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "18e: smoke-check.sh fails in container mode when host.docker.internal:8081 answers"
+assert_contains "$out" "Traefik insecure dashboard appears reachable on host.docker.internal:8081" "18e: reports exposed Traefik dashboard on host.docker.internal:8081"
+
+# 18f. ARC_IN_CONTAINER=1 inside .env (without shell env) is ignored by smoke-check.sh.
+printf 'ARC_IN_CONTAINER=1\n' >> "${S18_SMK_DIR}/.env"
+: > "${S18_STATE}/curl-18f.log"
+set +e
+out="$(env -u BASE_URL -u ARC_IN_CONTAINER PATH="${S18_SMK_BIN}:$PATH" S18_CURL_LOG="${S18_STATE}/curl-18f.log" \
+  SMOKE_CHECK_DOCKER=0 SMOKE_TIMEOUT_S=1 \
+  "${S18_SMK_DIR}/smoke-check.sh" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "18f: smoke-check.sh succeeds when ARC_IN_CONTAINER=1 is only in .env"
+assert_contains "$(cat "${S18_STATE}/curl-18f.log")" "http://localhost:8080/health" "18f: ignores ARC_IN_CONTAINER in .env and keeps localhost"
+assert_contains "$(cat "${S18_STATE}/curl-18f.log")" "http://127.0.0.1:8081/api/rawdata" "18f: ignores ARC_IN_CONTAINER in .env and keeps 127.0.0.1:8081"
+assert_not_contains "$(cat "${S18_STATE}/curl-18f.log")" "host.docker.internal" "18f: .env cannot redirect smoke-check to host.docker.internal"
+
+# 18g. Memory check refusal in container mode explains .wslconfig and wsl --shutdown on Windows.
+set +e
+out="$(ARC_IN_CONTAINER=1 ARC_INSTALL_MEM_MIB_OVERRIDE=4096 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --non-interactive \
+    --dir "${WORK_ROOT}/s18-low-ram" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "18g: low-memory preflight refuses in container mode"
+assert_contains "$out" "Memory check failed: found 4 GB RAM inside Docker; Arc requires at least 8 GB." "18g: names Docker RAM deficit"
+assert_contains "$out" '%USERPROFILE%\.wslconfig' "18g: names .wslconfig on Windows"
+assert_contains "$out" "wsl --shutdown" "18g: names wsl --shutdown"
+assert_not_contains "$out" "--force-preflight" "18g: does not suggest --force-preflight for irm | iex"
+assert_not_contains "$out" "&&" "18g: memory refusal text contains no &&"
+
+# 18h. Non-container memory check refusal keeps --force-preflight guidance unchanged.
+set +e
+out="$(env -u ARC_IN_CONTAINER ARC_INSTALL_MEM_MIB_OVERRIDE=4096 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --non-interactive \
+    --dir "${WORK_ROOT}/s18-low-ram-host" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "18h: non-container low-memory preflight still refuses"
+assert_contains "$out" "--force-preflight" "18h: non-container refusal keeps --force-preflight"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"

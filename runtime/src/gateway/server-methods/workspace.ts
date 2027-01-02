@@ -87,7 +87,7 @@ import {
   workspaceSync,
   workspaceSyncStatus,
 } from "../../workspaces/sync.js";
-import { revalidateWorkspaceCommit } from "../../workspaces/tools/shared.js";
+import { lockKeyFor, revalidateWorkspaceCommit, workspaceFileLock } from "../../workspaces/tools/shared.js";
 import { buildZipFromDir, summarizeDirForZip } from "../../workspaces/zip-builder.js";
 import { signWorkspaceFileUrlForClient } from "../workspace-sign-url.js";
 import { isOwnerOperatorCaller } from "./agent-config-writer.js";
@@ -752,11 +752,12 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     }
   },
   "workspace.files.upload": async ({ params, respond, client }) => {
-    const { workspaceId, path, contentBase64, overwrite } = params as {
+    const { workspaceId, path, contentBase64, overwrite, baseHash } = params as {
       workspaceId: string;
       path: string;
       contentBase64: string;
       overwrite?: boolean;
+      baseHash?: unknown;
     };
     const ws = await workspaceGet(workspaceId);
     if (!ws) {
@@ -774,18 +775,26 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: INSTRUCTION_FILE_TOO_LARGE, message: tooLarge });
       return;
     }
+    const expectedBaseHash =
+      baseHash === undefined || baseHash === null
+        ? baseHash
+        : typeof baseHash === "string" && /^[0-9a-f]{64}$/i.test(baseHash)
+          ? baseHash.toLowerCase()
+          : undefined;
+    if (baseHash !== undefined && expectedBaseHash === undefined) {
+      respond(false, { error: "invalid_base_hash", message: "baseHash must be a 64-character hex SHA-256 or null." });
+      return;
+    }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
       // The guarded commit: physical containment is re-checked and any linked
       // component refused immediately before the write, so a save never lands
       // on whatever a symlink points at. Send changes rides this save (sharing
       // security review, finding 18).
-      const result = await writeWorkspaceFileFromBase64(
-        ref,
-        path,
-        contentBase64,
-        overwrite !== false,
-        revalidateWorkspaceCommit,
+      const result = await workspaceFileLock.enqueue(lockKeyFor(ref, path), () =>
+        writeWorkspaceFileFromBase64(ref, path, contentBase64, overwrite !== false, revalidateWorkspaceCommit, {
+          baseHash: expectedBaseHash,
+        }),
       );
       emitWorkspaceFilesUpdated(workspaceId, { action: "upload", origin: "user", path });
       // Flag oversized / archive uploads so the prompt builder can warn the
@@ -802,7 +811,16 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       }
       respond(true, result);
     } catch (error) {
-      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+      const code = error instanceof Error ? error.message : "";
+      const refusal =
+        code === "workspace_file_changed"
+          ? { error: "file_changed", message: "The file changed since you read it, so nothing was written." }
+          : code === "workspace_file_gone"
+            ? { error: "file_gone", message: "The file is no longer there, so nothing was written." }
+            : expectedBaseHash === null && code === "workspace_file_exists"
+              ? { error: "file_exists", message: "The file already exists, so nothing was written." }
+              : { error: "workspace_error", message: workspaceErrorMessage(error) };
+      respond(false, refusal);
     }
   },
   "workspace.files.mkdir": async ({ params, respond, client }) => {

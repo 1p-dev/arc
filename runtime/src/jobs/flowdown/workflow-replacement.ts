@@ -64,6 +64,7 @@ export async function replaceFlowdownJobWorkflow(input: {
   job: Job;
   workflow: FlowdownCompileWorkflow;
   mode: FlowdownWorkflowReplacementMode;
+  allowReactivate?: boolean;
 }): Promise<FlowdownWorkflowReplacementResult> {
   const previousWorkflow = input.job.team.config.workflow;
   const previousUpdatedAt = input.job.updatedAt;
@@ -77,7 +78,9 @@ export async function replaceFlowdownJobWorkflow(input: {
       token: input.workflow.dispatchPermit.token, // secret-scan-ok: consumes a verified admission nonce.
       jobId: input.job.id,
       persistJob: () => {
-        persistJobRecord(input.job);
+        if (!persistJobRecord(input.job, { allowReactivate: input.allowReactivate })) {
+          throw new Error("job_terminal_reactivation_refused");
+        }
         if (input.mode === "clear-stages") {
           clearedStages = clearFlowdownCompileDispatches(input.job.id);
         } else {

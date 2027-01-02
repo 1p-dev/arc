@@ -352,10 +352,10 @@ describe("T-1202: Player One AI first-turn prompt size does not blow up", () => 
     ).toBe(true);
   });
 
-  it("keeps deferred tool loading intact on direct anthropic/claude-sonnet-5-5", async () => {
+  it("keeps deferred tool loading intact on direct anthropic/claude-sonnet-5-6", async () => {
     const direct = await captureAnthropicWirePayload({
       provider: "anthropic",
-      modelId: "claude-sonnet-5-5",
+      modelId: "claude-sonnet-5-6",
       baseUrl: "https://api.anthropic.com",
     });
     const counts = estimateBilledCachedTokens(direct.payload);

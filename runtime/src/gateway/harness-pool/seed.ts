@@ -64,7 +64,7 @@ function harnessesNamedByRules(table: ModelRoutingConfig): string[] {
  * it serves again once it is back, as it did before.
  */
 function poolBeforeLists(store: AuthProfileStore, provider: string, cfg: PlayerOneConfig | undefined): string[] {
-  return resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat" });
+  return resolveAuthProfileOrder({ cfg, store, provider, routableFor: "chat", reservedInPlace: true });
 }
 
 /** Give each harness with no stored settings its pool as it stood. Returns the harnesses given one. */

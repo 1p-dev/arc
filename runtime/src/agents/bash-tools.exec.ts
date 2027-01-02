@@ -52,6 +52,7 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
+import { describeRunNoticeReferencesInCommand, describeRunNoticeReferencesInEnv } from "../run-notice/exec-ref.js";
 import { type MessageOrigin, originToRecord, turnIsInside } from "../sessions/message-origin.js";
 import { isTeamChatSubagentSessionKey } from "../sessions/session-key-utils.js";
 import { resolveShownDeviceName } from "../shared/device-name.js";
@@ -117,6 +118,7 @@ import { execHardStopRefusal } from "./exec-confirm/gate.js";
 import { cleanConfirmReason } from "./exec-confirm/reason.js";
 import { recordConfirmedRun } from "./exec-confirm/record.js";
 import { buildPermissionFileWriteResult } from "./exec-confirm/result.js";
+import { execRedactionMarkerNotice } from "./redaction-marker-notice.js";
 import { policyMayName, repoRulesNoticeFor } from "./repo-rules/notice.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
@@ -563,6 +565,14 @@ export function createExecTool(
       // until the host and node are resolved below. Every other host still
       // refuses at the first opportunity, which is where `host` is settled.
       const envVaultRefusal = describeVaultReferencesInEnv(params.env);
+      // A run_notice reference in `command` would expand onto a command line
+      // and into `ps`, so it is refused on every host; in `env` it is deferred
+      // until the Sidekick node host is settled, just like Vault env refs.
+      const commandRunNoticeRefusal = describeRunNoticeReferencesInCommand(params.command);
+      if (commandRunNoticeRefusal) {
+        throw new PlatformRefusalError(commandRunNoticeRefusal);
+      }
+      const envRunNoticeRefusal = describeRunNoticeReferencesInEnv(params.env);
       const requestedHost = resolveRequestedExecOption({
         name: "host",
         value: params.host,
@@ -766,6 +776,9 @@ export function createExecTool(
 
       if (envVaultRefusal && host !== "node") {
         throw new PlatformRefusalError(envVaultRefusal);
+      }
+      if (envRunNoticeRefusal && host !== "node") {
+        throw new PlatformRefusalError(envRunNoticeRefusal);
       }
 
       // A mode speaks for commands that run on this computer outside a jail:
@@ -1044,6 +1057,11 @@ export function createExecTool(
         });
       }
 
+      const redactionNotice = execRedactionMarkerNotice(params.command);
+      if (redactionNotice) {
+        warnings.push(redactionNotice);
+      }
+
       if (host === "node") {
         if (isolatedConnectionRequested) {
           throw new Error(nodeVaultWrapperRefusal(vaultCommandRefs.length > 0));
@@ -1072,6 +1090,7 @@ export function createExecTool(
           notifyOnExit: allowCompletionCallback,
           scopeKey: defaults?.scopeKey,
           envVaultRefusal,
+          envRunNoticeRefusal,
           sessionKey: defaults?.sessionKey,
           turnSourceChannel: defaults?.messageProvider,
           turnSourceTo: defaults?.currentChannelId,
@@ -1089,6 +1108,8 @@ export function createExecTool(
           notifySessionKey,
           trustedSafeBinDirs,
           attended: defaults?.attended === true,
+          runId: confirmRunId,
+          ...(confirmArg && confirmReason ? { confirm: { token: confirmArg, reason: confirmReason } } : {}),
           ...(signal ? { signal } : {}),
         });
       }
@@ -1185,6 +1206,7 @@ export function createExecTool(
           workdir,
           runtimeIdentity: preparedVaultRuntimeIdentity,
         }).catch((error) => {
+          vaultReleasePromise = undefined;
           logInfo(`exec: automatic Vault session cleanup failed (${String(error)})`);
         });
         await vaultReleasePromise;
@@ -1438,6 +1460,7 @@ export function createExecTool(
           memoryBudget,
           ...(resolvedMemoryClass ? { memoryClass: resolvedMemoryClass } : {}),
           ...(outputFile ? { outputFile } : {}),
+          ...(preparedVaultUse ? { onCancel: () => void releasePreparedVaultUse() } : {}),
           onUpdate,
         });
         if (confirmedRun) {

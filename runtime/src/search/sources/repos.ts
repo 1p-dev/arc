@@ -198,8 +198,11 @@ export function buildSearchStatusLines(params: {
       if (timeout) {
         coveredTimeoutIds.add(match.sourceId);
         const detail = timeout.reason === "timeout" ? `${timeout.deadlineMs}ms` : "backend at capacity";
+        const count = params.countsBySourceId?.get(match.sourceId);
         lines.push(
-          `- ${match.query} (${target}): timed out (${detail}), not searched -- search again with repos: [${JSON.stringify(match.query)}]`,
+          timeout.partialAngle
+            ? `- ${match.query} (${target}): searched (${formatRepoHits(count)}), partial -- one query angle did not finish (${detail})`
+            : `- ${match.query} (${target}): timed out (${detail}), not searched -- search again with repos: [${JSON.stringify(match.query)}]`,
         );
         continue;
       }
@@ -222,8 +225,18 @@ export function buildSearchStatusLines(params: {
       continue;
     }
     const label = labelledName(timeout.shownAs, params.spaceLabels);
+    if (timeout.reason === "partial") {
+      lines.push(
+        `Partial (${label}): only all-words matches returned because the wider search timed out; try fewer or rarer words if needed.`,
+      );
+      continue;
+    }
     const detail = timeout.reason === "timeout" ? `${timeout.deadlineMs}ms` : "backend at capacity";
-    lines.push(`Timed out (not searched): ${label} (${detail}) -- search again.`);
+    lines.push(
+      timeout.partialAngle
+        ? `Partial (${label}): one query angle did not finish (${detail}) -- search again if needed.`
+        : `Timed out (not searched): ${label} (${detail}) -- search again.`,
+    );
   }
 
   return lines;

@@ -254,6 +254,9 @@ const NON_REPO_BASENAMES: ReadonlySet<string> = new Set([
   "1p",
 ]);
 
+/** Parent directories whose immediate children are agent or user homes rather than repositories. */
+const NON_REPO_WORKTREE_CONTAINERS: ReadonlySet<string> = new Set(["agents", "home", "users"]);
+
 /** Subdirectory names that identify the preceding segment under `.../git/<repo>/<subdir>` as the repository name. */
 const IN_REPO_SUBDIRS: ReadonlySet<string> = new Set([
   "src",
@@ -654,7 +657,13 @@ export function extractKnownReposFromSearchCall(update: Fields): KnownRepo[] {
 
 function makeTouchedRepo(display: string, parsed: NormalizedRepo): TouchedRepo | null {
   const cleaned = display.trim().replace(/\.git$/i, "");
-  if (!cleaned || cleaned.length > 120 || cleaned.includes("..") || !SAFE_REPO_DISPLAY.test(cleaned)) {
+  if (
+    !cleaned ||
+    cleaned.length > 120 ||
+    cleaned.includes("..") ||
+    !SAFE_REPO_DISPLAY.test(cleaned) ||
+    parsed.bare.endsWith(".bundle")
+  ) {
     return null;
   }
   return { ...parsed, display: cleaned };
@@ -766,11 +775,19 @@ export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
   for (let i = 0; i < parts.length; i += 1) {
     const seg = parts[i];
     if (seg === ".worktrees" && i > 0) {
+      if (i > 1 && NON_REPO_WORKTREE_CONTAINERS.has(parts[i - 2].toLowerCase())) {
+        return null;
+      }
       return toBareTouched(parts[i - 1]);
     }
     if (seg === "worktrees" && i > 0) {
-      const parent = parts[i - 1] === ".git" && i > 1 ? parts[i - 2] : parts[i - 1];
-      return toBareTouched(parent);
+      if (parts[i - 1] === ".git" && i > 1) {
+        return toBareTouched(parts[i - 2]);
+      }
+      if (i > 1 && NON_REPO_WORKTREE_CONTAINERS.has(parts[i - 2].toLowerCase())) {
+        return null;
+      }
+      return toBareTouched(parts[i - 1]);
     }
     // A scratch worktree is named for its task (`/tmp/billing-wt`), so its suffix says nothing about the repository.
     if (inScratch) {

@@ -14,6 +14,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { registerRemoteRunNoticeSink } from "../../run-notice/remote-url-file.js";
 import { registerHarnessKeyFileSink } from "../../vault/harness-key-files-remote.js";
 import type { AcpChannelKeyFiles, AcpLaunchKey } from "./transport.js";
 
@@ -76,6 +77,8 @@ export function registerRemoteKeyFileSink(params: {
   let writesInFlight = 0;
   let openedWithKeyEnv = false;
   const paths = new Map<string, string>();
+  /** Ephemeral run-notice URL files on the current stream: tracked separately from Vault `P1_KEY_FILE_*` env vars. */
+  const noticeNames = new Set<string>();
   const channel = async (): Promise<AcpChannelKeyFiles> => {
     const keyFiles = current ?? (await params.open());
     if (!keyFiles) {
@@ -144,13 +147,43 @@ export function registerRemoteKeyFileSink(params: {
       return target ? await target.removeKey(remoteKeyName(params.tag, name)) : false;
     },
   };
+  const noticeSink = {
+    putFile: async (name: string, data: Uint8Array): Promise<string> => {
+      writesInFlight += 1;
+      try {
+        const remoteName = remoteKeyName(params.tag, name);
+        const filePath = await (await channel()).putKey(remoteName, data);
+        noticeNames.add(remoteName);
+        return filePath;
+      } finally {
+        writesInFlight = Math.max(0, writesInFlight - 1);
+      }
+    },
+    removeFile: async (name: string): Promise<boolean> => {
+      const remoteName = remoteKeyName(params.tag, name);
+      noticeNames.delete(remoteName);
+      const target = current ?? last;
+      return target ? await target.removeKey(remoteName) : false;
+    },
+  };
   let unregister = registerHarnessKeyFileSink({ sessionKey: params.sessionKey, recipient: params.recipient, sink });
+  let unregisterNotice = registerRemoteRunNoticeSink(params.sessionKey, noticeSink);
+  const clearNoticeFilesFrom = (target: AcpChannelKeyFiles | null) => {
+    if (target) {
+      for (const remoteName of noticeNames) {
+        void target.removeKey(remoteName).catch(() => false);
+      }
+    }
+    noticeNames.clear();
+  };
   const resetForNewStream = () => {
     paths.clear();
     openedWithKeyEnv = false;
     unregister();
+    unregisterNotice();
     if (!released) {
       unregister = registerHarnessKeyFileSink({ sessionKey: params.sessionKey, recipient: params.recipient, sink });
+      unregisterNotice = registerRemoteRunNoticeSink(params.sessionKey, noticeSink);
     }
   };
   return {
@@ -165,6 +198,7 @@ export function registerRemoteKeyFileSink(params: {
         for (const name of paths.keys()) {
           void old.removeKey(remoteKeyName(params.tag, name)).catch(() => false);
         }
+        clearNoticeFilesFrom(old);
         resetForNewStream();
       }
       current = keyFiles;
@@ -180,6 +214,9 @@ export function registerRemoteKeyFileSink(params: {
         for (const name of paths.keys()) {
           void old.removeKey(remoteKeyName(params.tag, name)).catch(() => false);
         }
+        clearNoticeFilesFrom(old);
+      } else {
+        noticeNames.clear();
       }
       current = null;
       last = null;
@@ -187,11 +224,13 @@ export function registerRemoteKeyFileSink(params: {
     },
     release: () => {
       released = true;
+      clearNoticeFilesFrom(current ?? last);
       paths.clear();
       openedWithKeyEnv = false;
       current = null;
       last = null;
       unregister();
+      unregisterNotice();
     },
   };
 }

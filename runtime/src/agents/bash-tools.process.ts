@@ -148,9 +148,11 @@ type ProcessExitRecord = Pick<ProcessSession, "exitCode" | "exitSignal" | "exitF
  * the exit, the explanation follows the signal.
  */
 function describeProcessExit(record: ProcessExitRecord): string {
-  const ended = `Process exited with ${
-    record.exitSignal ? `signal ${record.exitSignal}` : `code ${record.exitCode ?? 0}`
-  }.`;
+  const ended = record.exitSignal
+    ? `Process exited with signal ${record.exitSignal}.`
+    : record.exitCode !== null && record.exitCode !== undefined
+      ? `Process exited with code ${record.exitCode}.`
+      : "Process exited without an exit code.";
   const reason = record.exitFailure?.reason.trim();
   return reason ? `${ended} ${reason}` : ended;
 }
@@ -451,9 +453,8 @@ export function createProcessTool(
           }
           const { stdout, stderr } = drainSession(scopedSession);
           const exited = scopedSession.exited;
-          const exitCode = scopedSession.exitCode ?? 0;
-          const exitSignal = scopedSession.exitSignal ?? undefined;
-          const exitedCleanly = exitCode === 0 && exitSignal == null && !scopedSession.exitFailure;
+          const exitedCleanly =
+            scopedSession.exitCode === 0 && scopedSession.exitSignal == null && !scopedSession.exitFailure;
           if (exited) {
             markExited(
               scopedSession,
@@ -528,7 +529,11 @@ export function createProcessTool(
                 },
               ],
               details: {
-                status: scopedSession.exited ? "completed" : "running",
+                status: scopedSession.exited
+                  ? scopedSession.exitCode === 0 && scopedSession.exitSignal == null && !scopedSession.exitFailure
+                    ? "completed"
+                    : "failed"
+                  : "running",
                 sessionId: params.sessionId,
                 total: totalLines,
                 totalLines,

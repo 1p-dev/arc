@@ -436,6 +436,26 @@ describe("the card of a turn no account could answer", () => {
     expect(JSON.stringify(extFailure.presentation)).not.toContain("robin@example.com");
     expect(JSON.stringify(extFailure.presentation)).not.toContain("CLIProxyAPI");
   });
+
+  it("keeps Arc's own sentence in a sandboxed chat when the picked account doesn't offer the model", async () => {
+    const { createModelFallbackFailureError } = await import("../model-fallback-failure.js");
+    const { presentation } = createModelFallbackFailureError({
+      message: "This account doesn't offer this model.",
+      sanitizeAttemptErrors: true,
+      attempts: [
+        {
+          provider: "openai",
+          model: "gpt-5",
+          code: "model_not_offered",
+          error: "This account doesn't offer this model.",
+          reason: "no_usable_account",
+        },
+      ],
+    });
+    expect(presentation.title).toBe("The picked account doesn't offer this model");
+    expect(presentation.message).toBe("This account doesn't offer this model.");
+  });
+
   it("doesn't call a passing throttle a limit of the account's", async () => {
     const { presentation } = await failedTurn({
       store: accounts([WORK]),

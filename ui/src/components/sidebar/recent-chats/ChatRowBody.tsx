@@ -73,7 +73,7 @@ export function ChatRowBody({ sessionKey, title, picture = LETTERS, agentName, l
           {pinned ? <ChatRowPin /> : null}{" "}
           {time ? <span data-sidebar-chat-time className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">{time}</span> : null}
         </span>{" "}
-        <span data-sidebar-chat-line-two className="flex h-5 items-center gap-1.5 text-[13px] font-normal leading-5">
+        <span data-sidebar-chat-line-two className="flex h-5 items-center gap-1.5 text-[13px] font-normal leading-5 [@media(pointer:coarse)]:group-has-[[data-sidebar-chat-action]]:pr-3.5">
           <span className="flex min-w-0 flex-1">
             {/* The name gives way first, at about a third of the line, so that some of the reply always shows. Its colon is
                 cut with it: after the box it would stand apart from the "…", which rarely fills the box to its end. */}

@@ -30,6 +30,7 @@ import {
   remoteLiveVoiceOf,
   remoteVoiceModelName,
 } from "./remote-live-voice.js";
+import { VoiceStartRefusedError } from "./start-refusal.js";
 import { clientStartMetadata } from "./telephony/call-metadata-keys.js";
 import {
   buildTelephonyCallEntryData,
@@ -499,23 +500,26 @@ function buildRecord(
 
 /**
  * A reconnect never widens who started the call: the more outside of the two
- * origins, or the one that is known. `startedByOperatorId` is kept only when
- * the resolved origin is `"operator"` and the call is not telephony,
- * preserving the original starter across reconnects and dropping it if a
- * reconnect narrows the call outside.
+ * origins, or the one that is known. A telephony call always records `"phone"`
+ * without `startedByOperatorId`. `startedByOperatorId` is kept only when the
+ * resolved origin is `"operator"`, preserving the original starter across
+ * reconnects and dropping it if a reconnect narrows the call outside.
  */
 function startedByFieldsFor(
   input: VoiceSessionStartInput,
   existing: VoiceSessionRecord | undefined,
   transport: string,
 ): { startedByOrigin?: MessageOrigin; startedByOperatorId?: string } {
+  if (transport === TELEPHONY_TRANSPORT) {
+    return { startedByOrigin: "phone" };
+  }
   const given = isMessageOrigin(input.startedByOrigin) ? input.startedByOrigin : undefined;
   const kept = existing?.startedByOrigin;
   const origin = given && kept ? moreOutsideOrigin(kept, given) : (given ?? kept);
   if (!origin) {
     return {};
   }
-  if (origin !== "operator" || transport === TELEPHONY_TRANSPORT) {
+  if (origin !== "operator") {
     return { startedByOrigin: origin };
   }
   const operatorId = existing?.startedByOperatorId ?? cleanString(input.startedByOperatorId);
@@ -698,7 +702,7 @@ export function startVoiceSession(input: VoiceSessionStartInput): VoiceSessionRe
     ((requestedCallId && requestedCallId !== existing.callId) ||
       (requestedInstanceId && requestedInstanceId !== existing.instanceId))
   ) {
-    throw new Error("Voice session was replaced by a newer call.");
+    throw new VoiceStartRefusedError("A newer call has taken this one's place.");
   }
   const callId =
     requestedCallId ??
@@ -710,10 +714,10 @@ export function startVoiceSession(input: VoiceSessionStartInput): VoiceSessionRe
   // point the call's id at it.
   const liveIn = sessionKeyByCallId.get(callId);
   if (liveIn && liveIn !== sessionKey && sessionsBySessionKey.has(liveIn)) {
-    throw new Error("That call is live in another chat.");
+    throw new VoiceStartRefusedError("That call is live in another chat.");
   }
   if (input.fromClient && !existing && cleanString(input.transport) === TELEPHONY_TRANSPORT) {
-    throw new Error("A phone call starts on its phone line, not from a client.");
+    throw new VoiceStartRefusedError("A phone call starts on its phone line, not from a client.");
   }
   const record = buildRecord(existing, input, sessionKey, callId);
   return storeVoiceSession(record, existing?.callId);

@@ -86,4 +86,21 @@ describe("a path the backend cannot place", () => {
       "secret.txt",
     );
   });
+
+  it("prunes excluded subtrees before applying the file limit on host listings", async () => {
+    const skipped = path.join(root, "attachments");
+    fs.mkdirSync(skipped, { recursive: true });
+    for (let i = 0; i < 15; i += 1) {
+      fs.writeFileSync(path.join(skipped, `item-${i}.txt`), "x");
+    }
+    const guarded = hidePathsFromFsBridge(
+      createHostSandboxFsBridge(root),
+      (resolved) => resolved.relativePath.startsWith("attachments/"),
+      (listedBase) => (listedBase.relativePath === "" ? { skipDirs: ["attachments"] } : undefined),
+    );
+
+    const listed = await guarded.listFiles!({ dir: ".", cwd: root, maxFiles: 5 });
+
+    expect(listed).toEqual(["KNOWLEDGE/hours.md"]);
+  });
 });

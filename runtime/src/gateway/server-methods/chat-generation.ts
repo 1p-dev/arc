@@ -28,7 +28,7 @@ import { formatForLog } from "../ws-log.js";
 export function recordChatGeneration(params: {
   sessionKey: string;
   agentId: string;
-  sessionId: string;
+  sessionId?: string;
   playerOneSessionVersion?: number;
   warn: (message: string) => void;
 }): void {
@@ -37,14 +37,16 @@ export function recordChatGeneration(params: {
       return;
     }
     const current = loadSessionMetaPoint(params.sessionKey, params.agentId);
-    if (current?.sessionId !== params.sessionId) {
+    const sessionId = params.sessionId ?? current?.sessionId?.trim();
+    if (!sessionId || current?.sessionId !== sessionId) {
       return;
     }
+    const version = typeof current.playerOneSessionVersion === "number" ? current.playerOneSessionVersion : undefined;
     sessionIndexOnStart({
       sessionKey: params.sessionKey,
-      sessionId: params.sessionId,
+      sessionId,
       agentId: params.agentId,
-      playerOneSessionVersion: params.playerOneSessionVersion,
+      playerOneSessionVersion: params.playerOneSessionVersion ?? version,
       lineage: lineageFromEntry(params.sessionKey, current, readLeadEntryFromStore),
       harnessMode: harnessModeOf(current?.acp?.mode),
     });

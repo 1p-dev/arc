@@ -9,7 +9,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  */
 
 vi.mock("@/components/platform/PlatformUpgradeNotice", () => ({ PlatformUpgradeNotice: () => null }));
+vi.mock("@/components/chat-home/notices/UpdatesChoiceNotice", () => ({ UpdatesChoiceNotice: () => null }));
 vi.mock("@/components/chat-home/notices/DecisionModelNotice", () => ({ DecisionModelNotice: () => null }));
+vi.mock("@/components/chat-home/notices/StarRequestNotice", () => ({ StarRequestNotice: () => null }));
 
 import { HomeNoticesSlotContext } from "@/components/assistant-ui/thread/contexts";
 import { HomeNotices } from "@/components/chat-home/notices/HomeNotices";

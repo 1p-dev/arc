@@ -18,7 +18,7 @@ import { createPlayerOneCompactionScheduler } from "../compaction-scheduler.js";
 import { PLAYED_SOUND_KEY, SOUND_NOT_ATTACHED_LINE } from "../played-sound.js";
 import { sanitizeSessionHistory } from "./google.js";
 import { wrapStreamFnOutputAllowanceGuard } from "./output-allowance-guard.js";
-import { resetPlayedSoundFailuresForTest, wrapStreamFnPlayedSound } from "./played-sound-stream.js";
+import { resetPlayedSoundFailuresForTest, type SoundDropKind, wrapStreamFnPlayedSound } from "./played-sound-stream.js";
 import { wrapStreamFnModelSwitchSeam } from "./run/model-switch-seam.js";
 
 type Model = Parameters<StreamFn>[0];
@@ -394,7 +394,9 @@ describe("a chat that holds a sound read", () => {
     expect([a, b, c, d].map((clip) => bodies[0]?.includes(clip.url))).toEqual([false, false, true, true]);
     expect([a, b, c, d].map((clip) => bodies[1]?.includes(clip.url))).toEqual([false, false, false, false]);
     expect(outputsOf(bodies[1])[0]).toContain("Read it again to hear it.");
-    expect(outputsOf(bodies[1])[2]).toContain("You are not hearing this file, and must not say that you did.");
+    expect(outputsOf(bodies[1])[2]).toContain(
+      "You are not hearing this file now, and it isn't known whether an earlier answered request carried it.",
+    );
 
     history.push(...read("c4|fc_4", e.block));
     await drain(wrapped, signInModel, chat(...history));
@@ -519,10 +521,11 @@ describe("a chat that holds a sound read", () => {
       return { ...toolCall("x"), content: [], stopReason: "stop", ...overrides };
     }
 
-    /** Answers each request in turn with "ok", "aborted", "stopped late", "late failure" or an error text, and records what it carried. */
+    /** Answers each request in turn with "ok", "toolUse", "length", "aborted", "stopped late", "late failure" or an error text, and records what it carried. */
     function provider(outcomes: string[]) {
       const carried: boolean[] = [];
       const lines: unknown[] = [];
+      const allOutputs: unknown[][] = [];
       const fn: StreamFn = async (model, context, options) => {
         const payload = {
           input: context.messages
@@ -536,15 +539,28 @@ describe("a chat that holds a sound read", () => {
         await options?.onPayload?.(payload, model);
         carried.push(JSON.stringify(payload).includes("input_audio"));
         lines.push(payload.input[0]?.output);
+        allOutputs.push(payload.input.map((item) => item.output));
         const outcome = outcomes.shift() ?? "ok";
         const stream = createAssistantMessageEventStream();
         stream.push({ type: "start", partial: message({}) });
-        if (outcome === "ok" || outcome === "late failure" || outcome === "stopped late") {
-          const partial = message({ content: [{ type: "text", text: "heard" }] });
+        if (
+          outcome === "ok" ||
+          outcome === "toolUse" ||
+          outcome === "length" ||
+          outcome === "late failure" ||
+          outcome === "stopped late"
+        ) {
+          let doneReason: "stop" | "toolUse" | "length" = "stop";
+          if (outcome === "toolUse") {
+            doneReason = "toolUse";
+          } else if (outcome === "length") {
+            doneReason = "length";
+          }
+          const partial = message({ content: [{ type: "text", text: "heard" }], stopReason: doneReason });
           stream.push({ type: "text_start", contentIndex: 0, partial });
           stream.push({ type: "text_delta", contentIndex: 0, delta: "heard", partial });
-          if (outcome === "ok") {
-            stream.push({ type: "done", reason: "stop", message: partial });
+          if (outcome === "ok" || outcome === "toolUse" || outcome === "length") {
+            stream.push({ type: "done", reason: doneReason, message: partial });
           } else {
             const reason = outcome === "late failure" ? ("error" as const) : ("aborted" as const);
             const error = { ...partial, stopReason: reason, errorMessage: "input_audio refused" };
@@ -557,14 +573,19 @@ describe("a chat that holds a sound read", () => {
         stream.end();
         return stream;
       };
-      return { fn, carried, lines };
+      return { fn, carried, lines, allOutputs };
     }
 
-    async function turns(outcomes: string[], count = 1, sessionId = "s1") {
+    async function turns(
+      outcomes: string[],
+      count = 1,
+      sessionId = "s1",
+      onDropped?: (event: { model: string; sounds: number; kind: SoundDropKind }) => void,
+    ) {
       const clip = await sound("clip.mp3");
       const context = chat(...read("c1|fc_1", clip.block));
       const upstream = provider(outcomes);
-      const wrapped = wrapStreamFnPlayedSound(upstream.fn, { sessionId });
+      const wrapped = wrapStreamFnPlayedSound(upstream.fn, { sessionId, ...(onDropped ? { onDropped } : {}) });
       const ends: string[] = [];
       const starts: number[] = [];
       for (let turn = 0; turn < count; turn++) {
@@ -575,6 +596,11 @@ describe("a chat that holds a sound read", () => {
       return { ...upstream, ends, starts };
     }
 
+    const FAILED_HEARD_LINE =
+      "[Not attached to this request: a request with sound in it failed, so its sounds were left out. You are not hearing this file now. An earlier request that was answered did carry it. Read it again to hear it.]";
+    const FAILED_UNKNOWN_LINE =
+      "[Not attached to this request: a request with sound in it failed, so its sounds were left out. You are not hearing this file now, and it isn't known whether an earlier answered request carried it. You can read it again once; if that fails too, don't try again and say that you can't hear it.]";
+
     it.each([
       "Audio input is not supported by this model",
       "400 Invalid value: 'input_audio'. Supported values are: 'input_text', 'input_image', and 'input_file'.",
@@ -584,10 +610,212 @@ describe("a chat that holds a sound read", () => {
     ])("goes again without the sound, tells the agent, and does not try it next turn: %s", async (refusal) => {
       const { carried, lines, ends, starts } = await turns([refusal], 2);
       expect(carried).toEqual([true, false, false]);
-      expect(lines[1]).toContain("You are not hearing this file, and must not say that you did.");
+      expect(lines[1]).toContain(FAILED_UNKNOWN_LINE);
+      expect(lines[1]).not.toContain("must not say that you did");
       expect(lines[2]).toBe(lines[1]);
       expect(ends).toEqual(["done", "done"]);
       expect(starts).toEqual([1, 1]);
+    });
+
+    it("tells the agent earlier answered requests carried both sounds when a later request fails without a new sound", async () => {
+      const a = await sound("a.mp3", 30);
+      const b = await sound("b.mp3", 30);
+      const dropped: Array<{ model: string; sounds: number; kind: SoundDropKind }> = [];
+      const upstream = provider(["ok", "toolUse", "Something went wrong with your request", "ok"]);
+      const wrapped = wrapStreamFnPlayedSound(upstream.fn, {
+        sessionId: "s1",
+        onDropped: (event) => dropped.push(event),
+      });
+
+      const history: unknown[] = [...read("c1|fc_1", a.block)];
+      await drain(wrapped, signInModel, chat(...history));
+      history.push(message({ content: [{ type: "text", text: "heard a" }] }), ...read("c2|fc_2", b.block));
+      await drain(wrapped, signInModel, chat(...history));
+      history.push(message({ content: [{ type: "text", text: "heard b" }] }), {
+        role: "user",
+        content: "summarize both",
+        timestamp: 2,
+      });
+      await drain(wrapped, signInModel, chat(...history));
+
+      expect(upstream.carried).toEqual([true, true, true, false]);
+      const retryOutputs = upstream.allOutputs[3];
+      expect(retryOutputs?.[0]).toContain(FAILED_HEARD_LINE);
+      expect(retryOutputs?.[1]).toContain(FAILED_HEARD_LINE);
+      expect(String(retryOutputs?.[0])).not.toContain("with this sound in it");
+      expect(String(retryOutputs?.[1])).not.toContain("with this sound in it");
+      expect(dropped).toEqual([{ model: signInModel.id, sounds: 2, kind: "not_recognized" }]);
+    });
+
+    it("says it is not known for a sound that never got a normal answer, including cut or failed answers", async () => {
+      const neverAnswered = await turns(["audio_too_large", "ok"], 1);
+      expect(neverAnswered.lines[1]).toContain(FAILED_UNKNOWN_LINE);
+      expect(neverAnswered.lines[1]).not.toContain("An earlier request that was answered did carry it.");
+
+      resetPlayedSoundFailuresForTest();
+      const cutDropped: Array<{ model: string; sounds: number; kind: SoundDropKind }> = [];
+      const cutByLength = await turns(["length", "413 Request Entity Too Large", "ok"], 2, "s1", (event) =>
+        cutDropped.push(event),
+      );
+      expect(cutByLength.carried).toEqual([true, true, false]);
+      expect(cutByLength.lines[2]).toContain(FAILED_UNKNOWN_LINE);
+      expect(cutByLength.lines[2]).not.toContain("An earlier request that was answered did carry it.");
+      expect(cutDropped).toEqual([{ model: signInModel.id, sounds: 1, kind: "too_long" }]);
+
+      resetPlayedSoundFailuresForTest();
+      const lateFailed = await turns(["late failure", "late failure", "ok"], 3);
+      expect(lateFailed.carried).toEqual([true, true, false]);
+      expect(lateFailed.lines[2]).toContain(FAILED_UNKNOWN_LINE);
+      expect(lateFailed.lines[2]).not.toContain("An earlier request that was answered did carry it.");
+    });
+
+    it("says it is not known after a restart in between", async () => {
+      const clip = await sound("clip.mp3");
+      const history: unknown[] = [...read("c1|fc_1", clip.block)];
+      const beforeRestart = provider(["ok"]);
+      await drain(wrapStreamFnPlayedSound(beforeRestart.fn, { sessionId: "s1" }), signInModel, chat(...history));
+      expect(beforeRestart.carried).toEqual([true]);
+
+      // A gateway restart clears in-memory sound tracking.
+      resetPlayedSoundFailuresForTest();
+      history.push(message({ content: [{ type: "text", text: "heard" }] }), {
+        role: "user",
+        content: "continue",
+        timestamp: 2,
+      });
+      const afterRestart = provider(["audio_too_large", "ok"]);
+      await drain(wrapStreamFnPlayedSound(afterRestart.fn, { sessionId: "s1" }), signInModel, chat(...history));
+      expect(afterRestart.carried).toEqual([true, false]);
+      expect(afterRestart.lines[1]).toContain(FAILED_UNKNOWN_LINE);
+      expect(afterRestart.lines[1]).not.toContain("An earlier request that was answered did carry it.");
+      expect(afterRestart.lines[1]).not.toContain("must not say that you did");
+    });
+
+    it("keeps a limit-evicted sound on its over-limit line when a later request fails", async () => {
+      const older = await sound("older.mp3", 180);
+      const newer = await sound("newer.mp3", 180);
+      const upstream = provider(["ok", "ok", "audio_too_large", "ok"]);
+      const wrapped = wrapStreamFnPlayedSound(upstream.fn, { sessionId: "s1" });
+
+      const history: unknown[] = [...read("c1|fc_1", older.block)];
+      await drain(wrapped, signInModel, chat(...history));
+      history.push(message({ content: [{ type: "text", text: "heard older" }] }), ...read("c2|fc_2", newer.block));
+      await drain(wrapped, signInModel, chat(...history));
+      history.push(message({ content: [{ type: "text", text: "heard newer" }] }), {
+        role: "user",
+        content: "compare",
+        timestamp: 2,
+      });
+      await drain(wrapped, signInModel, chat(...history));
+
+      expect(upstream.carried).toEqual([true, true, true, false]);
+      const evictedLine = upstream.allOutputs[1]?.[0];
+      expect(evictedLine).toContain("this request already carries as much newer sound as it can.");
+      expect(upstream.allOutputs[3]?.[0]).toBe(evictedLine);
+      expect(upstream.allOutputs[3]?.[1]).toContain(FAILED_HEARD_LINE);
+    });
+
+    it("plays the same file again while its older entry stays left out with its heard line", async () => {
+      const clip = await sound("clip.mp3");
+      const upstream = provider(["ok", "audio_too_large", "ok", "ok"]);
+      const wrapped = wrapStreamFnPlayedSound(upstream.fn, { sessionId: "s1" });
+
+      const history: unknown[] = [...read("c1|fc_1", clip.block)];
+      await drain(wrapped, signInModel, chat(...history));
+      history.push(message({ content: [{ type: "text", text: "heard" }] }));
+      await drain(wrapped, signInModel, chat(...history));
+      const droppedLine = upstream.allOutputs[2]?.[0];
+      expect(droppedLine).toContain(FAILED_HEARD_LINE);
+
+      history.push(...read("c2|fc_2", clip.block));
+      await drain(wrapped, signInModel, chat(...history));
+      expect(upstream.carried).toEqual([true, true, false, true]);
+      expect(upstream.allOutputs[3]?.[0]).toBe(droppedLine);
+      expect(JSON.stringify(upstream.allOutputs[3]?.[1])).toContain(clip.url);
+      expect(JSON.stringify(upstream.allOutputs[3]?.[1])).toContain("[The sound follows.]");
+    });
+
+    it("does not invite repeated reads when a refused sound is read again and refused again", async () => {
+      const clip = await sound("clip.mp3");
+      const upstream = provider(["audio_too_large", "ok", "audio_too_large", "ok"]);
+      const wrapped = wrapStreamFnPlayedSound(upstream.fn, { sessionId: "s1" });
+
+      const history: unknown[] = [...read("c1|fc_1", clip.block)];
+      await drain(wrapped, signInModel, chat(...history));
+      history.push(message({ content: [{ type: "text", text: "could not hear" }] }), ...read("c2|fc_2", clip.block));
+      await drain(wrapped, signInModel, chat(...history));
+
+      expect(upstream.carried).toEqual([true, false, true, false]);
+      const finalOutputs = upstream.allOutputs[3];
+      expect(finalOutputs?.[0]).toContain(FAILED_UNKNOWN_LINE);
+      expect(finalOutputs?.[1]).toContain(FAILED_UNKNOWN_LINE);
+      expect(String(finalOutputs?.[0])).not.toContain("Read it again to hear it.");
+      expect(String(finalOutputs?.[1])).not.toContain("Read it again to hear it.");
+    });
+
+    it("changes nothing on an unrelated error and keeps earlier answered state intact", async () => {
+      const clip = await sound("clip.mp3");
+      const dropped: Array<{ model: string; sounds: number; kind: SoundDropKind }> = [];
+      const upstream = provider([
+        "ok",
+        "429 Too Many Requests",
+        "You have hit your usage limit",
+        "audio_too_large",
+        "ok",
+      ]);
+      const wrapped = wrapStreamFnPlayedSound(upstream.fn, {
+        sessionId: "s1",
+        onDropped: (event) => dropped.push(event),
+      });
+      const context = chat(...read("c1|fc_1", clip.block));
+
+      await drain(wrapped, signInModel, context);
+      await drain(wrapped, signInModel, context);
+      await drain(wrapped, signInModel, context);
+      expect(dropped).toEqual([]);
+      expect(upstream.carried).toEqual([true, true, true]);
+
+      await drain(wrapped, signInModel, context);
+      expect(upstream.carried).toEqual([true, true, true, true, false]);
+      expect(upstream.lines[4]).toContain(FAILED_HEARD_LINE);
+      expect(dropped).toEqual([{ model: signInModel.id, sounds: 1, kind: "refused" }]);
+    });
+
+    it("keeps a dropped sound's line word for word the same over the next three requests", async () => {
+      const a = await sound("a.mp3", 30);
+      const b = await sound("b.mp3", 30);
+      const upstream = provider(["ok", "audio_too_large", "ok", "ok", "ok", "ok"]);
+      const wrapped = wrapStreamFnPlayedSound(upstream.fn, { sessionId: "s1" });
+
+      const history: unknown[] = [...read("c1|fc_1", a.block)];
+      await drain(wrapped, signInModel, chat(...history));
+      history.push(message({ content: [{ type: "text", text: "heard a" }] }), ...read("c2|fc_2", b.block));
+      await drain(wrapped, signInModel, chat(...history));
+
+      const retryOutputs = upstream.allOutputs[2];
+      expect(retryOutputs?.[0]).toContain(FAILED_HEARD_LINE);
+      expect(retryOutputs?.[1]).toContain(FAILED_UNKNOWN_LINE);
+
+      for (let step = 0; step < 3; step += 1) {
+        history.push({ role: "user", content: `turn ${step}`, timestamp: step + 2 });
+        await drain(wrapped, signInModel, chat(...history));
+        expect(upstream.allOutputs[3 + step]?.[0]).toBe(retryOutputs?.[0]);
+        expect(upstream.allOutputs[3 + step]?.[1]).toBe(retryOutputs?.[1]);
+      }
+    });
+
+    it.each<[string[], number, SoundDropKind]>([
+      [["Audio input is not supported by this model", "ok"], 1, "refused"],
+      [["413 Request Entity Too Large", "ok"], 1, "too_long"],
+      [["Something went wrong at /private/clip.mp3 (provider detail)", "ok"], 1, "not_recognized"],
+      [["503 Service Unavailable", "503 Service Unavailable", "ok"], 2, "timeout"],
+      [["aborted", "aborted", "ok"], 2, "aborted"],
+      [["401 Unauthorized", "401 Unauthorized", "ok"], 2, "auth"],
+      [["Not Found", "Not Found", "ok"], 2, "model_not_found"],
+    ])("reports a fixed failure kind on drop (%s -> %s)", async (outcomes, count, expectedKind) => {
+      const dropped: Array<{ model: string; sounds: number; kind: SoundDropKind }> = [];
+      await turns(outcomes, count, "s1", (event) => dropped.push(event));
+      expect(dropped).toEqual([{ model: signInModel.id, sounds: 1, kind: expectedKind }]);
     });
 
     it("tries the sound again when the file is read again", async () => {

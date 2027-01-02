@@ -74,7 +74,11 @@
     "ea6ebc2e4e82f99d",
     [
       "action",
+      "avatar_background",
+      "avatar_color",
+      "avatar_foreground",
       "avatar_kind",
+      "avatar_letters",
       "avatar_value",
       "description",
       "name",

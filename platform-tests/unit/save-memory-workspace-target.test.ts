@@ -161,6 +161,8 @@ describe("save_memory guarded Workspace targets", () => {
       path: "memory/inbox/YYYY-MM-DD-short-slug.md",
     });
     expect(guide).not.toContain(workspace.id);
+    expect(guide).not.toContain("**Root**");
+    expect(guide).not.toContain(systemRoot);
     expect(guide).toContain("## READ.md (when this Space applies)");
     expect(guide).toContain("Remember durable research knowledge here");
     expect(guide).toContain("## WRITE.md (where and how to write)");
@@ -386,14 +388,16 @@ describe("save_memory guarded Workspace targets", () => {
 
     expect(result).toEqual(expect.any(String));
     const output = result as string;
-    // How to save is said once, for the system; each location gives its own
-    // guarded target on its Save line, so an agent writes with no second call
-    // (Frank, 2026-11-20).
+    // How to save is said once, for the system, target included; a location
+    // gives its slug, so an agent writes with no second call.
     expect(output.match(/^- \*\*instance\*\*: /gm)).toHaveLength(1);
     expect(output).toContain("1. `dedicated` (system: instance)");
     expect(output).toContain("2. `nested` (system: instance)");
-    expect(output).toContain('workspace_write_file({"memorySpace":"nested","path":');
-    expect(output).toContain('workspace_write_file({"memorySpace":"dedicated","path":');
+    expect(output.match(/workspace_write_file\(/g)).toHaveLength(1);
+    expect(output).toContain(
+      'workspace_write_file({"memorySpace":"<slug>","path":"memory/inbox/YYYY-MM-DD-short-slug.md"})',
+    );
+    expect(output).not.toContain("Path: ");
     expect(output).not.toContain(nestedWorkspace.id);
     expect(output).not.toContain(dedicatedWorkspace.id);
 
@@ -404,6 +408,27 @@ describe("save_memory guarded Workspace targets", () => {
     expect(dedicated).toContain('"memorySpace": "dedicated"');
     expect(dedicated).not.toContain(dedicatedWorkspace.id);
     expect(dedicated).toContain("Use this `memorySpace` slug (no `workspaceId` or `basePath` needed).");
+  });
+
+  it("gives a Space whose inbox is not at the standard path its own path in the list", async () => {
+    const container = join(directory, "older-container");
+    await workspaceCreate({ name: "Older container", localPath: container });
+    const olderRoot = join(container, "older");
+    insertWritableMemory({ slug: "older", workspacePath: container, systemRoot: olderRoot, legacy: true });
+    rmSync(join(olderRoot, "memory"), { recursive: true, force: true });
+    mkdirSync(join(olderRoot, "inbox"), { recursive: true });
+    insertWritableMemory({
+      slug: "standard",
+      workspacePath: container,
+      systemRoot: join(container, "standard"),
+    });
+
+    const output = String(await createSaveMemoryTool(undefined, { agentId: "worker" }).execute("list", {}));
+
+    expect(output).toMatch(
+      /`older` \(system: instance\)\n(?: {3}[^\n]*\n)*? {3}Path: `inbox\/YYYY-MM-DD-short-slug\.md`/,
+    );
+    expect(output.match(/Path: `/g)).toHaveLength(1);
   });
 
   it("labels and prioritises a writable current-project Memory Space", async () => {
@@ -440,8 +465,8 @@ describe("save_memory guarded Workspace targets", () => {
 
     expect(result).toEqual(expect.any(String));
     const output = result as string;
-    expect(output).toMatch(/1\. `z-project` \(system: instance\)[\s\S]*?This project's memory/);
-    expect(output).toMatch(/2\. `a-primary` \(system: instance\)[\s\S]*?Your own memory/);
+    expect(output).toMatch(/### This project's memory[^\n]*\n\n1\. `z-project` \(system: instance\)/);
+    expect(output).toMatch(/### Your own memory[^\n]*\n\n2\. `a-primary` \(system: instance\)/);
     expect(
       await tool.execute("guide", {
         target_slug: "z-project",

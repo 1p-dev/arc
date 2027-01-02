@@ -269,7 +269,7 @@ export async function dispatchInboundDirectDmWithRuntime(params: {
     Timestamp: params.timestamp,
     CommandAuthorized: params.commandAuthorized,
     OriginatingChannel: params.originatingChannel ?? params.channel,
-    OriginatingTo: params.originatingTo ?? params.recipientAddress,
+    OriginatingTo: params.originatingTo ?? params.senderAddress,
     ...params.extraContext,
   });
 

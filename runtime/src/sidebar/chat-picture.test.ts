@@ -11,7 +11,9 @@ import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "..
 import { ensureSessionPictureColumns } from "../player-one-db/session-picture-schema.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
+import { chatPictureFields } from "./chat-picture-fields.js";
 import {
+  holdChatPictureFile,
   scheduleChatPictureSweep,
   settleChatPictureFile,
   sweepChatPictureFiles,
@@ -19,7 +21,7 @@ import {
 } from "./chat-picture-files.js";
 import { handleChatPictureRequest } from "./chat-picture-route.js";
 import { sidebarChatPictureHandlers } from "./chat-picture-rpc.js";
-import { dropPictureOfReplacedChat, setChatPicture } from "./chat-picture.js";
+import { dropPictureOfReplacedChat, readStoredChatPicture, setChatPicture } from "./chat-picture.js";
 
 const events = vi.hoisted(() => ({ sent: [] as unknown[][] }));
 
@@ -126,6 +128,17 @@ describe("setChatPicture", () => {
       [CHAT, { action: "picture" }],
       [CHAT, { action: "picture" }],
     ]);
+  });
+
+  it("accepts each of the starter chat lucide icons without changing the chat's timestamp", async () => {
+    for (const name of ["mail", "globe", "search", "repeat", "folder", "calculator"]) {
+      const value = `lucide:${name}`;
+      expect(await setChatPicture(CHAT, { kind: "icon", value })).toEqual({
+        avatarKind: "icon",
+        avatarValue: value,
+      });
+      expect(row()).toEqual({ avatarKind: "icon", avatarValue: value, updatedAt: AT });
+    }
   });
 
   it("refuses an icon that is no icon's name, and one this instance cannot fetch", async () => {
@@ -323,6 +336,46 @@ describe("the files of images", () => {
     expect(files()).toEqual([]);
   });
 
+  it("shares unsaved and refcounted holds on the global singleton slot across module graphs", async () => {
+    const slot = (globalThis as Record<PropertyKey, unknown>)[Symbol.for("player-one.sidebar.chat-picture-files")] as
+      | { unsaved: Set<string>; held: Map<string, number> }
+      | undefined;
+    expect(slot).toBeDefined();
+
+    // Overlapping holds on the same name are refcounted and each release is idempotent.
+    const heldName = "d".repeat(48);
+    leaveFile(`${heldName}.webp`);
+    const releaseFirst = holdChatPictureFile(heldName);
+    const releaseSecond = holdChatPictureFile(heldName);
+    expect(slot!.held.get(heldName)).toBe(2);
+    await sweepChatPictureFiles();
+    expect(files()).toEqual([`${heldName}.webp`]);
+
+    releaseFirst();
+    releaseFirst();
+    expect(slot!.held.get(heldName)).toBe(1);
+    await sweepChatPictureFiles();
+    expect(files()).toEqual([`${heldName}.webp`]);
+
+    releaseSecond();
+    expect(slot!.held.has(heldName)).toBe(false);
+    await sweepChatPictureFiles();
+    expect(files()).toEqual([]);
+
+    // A name recorded on the shared slot by another module graph (e.g. plugin loader) is protected from sweep.
+    const otherGraphName = "e".repeat(48);
+    leaveFile(`${otherGraphName}.webp`);
+    slot!.unsaved.add(otherGraphName);
+    try {
+      await sweepChatPictureFiles();
+      expect(files()).toEqual([`${otherGraphName}.webp`]);
+    } finally {
+      slot!.unsaved.delete(otherGraphName);
+    }
+    await sweepChatPictureFiles();
+    expect(files()).toEqual([]);
+  });
+
   it("are not removed with one chat's change while another chat has the same one", async () => {
     const { avatarValue } = await setChatPicture(CHAT, { kind: "image", dataUrl: await dataUrl(64) });
     addChat("agent:main:aa:other");
@@ -373,6 +426,69 @@ describe("sidebar.chats.set_picture", () => {
       expect.objectContaining({ avatarKind: null }),
     ]);
   });
+
+  it("sets and clears chosen letters and colors, and refuses invalid initials values", async () => {
+    const pair = JSON.stringify({ text: "WL", color: "teal" });
+    expect(await call({ sessionKey: CHAT, picture: { kind: "initials", value: pair } })).toEqual({
+      ok: true,
+      payload: { ok: true, avatarKind: "initials", avatarValue: pair },
+    });
+    expect(row()).toMatchObject({ avatarKind: "initials", avatarValue: pair });
+
+    // Clearing via empty string or omitted value restores automatic letters.
+    expect(await call({ sessionKey: CHAT, picture: { kind: "initials", value: "" } })).toEqual({
+      ok: true,
+      payload: { ok: true, avatarKind: "initials", avatarValue: null },
+    });
+    expect(row()).toMatchObject({ avatarKind: null, avatarValue: null });
+
+    for (const bad of [
+      { kind: "initials", value: '{"text":"🚀"}' },
+      { kind: "initials", value: '{"color":"neon"}' },
+      { kind: "initials", value: '{"bg":"#1e3a5f"}' },
+      { kind: "initials", value: "not-json" },
+      { kind: "initials", value: 42 },
+    ]) {
+      expect(await call({ sessionKey: CHAT, picture: bad }), JSON.stringify(bad)).toMatchObject({ ok: false });
+    }
+  });
+});
+
+describe("chosen letters and colors on a chat row", () => {
+  it("validates on every write and read, treating corrupted rows as automatic letters", async () => {
+    const custom = JSON.stringify({ text: "é2", bg: "#1e3a5f", fg: "#f0f9ff" });
+    expect(
+      await setChatPicture(CHAT, { kind: "initials", value: ' {"text":"e\u03012","bg":"#1E3A5F","fg":"#F0F9FF"} ' }),
+    ).toEqual({
+      avatarKind: "initials",
+      avatarValue: custom,
+    });
+    expect(readStoredChatPicture(CHAT)).toEqual({ avatarKind: "initials", avatarValue: custom });
+    expect(chatPictureFields({ avatarKind: "initials", avatarValue: custom })).toEqual({
+      avatarKind: "initials",
+      avatarValue: custom,
+    });
+
+    await expect(setChatPicture(CHAT, { kind: "initials", value: '{"text":"ABC"}' })).rejects.toThrow(
+      "Letters must be one or two letters or digits",
+    );
+
+    // A corrupted or untrusted database value falls back to automatic letters on read without throwing.
+    getPlayerOneDb()
+      .prepare("UPDATE session_index SET avatarKind = 'initials', avatarValue = ? WHERE sessionKey = ?")
+      .run('{"text":"🚀","bg":"javascript:alert(1)"}', CHAT);
+    expect(readStoredChatPicture(CHAT)).toEqual({ avatarKind: null, avatarValue: null });
+    expect(
+      chatPictureFields({ avatarKind: "initials", avatarValue: '{"text":"🚀","bg":"javascript:alert(1)"}' }),
+    ).toEqual({ avatarKind: "initials", avatarValue: null });
+
+    // An older Arc reader (which accepted only icon and image) reads a row with initials JSON as automatic letters.
+    const olderArcChatPictureFields = (stored: { avatarKind?: string | null; avatarValue?: string | null }) =>
+      (stored.avatarKind === "icon" || stored.avatarKind === "image") && stored.avatarValue
+        ? { avatarKind: stored.avatarKind, avatarValue: stored.avatarValue }
+        : { avatarKind: "initials" as const, avatarValue: null };
+    expect(olderArcChatPictureFields({ avatarKind: "initials", avatarValue: custom })).toEqual(LETTERS);
+  });
 });
 
 describe("chat_picture", () => {
@@ -385,6 +501,59 @@ describe("chat_picture", () => {
     await expect(tool.execute("call-2", other)).rejects.toThrow("in this turn");
     expect(row()).toMatchObject({ avatarKind: "icon", avatarValue: "lucide:zap" });
     expect(row("agent:main:aa:other")).toMatchObject({ avatarKind: null });
+  });
+
+  it("sets and answers letters, named pairs, custom hex colors and automatic reset, and refuses bad input", async () => {
+    const tool = createChatPictureTool({ agentSessionKey: CHAT });
+    const parse = (res: Awaited<ReturnType<typeof tool.execute>>) => {
+      const first = res.content[0];
+      return JSON.parse(first && "text" in first ? first.text : "{}") as Record<string, unknown>;
+    };
+
+    const pair = parse(await tool.execute("call-1", { kind: "initials", letters: "WL", color: "teal" }));
+    expect(pair).toEqual({
+      ok: true,
+      avatarKind: "initials",
+      avatarValue: '{"text":"WL","color":"teal"}',
+      letters: "WL",
+      color: "teal",
+    });
+
+    // Omitting kind defaults to initials when letters/colors are passed.
+    const custom = parse(await tool.execute("call-2", { background: "#1E3A5F", foreground: "#F0F9FF" }));
+    expect(custom).toEqual({
+      ok: true,
+      avatarKind: "initials",
+      avatarValue: '{"bg":"#1e3a5f","fg":"#f0f9ff"}',
+      background: "#1e3a5f",
+      foreground: "#f0f9ff",
+    });
+
+    const lettersOnly = parse(await tool.execute("call-3", { letters: "é2" }));
+    expect(lettersOnly).toEqual({
+      ok: true,
+      avatarKind: "initials",
+      avatarValue: '{"text":"é2"}',
+      letters: "é2",
+    });
+
+    const automatic = parse(await tool.execute("call-4", { kind: "initials" }));
+    expect(automatic).toEqual({ ok: true, avatarKind: "initials", avatarValue: null });
+    expect(row()).toMatchObject({ avatarKind: null, avatarValue: null });
+
+    await expect(tool.execute("call-bad-value", { kind: "initials", value: "AB" })).rejects.toThrow("letters");
+
+    for (const bad of [
+      { letters: "🚀" },
+      { letters: "ABC" },
+      { color: "neon" },
+      { background: "#1e3a5f" },
+      { background: "red", foreground: "#ffffff" },
+      { color: "teal", background: "#1e3a5f", foreground: "#f0f9ff" },
+      { kind: "icon", value: "lucide:zap", letters: "WL" },
+    ]) {
+      await expect(tool.execute("call-bad", bad), JSON.stringify(bad)).rejects.toThrow();
+    }
   });
 
   it("finds its chat however the key is spelled", async () => {

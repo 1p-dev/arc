@@ -22,6 +22,7 @@
 import { getTool } from "../registry/catalog.js";
 import { findAgentMcpTool, listAgentMcpTools } from "../registry/mcp-catalogue.js";
 import { readAgentToolAllowlist, readAgentToolPolicySync } from "./allowlist.js";
+import { type AllowlistTurnContext, operatorLastGoodAllowlistOptions } from "./operator-last-good-turn.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
 
 /** The MCP tool names an agent's policy leaves it: none under a closed policy, and none it denies. */
@@ -50,13 +51,22 @@ function isEmpty(values: Iterable<string>): boolean {
  * The agent's allowlist with its permitted MCP tools on it: what a load and a
  * search check. Null stays null (an agent with no policy is unclamped).
  */
-export async function readAgentToolLoadCeiling(agentId: string): Promise<Set<string> | null> {
-  const allowlist = await readAgentToolAllowlist(agentId);
+export async function readAgentToolLoadCeiling(
+  agentId: string,
+  turnContext?: AllowlistTurnContext,
+): Promise<Set<string> | null> {
+  const allowlistOpts = operatorLastGoodAllowlistOptions(agentId, turnContext);
+  const allowlist = allowlistOpts
+    ? await readAgentToolAllowlist(agentId, allowlistOpts)
+    : await readAgentToolAllowlist(agentId);
   const names = listAgentMcpTools(agentId).map((tool) => tool.name);
   if (allowlist === null || names.length === 0) {
     return allowlist;
   }
-  const permitted = permittedMcpToolNames(names, { allowlist, deny: readAgentToolPolicySync(agentId)?.deny });
+  const permitted = permittedMcpToolNames(names, {
+    allowlist,
+    deny: (allowlistOpts ? readAgentToolPolicySync(agentId, allowlistOpts) : readAgentToolPolicySync(agentId))?.deny,
+  });
   return permitted.length > 0 ? new Set([...allowlist, ...permitted]) : allowlist;
 }
 

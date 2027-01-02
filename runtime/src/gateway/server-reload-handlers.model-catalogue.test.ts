@@ -57,7 +57,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { GatewayReloadPlan } from "./config-reload.js";
 import { createGatewayReloadHandlers } from "./server-reload-handlers.js";
 
-const OLD_ROWS = [{ id: "claude-sonnet-5-5", provider: "anthropic", contextWindow: 200_000 }];
+const OLD_ROWS = [{ id: "claude-sonnet-5-6", provider: "anthropic", contextWindow: 200_000 }];
 const NEW_ROWS = [...OLD_ROWS, { id: "claude-haiku-5-5", provider: "anthropic", contextWindow: 100_000 }];
 
 function hotPlan(change: Partial<Pick<GatewayReloadPlan, "flushModelProviderCaches" | "resetModelCatalog">>) {
@@ -98,7 +98,7 @@ function buildReloadHandlers() {
   });
 }
 
-const OLD_MODEL = "anthropic/claude-sonnet-5-5";
+const OLD_MODEL = "anthropic/claude-sonnet-5-6";
 const googleRow = curatedAutoModelRows("google")[0];
 const GOOGLE_MODEL = `google/${googleRow?.id}`;
 const WITH_GOOGLE = [...OLD_ROWS, { id: googleRow?.id ?? "", provider: "google", contextWindow: 100_000 }];
@@ -164,7 +164,7 @@ describe.each([
     await buildReloadHandlers().applyHotReload(hotPlan(plan), {} as PlayerOneConfig);
     await vi.waitFor(() => expect(loadModelCatalog).toHaveBeenCalledTimes(2));
 
-    expect(resolveProviderFlagships({}).anthropic).toBe("claude-sonnet-5-5");
+    expect(resolveProviderFlagships({}).anthropic).toBe("claude-sonnet-5-6");
     expect(getPrimedContextWindow("anthropic", "claude-haiku-5-5")).toBeUndefined();
 
     finishLoad(NEW_ROWS);
@@ -178,8 +178,8 @@ describe.each([
     await vi.waitFor(() => expect(loadModelCatalog).toHaveBeenCalledTimes(2));
     await primeRouterCatalog({});
 
-    expect(resolveProviderFlagships({}).anthropic).toBe("claude-sonnet-5-5");
-    expect(getPrimedContextWindow("anthropic", "claude-sonnet-5-5")).toBe(200_000);
+    expect(resolveProviderFlagships({}).anthropic).toBe("claude-sonnet-5-6");
+    expect(getPrimedContextWindow("anthropic", "claude-sonnet-5-6")).toBe(200_000);
 
     loadModelCatalog.mockResolvedValue(NEW_ROWS);
     await primeRouterCatalog({});

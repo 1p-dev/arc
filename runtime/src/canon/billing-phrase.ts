@@ -47,7 +47,7 @@ export function isBillingPhrase(value: unknown): value is BillingPhrase {
  * An account's own answer to "does usage past its plan bill", kept as `metadata.paidExtra` on its credential: "on" or
  * "off", read from the provider when the account is connected (GitHub Copilot's account read says whether paid usage
  * past the allowance is permitted: a budget the person set, or extra usage their admins allow; lane O, 22 Nov 2026).
- * "on" makes a plan account's uses "Plan, can cost extra", so they wait for the operator's OK like any use that bills.
+ * "on" makes a plan account's uses "Plan, can cost extra". One that is on stays on.
  * Every read of the account before a dispatch refreshes it (`agents/providers/github-copilot-host.ts`).
  */
 export const PAID_EXTRA_METADATA_KEY = "paidExtra";

@@ -1,37 +1,21 @@
 import type { ReactNode } from "react";
-import { Contact, X } from "lucide-react";
+import { Contact } from "lucide-react";
 import { Link } from "react-router-dom";
-import { ShellTouchReach } from "@/components/shell/corner-segments";
-import { SheetClose } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { onPanelLinkClick } from "./panel-link";
 
-export interface AccountPanelHeadProps {
-  drawer: boolean;
+export interface AccountIdentityProps {
   /** The card's picture, the same node the sidebar's card shows. Decorative: the name beside it is the label. */
   userAvatar?: ReactNode;
   operatorName: string;
   operatorDescription?: string;
-  /** The operator's own contact card (`OperatorIdentity.cardPath`). */
-  operatorCardPath: string;
-  onPick: (to: string) => void;
+  className?: string;
 }
 
-/**
- * The person at the top of the account panel: their picture, name and line, and the way to their own contact card
- * (operator, 2026-11-05: the name goes to the contact card, not Admin), with the panel's close beside them. The
- * close is a 32px round, reaching 44px under a finger.
- */
-export function AccountPanelHead({
-  drawer,
-  userAvatar,
-  operatorName,
-  operatorDescription,
-  operatorCardPath,
-  onPick,
-}: AccountPanelHeadProps) {
+/** The person's picture, name and line at the head of his own panel (desktop and phone sheet). */
+export function AccountIdentity({ userAvatar, operatorName, operatorDescription, className }: AccountIdentityProps) {
   return (
-    <div data-account-panel-head className="flex items-start gap-3">
+    <div data-account-panel-head className={cn("flex min-w-0 flex-1 items-center gap-3", className)}>
       {/* The initials are sized for the card's 26px circle; here they take the body size. */}
       <span
         aria-hidden="true"
@@ -39,37 +23,41 @@ export function AccountPanelHead({
       >
         {userAvatar}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5 pt-0.5">
-        <p className="w-full truncate text-base font-semibold leading-snug">{operatorName}</p>
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+        <p className="w-full truncate text-[15px] font-semibold leading-snug text-sidebar-foreground">{operatorName}</p>
         {operatorDescription ? (
-          <p className="w-full truncate text-[13px] leading-snug text-muted-foreground">{operatorDescription}</p>
+          <p className="w-full truncate text-xs leading-snug text-muted-foreground">{operatorDescription}</p>
         ) : null}
-        <Link
-          to={operatorCardPath}
-          data-account-panel-card
-          onClick={(event) => onPanelLinkClick(event, operatorCardPath, onPick)}
-          className={cn(
-            "mt-2 inline-flex items-center gap-1.5 rounded-full [corner-shape:round] bg-[hsl(var(--tile-chip))] px-3 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-[hsl(var(--admin-surface-hover))]",
-            drawer ? "min-h-11" : "h-8",
-          )}
-        >
-          <Contact className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={2} aria-hidden="true" />
-          Open your contact card
-        </Link>
       </div>
-      <SheetClose asChild>
-        <button
-          type="button"
-          aria-label="Close"
-          data-account-panel-close
-          // It touches the top of what scrolls, which would cut off a ring standing outside it.
-          className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full [corner-shape:round] bg-[hsl(var(--tile-chip))] text-muted-foreground transition-colors duration-150 hover:bg-[hsl(var(--admin-surface-hover))] hover:text-foreground focus-visible:outline-offset-[-2px]"
-        >
-          <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-          {/* What scrolls cuts it off at the top, so it reaches the whole 44px downwards. */}
-          <ShellTouchReach className="-bottom-3 top-0" />
-        </button>
-      </SheetClose>
     </div>
+  );
+}
+
+export interface AccountContactCardLinkProps {
+  operatorCardPath: string;
+  onPick: (to: string) => void;
+  /** True on a phone sheet: 44px touch target. */
+  drawer?: boolean;
+}
+
+/** The link to the operator's own contact card in his own panel. */
+export function AccountContactCardLink({
+  operatorCardPath,
+  onPick,
+  drawer = false,
+}: AccountContactCardLinkProps) {
+  return (
+    <Link
+      to={operatorCardPath}
+      data-account-panel-card
+      onClick={(event) => onPanelLinkClick(event, operatorCardPath, onPick)}
+      className={cn(
+        "flex w-full items-center justify-center gap-2 rounded-[10px] border border-sidebar-border bg-card px-3 font-medium text-card-foreground shadow-surface transition-colors duration-150 hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+        drawer ? "min-h-11 text-sm" : "h-9 text-[13px]",
+      )}
+    >
+      <Contact className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+      Open your contact card
+    </Link>
   );
 }

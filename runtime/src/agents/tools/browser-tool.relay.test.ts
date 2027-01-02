@@ -91,6 +91,9 @@ function routeBody(path: string, via: "proxy" | "relay"): Record<string, unknown
       via,
     };
   }
+  if (path === "/screenshot") {
+    return { ok: true, path: "/tmp/fake-screenshot.png", targetId: ATTACH.targetId, url: ATTACH.url, via };
+  }
   if (path === "/tabs") {
     return { tabs: [{ targetId: ATTACH.targetId, title: ATTACH.title, url: ATTACH.url, type: "page" }], via };
   }
@@ -112,6 +115,10 @@ type FakeNode = {
   /** The `profile` sent with each of them, which for a person's browser must
    *  be nothing at all. */
   readonly proxyProfiles: Array<string | undefined>;
+  /** The query sent with each `browser.proxy` call, in order. */
+  readonly proxyQueries: Array<Record<string, unknown> | undefined>;
+  /** The body sent with each `browser.proxy` call, in order. */
+  readonly proxyBodies: unknown[];
   /** Every route dispatched against the relay's profile, in order. */
   readonly relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }>;
   /** The `tabId` each attach asked for, undefined where the node was left to pick. */
@@ -143,6 +150,8 @@ function installFakeNode(
   const cdpActions: string[] = [];
   const proxyRoutes: string[] = [];
   const proxyProfiles: Array<string | undefined> = [];
+  const proxyQueries: Array<Record<string, unknown> | undefined> = [];
+  const proxyBodies: unknown[] = [];
   const relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }> = [];
   const attachTabIds: Array<number | undefined> = [];
   const relayPauses: number[] = [];
@@ -186,6 +195,8 @@ function installFakeNode(
       const route = `${String(invoke.params.method)} ${String(invoke.params.path)}`;
       proxyRoutes.push(route);
       proxyProfiles.push(invoke.params.profile as string | undefined);
+      proxyQueries.push(invoke.params.query as Record<string, unknown> | undefined);
+      proxyBodies.push(invoke.params.body);
       if (proxyRefusal) {
         throw nodeRefusal(proxyRefusal.code, proxyRefusal.message);
       }
@@ -228,6 +239,10 @@ function installFakeNode(
     isBrowserLoginActive: (() => false) as never,
     listChromeMcpSessions: (() => []) as never,
     listNativeBrowserRuntimes: (() => []) as never,
+    imageResultFromFile: (async (params: { details?: unknown; extraText?: string }) => ({
+      content: params.extraText ? [{ type: "text" as const, text: params.extraText }] : [],
+      details: params.details ?? {},
+    })) as never,
     // Nobody waits out the pause before a relay is attached again; the test reads it.
     relayPause: async (ms: number) => {
       relayPauses.push(ms);
@@ -241,6 +256,8 @@ function installFakeNode(
     cdpActions,
     proxyRoutes,
     proxyProfiles,
+    proxyQueries,
+    proxyBodies,
     relayRoutes,
     attachTabIds,
     relayPauses,
@@ -1113,6 +1130,144 @@ describe("element refs from a partial-page snapshot that escalated to the relay"
     expect(otherChat?.details).toMatchObject({ ok: true, via: "proxy" });
     expect(otherTab?.details).toMatchObject({ ok: true, via: "proxy" });
   });
+
+  it("keeps same-tab ref-free screenshot, press and wait calls on the live relay and skips extension screenshot shaping", async () => {
+    const shapingNode = {
+      ...EXTENSION_NODE,
+      caps: [...EXTENSION_NODE.caps, "sidekick.capture:shape"],
+    };
+    const node = installFakeNode([shapingNode]);
+    const tool = relayTool();
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
+
+    await tool.execute?.("call-1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "1",
+      selector: "#panel",
+      refs: "aria",
+    });
+    node.refuseProxy("SIDEKICK_STALE_ELEMENT", EXTENSION_REATTACHED);
+
+    const shot = await tool.execute?.("call-2", {
+      node: BROWSER,
+      action: "screenshot",
+      targetId: "1",
+    });
+    await tool.execute?.("call-3", {
+      node: BROWSER,
+      action: "act",
+      targetId: "1",
+      request: { kind: "press", key: "Enter" },
+    });
+    await tool.execute?.("call-4", {
+      node: BROWSER,
+      action: "act",
+      targetId: "1",
+      request: { kind: "wait", timeMs: 50 },
+    });
+    const acted = await tool.execute?.("call-5", {
+      node: BROWSER,
+      action: "act",
+      targetId: "1",
+      request: { kind: "click", ref: "e1" },
+    });
+
+    expect(shot?.details).toMatchObject({ ok: true, via: "relay", targetId: "1" });
+    expect(acted?.details).toMatchObject({ ok: true, via: "relay" });
+    expect(node.proxyRoutes).toEqual(["GET /snapshot"]);
+    expect(node.cdpActions.filter((action) => action === "attach")).toHaveLength(1);
+    expect(node.relayRoutes.map((route) => route.path)).toEqual(["/snapshot", "/screenshot", "/act", "/act", "/act"]);
+    expect(node.relayRoutes[1]?.body).toMatchObject({ targetId: ATTACH.targetId, type: "png" });
+    expect(node.relayRoutes[1]?.body).not.toHaveProperty("maxLongEdge");
+  });
+
+  it("does not route another chat's or another tab's ref-free screenshot onto this relay snapshot", async () => {
+    const node = installFakeNode();
+    const first = createBrowserTool({ agentSessionKey: "agent:main:aa:chat-one" });
+    const second = createBrowserTool({ agentSessionKey: "agent:main:aa:chat-two" });
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
+
+    await first.execute?.("call-1", { node: BROWSER, action: "snapshot", targetId: "1234", selector: "#panel" });
+    node.clearProxyRefusal();
+
+    const otherChat = await second.execute?.("call-2", {
+      node: BROWSER,
+      action: "screenshot",
+      targetId: "1234",
+    });
+    expect(otherChat?.details).toMatchObject({ ok: true, via: "proxy" });
+
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
+    await first.execute?.("call-3", { node: BROWSER, action: "snapshot", targetId: "1234", selector: "#panel" });
+    node.clearProxyRefusal();
+
+    const otherTab = await first.execute?.("call-4", {
+      node: BROWSER,
+      action: "screenshot",
+      targetId: "5678",
+    });
+    expect(otherTab?.details).toMatchObject({ ok: true, via: "proxy" });
+  });
+
+  it("sends ref-free press and screenshot without targetId to browser.proxy after open, keeping screenshot shape", async () => {
+    const shapingNode = {
+      ...EXTENSION_NODE,
+      caps: [...EXTENSION_NODE.caps, "sidekick.capture:shape"],
+    };
+
+    // 1. Scoped snapshot on tab 1 -> open (relay stays up) -> press without targetId goes to browser.proxy.
+    const pressNode = installFakeNode([shapingNode]);
+    const tool = relayTool();
+    pressNode.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
+    await tool.execute?.("p-1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "1",
+      selector: "#panel",
+      refs: "aria",
+    });
+    pressNode.clearProxyRefusal();
+    await tool.execute?.("p-2", { node: BROWSER, action: "open", targetUrl: "https://new.example/" });
+    expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
+
+    const pressed = await tool.execute?.("p-3", {
+      node: BROWSER,
+      action: "act",
+      request: { kind: "press", key: "Enter" },
+    });
+    expect(pressed?.details).toMatchObject({ ok: true, via: "proxy" });
+    expect(pressNode.proxyRoutes).toEqual(["GET /snapshot", "POST /tabs/open", "POST /act"]);
+    expect(pressNode.relayRoutes.map((route) => route.path)).toEqual(["/snapshot"]);
+
+    await stopAllCdpRelayEndpoints("next subcase");
+
+    // 2. Scoped snapshot on tab 1 -> open (relay stays up) -> screenshot without targetId goes to browser.proxy with shape intact.
+    const shotNode = installFakeNode([shapingNode]);
+    shotNode.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
+    await tool.execute?.("s-1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "1",
+      selector: "#panel",
+      refs: "aria",
+    });
+    shotNode.clearProxyRefusal();
+    await tool.execute?.("s-2", { node: BROWSER, action: "open", targetUrl: "https://new.example/" });
+    expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
+
+    const region = { x: 10, y: 20, width: 300, height: 40 };
+    const shot = await tool.execute?.("s-3", {
+      node: BROWSER,
+      action: "screenshot",
+      maxLongEdge: 1200,
+      region,
+    });
+    expect(shot?.details).toMatchObject({ ok: true, via: "proxy" });
+    expect(shotNode.proxyRoutes).toEqual(["GET /snapshot", "POST /tabs/open", "POST /screenshot"]);
+    expect(shotNode.proxyBodies[2]).toMatchObject({ maxLongEdge: 1200, region });
+    expect(shotNode.relayRoutes.map((route) => route.path)).toEqual(["/snapshot"]);
+  });
 });
 
 describe("wait with textGone error translation", () => {
@@ -1348,6 +1503,19 @@ describe("ref remap after pre-action re-attach SIDEKICK_STALE_ELEMENT on a perso
           },
         };
       }
+      if (invoke.params.path === "/screenshot") {
+        const body = (invoke.params.body ?? {}) as Record<string, unknown>;
+        return {
+          payload: {
+            result: {
+              ok: true,
+              path: "/tmp/fake-screenshot.png",
+              targetId: typeof body.targetId === "string" ? body.targetId : "2",
+              url: "http://127.0.0.1:8174/tabs.html?tab=2",
+            },
+          },
+        };
+      }
       if (invoke.params.path === "/act") {
         const body = invoke.params.body as Record<string, unknown>;
         actsSent.push(body);
@@ -1369,6 +1537,10 @@ describe("ref remap after pre-action re-attach SIDEKICK_STALE_ELEMENT on a perso
       isBrowserLoginActive: (() => false) as never,
       listChromeMcpSessions: (() => []) as never,
       listNativeBrowserRuntimes: (() => []) as never,
+      imageResultFromFile: (async (params: { details?: unknown; extraText?: string }) => ({
+        content: params.extraText ? [{ type: "text" as const, text: params.extraText }] : [],
+        details: params.details ?? {},
+      })) as never,
     });
     browserToolActionsTesting.setDepsForTest({
       loadConfig: (() => ({ browser: {} })) as never,
@@ -1986,5 +2158,112 @@ describe("ref remap after pre-action re-attach SIDEKICK_STALE_ELEMENT on a perso
     ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
     expect(h.snapshots()).toBe(1);
     expect(h.actsSent).toHaveLength(1);
+  });
+
+  it("remaps refs across a second chat's tab switch when a Sidekick snapshot passed selector body", async () => {
+    const url = "http://127.0.0.1:8174/tabs.html?tab=1";
+    const h = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "1",
+          url,
+          snapshot: ['- heading "Work" [ref=e0]', '- button "Save" [ref=e1]'].join("\n"),
+        },
+        {
+          targetId: "1",
+          url,
+          snapshot: ['- heading "Work" [ref=e0]', '- button "Save" [ref=e9]'].join("\n"),
+        },
+      ],
+      actErrors: [REATTACH_STALE],
+    });
+    const chatA = createBrowserTool({ agentSessionKey: "agent:main:aa:chat-a" });
+    const chatB = createBrowserTool({ agentSessionKey: "agent:main:aa:chat-b" });
+
+    await chatA.execute?.("a-snap", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "1",
+      selector: "body",
+      refs: "aria",
+    });
+    await chatB.execute?.("b-shot", {
+      node: BROWSER,
+      action: "screenshot",
+      targetId: "2",
+    });
+    const acted = await chatA.execute?.("a-act", {
+      node: BROWSER,
+      action: "act",
+      targetId: "1",
+      request: { kind: "click", ref: "e1", targetId: "1" },
+    });
+
+    expect(acted?.details).toMatchObject({ ok: true, targetId: "1" });
+    expect(h.snapshotQueries[0]?.selector).toBeUndefined();
+    expect(h.snapshots()).toBe(2);
+    expect(h.actsSent).toEqual([
+      { kind: "click", ref: "e1", targetId: "1" },
+      { kind: "click", ref: "e9", targetId: "1" },
+    ]);
+  });
+});
+
+describe("whole-page selectors on Sidekick snapshots", () => {
+  it("drops body, html and :root without a frame on Sidekick so snapshot, screenshot and act stay on browser.proxy", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+
+    for (const selector of ["body", "html", ":root", " BODY "]) {
+      await tool.execute?.(`snap-${selector}`, {
+        node: BROWSER,
+        action: "snapshot",
+        targetId: "1",
+        selector,
+        refs: "aria",
+      });
+    }
+    await tool.execute?.("shot-1", {
+      node: BROWSER,
+      action: "screenshot",
+      targetId: "1",
+    });
+    const acted = await tool.execute?.("act-1", {
+      node: BROWSER,
+      action: "act",
+      targetId: "1",
+      request: { kind: "click", ref: "e1" },
+    });
+
+    expect(acted?.details).toMatchObject({ ok: true, via: "proxy" });
+    expect(node.cdpActions).toEqual([]);
+    expect(node.relayRoutes).toEqual([]);
+    expect(node.proxyQueries.slice(0, 4).map((q) => q?.selector)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it("keeps whole-page selectors when a frame is named or on a headless node host", async () => {
+    const extNode = installFakeNode();
+    const extTool = relayTool();
+    await extTool.execute?.("snap-frame", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "1",
+      selector: "body",
+      frame: "iframe#sheet",
+      refs: "aria",
+    });
+    expect(extNode.proxyQueries[0]?.selector).toBe("body");
+    expect(extNode.proxyQueries[0]?.frame).toBe("iframe#sheet");
+
+    const hostNode = installFakeNode([HEADLESS_NODE]);
+    const hostTool = relayTool();
+    await hostTool.execute?.("snap-host", {
+      node: HOST,
+      action: "snapshot",
+      targetId: "1",
+      selector: "body",
+      refs: "aria",
+    });
+    expect(hostNode.proxyQueries[0]?.selector).toBe("body");
   });
 });

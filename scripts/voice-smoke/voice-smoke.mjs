@@ -599,10 +599,10 @@ try {
       seen.consoleCsp.length = 0;
       seen.failed.length = 0;
 
-      // A fresh profile meets the home announcement, a modal that hides the rest
-      // of the page. Its dismissal lives in this browser's storage, so pressing
-      // its own button changes nothing for anybody else. Only a dialog's own
-      // dismiss buttons are pressed, never anything on the page behind it.
+      // A fresh profile can meet a dialog that hides the rest of the page (the
+      // model news, say). Pressing its own button changes nothing for anybody
+      // else. Only a dialog's own dismiss buttons are pressed, never anything
+      // on the page behind it.
       const closed = [];
       for (let i = 0; i < 12 && closed.length < 3; i += 1) {
         const dialog = page.locator('[role="dialog"]').first();

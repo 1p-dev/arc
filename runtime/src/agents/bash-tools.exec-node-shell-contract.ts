@@ -11,6 +11,7 @@
  */
 
 export const NODE_SHELL_MODE_REFUSED_CODE = "SIDEKICK_MODE_REFUSED";
+export const NODE_SHELL_MISMATCH_CODE = "SIDEKICK_SHELL_MISMATCH";
 
 export const NODE_SHELL_NAMES = ["pwsh", "powershell", "cmd", "bash", "zsh", "sh"] as const;
 export type NodeShellName = (typeof NODE_SHELL_NAMES)[number];

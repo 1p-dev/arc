@@ -20,6 +20,7 @@ import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
 import { previewTextWithoutForgedMarkers } from "../ui-cards/compose.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { normalizeInputProvenance } from "./input-provenance.js";
+import { stripLargeTranscriptReferenceFromText } from "./large-transcript-reference-strip.js";
 import { isAssistantMessageHidden } from "./message-display.js";
 import { isMcpHarnessPeerId } from "./remote-author.js";
 import { isA2aSessionKeyShape, parseAgentSessionKey } from "./session-key-utils.js";
@@ -469,7 +470,9 @@ export function evaluateVisibleIndexMessage(params: VisibleIndexMessageInput): V
     }
   }
 
-  const visibleText = rawText.trim() ? extractVisibleTextForRole(rawText, role) : "";
+  const displayRawText =
+    normalizedRole === "user" ? stripLargeTranscriptReferenceFromText(params.message, rawText) : rawText;
+  const visibleText = displayRawText.trim() ? extractVisibleTextForRole(displayRawText, role) : "";
   if (!visibleText && !hasVisibleCard) {
     const isSilent = normalizedRole === "assistant" && isSilentAfterMarkers(rawText);
     return hiddenDecision(role, rawText, isSilent ? "silent_token" : "empty");

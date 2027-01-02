@@ -22,7 +22,7 @@ import {
 import { isAtLimit, isPastStopPoint } from "./placer.js";
 import { accountMoveFacts, billsInPlaceOfPlan, mayGoToPlan } from "./plan-reset.js";
 import { noteStartedInPlaceOfPlan, returnToPlanAccount } from "./return-to-plan.js";
-import { providerKeepsOneAccount } from "./stays-at-limit.js";
+import { providerKeepsOneAccount } from "./stays-on-account.js";
 import type { AuthProfileStore } from "./types.js";
 
 /**
@@ -94,22 +94,21 @@ export function moveColdSessionAccount(params: {
   }
   const deps = params.deps ?? liveDeps(cfg);
   const strategy = resolvePlacementStrategy(cfg, params.poolId ? { poolId: params.poolId } : undefined);
+  const fillsLike = strategy === "fill" || strategy === "soonest-refill";
   const isCold = params.cacheColdAt !== undefined && now >= params.cacheColdAt;
   const currentCandidate = candidateOf({ store, provider, profileId: current, now, deps });
   const stopLeft = placementStopPercentLeft(cfg);
   const pastOwnPlanStop =
-    strategy !== "fill" &&
-    currentCandidate.profile.stopNewAt !== undefined &&
-    isPastStopPoint(currentCandidate, stopLeft);
+    !fillsLike && currentCandidate.profile.stopNewAt !== undefined && isPastStopPoint(currentCandidate, stopLeft);
   if (!isCold && !pastOwnPlanStop) {
     return undefined;
   }
-  if (strategy !== "fill" && !pastOwnPlanStop && !isPastStopPoint(currentCandidate, stopLeft)) {
+  if (!fillsLike && !pastOwnPlanStop && !isPastStopPoint(currentCandidate, stopLeft)) {
     return undefined;
   }
   const rests = isAccountResting(current, params.modelId, now);
   const isMeantToBeHere = current === params.namedByRoute || fellOver(entry);
-  if (strategy === "fill" && isMeantToBeHere && !rests && !isAtLimit(currentCandidate)) {
+  if (fillsLike && isMeantToBeHere && !rests && !isAtLimit(currentCandidate)) {
     return undefined;
   }
   const order = resolveAuthProfileOrder({
@@ -120,12 +119,13 @@ export function moveColdSessionAccount(params: {
     ...(params.modelId ? { modelId: params.modelId } : {}),
     ...(params.poolId ? { poolId: params.poolId } : {}),
     routableFor: "chat",
+    reservedInPlace: true,
   });
   const plans = standingAccountMove(entry)?.plans;
   const candidates = awakeOrAll(
     order.filter(
       (id) =>
-        (strategy === "fill" || id !== current) &&
+        (fillsLike || id !== current) &&
         !isProfileUnavailableForModel(store, id, params.modelId, now) &&
         // Nor from an account that bills per use onto a plan that has yet to reset before it takes the chat back (`plan-reset.ts`).
         (!billsInPlaceOfPlan(store, current, id, params.modelId) ||

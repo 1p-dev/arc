@@ -1796,9 +1796,35 @@ const workspaceScanCache = resolveGlobalSingleton(
   () => new Map<string, WorkspaceScanCacheEntry>(),
 );
 
+/**
+ * The walks still running, by workspace and the two times they were started
+ * for. The angles of one search, and searches at the same moment, share one
+ * walk instead of each reading the whole workspace.
+ */
+const workspaceScansInFlight = resolveGlobalSingleton(
+  Symbol.for("player-one.agents.skills.workspace-scans-in-flight"),
+  () => new Map<string, Promise<SearchableSkill[]>>(),
+);
+
+function scanWorkspaceSkillsOnce(workspaceDir: string, times: string): Promise<SearchableSkill[]> {
+  const key = `${times}:${workspaceDir}`;
+  const running = workspaceScansInFlight.get(key);
+  if (running) {
+    return running;
+  }
+  const scan = scanWorkspaceSkills(workspaceDir).finally(() => {
+    if (workspaceScansInFlight.get(key) === scan) {
+      workspaceScansInFlight.delete(key);
+    }
+  });
+  workspaceScansInFlight.set(key, scan);
+  return scan;
+}
+
 /** Drop the workspace scan memo: a runtime skills refresh, and tests. */
 export function clearWorkspaceSkillScanCache(): void {
   workspaceScanCache.clear();
+  workspaceScansInFlight.clear();
 }
 
 async function mtimeMsOrNull(target: string): Promise<number | null> {
@@ -1835,7 +1861,7 @@ export async function discoverWorkspaceSkills(workspaceDir: string): Promise<Sea
     return cached.skills;
   }
 
-  const skills = await scanWorkspaceSkills(workspaceDir);
+  const skills = await scanWorkspaceSkillsOnce(workspaceDir, `${rootMtimeMs}:${skillsDirMtimeMs}`);
   workspaceScanCache.set(workspaceDir, {
     skills,
     rootMtimeMs,

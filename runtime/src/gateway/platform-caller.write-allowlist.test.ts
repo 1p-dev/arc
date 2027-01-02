@@ -317,6 +317,7 @@ const INTENTIONALLY_REFUSED_WRITE_METHODS: readonly string[] = [
   "onboard.oauth.status",
   "onboard.status",
   "onboarding.kickoff",
+  "onboarding.ownAccount",
   "onboarding.status",
   "operator.ask",
   "operator.cancelRequest",

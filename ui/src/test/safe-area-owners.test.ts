@@ -40,10 +40,7 @@ const OWNERS: readonly RegExp[] = [
  * reaches them (the mobile shell's phase 3, one sheet). The sheets from the bottom and the full-screen dialogs hold
  * the room themselves now (`DrawerContent`, `SheetContent`, `DialogContent`'s `safeArea`). The list only shrinks.
  */
-const SHEETS_NOT_YET_ON_THE_PRIMITIVE = new Set<string>([
-  // The person's panel, which the Menu opens; lane 3 puts it on the sheet primitive with the account menu it replaced.
-  "src/components/sidebar/account-panel/AccountPanel.tsx",
-]);
+const SHEETS_NOT_YET_ON_THE_PRIMITIVE = new Set<string>([]);
 
 const PHONE_VALUE = /env\(\s*safe-area-inset-/;
 /** A token by its CSS name, or a Tailwind utility over one of the spacing keys (`pb-safe-bottom`, `top-safe-top`). */

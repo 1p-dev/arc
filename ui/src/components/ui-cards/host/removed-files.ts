@@ -7,10 +7,13 @@
  * page alone, as before.
  */
 
-const PREFIX = "uc-files:";
+import { KEPT_PREFIX, onForgetAllTyping, typingChanged } from "../chat/kept-typing";
+
+const PREFIX = KEPT_PREFIX.files;
 
 /** In-memory fallback used only when `sessionStorage` is unavailable or throws (e.g. opaque-origin app frame). */
 const memoryFallback = new Map<string, string>();
+onForgetAllTyping(() => memoryFallback.clear());
 
 const keyOf = (uiId: string, round: number) => `${PREFIX}${uiId}:${round}`;
 
@@ -76,4 +79,5 @@ export function writeRemovedFiles(uiId: string, round: number, listId: string, p
   } catch {
     memoryFallback.set(key, serialized);
   }
+  typingChanged(uiId);
 }

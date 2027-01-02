@@ -40,7 +40,12 @@ import { readMachine } from "../../machines/store.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
-import { CommandLaneWithdrawnError } from "../../process/command-queue.js";
+import {
+  CommandLaneWithdrawnError,
+  GatewayDrainingError,
+  isGatewayDraining,
+  isGatewayDrainingError,
+} from "../../process/command-queue.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
@@ -64,6 +69,7 @@ import {
   releaseHarnessSeat,
   resolveAgentHarnessSeatWaitMs,
   setHarnessSessionStreamWaiting,
+  startSeatedGrants,
 } from "../harness-seat.js";
 import { buildHarnessWait, carryHarnessWait } from "../harness-wait.js";
 import { carryModelAccount, modelAccountRecordOf } from "../model-account-record.js";
@@ -2211,7 +2217,7 @@ export class AcpSessionManager {
               statusLine: wait.message,
             });
             if (input.onEvent) {
-              await input.onEvent({ type: "status", text: wait.message });
+              await input.onEvent({ type: "status", text: wait.message, waitingForPlace: true });
             }
           },
           onGranted: async () => {
@@ -2262,7 +2268,7 @@ export class AcpSessionManager {
                   statusLine: info.message,
                 });
                 if (input.onEvent) {
-                  await input.onEvent({ type: "status", text: info.message });
+                  await input.onEvent({ type: "status", text: info.message, waitingForPlace: true });
                 }
               },
               onGranted: async () => {
@@ -2294,17 +2300,35 @@ export class AcpSessionManager {
           }
         };
 
-        if (streamTarget && streamTarget.isConnected()) {
+        if (streamTarget && streamTarget.isConnected() && !isGatewayDraining()) {
           await awaitStreamSlot({
             forceQueue: false,
             waitMs: Math.max(0, turnWaitDeadlineAt - Date.now()),
           });
         }
+        if (isGatewayDraining()) {
+          throw new GatewayDrainingError();
+        }
+        const preCached = this.runtimeCache.peek(actorKey);
+        // Both waits are over: a lock grant gone stale in them is not run, and one that holds starts to count.
+        if (input.skipTurn?.()) {
+          if (streamTarget) {
+            releaseNodeProcessStreamSlotReservation(streamTarget.nodeId, sessionKey);
+          }
+          // A program still running from an earlier turn held its seat before this turn: only a seat taken here goes back.
+          const earlier = preCached
+            ? await preCached.runtime.getStatus?.({ handle: preCached.handle }).catch(() => undefined)
+            : undefined;
+          if (earlier?.details?.status !== "alive") {
+            await releaseHarnessSeat({ sessionKey, why: "turn-skipped", expectedGeneration: acquiredSeatGen });
+          }
+          return;
+        }
+        await startSeatedGrants(sessionKey);
 
         // Hold any already-cached runtime session in use immediately after acquiring the seat/stream slot so a
         // periodic seat sweep cannot mistake a reaped-but-resuming session for a dead process before
         // `ensureRuntimeHandle` finishes (F1).
-        const preCached = this.runtimeCache.peek(actorKey);
         if (preCached?.runtime.holdForTurn) {
           releaseTurnHold = preCached.runtime.holdForTurn({ handle: preCached.handle });
         }
@@ -3474,7 +3498,11 @@ export class AcpSessionManager {
           fallbackCode: "ACP_SESSION_INIT_FAILED",
           fallbackMessage: "Could not initialize ACP session runtime.",
         });
-        if (acpError.code !== "ACP_SESSION_INIT_FAILED") {
+        if (
+          acpError.code !== "ACP_SESSION_INIT_FAILED" ||
+          isGatewayDrainingError(acpError) ||
+          isGatewayDrainingError(acpError.cause)
+        ) {
           throw acpError;
         }
         // Its own session or none: never a fresh one in its place, which would write a new id over the stored one
@@ -4167,6 +4195,7 @@ export class AcpSessionManager {
       throw new AcpRuntimeError(
         "ACP_SESSION_INIT_FAILED",
         `Whether this harness session can go through Arc could not be read just now (${error instanceof Error ? error.message : String(error)}), so it was not started. Try again in a moment.`,
+        { failoverReason: "unknown" },
       );
     }
   }

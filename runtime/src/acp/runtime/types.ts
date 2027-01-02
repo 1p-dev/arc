@@ -208,6 +208,8 @@ export type AcpRuntimeEvent =
       notice?: AcpHarnessNotice;
       /** Arc's own line that the session runs on another model than the one it was to run: the chat keeps it. */
       modelNotice?: true;
+      /** The turn waits for its machine seat or a computer's stream place: no sign that the harness has the turn yet. */
+      waitingForPlace?: true;
     }
   | {
       type: "tool_call";
@@ -223,8 +225,8 @@ export type AcpRuntimeEvent =
       /** The ACP session of the subagent the call ran or speaks to, when the adapter names it. */
       childSessionId?: string;
       /**
-       * What the step was called with, as text, bounded (`boundHarnessText`): its reader masks it, exact stored values
-       * first and then shapes, and only then caps it (`agents/tool-result-mask/harness-text.ts`).
+       * What the step was called with, as text, bounded (`boundHarnessText`): its reader masks exact stored values
+       * in it, and only then caps it (`agents/tool-result-mask/harness-text.ts`).
        */
       input?: string;
       /** What the step reported, as text, bounded and masked by its reader the same way. */
@@ -254,6 +256,8 @@ export type AcpRuntimeEvent =
       limitText?: string;
       /** A refusal Arc understands, set only by the harness client (`AcpRuntimeError.knownRefusal`). */
       knownRefusal?: true;
+      /** Why no model could answer, carried for queue outage retries (`AcpRuntimeError.failoverReason`). */
+      failoverReason?: string;
     };
 
 export interface AcpRuntime {

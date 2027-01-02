@@ -27,10 +27,10 @@ export function connectionUser(client: GatewayClient | null | undefined): Player
   const auth = peekProcessPlayerOneAuthService();
   const subject = client?.internal?.platformToken?.subject;
   if (subject) {
-    return auth?.getUser(subject) ?? undefined;
+    return auth?.getUser?.(subject) ?? undefined;
   }
   const deviceId = client?.connect?.device?.id?.trim();
-  return (deviceId && auth?.getUserByDeviceId(deviceId)) || undefined;
+  return (deviceId && auth?.getUserByDeviceId?.(deviceId)) || undefined;
 }
 
 /** The person whose browser session is bound to this device, by user id, or undefined. */

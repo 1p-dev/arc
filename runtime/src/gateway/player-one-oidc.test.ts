@@ -2,6 +2,8 @@ import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } fr
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { bumpVaultManagedOidcClientSecretRevision } from "../canon/platform-oidc-custody-state.js";
+import { notifyVaultUnlocked } from "../vault/unlock-listeners.js";
 import {
   DEFAULT_PLAYER_ONE_OIDC_SCOPES,
   playerOneOidcLoginUrl,
@@ -14,6 +16,7 @@ import {
   PlayerOneOidcError,
   createPlayerOneOidcClient,
   createPlayerOneOidcClientFromEnv,
+  createPlayerOneOidcClientFromVault,
   describePlayerOneOidcError,
   stripControlCharacters,
   unavailableReasonFor,
@@ -56,6 +59,7 @@ class FakeIssuer {
   discoveryFailuresLeft = 0;
   /** Discovery names this issuer instead of its own, as a misconfigured or impersonated server would. */
   announceIssuer: string | null = null;
+  expectedSecret: string = CLIENT_SECRET; // secret-scan-ok: inert fixture
   discoveryRequests = 0;
   tokenRequests: TokenRequest[] = [];
   revokedTokens: string[] = [];
@@ -165,7 +169,7 @@ class FakeIssuer {
       return;
     }
     this.tokenRequests.push(form);
-    if (form.client_id !== CLIENT_ID || form.client_secret !== CLIENT_SECRET) {
+    if (form.client_id !== CLIENT_ID || form.client_secret !== this.expectedSecret) {
       this.answer(res, 401, { error: "invalid_client", error_description: "wrong client credentials" });
       return;
     }
@@ -524,6 +528,20 @@ describe("resolvePlayerOneOidcConfig", () => {
     expect(logWarnSpy).toHaveBeenCalledTimes(1);
     expect(String(logWarnSpy.mock.calls[0][0])).toContain("bind address");
   });
+
+  it("creates a client from Vault custody when PLAYER_ONE_OIDC_CLIENT_SECRET is absent from the environment", async () => {
+    const envWithoutSecret = {
+      PLAYER_ONE_OIDC_ISSUER: complete.PLAYER_ONE_OIDC_ISSUER,
+      PLAYER_ONE_OIDC_CLIENT_ID: complete.PLAYER_ONE_OIDC_CLIENT_ID,
+      PLAYER_ONE_GATEWAY_PUBLIC_URL: complete.PLAYER_ONE_GATEWAY_PUBLIC_URL,
+    };
+    const client = await createPlayerOneOidcClientFromVault(envWithoutSecret, {
+      useVault: true,
+      readClientSecret: async () => CLIENT_SECRET,
+    });
+    expect(client).not.toBeNull();
+    expect(client?.redirectUris).toEqual([REDIRECT_URI]);
+  });
 });
 
 describe("the real OIDC adapter against a fake issuer", () => {
@@ -551,6 +569,7 @@ describe("the real OIDC adapter against a fake issuer", () => {
     issuer.refreshError = null;
     issuer.discoveryFailuresLeft = 0;
     issuer.announceIssuer = null;
+    issuer.expectedSecret = CLIENT_SECRET; // secret-scan-ok: inert fixture
     logWarnSpy.mockClear();
   });
 
@@ -897,6 +916,167 @@ describe("the real OIDC adapter against a fake issuer", () => {
     expect(await client.probe()).toEqual({ ready: false, error: PLAYER_ONE_OIDC_UNAVAILABLE_REASONS.issuer_mismatch });
     expect(String(logWarnSpy.mock.calls[0][0])).toContain("issuer");
     expect(String(logWarnSpy.mock.calls[0][0])).not.toContain(CLIENT_SECRET);
+  });
+
+  it("authenticates against the issuer using a Vault-resolved client secret when env omits it", async () => {
+    const client = await createPlayerOneOidcClientFromVault(
+      {
+        PLAYER_ONE_OIDC_ISSUER: issuer.issuer,
+        PLAYER_ONE_OIDC_CLIENT_ID: CLIENT_ID,
+        PLAYER_ONE_OIDC_REDIRECT_URI: REDIRECT_URI,
+      },
+      {
+        useVault: true,
+        readClientSecret: async () => CLIENT_SECRET,
+      },
+    );
+    expect(client).not.toBeNull();
+    expect(await client!.probe()).toEqual({ ready: true });
+    const state = client!.randomState();
+    const nonce = client!.randomNonce();
+    const verifier = client!.randomCodeVerifier();
+    const challenge = await client!.codeChallenge(verifier);
+    const code = issuer.issueCode({
+      nonce,
+      challenge,
+      claims: { sub: "vault-user-1", email: "vault@example.com", app_role: "admin" },
+    });
+    const exchanged = await client!.exchangeCode({
+      callbackQuery: `?code=${code}&state=${state}`,
+      redirectUri: REDIRECT_URI,
+      codeVerifier: verifier,
+      expectedState: state,
+      expectedNonce: nonce,
+    });
+    expect(exchanged.claims.sub).toBe("vault-user-1");
+    expect(exchanged.tokens.refreshToken).toMatch(/^rt_/);
+    const refreshed = await client!.refresh(exchanged.tokens.refreshToken!);
+    expect(refreshed.ok).toBe(true);
+    expect(issuer.tokenRequests.at(-1)).toMatchObject({
+      client_id: CLIENT_ID,
+      client_secret: CLIENT_SECRET, // secret-scan-ok: inert fixture
+    });
+  });
+
+  it("stays in platform mode while Vault is locked, avoids Vault reads on cached status probes, and applies live secret rotation", async () => {
+    const envWithoutSecret = {
+      PLAYER_ONE_OIDC_ISSUER: issuer.issuer,
+      PLAYER_ONE_OIDC_CLIENT_ID: CLIENT_ID,
+      PLAYER_ONE_GATEWAY_PUBLIC_URL: "https://instance.example.test",
+    };
+    let currentSecret: string | null = null;
+    let locked = true;
+    let secretReadCount = 0;
+    const readClientSecret = async () => {
+      secretReadCount += 1;
+      if (locked) {
+        throw new Error("Vault is locked");
+      }
+      return currentSecret;
+    };
+
+    const client = await createPlayerOneOidcClientFromVault(envWithoutSecret, {
+      useVault: true,
+      readClientSecret,
+      retryDelayMs: 60_000,
+    });
+    expect(client).not.toBeNull();
+    const whileLocked = await client!.probe();
+    expect(whileLocked.ready).toBe(false);
+
+    // Unlocking Vault clears discovery backoff immediately without waiting 60s.
+    locked = false;
+    currentSecret = CLIENT_SECRET;
+    await notifyVaultUnlocked();
+    expect(await client!.probe()).toEqual({ ready: true });
+
+    const readsAfterDiscovery = secretReadCount;
+    // Repeated status probes and offersTokenExchange reuse cached discovery without touching Vault.
+    expect(await client!.probe()).toEqual({ ready: true });
+    expect(await client!.offersTokenExchange()).toBe(false);
+    expect(await client!.probe()).toEqual({ ready: true });
+    expect(secretReadCount).toBe(readsAfterDiscovery);
+
+    const beforeRefresh = issuer.discoveryRequests;
+    const state = client!.randomState();
+    const nonce = client!.randomNonce();
+    const verifier = client!.randomCodeVerifier();
+    const challenge = await client!.codeChallenge(verifier);
+    const code = issuer.issueCode({
+      nonce,
+      challenge,
+      claims: { sub: "vault-rotate-user", email: "rotate@example.com", app_role: "admin" },
+    });
+    const exchanged = await client!.exchangeCode({
+      callbackQuery: `?code=${code}&state=${state}`,
+      redirectUri: REDIRECT_URI,
+      codeVerifier: verifier,
+      expectedState: state,
+      expectedNonce: nonce,
+    });
+    expect(issuer.discoveryRequests).toBe(beforeRefresh);
+    expect(secretReadCount).toBe(readsAfterDiscovery);
+    expect(issuer.tokenRequests.at(-1)).toMatchObject({
+      client_id: CLIENT_ID,
+      client_secret: CLIENT_SECRET, // secret-scan-ok: inert fixture
+    });
+
+    // Rotating the secret in Vault bumps the custody revision and takes effect on the next call.
+    currentSecret = "rotated-vault-client-secret"; // secret-scan-ok: inert fixture
+    issuer.expectedSecret = currentSecret;
+    bumpVaultManagedOidcClientSecretRevision();
+    const refreshed = await client!.refresh(exchanged.tokens.refreshToken!);
+    expect(refreshed.ok).toBe(true);
+    expect(issuer.discoveryRequests).toBe(beforeRefresh + 1);
+    expect(secretReadCount).toBe(readsAfterDiscovery + 1);
+    expect(issuer.tokenRequests.at(-1)).toMatchObject({
+      client_id: CLIENT_ID,
+      client_secret: "rotated-vault-client-secret", // secret-scan-ok: inert fixture
+    });
+  });
+
+  it("switches to Vault secret rotation after unlock when initial boot started with env fallback", async () => {
+    const envWithFallback: Record<string, string | undefined> = {
+      PLAYER_ONE_OIDC_ISSUER: issuer.issuer,
+      PLAYER_ONE_OIDC_CLIENT_ID: CLIENT_ID,
+      PLAYER_ONE_OIDC_CLIENT_SECRET: CLIENT_SECRET, // secret-scan-ok: inert fixture
+      PLAYER_ONE_GATEWAY_PUBLIC_URL: "https://instance.example.test",
+    };
+    let vaultSecret = CLIENT_SECRET;
+    const client = await createPlayerOneOidcClientFromVault(envWithFallback, {
+      useVault: true,
+      readClientSecret: async () => vaultSecret,
+    });
+    expect(client).not.toBeNull();
+    expect(await client!.probe()).toEqual({ ready: true });
+
+    // Vault unlocks, ingests and deletes env var, then secret rotates in Vault.
+    delete envWithFallback.PLAYER_ONE_OIDC_CLIENT_SECRET;
+    vaultSecret = "post-unlock-rotated-secret"; // secret-scan-ok: inert fixture
+    issuer.expectedSecret = vaultSecret;
+    bumpVaultManagedOidcClientSecretRevision();
+
+    const state = client!.randomState();
+    const nonce = client!.randomNonce();
+    const verifier = client!.randomCodeVerifier();
+    const challenge = await client!.codeChallenge(verifier);
+    const code = issuer.issueCode({
+      nonce,
+      challenge,
+      claims: { sub: "env-to-vault-user", email: "migrate@example.com", app_role: "admin" },
+    });
+    const exchanged = await client!.exchangeCode({
+      callbackQuery: `?code=${code}&state=${state}`,
+      redirectUri: REDIRECT_URI,
+      codeVerifier: verifier,
+      expectedState: state,
+      expectedNonce: nonce,
+    });
+    expect(exchanged.claims.sub).toBe("env-to-vault-user");
+    expect(issuer.tokenRequests.at(-1)).toMatchObject({
+      client_id: CLIENT_ID,
+      client_secret: "post-unlock-rotated-secret", // secret-scan-ok: inert fixture
+    });
   });
 });
 

@@ -218,6 +218,31 @@ describe("rich in-page secret inspection never returns or logs values", () => {
     const plain = element("input", { type: "text", "aria-label": "Name" }, "Ada");
     expect(markSecretFieldIfApplicableInPage(plain, tokens)).toBe(false);
     expect(inspectSecretFieldInPage(plain, { tokens, name: "Name" })).toEqual({ secret: false });
+
+    const fakeWin: Record<string, unknown> = {};
+    const opaqueValue = "cobalt-otter-9876-passphrase";
+    const forced = {
+      tagName: "INPUT",
+      getAttribute: (name: string) => (name === "type" ? "text" : name === "aria-label" ? "Code" : null),
+      value: opaqueValue,
+      ownerDocument: { defaultView: fakeWin },
+    } as unknown as Element;
+    expect(markSecretFieldIfApplicableInPage(forced, { tokens, pin: true, force: true })).toBe(true);
+    expect(inspectSecretFieldInPage(forced, { tokens, name: "Code" })).toEqual({ secret: true });
+    const swapped = {
+      tagName: "INPUT",
+      getAttribute: (name: string) => (name === "type" ? "text" : name === "aria-label" ? "Code" : null),
+      value: opaqueValue,
+      ownerDocument: { defaultView: fakeWin },
+    } as unknown as Element;
+    expect(inspectSecretFieldInPage(swapped, { tokens, name: "Code" })).toEqual({ secret: true });
+    const unrelated = {
+      tagName: "INPUT",
+      getAttribute: (name: string) => (name === "type" ? "text" : name === "aria-label" ? "Note" : null),
+      value: "ordinary-workspace-note",
+      ownerDocument: { defaultView: fakeWin },
+    } as unknown as Element;
+    expect(inspectSecretFieldInPage(unrelated, { tokens, name: "Note" })).toEqual({ secret: false });
   });
 
   it("masks text fields styled with -webkit-text-security via computed style or inline style", () => {
@@ -689,5 +714,132 @@ describe("ensureStickySecretFieldTrackerOnPage bounds stalled frames and relay p
     await ensureStickySecretFieldTrackerOnPage(rejectingInitPage);
     await ensureStickySecretFieldTrackerOnPage(rejectingInitPage);
     expect(rejectingInitCalls).toBe(1);
+  });
+
+  it("scans and observes open shadow roots during initial install and click events", () => {
+    const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
+    const observed: unknown[] = [];
+    const listeners = new Map<string, Array<(ev: unknown) => void>>();
+    const fakeWin: Record<string, unknown> = {};
+    const opaquePrefill = "quartz-shadow-2468-passphrase"; // secret-scan-ok: synthetic test value
+    let pwType = "password";
+    const shadowPw = {
+      nodeType: 1,
+      tagName: "INPUT",
+      getAttribute: (name: string) => (name === "type" ? pwType : name === "aria-label" ? "Shadow key" : null),
+      value: opaquePrefill,
+      ownerDocument: { defaultView: fakeWin },
+    };
+    const shadowOrdinary = {
+      nodeType: 1,
+      tagName: "INPUT",
+      getAttribute: (name: string) => (name === "type" ? "text" : name === "aria-label" ? "Shadow note" : null),
+      value: "ordinary-shadow-note",
+      ownerDocument: { defaultView: fakeWin },
+    };
+    const shadowRoot = {
+      nodeType: 11,
+      host: {},
+      querySelectorAll: (sel: string) => (sel.includes("password") ? [shadowPw] : [shadowPw, shadowOrdinary]),
+    };
+    const hostEl = { nodeType: 1, shadowRoot };
+    const fakeDoc = {
+      readyState: "complete",
+      querySelectorAll: (): unknown[] => [],
+      createTreeWalker: (root: unknown) => {
+        let done = root !== fakeDoc;
+        return {
+          nextNode: () => {
+            if (done) {
+              return null;
+            }
+            done = true;
+            return hostEl;
+          },
+        };
+      },
+      addEventListener: (type: string, fn: (ev: unknown) => void) => {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+    };
+    const origWin = globalThis.window;
+    const origDoc = globalThis.document;
+    const origMo = globalThis.MutationObserver;
+    class FakeMutationObserver {
+      observe(target: unknown) {
+        observed.push(target);
+      }
+    }
+    try {
+      Object.defineProperty(globalThis, "window", { value: fakeWin, configurable: true, writable: true });
+      Object.defineProperty(globalThis, "document", { value: fakeDoc, configurable: true, writable: true });
+      Object.defineProperty(globalThis, "MutationObserver", {
+        value: FakeMutationObserver,
+        configurable: true,
+        writable: true,
+      });
+
+      installStickySecretFieldTrackerInPage(tokens);
+      expect(observed).toContain(fakeDoc);
+      expect(observed).toContain(shadowRoot);
+
+      // Flipping the prefilled open shadow-DOM password to text keeps it marked as secret,
+      // while the ordinary open shadow-DOM field remains non-secret.
+      pwType = "text";
+      expect(inspectSecretFieldInPage(shadowPw as unknown as Element, { tokens, name: "Shadow key" })).toEqual({
+        secret: true,
+      });
+      expect(inspectSecretFieldInPage(shadowOrdinary as unknown as Element, { tokens, name: "Shadow note" })).toEqual({
+        secret: false,
+      });
+
+      // Dynamically mounted open shadow root discovered on pointerdown/click composedPath() ahead of 50 light-DOM passwords.
+      const dynOpaque = "topaz-orbit-1357-passphrase"; // secret-scan-ok: synthetic test value
+      let dynType = "password";
+      const dynPw = {
+        nodeType: 1,
+        tagName: "INPUT",
+        getAttribute: (name: string) => (name === "type" ? dynType : name === "aria-label" ? "Dynamic key" : null),
+        value: dynOpaque,
+        ownerDocument: { defaultView: fakeWin },
+      };
+      const dynOrdinary = {
+        nodeType: 1,
+        tagName: "INPUT",
+        getAttribute: (name: string) => (name === "type" ? "text" : name === "aria-label" ? "Dynamic note" : null),
+        value: "ordinary-dynamic-note",
+        ownerDocument: { defaultView: fakeWin },
+      };
+      const dynShadow = {
+        nodeType: 11,
+        host: {},
+        querySelectorAll: (sel: string) => (sel.includes("password") ? [dynPw] : [dynPw, dynOrdinary]),
+      };
+      const lightDecoys = Array.from({ length: 55 }, (_, i) => ({
+        nodeType: 1,
+        tagName: "INPUT",
+        getAttribute: (name: string) => (name === "type" ? "password" : null),
+        value: `decoy-${i}`,
+        ownerDocument: { defaultView: fakeWin },
+      }));
+      fakeDoc.querySelectorAll = () => lightDecoys;
+      for (const fn of listeners.get("pointerdown") ?? []) {
+        fn({ composedPath: () => [{ nodeType: 1 }, dynShadow, fakeDoc] });
+      }
+      expect(observed).toContain(dynShadow);
+      dynType = "text";
+      expect(inspectSecretFieldInPage(dynPw as unknown as Element, { tokens, name: "Dynamic key" })).toEqual({
+        secret: true,
+      });
+      expect(inspectSecretFieldInPage(dynOrdinary as unknown as Element, { tokens, name: "Dynamic note" })).toEqual({
+        secret: false,
+      });
+    } finally {
+      Object.defineProperty(globalThis, "window", { value: origWin, configurable: true, writable: true });
+      Object.defineProperty(globalThis, "document", { value: origDoc, configurable: true, writable: true });
+      Object.defineProperty(globalThis, "MutationObserver", { value: origMo, configurable: true, writable: true });
+    }
   });
 });

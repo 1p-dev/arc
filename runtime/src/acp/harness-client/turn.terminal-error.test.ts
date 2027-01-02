@@ -148,10 +148,48 @@ describe("runHarnessTurn terminal error chunk handling (T-1213 Part A)", () => {
     expect(fake.turnEnded).toHaveBeenCalledWith("failed");
   });
 
+  it.each([
+    [
+      "the plan's quota",
+      "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 115h45m32s.",
+    ],
+    [
+      "the other makers' quota",
+      "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 3h20m.",
+    ],
+  ])("fails an Antigravity turn that ends on %s, with the line and its limit", async (_name, line) => {
+    const fake = makeFakeSession(ANTIGRAVITY_HARNESS);
+    const onFailure = vi.fn();
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "work" }],
+        onFailure,
+        limitOf: () => ({ resetsAt: Date.parse("2026-12-08T00:00:00Z") }),
+      }),
+    );
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `\n${line}\n` },
+    });
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    expect((await eventsPromise).at(-1)).toEqual({
+      type: "error",
+      code: "ACP_TURN_FAILED",
+      message: line,
+      limitText: "Antigravity CLI reached its usage limit; it resets at 2026-12-08T00:00:00.000Z.",
+    });
+    expect(onFailure).toHaveBeenCalledWith(expect.objectContaining({ message: line }));
+    expect(fake.turnEnded).toHaveBeenCalledWith("failed");
+  });
+
   it("does not fail when the error text appears mid-sentence, has a non-4xx/5xx code, or is followed by normal output", async () => {
     for (const chunks of [
       ["I saw ⚠ NOT_FOUND (code 404): Requested entity was not found. in the logs."],
       ["⚠ OK (code 200): All good."],
+      ["The log says: ⚠ Individual quota reached. Resets in 2h54m."],
+      ["⚠ Individual quota reached is what the page now says."],
       ["\n⚠ NOT_FOUND (code 404): Requested entity was not found.\n", "Recovered and finished the task."],
     ]) {
       const fake = makeFakeSession(ANTIGRAVITY_HARNESS);

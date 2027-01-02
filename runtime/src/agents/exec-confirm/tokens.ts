@@ -23,6 +23,8 @@ export type ConfirmBinding = {
   classId: ExecConfirmClassId;
   command: string;
   cwd: string;
+  /** A paired computer's id: a token for one computer, or for Arc's own machine, opens nothing on another. */
+  computer?: string;
   sessionKey: string;
   runId: string;
   fingerprint: string;
@@ -35,6 +37,7 @@ export type TokenRefusal =
   | "other-run"
   | "other-command"
   | "other-cwd"
+  | "other-computer"
   | "other-class"
   | "targets-changed";
 
@@ -44,7 +47,7 @@ function shared(binding: ConfirmBinding): SharedConfirmBinding {
     kind: `exec:${binding.classId}`,
     sessionKey: binding.sessionKey,
     runId: binding.runId,
-    parts: { command: binding.command, cwd: binding.cwd },
+    parts: { command: binding.command, cwd: binding.cwd, ...(binding.computer ? { computer: binding.computer } : {}) },
     fingerprint: binding.fingerprint,
   };
 }
@@ -68,6 +71,9 @@ export function consumeConfirmToken(
   }
   switch (spent.refusal) {
     case "other-part":
+      if (spent.part === "computer") {
+        return { ok: false, refusal: "other-computer" };
+      }
       return { ok: false, refusal: spent.part === "cwd" ? "other-cwd" : "other-command" };
     case "other-kind":
       return { ok: false, refusal: "other-class" };

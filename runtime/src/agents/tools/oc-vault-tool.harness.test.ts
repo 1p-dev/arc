@@ -81,7 +81,7 @@ describe("the Vault a harness holds", () => {
     // The narrowed schema is a literal type; the test reads it as plain JSON Schema.
     const parameters = tool?.parameters as unknown as { properties: Record<string, { enum?: string[] }> };
     expect(parameters.properties.action.enum).toEqual(["search", "request"]);
-    for (const field of ["principalType", "principalId", "access", "reveal", "name", "grantId"]) {
+    for (const field of ["principalType", "principalId", "access", "reveal", "name", "grantId", "requestId"]) {
       expect(parameters.properties).not.toHaveProperty(field);
     }
   });
@@ -94,6 +94,7 @@ describe("the Vault a harness holds", () => {
     "read",
     "release",
     "access_request_status",
+    "access_request_cancel",
     "delete",
   ])("refuses %s, and asks the Vault nothing", async (action) => {
     const tool = createOcVaultTool(harnessContext);

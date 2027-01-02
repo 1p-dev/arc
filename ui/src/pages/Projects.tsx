@@ -19,7 +19,8 @@ const PROJECTS_ASSIST_DEF = defineAssist({
   summary:
     "Manage the currently selected project: review recent chats and metrics, manage its details, update " +
     "agents, workspaces, memory spaces, jobs, flows, scheduled tasks, contact lists and project-owned skills. " +
-    "The global header project selector switches the active UI project and scopes the whole app. " +
+    "The project entry at the top of the ribbon (the project selector in Compact Sidebar) switches " +
+    "the selected project and scopes the whole app. " +
     "Advanced starts a logged, confirmation-gated assistant workflow for deleting the current project.",
   skills: ["ui-projects"],
   panel: {

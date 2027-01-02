@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
 import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
+import { isAcpRuntimeError } from "../../acp/runtime/errors.js";
 import { announceStartAuto, startRowOf } from "../../agents/agent-harness/auto-before-start.js";
 import { type HarnessChatOpening, openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { noticePassedOverHarness } from "../../agents/agent-harness/passed-over-harness-notice.js";
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { hasActiveCliRunForSession } from "../../agents/cli-active-runs.js";
 import { storedTurnEndsUnsent } from "../../agents/command/stored-turn.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
@@ -15,6 +17,10 @@ import {
   resolveCooldownWaitResetAt,
   serializeTerminalModelFailure,
 } from "../../agents/model-fallback-failure.js";
+import {
+  isInsideRuntimeMainSessionTrigger,
+  isOperatorMainSessionForOwnerAuthority,
+} from "../../agents/operator-main-session.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
@@ -32,6 +38,7 @@ import {
   resolveIngressWorkspaceOverrideForSpawnedRun,
 } from "../../agents/spawned-context.js";
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
+import { storedOwnerMarkCounts } from "../../agents/tools/policy/inside-session.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { appIsTheOperator, appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
 import { isControlCommandMessage } from "../../auto-reply/command-detection.js";
@@ -50,6 +57,7 @@ import {
 import { preflightEngramRunAdmission } from "../../engram/admission.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { emitAgentEvent, onAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
+import { readAgentRunRefusedBeforeWork } from "../../infra/agent-run-work.js";
 import { resolveAgentDeliveryPlan, resolveAgentOutboundTarget } from "../../infra/outbound/agent-delivery.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { notePersonActivity } from "../../infra/person-activity.js";
@@ -195,6 +203,8 @@ import { mayOverrideModel, openingPicks, picksChangeRow, readStartPicks, startPi
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
+const STOPPABLE_CLI_WAKEUP_SYSTEM_TYPES = new Set(["timer-callback", "lock", "run-result", "wait-ended"]);
+
 function resolveAllowInternalSystemEntryFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return client?.internal?.allowInternalSystemEntry === true;
 }
@@ -271,6 +281,7 @@ function chatQueueTakesSends(
   }
   return (
     Boolean(sessionId && isEmbeddedPiRunActive(sessionId, { orWaiting: true })) ||
+    hasActiveCliRunForSession(canonicalKey) ||
     (options?.cardPress
       ? (getGatewayComposerQueueService()?.getComposerQueueSnapshot(canonicalKey).items.length ?? 0) > 0
       : hasPendingComposerQueueOrPaused(canonicalKey))
@@ -478,8 +489,14 @@ export function dispatchAgentRunFromGateway(params: {
         terminalLifecycleError = event.data.error;
       }
       const modelFailure = event.data.modelFailure as { reason?: unknown } | undefined;
-      if (typeof modelFailure?.reason === "string") {
-        terminalLifecycleFailoverReason = modelFailure.reason;
+      const lifecycleFailoverReason =
+        typeof modelFailure?.reason === "string"
+          ? modelFailure.reason
+          : typeof event.data.failoverReason === "string"
+            ? event.data.failoverReason
+            : undefined;
+      if (lifecycleFailoverReason) {
+        terminalLifecycleFailoverReason = lifecycleFailoverReason;
       }
       if (
         typeof event.data.cooldownResetAt === "number" &&
@@ -575,6 +592,8 @@ export function dispatchAgentRunFromGateway(params: {
         runId: params.runId,
       });
       const modelFallbackFailure = isModelFallbackFailureError(err);
+      const acpFailoverReason = isAcpRuntimeError(err) ? err.failoverReason : undefined;
+      const errFailoverReason = modelFallbackFailure ? err.presentation.reason : acpFailoverReason;
       const ownerFailure = modelFallbackFailure || isRestartResumeTurn;
       const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
       const errorCode = runErrorCode(err);
@@ -584,7 +603,7 @@ export function dispatchAgentRunFromGateway(params: {
         summary: String(err),
         ...(errorCode ? { errorCode } : {}),
         // Why every model failed, as a code a waiter can act on (`AgentRunSnapshot.failoverReason`, T-1206).
-        ...(modelFallbackFailure ? { failoverReason: err.presentation.reason } : {}),
+        ...(errFailoverReason ? { failoverReason: errFailoverReason } : {}),
         ...(modelFallbackFailure
           ? (() => {
               const resetAt = resolveCooldownWaitResetAt(err);
@@ -611,12 +630,13 @@ export function dispatchAgentRunFromGateway(params: {
           ? err.message
           : String(err);
       const workStarted = Boolean(turnWork.started());
+      const heldOutage = readAgentRunRefusedBeforeWork(params.runId)?.held === true;
       turnWork.release();
       // A system turn's text is the runtime's: it is never written as the
       // operator's message (roll 55 on mai drew a restart's resume as the operator's).
       const failedSystemEntry = params.ingressOpts.inputSystemEntry ?? params.ingressOpts.inputSystemEntries?.at(-1);
       const endsUnsent = storedTurnEndsUnsent(params.ingressOpts, err);
-      if (failureSessionKey && !endsUnsent) {
+      if (failureSessionKey && !endsUnsent && !heldOutage) {
         try {
           const persisted = await persistChatRequestFailureInSessionLane({
             sessionKey: failureSessionKey,
@@ -653,6 +673,7 @@ export function dispatchAgentRunFromGateway(params: {
               error: modelFallbackFailure ? formatTerminalModelFailureForUser(err) : failureMessage,
               endedAt: nowEnded,
               ...(modelFallbackFailure ? { modelFailure: serializeTerminalModelFailure(err) } : {}),
+              ...(!modelFallbackFailure && acpFailoverReason ? { failoverReason: acpFailoverReason } : {}),
               ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
             };
         if (!endsUnsent && ownerFailure) {
@@ -1095,7 +1116,11 @@ export const agentHandlers: GatewayRequestHandlers = {
             // says nothing of who wrote it, so the row's stamp does. Its origin only, and never a declared external user.
             ...(client?.internal?.operatorQueuedMessage === true ? { origin: "operator" as const } : {}),
           }
-        : undefined);
+        : internalSystemEntryTurn &&
+            client?.internal?.operatorQueuedMessage === true &&
+            inputSystemEntry?.type === "audio-transcript-ready"
+          ? { kind: "internal_system" as const, sourceTool: "audio-transcript-ready", origin: "operator" as const }
+          : undefined);
     // A person's own request from the chat UI or a phone chat client: the default above, on a connection that is no Arc
     // app, software caller, other person's device or the runtime's own (a message waiting in the queue was noted when
     // it was sent). Any other operator.write client may be a script, and is not counted.
@@ -1767,6 +1792,7 @@ export const agentHandlers: GatewayRequestHandlers = {
           request: p,
           client,
           sessionKey: canonicalKey,
+          sessionEntry: entry,
           runActive: Boolean(entry?.sessionId && isEmbeddedPiRunActive(entry.sessionId)),
           agentIsPassthrough: resolveAgentIdFromSessionKey(canonicalKey) === FALLBACK_AGENT_ID,
           senderIsOwner,
@@ -1853,10 +1879,36 @@ export const agentHandlers: GatewayRequestHandlers = {
       // (planning/oc-cron-owner-only-flip.md).
       const hostedChat = isA2aHostedChat(canonicalKey);
       const hostedSession = hostedChat || isA2aSessionKeyShape(canonicalKey);
+      // Runtime-vouched operator-originated teammate messages and job callbacks
+      // into an unstamped local operator main session carry session-level owner
+      // authority for this turn without minting a sticky stamp.
+      const insideRuntimeMainSessionOwnerAuthority =
+        !nonOwnerDevice &&
+        !hostedSession &&
+        entry?.ownerAuthority !== true &&
+        !ownerAuthorityWithheld &&
+        !declaredExternalUser &&
+        resolveAllowMessageOriginFromClient(client) &&
+        isInsideRuntimeMainSessionTrigger({
+          declaredInputProvenance,
+          inputSystemEntry,
+          inputSystemEntries: request.inputSystemEntries,
+        }) &&
+        isOperatorMainSessionForOwnerAuthority({
+          cfg,
+          sessionKey: canonicalKey,
+          entry,
+        });
+      const sessionOwnerAuthority =
+        nonOwnerDevice || hostedSession
+          ? undefined
+          : storedOwnerMarkCounts(canonicalKey, entry, {
+              ownersQueuedMessage: client?.internal?.operatorQueuedMessage === true,
+            }) || insideRuntimeMainSessionOwnerAuthority;
       ownerAuthority = resolveSessionOwnerAuthority({
         sessionKey: canonicalKey,
         hostedChat: hostedSession,
-        sessionOwnerAuthority: nonOwnerDevice || hostedSession ? undefined : entry?.ownerAuthority,
+        sessionOwnerAuthority,
         connection: ownerAuthorityConnection,
         senderIsExternalUser: declaredExternalUser,
         // A peer on another instance is never this session's owner, whatever
@@ -1873,6 +1925,14 @@ export const agentHandlers: GatewayRequestHandlers = {
           client?.internal?.ownerTurnAuthority === true &&
           declaredInputProvenance?.localAuthor?.kind === "owner" &&
           hostedChat,
+        queuedOwnerAuthorized:
+          !nonOwnerDevice &&
+          !hostedSession &&
+          !internalSystemEntryTurn &&
+          declaredInputProvenance === undefined &&
+          resolveAllowRemoteAuthorFromClient(client) &&
+          client?.internal?.operatorQueuedMessage === true &&
+          client?.internal?.primaryOperatorQueued === true,
         ownerAuthorityWithheld,
       });
       senderIsOwner = ownerAuthority.isOwner;
@@ -2352,12 +2412,13 @@ export const agentHandlers: GatewayRequestHandlers = {
           })
         ) {
           try {
+            const queuedOwner = ownerAuthority.source === "queued-owner";
             await recordOperatorParticipation({
               sessionKey: resolvedSessionKey,
               agentId: externalAgentId,
-              client,
+              ...(queuedOwner ? {} : { client }),
             });
-            primaryOperatorTurn = isPrimaryOwnerClient(client);
+            primaryOperatorTurn = queuedOwner || isPrimaryOwnerClient(client);
           } catch (error) {
             context.logGateway.warn(
               `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -2400,6 +2461,14 @@ export const agentHandlers: GatewayRequestHandlers = {
       request.typedInComposer === true
         ? requestMessage
         : undefined;
+    if (resolvedSessionKey && chatUiClient && !uiPress) {
+      // A jailed agent's chat: the operator's web uploads move into the chat's
+      // own folder, where its run can read them. Only the chat UI's own send:
+      // a card press never carries an upload, and a channel's press reaches
+      // this door too. Move uploads before acknowledging acceptance so the
+      // abort controller is registered immediately after the accepted frame.
+      message = await placeJailedChatWebUploads({ cfg, sessionKey: resolvedSessionKey, message });
+    }
     const accepted = {
       runId,
       status: "accepted" as const,
@@ -2469,13 +2538,25 @@ export const agentHandlers: GatewayRequestHandlers = {
       typeof routingVoiceMode === "boolean" ||
       routingAccount !== undefined;
 
-    if (resolvedSessionKey && chatUiClient && !uiPress) {
-      // A jailed agent's chat: the operator's web uploads move into the chat's
-      // own folder, where its run can read them. Only the chat UI's own send:
-      // a card press never carries an upload, and a channel's press reaches
-      // this door too.
-      message = await placeJailedChatWebUploads({ cfg, sessionKey: resolvedSessionKey, message });
-    }
+    const directPageCliTurn =
+      chatUiClient && !isSessionInputDispatch && !client?.internal && !inputSystemEntry && !request.inputProvenance;
+    const unroutedWakeupCliTurn =
+      internalSystemEntryTurn &&
+      request.inputSystemEntry !== undefined &&
+      request.inputSystemEntries === undefined &&
+      STOPPABLE_CLI_WAKEUP_SYSTEM_TYPES.has(request.inputSystemEntry.type);
+    const queuedPageOrWakeup =
+      isSessionInputRetryClient &&
+      isSessionInputDispatch &&
+      (client?.internal?.operatorQueuedMessage === true || unroutedWakeupCliTurn);
+    const allowCliOperatorStop =
+      request.deliver !== true &&
+      !deliver &&
+      !teamChat &&
+      !request.lane &&
+      !dispatchLane &&
+      request.suppressAssistantDisplay !== true &&
+      (directPageCliTurn || queuedPageOrWakeup);
     dispatchAgentRunFromGateway({
       client,
       ingressOpts: {
@@ -2534,6 +2615,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         suppressAssistantDisplay: request.suppressAssistantDisplay,
         clientMessageId,
         ...(client?.internal?.sessionInputDispatch ? { sessionInputDispatch: true as const } : {}),
+        ...(allowCliOperatorStop ? { allowCliOperatorStop: true } : {}),
         ...(request.queuedAt !== undefined ? { queuedAt: request.queuedAt } : {}),
         inputProvenance,
         engramAdmission,
@@ -2713,6 +2795,7 @@ export const agentHandlers: GatewayRequestHandlers = {
           ? { cooldownResetAt: cachedGatewaySnapshot.cooldownResetAt }
           : {}),
         ...(cachedGatewaySnapshot.errorCode ? { errorCode: cachedGatewaySnapshot.errorCode } : {}),
+        ...(cachedGatewaySnapshot.abortReason ? { abortReason: cachedGatewaySnapshot.abortReason } : {}),
       });
       return;
     }
@@ -2786,6 +2869,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       ...(snapshot.failoverReason ? { failoverReason: snapshot.failoverReason } : {}),
       ...(snapshot.cooldownResetAt !== undefined ? { cooldownResetAt: snapshot.cooldownResetAt } : {}),
       ...(snapshot.errorCode ? { errorCode: snapshot.errorCode } : {}),
+      ...(snapshot.abortReason ? { abortReason: snapshot.abortReason } : {}),
     });
   },
 };

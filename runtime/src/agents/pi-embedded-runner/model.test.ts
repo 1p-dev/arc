@@ -308,6 +308,51 @@ describe("resolveModel", () => {
     expect(result.model?.baseUrl).toBe("http://localhost:9000");
     expect(result.model?.provider).toBe("custom");
     expect(result.model?.id).toBe("missing-model");
+    expect(result.model?.maxTokens).toBe(8192);
+    expect((result.model as { contextWindowKnown?: boolean } | undefined)?.contextWindowKnown).toBe(false);
+  });
+
+  it("caps fallback maxTokens at 8192 and marks default window unknown for an unlisted prefixed model", () => {
+    const cfg = {
+      models: {
+        providers: {
+          "custom-router": {
+            baseUrl: "https://router.example.com/v1",
+            api: "openai-completions",
+            models: [
+              {
+                ...makeModel("other-model"),
+                contextWindow: 200_000,
+                maxTokens: 200_000, // secret-scan-ok: model output token limit field
+              },
+            ],
+          },
+        },
+      },
+    } as PlayerOneConfig;
+
+    const unlistedFromEmpty = resolveModelForTest("custom-router", "a6/claude-haiku-5-5", "/tmp/agent", {
+      models: {
+        providers: {
+          "custom-router": {
+            baseUrl: "https://router.example.com/v1",
+            api: "openai-completions",
+            models: [],
+          },
+        },
+      },
+    } as PlayerOneConfig);
+
+    expect(unlistedFromEmpty.error).toBeUndefined();
+    expect(unlistedFromEmpty.model?.contextWindow).toBe(200_000);
+    expect((unlistedFromEmpty.model as { contextWindowKnown?: boolean } | undefined)?.contextWindowKnown).toBe(false);
+    expect(unlistedFromEmpty.model?.maxTokens).toBe(8192);
+
+    // Must never inherit models[0].maxTokens from a different configured model.
+    const unlistedWithSibling = resolveModelForTest("custom-router", "a6/claude-haiku-5-5", "/tmp/agent", cfg);
+
+    expect(unlistedWithSibling.error).toBeUndefined();
+    expect(unlistedWithSibling.model?.maxTokens).toBe(8192);
   });
 
   it("includes provider headers in provider fallback model", () => {

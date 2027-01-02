@@ -124,6 +124,8 @@ export function newDefaultWouldBill(params: {
     provider,
     ...(poolId ? { poolId } : {}),
     routableFor: kind,
+    // A router's switch says nothing of what a new default costs: its accounts serve again once it is on.
+    keepSwitchedOffRouters: true,
   });
   // An entry that names an account runs on it wherever it stands, and on its router's others before the pool's.
   const beside = named

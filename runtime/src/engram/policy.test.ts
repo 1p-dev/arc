@@ -261,6 +261,87 @@ describe("Engram scheduling policy", () => {
     });
   });
 
+  it("defers automatic initial cleanup for a never-slept empty Space until real work arrives", () => {
+    const freshSpace = memory({
+      lastSleepAt: null,
+      initialCleanupPending: true,
+      thresholdFiles: 15,
+      thresholdMinutes: ENGRAM_DEFAULT_THRESHOLD_MINUTES,
+      discoveredAt: new Date(NOW - 5 * 60_000).toISOString(),
+    });
+    const emptyCleanup = pending({
+      hasWork: true,
+      inboxFiles: 0,
+      pendingKeys: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+      hasZoneWork: false,
+      cleanupHasContent: false,
+    });
+
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: freshSpace,
+        pending: emptyCleanup,
+        now: NOW,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toBeNull();
+
+    // Any inbox note on a new Space counts as content and queues initial cleanup at once.
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: freshSpace,
+        pending: pending({
+          hasWork: true,
+          inboxFiles: 1,
+          pendingKeys: ["inbox:note.md", MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+          hasZoneWork: false,
+          cleanupHasContent: false,
+        }),
+        now: NOW,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toMatchObject({ reason: "zone", priority: 10 });
+
+    // A new Space over a folder with content outside inbox still queues immediately.
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: freshSpace,
+        pending: { ...emptyCleanup, cleanupHasContent: true },
+        now: NOW,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toMatchObject({ reason: "zone", priority: 10 });
+
+    // A Space that has slept before keeps existing cleanup behavior even when empty.
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: memory({ initialCleanupPending: true }),
+        pending: emptyCleanup,
+        now: NOW,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toMatchObject({ reason: "zone", priority: 10 });
+
+    // Once inbox hits threshold, the first real sleep queues and retains initial cleanup.
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: freshSpace,
+        pending: pending({
+          hasWork: true,
+          inboxFiles: 15,
+          pendingKeys: [
+            ...Array.from({ length: 15 }, (_, index) => `inbox:${index}.md`),
+            MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+          ],
+          hasZoneWork: false,
+          cleanupHasContent: false,
+        }),
+        now: NOW,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toMatchObject({ reason: "files", priority: 30 });
+  });
+
   it("unions durable state with the compatible WRITE.md cleanup marker", () => {
     const raw = pending({
       hasWork: true,

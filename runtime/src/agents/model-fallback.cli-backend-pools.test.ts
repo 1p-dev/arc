@@ -225,18 +225,29 @@ describe("command-line models that pay with their own sign-in, and account pools
 
   it("has only callers that run inside the walk", () => {
     const runtime = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-    const importers = execFileSync(
-      "git",
-      ["grep", "-lE", "import .*runCliAgent|runCliAgent.* from", "--", "src", "extensions"],
-      {
+    const grepRuntime = (pattern: string, exclude: RegExp) =>
+      execFileSync("git", ["grep", "-lE", pattern, "--", "src", "extensions"], {
         cwd: runtime,
         encoding: "utf8",
-      },
-    )
-      .split("\n")
-      .filter((file) => file && !/\.test\.|test-harness/.test(file));
-    expect(importers.toSorted()).toEqual([
-      "src/agents/claude-cli-runner.ts",
+      })
+        .split("\n")
+        .filter((file) => file && !/\.test\.|test-harness/.test(file) && !exclude.test(file))
+        .toSorted();
+
+    const cliRunnerImporters = grepRuntime(
+      [
+        "(from|import\\()[[:space:]]*[\"'][^\"']*(claude-)?cli-runner(\\.js)?[\"']",
+        "(^|[^A-Za-z0-9_$])(runCliAgent|runClaudeCliAgent)[[:space:]]*\\(",
+      ].join("|"),
+      /^src\/agents\/cli-runner\.ts$/,
+    );
+    expect(cliRunnerImporters).toEqual(["src/agents/claude-cli-runner.ts", "src/agents/cli-turn-lifecycle.ts"]);
+
+    const lifecycleCallers = grepRuntime(
+      "(^|[^A-Za-z0-9_$])runCliTurnWithLifecycle([^A-Za-z0-9_$]|$)",
+      /^src\/agents\/cli-turn-lifecycle\.ts$/,
+    );
+    expect(lifecycleCallers).toEqual([
       "src/auto-reply/reply/agent-runner-execution.ts",
       "src/commands/agent.ts",
       "src/cron/isolated-agent/run.ts",

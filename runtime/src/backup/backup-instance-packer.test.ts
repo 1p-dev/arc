@@ -113,6 +113,8 @@ const SHAPELESS_CANARIES = {
 
 /** Never carried, ticked or not: `gateway.*` is instance-bound. */
 const GATEWAY_CANARY = canary("gatewaytoken");
+/** An outstanding run notice's URL file (`run-notice/url-file.ts`): a one-use credential that never travels. */
+const RUN_NOTICE_URL_CANARY = "https://arc.example.com/webhooks/rn_PackerCanaryRunNotice0123"; // secret-scan-ok: a test canary, not a credential
 
 const ENV_KEYS = ["HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"];
 
@@ -217,6 +219,7 @@ function seedInstance(): void {
 
   // Stores that stay behind or are rebuilt.
   write(path.join(state, "logs", "gateway.log"), "log line\n");
+  write(path.join(state, "run-notices", "whk_packer0001.url"), `${RUN_NOTICE_URL_CANARY}\n`);
   writeJson(path.join(state, "devices", "paired.json"), { devices: [] });
   write(path.join(state, "cron", "jobs.json"), "{}\n");
   write(path.join(state, "cron", "runs", "job-1.jsonl"), '{"ok":true}\n');
@@ -420,6 +423,7 @@ describe("the instance packer without secrets", () => {
     );
     const carried = bundle.files.map((file) => file.path);
     expect(carried).not.toContain("logs/gateway.log");
+    expect(carried).not.toContain("run-notices/whk_packer0001.url");
     expect(carried).not.toContain("devices/paired.json");
     expect(carried).not.toContain("cron/jobs.json");
 
@@ -909,6 +913,9 @@ describe("the instance packer with secrets", () => {
       "instance/secrets/files/state/matrix/crypto/store.db",
     ]);
     expect(entriesHolding(entries, GATEWAY_CANARY)).toEqual([]);
+    // Outstanding run-notice URLs stay behind even with secrets included.
+    expect(entriesHolding(entries, RUN_NOTICE_URL_CANARY)).toEqual([]);
+    expect(bundle.files.some((file) => file.path.startsWith("run-notices"))).toBe(false);
     expect(bundle.includesSecrets).toBe(true);
     expect(bundle.omitted.secretStores).toEqual([]);
     expect(entriesHolding(entries, CANARIES.whatsapp)).toEqual([

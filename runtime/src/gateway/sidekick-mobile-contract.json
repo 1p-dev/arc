@@ -573,6 +573,32 @@
       }
     },
     {
+      "method": "workspace.files.upload",
+      "sends": [
+        {
+          "workspaceId": "ws-1",
+          "path": "notes/todo.md",
+          "contentBase64": "aGVsbG8K",
+          "overwrite": true
+        },
+        {
+          "workspaceId": "ws-1",
+          "path": "notes/todo.md",
+          "contentBase64": "aGVsbG8K",
+          "overwrite": true,
+          "baseHash": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        },
+        {
+          "workspaceId": "ws-1",
+          "path": "notes/new.md",
+          "contentBase64": "aGVsbG8K",
+          "baseHash": null
+        }
+      ],
+      "reads": [],
+      "note": "Writes a workspace file. Optional `baseHash` guards against overwriting a concurrent change: lowercase 64-hex SHA-256 of the exact bytes on disk, or `null` to require that no file exists yet; refusals carry `file_changed`, `file_gone`, `file_exists`, or `invalid_base_hash`. Advertised in `HelloOk.features.capabilities` as `workspace.files.upload.baseHash`."
+    },
+    {
       "method": "panels.get",
       "sends": [
         {
@@ -677,6 +703,14 @@
           "preview": false,
           "voip": true,
           "deviceName": "Ada's phone"
+        },
+        {
+          "token": "t",
+          "kind": "apns",
+          "appId": "playerone.sidekick",
+          "preview": false,
+          "voip": true,
+          "callKey": true
         }
       ],
       "reads": ["registered?", "refKey?"]

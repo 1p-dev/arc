@@ -19,3 +19,15 @@ export const PLAYER_ONE_MIGRATION_MARKER_PREFIX = "player_one_migration:";
 export function playerOneMigrationMarkerKey(id: string): string {
   return `${PLAYER_ONE_MIGRATION_MARKER_PREFIX}${id}`;
 }
+
+/**
+ * Prefix for write-once deferred state stored in `player_one_meta` while a
+ * migration waits for a later boot or unlock, and removed once it finishes or
+ * is cleared on restore.
+ */
+export const PLAYER_ONE_MIGRATION_DEFERRED_PREFIX = "player_one_migration_deferred:";
+
+/** `player_one_meta` key for one migration's deferred state snapshot. */
+export function playerOneMigrationDeferredKey(id: string): string {
+  return `${PLAYER_ONE_MIGRATION_DEFERRED_PREFIX}${id}`;
+}

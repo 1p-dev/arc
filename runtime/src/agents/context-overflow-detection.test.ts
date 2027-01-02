@@ -37,6 +37,16 @@ describe("detectContextOverflow", () => {
     expect(verdict.overflow).toBe(false);
   });
 
+  it("does not treat an output-token-limit refusal as overflow", () => {
+    const verdict = detectContextOverflow({
+      provider: "custom-router",
+      errorMessage:
+        '400 {"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 177658 > 128000, which is the maximum allowed number of output tokens for claude-haiku-5-5"}}',
+    });
+
+    expect(verdict.overflow).toBe(false);
+  });
+
   it("keeps rate-limit and billing rejections out of overflow", () => {
     for (const errorMessage of [
       "429 rate limit exceeded: requests per minute",

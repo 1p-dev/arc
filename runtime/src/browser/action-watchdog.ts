@@ -86,7 +86,7 @@ function describeRecovery(recovery: BrowserWatchdogRecovery): string {
     case "already-stopping":
       return "the browser was already being stopped or restarted, so nothing was closed for this call";
     default:
-      return 'the browser could not be recovered automatically; stop the profile (browser action "stop") before retrying';
+      return "nothing was closed or restarted";
   }
 }
 
@@ -110,6 +110,9 @@ export function describeWatchedActionTimeout(params: {
     `${describeRecovery(params.recovery)}. `;
   if (params.recovery === "already-stopping") {
     return `${whatHappened}Try the same call again in a few seconds.`;
+  }
+  if (params.recovery === "none") {
+    return `${whatHappened}Look at the page first, since the action may have happened, then try again; stop the profile only if it fails again.`;
   }
   return (
     whatHappened +

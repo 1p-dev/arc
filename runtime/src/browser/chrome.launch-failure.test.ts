@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => ({
   lines: [] as Array<{ level: string; message: string }>,
   spawn: vi.fn(),
+  endpointAnswers: vi.fn((): boolean => false),
 }));
 
 vi.mock("../logging/subsystem.js", () => {
@@ -43,12 +44,17 @@ vi.mock("./chrome.profile-decoration.js", () => ({
   isProfileDecorated: vi.fn(() => true),
 }));
 
-// Nothing ever answers on the DevTools port.
+// Nothing answers on the DevTools port unless a test says so.
 vi.mock("./cdp.helpers.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./cdp.helpers.js")>()),
   assertCdpEndpointAllowed: vi.fn(async () => {}),
   fetchCdpChecked: vi.fn(async () => {
-    throw new Error("connect ECONNREFUSED");
+    if (!hoisted.endpointAnswers()) {
+      throw new Error("connect ECONNREFUSED");
+    }
+    return {
+      json: async () => ({ webSocketDebuggerUrl: "ws://127.0.0.1:18805/devtools/browser/test" }),
+    };
   }),
 }));
 
@@ -128,6 +134,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   hoisted.spawn.mockReset();
+  hoisted.endpointAnswers.mockReset();
+  hoisted.endpointAnswers.mockImplementation(() => false);
   fs.rmSync(userDataDir, { recursive: true, force: true });
 });
 
@@ -159,5 +167,18 @@ describe("launchPlayerOneChrome failure evidence (#847)", () => {
     expect(failure).toContain('Failed to start Chrome CDP on port 18805 for profile "work".');
     expect(failure).toMatch(/was still running after \d+ms, but its DevTools endpoint never answered/);
     expect(failure).not.toContain("ProcessSingleton lock");
+  });
+
+  it("starts when the endpoint answered in the wait loop, even if it is silent for the next probe", async () => {
+    hoisted.spawn.mockImplementation(() => createFakeChromeProcess());
+    // Answers the wait loop's first probe, then misses every later one.
+    let probes = 0;
+    hoisted.endpointAnswers.mockImplementation(() => probes++ === 0);
+
+    const outcome = await launchAndCollectFailure();
+
+    expect(outcome).toBe("launched");
+    expect(probes).toBe(1);
+    expect(hoisted.lines.some((line) => line.message.includes("evt=browser.launch-failed"))).toBe(false);
   });
 });

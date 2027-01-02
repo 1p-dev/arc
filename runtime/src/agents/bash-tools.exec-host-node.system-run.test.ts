@@ -87,6 +87,8 @@ describe("host=node against a headless node host", () => {
     const result = await executeNodeHostCommand(params());
     const commands = mocks.callGatewayTool.mock.calls.map((call) => (call[2] as { command: string }).command);
     expect(commands).toEqual(["system.run.prepare", "system.run"]);
+    const prepare = mocks.callGatewayTool.mock.calls[0]?.[2] as { timeoutMs?: number };
+    expect(prepare.timeoutMs).toBe(15_000);
     const run = mocks.callGatewayTool.mock.calls.at(-1)?.[2] as { params: Record<string, unknown> };
     expect(run.params.command).toEqual(["/bin/sh", "-lc", "echo ok"]);
     expect(run.params.shellSessionKey).toBeUndefined();
@@ -105,6 +107,20 @@ describe("host=node against a headless node host", () => {
         }),
       ),
     ).rejects.toThrow(/does not resolve Vault references/);
+    expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("refuses a run_notice reference in env on a headless system.run node", async () => {
+    mocks.listNodes.mockResolvedValue([HEADLESS]);
+    await expect(
+      executeNodeHostCommand(
+        params({
+          requestedEnv: { RUN_NOTICE_URL: "run_notice:{whk_1}" },
+          envRunNoticeRefusal:
+            'exec denied: run_notice references in env are only resolved on a paired Sidekick computer (host: "node")',
+        }),
+      ),
+    ).rejects.toThrow(/only resolved on a paired Sidekick computer/);
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
   });
 

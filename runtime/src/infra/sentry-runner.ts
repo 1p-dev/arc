@@ -8,6 +8,7 @@ import { appendCronStyleCurrentTimeLine } from "../agents/current-time.js";
 import { isHarnessSession } from "../agents/harness-permissions/index.js";
 import { resolveEffectiveMessagesConfig } from "../agents/identity.js";
 import { isCliProvider } from "../agents/model-selection.js";
+import { isOperatorMainSessionForOwnerAuthority } from "../agents/operator-main-session.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { scheduledEventProvenance } from "../agents/turn-origin.js";
 import { DEFAULT_SENTRY_FILENAME, LEGACY_SENTRY_FILENAME } from "../agents/workspace.js";
@@ -30,6 +31,7 @@ import {
   resolveAgentMainSessionKey,
   resolveSessionFilePath,
   resolveStorePath,
+  type SessionEntry,
   SessionStore,
 } from "../config/sessions.js";
 import type { AgentDefaultsConfig } from "../config/types.agent-defaults.js";
@@ -45,6 +47,7 @@ import type { InputProvenance } from "../sessions/input-provenance.js";
 import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
 import { sessionSettingsSlot } from "../sessions/settings-change.js";
 import { escapeRegExp } from "../utils.js";
+import { clearAgentRunContext, registerAgentRunContext } from "./agent-events.js";
 import { formatErrorMessage, hasErrnoCode } from "./errors.js";
 import type { OutboundSendDeps } from "./outbound/deliver.js";
 import { deliverOutboundPayloads } from "./outbound/deliver.js";
@@ -464,6 +467,7 @@ type SentryPromptResolution = {
   prompt: string;
   hasExecCompletion: boolean;
   hasCronEvents: boolean;
+  cronEventEntries: readonly SystemEvent[];
   runOutsideEvents: boolean;
   trustedRunAuthority?: "owner";
   /** For a turn scheduled jobs' events start: its provenance, with their origin (`scheduledEventProvenance`). */
@@ -502,6 +506,7 @@ function resolveSentryRunPrompt(params: {
       prompt: buildOutsideEventsPrompt({ deliverToUser: params.canRelayToUser }),
       hasExecCompletion: false,
       hasCronEvents: false,
+      cronEventEntries: [],
       runOutsideEvents: true,
       wakeOutsideOrigin,
     };
@@ -540,6 +545,7 @@ function resolveSentryRunPrompt(params: {
     prompt,
     hasExecCompletion,
     hasCronEvents,
+    cronEventEntries: hasExecCompletion ? [] : cronEventEntries,
     runOutsideEvents: false,
     trustedRunAuthority,
     scheduledProvenance,
@@ -723,6 +729,7 @@ export async function runSentryOnce(opts: {
   const useIsolatedSession = sentry?.isolatedSession === true;
   let runSessionKey = sessionKey;
   let runStorePath = storePath;
+  let isolatedEntry: SessionEntry | undefined;
   if (useIsolatedSession) {
     const isolatedKey = `${sessionKey}:sentry`;
     const cronSession = resolveCronSession({
@@ -740,6 +747,7 @@ export async function runSentryOnce(opts: {
     await SessionStore.upsert(cronSession.storePath, isolatedKey, cronSession.sessionEntry);
     runSessionKey = isolatedKey;
     runStorePath = cronSession.storePath;
+    isolatedEntry = cronSession.sessionEntry;
   }
 
   const delivery = resolveSentryDeliveryTarget({ cfg, entry, sentry });
@@ -776,6 +784,7 @@ export async function runSentryOnce(opts: {
     prompt,
     hasExecCompletion,
     hasCronEvents,
+    cronEventEntries,
     runOutsideEvents,
     trustedRunAuthority,
     scheduledProvenance,
@@ -787,6 +796,46 @@ export async function runSentryOnce(opts: {
     canRelayToUser,
     workspaceDir,
   });
+  // Plain inside heartbeats on a verified local operator main session carry
+  // session-level owner authority for this turn (without minting a sticky stamp),
+  // strictly on allow-listed heartbeat reasons and only when the run's drained
+  // inside queue holds no arbitrary/untrusted system events (at most runtime
+  // session-settings notices). Outside-events runs, exec-event wakes, hook/wake
+  // triggers, unknown reasons, and cron wakes never use this path: cron wakes
+  // derive owner authority solely from `TrustedRunAuthority: "owner"`.
+  const sentryReasonKind = resolveSentryReasonKind(opts.reason);
+  const allowedPlainInsideReason =
+    opts.reason === undefined ||
+    sentryReasonKind === "interval" ||
+    sentryReasonKind === "retry" ||
+    sentryReasonKind === "manual";
+  // Re-peek live rather than relying on the pre-readFile preflight snapshot so
+  // any inside system event enqueued after preflight disqualifies this path, and
+  // pair `SessionOwnerAuthority: true` with `SystemEventDrainFilter: "session-settings-only"`
+  // so any non-settings event arriving before `get-reply-run` drains remains queued
+  // for an ordinary unprivileged turn.
+  const liveMainInsideEvents = peekSystemEventEntries(sessionKey, { originClass: "inside" });
+  const liveRunInsideEvents = useIsolatedSession
+    ? peekSystemEventEntries(runSessionKey, { originClass: "inside" })
+    : liveMainInsideEvents;
+  const hasLiveTaggedCronEvents =
+    preflight.hasTaggedCronEvents || liveMainInsideEvents.some((event) => event.contextKey?.startsWith("cron:"));
+  const insideQueueAllowsPlainOwnerAuthority = liveRunInsideEvents.every(
+    (event) => sessionSettingsSlot(event.contextKey) !== undefined,
+  );
+  const plainInsideSentryOwnerAuthority =
+    !runOutsideEvents &&
+    !hasExecCompletion &&
+    !hasCronEvents &&
+    !hasLiveTaggedCronEvents &&
+    allowedPlainInsideReason &&
+    insideQueueAllowsPlainOwnerAuthority &&
+    isOperatorMainSessionForOwnerAuthority({
+      cfg,
+      sessionKey,
+      entry,
+      ...(useIsolatedSession ? { isolatedSessionKey: runSessionKey, isolatedEntry } : {}),
+    });
   const ctx = {
     Body: appendCronStyleCurrentTimeLine(
       prompt,
@@ -804,6 +853,9 @@ export async function runSentryOnce(opts: {
     // stable internal "heartbeat" class so the model router still identifies it.
     Provider: hasExecCompletion ? "exec-event" : hasCronEvents ? "cron-event" : "heartbeat",
     ...(trustedRunAuthority ? { TrustedRunAuthority: trustedRunAuthority } : {}),
+    ...(plainInsideSentryOwnerAuthority
+      ? { SessionOwnerAuthority: true, SystemEventDrainFilter: "session-settings-only" as const }
+      : {}),
     // A turn scheduled jobs' events start carries the origin of the turns that set them.
     // Outside-events runs carry their most outside origin so #1081's dispatch gate keeps them
     // off owner tools and get-reply-run drains outside events only. Plain inside heartbeats and
@@ -954,6 +1006,18 @@ export async function runSentryOnce(opts: {
     // The heartbeat in its own session is judged, for a model that runs as a program here, as a heartbeat of the
     // session it is for (`agents/cli-owner-runs.ts`, read by nothing else). Never one carrying outside events.
     const heartbeatRunId = randomUUID();
+    const cronJobId =
+      hasCronEvents &&
+      !hasExecCompletion &&
+      !runOutsideEvents &&
+      opts.reason?.startsWith("cron:") &&
+      !opts.reason.includes(":", 5) &&
+      cronEventEntries.some((event) => event.contextKey === opts.reason)
+        ? opts.reason.slice(5) || undefined
+        : undefined;
+    if (cronJobId) {
+      registerAgentRunContext(heartbeatRunId, { sessionKey: runSessionKey, cronJobId });
+    }
     const releaseHeartbeatMark =
       useIsolatedSession && !runOutsideEvents
         ? markCliOwnerRun(heartbeatRunId, { kind: "isolated-heartbeat", forSessionKey: sessionKey })
@@ -982,6 +1046,9 @@ export async function runSentryOnce(opts: {
       );
     } finally {
       releaseHeartbeatMark?.();
+      if (cronJobId) {
+        clearAgentRunContext(heartbeatRunId);
+      }
     }
     ranReply = true;
     if (movedInside.length > 0) {

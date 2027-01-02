@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  hasRemoteRunNoticeSink,
+  removeRemoteRunNoticeUrlFile,
+  resetRemoteRunNoticeSinksForTests,
+  writeRemoteRunNoticeUrlFile,
+} from "../../run-notice/remote-url-file.js";
+import {
   ensureRemoteHarnessKeyFiles,
   hasHarnessKeyFileSink,
   resetHarnessKeyFileSinksForTests,
@@ -10,6 +16,7 @@ import type { AcpChannelKeyFiles } from "./transport.js";
 
 afterEach(() => {
   resetHarnessKeyFileSinksForTests();
+  resetRemoteRunNoticeSinksForTests();
 });
 
 /** A stream's key verbs, refusing a name the stream would (Sidekick's `valid_key_name`): one folder for its sessions. */
@@ -403,5 +410,44 @@ describe("a harness session's key files on its paired computer", () => {
     expect(putStream.files.has(names[0])).toBe(false);
     expect(putStream.files.has(names[1])).toBe(true);
     expect(putStream.files.has(names[2])).toBe(true);
+  });
+
+  it("delivers run-notice URL files on the paired stream without polluting Vault key env, and cleans them up on remove, switch and release", async () => {
+    const first = stream("s-rn-1");
+    const second = stream("s-rn-2");
+    const sessionKey = "agent:robin:acp:rn-stream";
+    const noticeUrl = "https://arc.example.com/webhooks/rn_PairedStreamToken01234"; // secret-scan-ok: synthetic fixture
+    const sink = registerRemoteKeyFileSink({
+      sessionKey,
+      recipient: "robin",
+      tag: "f".repeat(24),
+      open: async () => first.keyFiles,
+    });
+    sink.use(first.keyFiles);
+    expect(hasRemoteRunNoticeSink(sessionKey)).toBe(true);
+
+    const writtenPath = await writeRemoteRunNoticeUrlFile(sessionKey, "whk_abc123", noticeUrl);
+    expect(writtenPath).toMatch(/^\/home\/sam\/\.sidekick\/keys\/s-rn-1\/[a-z0-9._-]+$/u);
+    expect([...first.files.values()]).toEqual([`${noticeUrl}\n`]);
+    // Must never appear in the harness's Vault P1_KEY_FILE_* environment map.
+    expect(sink.environment()).toEqual({});
+
+    expect(await removeRemoteRunNoticeUrlFile("whk_abc123")).toBe(true);
+    expect(first.files.size).toBe(0);
+
+    // A second notice left on the first stream is cleaned off it when the session switches streams.
+    await writeRemoteRunNoticeUrlFile(sessionKey, "whk_def456", noticeUrl);
+    expect(first.files.size).toBe(1);
+    sink.use(second.keyFiles);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(first.files.size).toBe(0);
+
+    // A notice on the second stream is cleaned off when the session is released.
+    await writeRemoteRunNoticeUrlFile(sessionKey, "whk_ghi789", noticeUrl);
+    expect(second.files.size).toBe(1);
+    sink.release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(second.files.size).toBe(0);
+    expect(hasRemoteRunNoticeSink(sessionKey)).toBe(false);
   });
 });

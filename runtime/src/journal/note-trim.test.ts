@@ -18,7 +18,6 @@ const fixtureTask = (() => {
  */
 
 const TOKEN = ["sk", "journal", "PLANTED0for0the0trim0test"].join("-");
-/** A token the mask knows only whole (20 or more characters after `ghp_`), so a piece cut first would be kept raw. */
 const GITHUB_TOKEN = ["ghp", "Q1w2E3r4T5y6U7i8O9p0A1s2D3f4G5h6J7k8"].join("_");
 const parse = (kind: string, note: string) =>
   parseJournalWrite({ kind, scale: "task", urgency: "notable", status: "active", taskId: fixtureTask(), note });
@@ -65,14 +64,14 @@ describe("a journal note past its limit", () => {
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(kept)).toBe(false);
   });
 
-  it("is masked whole before it is cut, so the cut keeps no raw piece of a secret that crosses it", () => {
+  it("is cut as it was written when the cut falls in a key", () => {
     // The token starts 12 characters before the cut and runs past it.
     const note = `${"a".repeat(JOURNAL_LIMITS.eventNoteChars - 13)} ${GITHUB_TOKEN} and more after it`;
     const parsed = parse("event", note);
     expect(parsed).toMatchObject({ ok: true, value: { warning: expect.any(String) } });
     const kept = parsed.ok ? parsed.value.note : "";
     expect(kept).toHaveLength(JOURNAL_LIMITS.eventNoteChars);
-    expect(kept).not.toContain(GITHUB_TOKEN.slice(0, 9));
+    expect(kept).toBe(`${note.slice(0, JOURNAL_LIMITS.eventNoteChars - 1)}…`);
   });
 
   it("is checked for control characters only in what is kept", () => {

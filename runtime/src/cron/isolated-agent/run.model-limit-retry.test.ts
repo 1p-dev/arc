@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FailoverError } from "../../agents/failover-error.js";
 import { createModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
 import { createIsolatedRegressionJob, noopLogger, writeCronJobs } from "../service.issue-regressions.test-helpers.js";
@@ -81,6 +82,21 @@ describe("runCronIsolatedAgentTurn when every model of the walk is at its limit"
     } finally {
       unsubscribe();
     }
+  });
+
+  it("preserves errorReason on a bare FailoverError", async () => {
+    runWithModelFallbackMock.mockRejectedValue(
+      new FailoverError('No account on "anthropic" serves model "claude-sonnet-5-6".', {
+        reason: "model_unavailable_on_account",
+      }),
+    );
+    const result = await runCronIsolatedAgentTurn(makeParams());
+    expect(result).toMatchObject({
+      status: "error",
+      errorReason: "model_unavailable_on_account",
+      ownerFailure: true,
+    });
+    expect(result.error).toContain('No account on "anthropic" serves model "claude-sonnet-5-6".');
   });
 
   it("a one-time job that hits a limit is tried again", async () => {

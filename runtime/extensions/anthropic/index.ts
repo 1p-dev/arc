@@ -20,6 +20,7 @@ export default definePluginEntry({
     api.registerProvider({
       id: PROVIDER_ID,
       label: "Anthropic",
+      familyHarnesses: ["claude"],
       docsPath: "/providers/models",
       envVars: ["ANTHROPIC_API_KEY"],
       auth: [

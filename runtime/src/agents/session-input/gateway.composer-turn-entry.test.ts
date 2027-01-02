@@ -19,6 +19,12 @@ import { resetAllLanes } from "../../process/command-queue.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { captureEnv } from "../../test-utils/env.js";
+import {
+  __testing as cliActiveRunsTesting,
+  markCliRunStarted,
+  registerPendingCliRun,
+  unregisterCliRun,
+} from "../cli-active-runs.js";
 import { resetSessionLastTurnsForTests } from "../pi-embedded-runner/run/session-last-turn.js";
 import { resetRunTurnOriginsForTest } from "../turn-origin.js";
 import { createGatewaySessionInputDeliveryService } from "./gateway.js";
@@ -79,6 +85,7 @@ function startGateway(
   options: {
     writeRowOnStart?: boolean;
     isComposerSessionBusy?: () => boolean;
+    beforeRunTurn?: (item: QueuedSessionInput) => (() => void) | undefined;
     runComposerCommand?: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
   } = {},
 ) {
@@ -93,6 +100,7 @@ function startGateway(
     store,
     logger,
     ...(options.isComposerSessionBusy ? { isComposerSessionBusy: options.isComposerSessionBusy } : {}),
+    ...(options.beforeRunTurn ? { beforeRunTurn: options.beforeRunTurn } : {}),
     ...(options.runComposerCommand ? { runComposerCommand: options.runComposerCommand } : {}),
     subagent: { waitForRun: vi.fn(() => runEnded) },
     runFromStoredAuthority: vi.fn(async (params: SubagentRunParams) => {
@@ -138,6 +146,7 @@ beforeEach(() => {
   setPlayerOneDbPathForTests(path.join(fixture.dir, "1p.db"));
   fixture.sessions.clear();
   fixture.sessions.set(OP_CHAT, { sessionId: OP_SESSION_ID, ownerAuthority: true });
+  cliActiveRunsTesting.reset();
   resetSessionLastTurnsForTests();
   resetRunTurnOriginsForTest();
   resetAllLanes();
@@ -149,6 +158,7 @@ afterEach(() => {
   }
   closePlayerOneDb();
   setPlayerOneDbPathForTests(null);
+  cliActiveRunsTesting.reset();
   resetSessionLastTurnsForTests();
   resetRunTurnOriginsForTest();
   resetAllLanes();
@@ -293,6 +303,152 @@ describe("a picture queued while the agent is busy leaves the queue when its tur
     });
 
     finishCommand();
+    await service.waitForIdle();
+  });
+
+  it("keeps other_chat waitReason and omits ownTurnStarted while waiting behind another chat", async () => {
+    fixture.sessions.set(OP_CHAT, {
+      sessionId: OP_SESSION_ID,
+      ownerAuthority: true,
+      providerOverride: "claude-cli",
+    });
+
+    const { service, dispatched, endRun } = startGateway({
+      writeRowOnStart: false,
+      isComposerSessionBusy: () => false,
+      beforeRunTurn: () => {
+        registerPendingCliRun({
+          runId: "other-chat-cli-run",
+          sessionKey: "agent:main:webchat:other-chat",
+          provider: "claude-cli",
+          backendId: "claude-cli",
+          queueKey: "claude-cli",
+          started: true,
+          supportsResume: true,
+          stopForOperator: () => false,
+        });
+        return undefined;
+      },
+    });
+    expect(queuePicture(service, "cli-other-chat-wait").status).toBe("queued");
+
+    service.start();
+    void service.drainNow();
+    await vi.waitFor(() => expect(dispatched).toHaveLength(1), { timeout: 10_000 });
+
+    const runId = dispatched[0]?.idempotencyKey;
+    expect(runId).toBeTruthy();
+    if (!runId) {
+      throw new Error("expected dispatched runId");
+    }
+    expect(service.getComposerQueueSnapshot(OP_CHAT).cliWaitReason).toBe("other_chat");
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]).toMatchObject({
+      idempotencyKey: "cli-other-chat-wait",
+      state: "delivering",
+      ownTurn: true,
+      waitReason: "other_chat",
+    });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.ownTurnStarted).toBeUndefined();
+
+    registerPendingCliRun({
+      runId,
+      sessionKey: OP_CHAT,
+      provider: "claude-cli",
+      backendId: "claude-cli",
+      queueKey: "claude-cli",
+      started: false,
+      supportsResume: true,
+      stopForOperator: () => false,
+    });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.waitReason).toBe("other_chat");
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.ownTurnStarted).toBeUndefined();
+
+    // Another chat finishes; ownTurnStarted waits until this chat's own run starts.
+    unregisterCliRun("other-chat-cli-run");
+    expect(service.getComposerQueueSnapshot(OP_CHAT).cliWaitReason).toBeUndefined();
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.waitReason).toBeUndefined();
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.ownTurnStarted).toBeUndefined();
+
+    emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "start" } });
+    markCliRunStarted(runId);
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]).toMatchObject({
+      idempotencyKey: "cli-other-chat-wait",
+      state: "delivering",
+      ownTurn: true,
+      ownTurnStarted: true,
+    });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.waitReason).toBeUndefined();
+
+    unregisterCliRun(runId);
+    endRun();
+    await service.waitForIdle();
+  });
+
+  it("hides ownTurnStarted while other_chat waitReason is active after an idle handoff race", async () => {
+    fixture.sessions.set(OP_CHAT, {
+      sessionId: OP_SESSION_ID,
+      ownerAuthority: true,
+      providerOverride: "claude-cli",
+    });
+
+    const { service, dispatched, endRun } = startGateway({
+      writeRowOnStart: false,
+      isComposerSessionBusy: () => false,
+    });
+    expect(queuePicture(service, "cli-other-chat-race").status).toBe("queued");
+
+    service.start();
+    void service.drainNow();
+    await vi.waitFor(() => expect(dispatched).toHaveLength(1), { timeout: 10_000 });
+
+    const runId = dispatched[0]?.idempotencyKey;
+    expect(runId).toBeTruthy();
+    if (!runId) {
+      throw new Error("expected dispatched runId");
+    }
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.ownTurnStarted).toBe(true);
+
+    registerPendingCliRun({
+      runId: "other-chat-race-run",
+      sessionKey: "agent:main:webchat:other-chat",
+      provider: "claude-cli",
+      backendId: "claude-cli",
+      queueKey: "claude-cli",
+      started: true,
+      supportsResume: true,
+      stopForOperator: () => false,
+    });
+    registerPendingCliRun({
+      runId,
+      sessionKey: OP_CHAT,
+      provider: "claude-cli",
+      backendId: "claude-cli",
+      queueKey: "claude-cli",
+      started: false,
+      supportsResume: true,
+      stopForOperator: () => false,
+    });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).cliWaitReason).toBe("other_chat");
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]).toMatchObject({
+      idempotencyKey: "cli-other-chat-race",
+      state: "delivering",
+      ownTurn: true,
+      waitReason: "other_chat",
+    });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.ownTurnStarted).toBeUndefined();
+
+    unregisterCliRun("other-chat-race-run");
+    markCliRunStarted(runId);
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]).toMatchObject({
+      idempotencyKey: "cli-other-chat-race",
+      state: "delivering",
+      ownTurn: true,
+      ownTurnStarted: true,
+    });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.waitReason).toBeUndefined();
+
+    unregisterCliRun(runId);
+    endRun();
     await service.waitForIdle();
   });
 });

@@ -1,16 +1,15 @@
-import { useRef, type MouseEvent, type ReactNode } from "react";
-import { Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, type MouseEvent, type ReactNode, type Ref } from "react";
+import { Plus, Settings } from "lucide-react";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { DRAWER_ROW } from "@/components/sidebar/drawer-rows";
 import { cn } from "@/lib/utils";
 import { appRailLitKey } from "./app-rail-entries";
-import { appRailEntryKey, type AppRailEntry, type AppRailGroups, type AppRailPage, type AppRailPresentation } from "./app-rail-types";
-import type { AppRailChange } from "./app-rail-order";
+import { RAIL_GAP, RAIL_NUB_PADDING, RAIL_STEP_PX, RAIL_STRIP_PX, RAIL_TILE_STYLE, RAIL_WIDTHS, railMenuAlign, railMenuSideOffset } from "./app-rail-measures";
+import { canMoveEntry, type AppRailChange } from "./app-rail-order";
+import { appRailEntryKey, type AppRailEntry, type AppRailGroups, type AppRailPresentation, type AppRailZone } from "./app-rail-types";
 import { AppRailItem } from "./AppRailItem";
-import type { AppRailSwitcher } from "./AppRailProjectTile";
-import { RAIL_GAP, RAIL_NUB_PADDING, RAIL_STEP_PX, RAIL_STRIP_PX, railMenuAlign, railMenuSideOffset } from "./app-rail-measures";
 import { AppRailScroller, type AppRailScrollerMode } from "./AppRailScroller";
-import { AppRailTile, type AppRailTileProps } from "./AppRailTile";
+import { AppRailTile, RailLabelScope, type AppRailTileProps } from "./AppRailTile";
 import { useWatchLastInput } from "./last-input";
 import { useRailHold } from "./rail-hold";
 import { useRailDrag } from "./useRailDrag";
@@ -29,28 +28,31 @@ export interface AppRailProps {
   /** False while what the entries are made from is still being read: nothing is held under the pointer till then. */
   loaded?: boolean;
   presentation?: AppRailPresentation;
-  /**
-   * In the drawer, the `ref` of the entry whose pages stand in the list beside the rail. It is the filled one then,
-   * whichever page is open behind the drawer.
-   */
-  listed?: string;
-  /**
-   * True after the person clicked a project or All while on a chat, so that project or All is the one lit entry until
-   * they open a chat or leave for a page.
-   */
-  preferProject?: boolean;
-  /** A press on an entry. In the drawer that includes an entry with pages under it. A key on such an entry has no event. */
+  /** The brand logo fixed at the top of the strip. */
+  logo?: ReactNode;
+  /** The fixed project entry directly under the logo. Null when projects are switched off or still loading. */
+  project?: AppRailEntry | null;
+  /** Reserve the project entry's height while projects load, until it is known that projects are off. */
+  projectPending?: boolean;
+  /** Whether the Projects panel opened from the fixed project entry is currently open. */
+  projectOpen?: boolean;
+  /** Ref attached to the fixed project entry button for focus return and outside-press exclusion. */
+  projectRef?: Ref<HTMLElement>;
+  /** Opens or closes the Projects panel. */
+  onProjectPress?: () => void;
+  /** Id of the panel or sheet currently open ("projects", "settings", "account"). */
+  activePanel?: string | null;
+  /** Whether the Settings panel or sheet opened from the fixed cog is currently open. */
+  settingsOpen?: boolean;
+  /** Ref attached to the fixed Settings cog button for focus return and outside-press exclusion. */
+  settingsRef?: Ref<HTMLElement>;
+  /** Opens or closes the Settings panel or sheet. */
+  onSettingsPress?: () => void;
+  /** A press on an entry. */
   onPress: (entry: AppRailEntry, event?: MouseEvent<HTMLElement>) => void;
-  /** A press on a page in an entry's small menu. */
-  onOpenPage: (page: AppRailPage) => void;
   /** What a right-click or a long press on an entry offers. */
   actionsFor?: (entry: AppRailEntry) => RowAction[];
-  /**
-   * On the desktop: the list a press on All opens while already on all projects. Without it that press does what
-   * `onPress` does. The drawer has the project selector beside the rail.
-   */
-  switcher?: AppRailSwitcher;
-  /** An entry dragged to a new place in its group. Without it nothing can be dragged. */
+  /** An entry dragged to a new place in either zone. Without it nothing can be dragged. */
   onMove?: (change: AppRailChange) => void;
   /** What the plus offers. With nothing to offer there is no plus. */
   plusItems?: RowAction[];
@@ -58,23 +60,17 @@ export interface AppRailProps {
   card?: ReactNode;
 }
 
-function Divider() {
-  return <div aria-hidden="true" className="mx-auto my-1.5 h-px w-8 shrink-0 bg-sidebar-border" />;
-}
-
-/** The rail's parts, each inside the one before: all of it, the top with the middle, the middle. */
-const MODES: Record<RailScrolls, [AppRailScrollerMode, AppRailScrollerMode, AppRailScrollerMode]> = {
-  middle: ["holds", "holds", "scrolls"],
-  "top-and-middle": ["holds", "scrolls", "lies"],
-  all: ["scrolls", "lies", "lies"],
+/** The rail's two scrollers: outer (everything between project entry and card) and inner (top zone). */
+const MODES: Record<RailScrolls, [AppRailScrollerMode, AppRailScrollerMode]> = {
+  top: ["holds", "scrolls"],
+  all: ["scrolls", "lies"],
 };
 
 /**
- * The app rail: the strip at the far left, its entries in three groups, every one of them the same height. The top and
- * the foot stay where they are, and the middle scrolls between them. In a low window the top scrolls with the middle,
- * so that the foot, with the person's card, is always whole (`useRailRoom`). On the desktop the room above the first
- * entry belongs to the sidebar icon, which the frame lays over it, so nothing scrolls there. Every entry is a tab stop,
- * top to bottom.
+ * The app rail: the strip at the far left with two zones separated by empty room (no divider). Top holds Chats, Inbox,
+ * added entries and the plus; bottom holds entries placed there (Dashboard by default), Settings, Trash while non-empty,
+ * and his picture at the foot. Too many icons scroll the top zone under a whole bottom zone; in a window too low for
+ * that, everything between the project entry and his picture scrolls while his picture stays at the foot.
  *
  * It holds no state of the app: entries, counts and what a press does all come from outside.
  */
@@ -82,102 +78,237 @@ export function AppRail({
   groups,
   loaded = true,
   presentation = "desktop",
-  listed,
-  preferProject = false,
+  logo,
+  project = null,
+  projectPending = false,
+  projectOpen = false,
+  projectRef,
+  onProjectPress,
+  activePanel = null,
+  settingsOpen = false,
+  settingsRef,
+  onSettingsPress,
   onPress,
-  onOpenPage,
   actionsFor,
-  switcher,
   onMove,
   plusItems = NO_ACTIONS,
   card,
 }: AppRailProps) {
   const drawer = presentation === "drawer";
   const navRef = useRef<HTMLElement>(null);
-  const middleHold = useRailHold(navRef, groups.middle, !drawer, loaded);
+  const topScrollerRef = useRef<HTMLDivElement>(null);
+  const topListRef = useRef<HTMLUListElement>(null);
+  const liveMovable = useMemo(
+    () => ({
+      top: groups.top.filter(canMoveEntry),
+      bottom: groups.bottom.filter(canMoveEntry),
+    }),
+    [groups.bottom, groups.top],
+  );
+  const bottomFixed = useMemo(() => groups.bottom.filter((entry) => !canMoveEntry(entry)), [groups.bottom]);
+  const held = useRailHold(navRef, liveMovable, !drawer, loaded);
   const handleMove = onMove
     ? (change: AppRailChange) => {
-        middleHold.flush();
+        held.flush();
         onMove(change);
       }
     : undefined;
-  const drag = useRailDrag(handleMove);
+  const { scrolls, roomRef, topRef, bottomRef } = useRailRoom(presentation);
+  const dragRefs = useMemo(
+    () => ({ navRef, roomRef, topScrollerRef, topListRef, bottomListRef: bottomRef }),
+    [bottomRef, roomRef],
+  );
+  const heldGroups = useMemo<AppRailGroups>(
+    () => ({ top: held.top, bottom: [...held.bottom, ...bottomFixed] }),
+    [bottomFixed, held.bottom, held.top],
+  );
+  const drag = useRailDrag(heldGroups, dragRefs, handleMove, presentation);
   // For the lists its entries open (AppRailPicker).
   useWatchLastInput();
-  const { scrolls, roomRef, topRef, middleRef, footRef } = useRailRoom();
-  const [whole, upper, middle] = MODES[scrolls];
-  const middleEntries = middleHold.entries;
-  const isAll = (entry: AppRailEntry) => entry.kind === "builtin" && entry.ref === "all";
-  const allIndex = middle === "scrolls" ? middleEntries.findIndex(isAll) : -1;
-  const stickyAtPx = allIndex >= 0 ? allIndex * RAIL_STEP_PX : undefined;
-  const here = middleEntries.find((entry) => entry.here);
-  const litKey = appRailLitKey(groups, { listed, preferProject });
-  const items = (entries: AppRailEntry[], stickyAll = false) =>
-    entries.map((entry) => {
+
+  // Keep focus on an entry moved from its menu, including when it moves across zones (which remounts its DOM node).
+  const menuSourceRef = useRef<{ key: string; zone: AppRailZone; index: number } | null>(null);
+  const clearMenuTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearMenuTimer = useCallback(() => {
+    if (clearMenuTimerRef.current !== null) {
+      clearTimeout(clearMenuTimerRef.current);
+      clearMenuTimerRef.current = null;
+    }
+  }, []);
+  const handleMenuOpenChange = useCallback(
+    (key: string, zone: AppRailZone, index: number) => (open: boolean) => {
+      clearMenuTimer();
+      if (open) {
+        menuSourceRef.current = { key, zone, index };
+      } else if (menuSourceRef.current?.key === key) {
+        clearMenuTimerRef.current = setTimeout(() => {
+          clearMenuTimerRef.current = null;
+          if (menuSourceRef.current?.key === key) menuSourceRef.current = null;
+        }, 0);
+      }
+    },
+    [clearMenuTimer],
+  );
+  useEffect(() => clearMenuTimer, [clearMenuTimer]);
+  useEffect(() => {
+    const moved = menuSourceRef.current;
+    if (!moved) return;
+    const topIndex = held.top.findIndex((entry) => appRailEntryKey(entry) === moved.key);
+    const bottomIndex = topIndex >= 0 ? -1 : held.bottom.findIndex((entry) => appRailEntryKey(entry) === moved.key);
+    if (topIndex < 0 && bottomIndex < 0) return;
+    const nextZone: AppRailZone = topIndex >= 0 ? "top" : "bottom";
+    if (nextZone === moved.zone && (topIndex >= 0 ? topIndex : bottomIndex) === moved.index) return;
+    menuSourceRef.current = null;
+    clearMenuTimer();
+    const places = navRef.current?.querySelectorAll<HTMLElement>("[data-app-rail-entry]");
+    const target = places && [...places].find((el) => el.dataset.appRailEntry === moved.key)?.querySelector<HTMLElement>("a, button");
+    target?.focus();
+  }, [clearMenuTimer, held.bottom, held.top]);
+
+  const [whole, topMode] = MODES[scrolls];
+  const gap = RAIL_GAP[presentation];
+  const showProjectPlaceholder = !project && projectPending;
+  const litKey = appRailLitKey(heldGroups, { project, activePanel });
+
+  const items = (entries: AppRailEntry[], zone: AppRailZone) =>
+    entries.map((entry, index) => {
       const key = appRailEntryKey(entry);
       return (
         <AppRailItem
           key={key}
           entry={{
-            ...(listed ? { ...entry, current: entry.kind === "builtin" && entry.ref === listed } : entry),
+            ...entry,
             lit: key === litKey,
           }}
           presentation={presentation}
           actions={actionsFor?.(entry) ?? NO_ACTIONS}
           onPress={onPress}
-          onOpenPage={onOpenPage}
-          switcher={switcher}
-          sticky={stickyAll && isAll(entry)}
-          place={{ ...drag.dragProps(entry, entries), ...drag.placeProps(key) }}
+          onMenuOpenChange={canMoveEntry(entry) ? handleMenuOpenChange(key, zone, index) : undefined}
+          place={{ ...drag.dragProps(entry, zone), ...drag.placeProps(key) }}
         />
       );
     });
 
-  return (
+  const nav = (
     <nav
       ref={navRef}
       aria-label="Main"
       data-app-rail={presentation}
       className={cn(
-        "flex h-full shrink-0 select-none flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground",
-        // The desktop 84px strip includes its 1px right hairline (83px inside). Balancing it with 1px on the left
-        // keeps the inner box even (82px) so 60px entries stand at 12..72 (middle 42, matching the sidebar icon) and
-        // 36px pictures at 24..60, all on whole pixels.
-        drawer ? "pt-2" : "pl-px pt-12",
+        "relative flex h-full shrink-0 select-none flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground pl-px pt-2.5",
+        // Both strips include their 1px right hairline (63px desktop, 67px drawer). Balancing it with 1px on the left
+        // keeps the inner box even (62px desktop -> 44px entries at 10..54 and 36px pictures at 14..50; 66px drawer ->
+        // 64px entries at 2..66 and 36px pictures at 16..52), all on whole pixels. 10px top padding puts the 36px logo
+        // at y=14..50 on both desktop and phone.
       )}
       style={{ width: RAIL_STRIP_PX[presentation] }}
     >
-      <AppRailScroller mode={whole} boxRef={roomRef}>
-        <AppRailScroller mode={upper}>
-          <ul ref={topRef} className={cn("flex shrink-0 flex-col", RAIL_GAP)}>{items(groups.top)}</ul>
-          <Divider />
-          <AppRailScroller
-            mode={middle}
-            hereKey={here ? appRailEntryKey(here) : undefined}
-            stickyAtPx={stickyAtPx}
-            contentRef={middleRef}
-            className={RAIL_GAP}
-          >
-            <ul className={cn("flex flex-col", RAIL_GAP)}>{items(middleEntries, middle === "scrolls")}</ul>
-            <RowActionsDropdown
-              items={plusItems}
-              side="right"
-              sideOffset={railMenuSideOffset(presentation)}
-              align={railMenuAlign(plusItems)}
-              arrow
-              arrowPadding={RAIL_NUB_PADDING}
-              contentClassName="w-52"
-              rowClassName={drawer ? DRAWER_ROW : undefined}
-              trigger={<AppRailTile entry={PLUS} presentation={presentation} data-app-rail-plus />}
+      {logo || project || showProjectPlaceholder ? (
+        <div data-app-rail-head="" className={cn("flex shrink-0 flex-col", drawer ? "pb-1" : "pb-2.5", gap)}>
+          {logo}
+          {project ? (
+            <div data-app-rail-project="" data-app-rail-entry={appRailEntryKey(project)} data-app-rail-here="">
+              <AppRailTile
+                ref={projectRef}
+                data-sidebar-panel-trigger=""
+                entry={{ ...project, lit: appRailEntryKey(project) === litKey }}
+                presentation={presentation}
+                aria-haspopup="dialog"
+                aria-expanded={projectOpen}
+                onClick={(event) => {
+                  event.preventDefault();
+                  onProjectPress?.();
+                }}
+              />
+            </div>
+          ) : showProjectPlaceholder ? (
+            <div
+              aria-hidden="true"
+              data-app-rail-project-placeholder=""
+              className={cn("mx-auto shrink-0", RAIL_WIDTHS[presentation].tile)}
+              style={RAIL_TILE_STYLE[presentation]}
             />
-          </AppRailScroller>
+          ) : null}
+        </div>
+      ) : null}
+      <AppRailScroller mode={whole} boxRef={roomRef} className={gap}>
+        <AppRailScroller
+          mode={topMode}
+          scrollerRef={topScrollerRef}
+          contentRef={topRef}
+          boxStyle={drag.bottomGrowing ? { clipPath: `inset(0 0 ${RAIL_STEP_PX[presentation]}px 0)` } : undefined}
+        >
+          <ul ref={topListRef} data-app-rail-zone="top" className={cn("flex flex-col", gap)}>
+            {items(held.top, "top")}
+            {plusItems.length > 0 ? (
+              <li
+                data-app-rail-plus-slot=""
+                style={drag.plusStyle}
+                className={drag.dragging ? "transition-transform duration-150 motion-reduce:transition-none" : undefined}
+              >
+                <RowActionsDropdown
+                  items={plusItems}
+                  side="right"
+                  sideOffset={railMenuSideOffset(presentation)}
+                  align={railMenuAlign(plusItems)}
+                  arrow
+                  arrowPadding={RAIL_NUB_PADDING}
+                  contentClassName="w-52"
+                  rowClassName={drawer ? DRAWER_ROW : undefined}
+                  trigger={<AppRailTile entry={PLUS} presentation={presentation} data-app-rail-plus />}
+                />
+              </li>
+            ) : null}
+          </ul>
         </AppRailScroller>
-        <Divider />
-        <ul ref={footRef} className={cn("flex shrink-0 flex-col pb-2", RAIL_GAP)}>
-          {items(groups.bottom)}
-          {card ? <li data-app-rail-card>{card}</li> : null}
+        <ul ref={bottomRef} data-app-rail-zone="bottom" className={cn("flex shrink-0 flex-col", gap, !card && "pb-2")}>
+          {items(held.bottom, "bottom")}
+          <li data-app-rail-settings="" data-app-rail-entry="builtin:settings">
+            <AppRailTile
+              ref={settingsRef}
+              data-sidebar-panel-trigger=""
+              entry={{
+                name: "Settings",
+                look: { kind: "glyph", icon: Settings },
+                current: false,
+                here: false,
+                lit: litKey === "builtin:settings",
+              }}
+              presentation={presentation}
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
+              onClick={(event) => {
+                event.preventDefault();
+                onSettingsPress?.();
+              }}
+            />
+          </li>
+          {items(bottomFixed, "bottom")}
         </ul>
       </AppRailScroller>
+      {card ? (
+        <div data-app-rail-card="" className={cn("shrink-0 pb-2", drawer ? "pt-1" : "pt-2.5")}>
+          {card}
+        </div>
+      ) : null}
+      {drag.overlay ? (
+        <div
+          aria-hidden="true"
+          data-app-rail-drag-overlay=""
+          className="pointer-events-none absolute inset-x-0 z-30 pl-px"
+          style={{ top: drag.overlay.top }}
+        >
+          <div className="group/entry" data-lifted="">
+            <AppRailTile
+              entry={{ ...drag.overlay.entry, lit: appRailEntryKey(drag.overlay.entry) === litKey }}
+              presentation={presentation}
+              tabIndex={-1}
+            />
+          </div>
+        </div>
+      ) : null}
     </nav>
   );
+
+  return drawer ? nav : <RailLabelScope suppressed={drag.dragging}>{nav}</RailLabelScope>;
 }

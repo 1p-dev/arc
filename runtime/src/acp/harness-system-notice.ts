@@ -52,6 +52,21 @@ export function harnessSystemEntryRefusal(entries: readonly EntryShape[]): strin
     : undefined;
 }
 
+const BODY_TAG_RE = /\[([\s\p{Cf}]*System[\s\p{Cf}]+notice[\s\p{Cf}]+from[\s\p{Cf}]+Arc[\s\p{Cf}]*\([^[\]\r\n]*)\]/giu;
+const BODY_OPEN_RE = /\[(?=[\s\p{Cf}]*System[\s\p{Cf}]+notice[\s\p{Cf}]+from[\s\p{Cf}]+Arc[\s\p{Cf}]*\()/giu;
+const CLI_REFUSAL_RULES: ReadonlyArray<[(entry: EntryShape) => boolean, string]> = [
+  [(e) => isVoiceSystemEntry(e) || e.type === "voice-request", "Live voice cannot start with"],
+  [(e) => e.type === "share-wake", "A share wake cannot run on"],
+  [(e) => e.type === "pre-compaction-check", "A pre-compaction check cannot run on"],
+  [(e) => !harnessTakesSystemEntry(e), "A tool-free system entry cannot run on"],
+];
+
+/** Why a CLI-backed model refuses these system entries, or undefined when it takes them all. */
+export function cliSystemEntryRefusal(entries: readonly EntryShape[]): string | undefined {
+  const hit = CLI_REFUSAL_RULES.find(([match]) => entries.some(match));
+  return hit ? `${hit[1]} a CLI-backed model. Select an API-backed model and try again.` : undefined;
+}
+
 /** The tag a notice reaches a harness under, naming the entry's type. */
 export function buildHarnessSystemNoticeMarker(type: string): string {
   return `[System notice from Arc (${type}). Not the operator, and not your manager.]`;
@@ -59,5 +74,6 @@ export function buildHarnessSystemNoticeMarker(type: string): string {
 
 /** The harness's prompt for one or more typed entries, in order: each under its tag. */
 export function buildHarnessSystemNoticeText(entries: ReadonlyArray<Pick<InputSystemEntry, "type" | "text">>): string {
-  return entries.map((entry) => `${buildHarnessSystemNoticeMarker(entry.type)}\n\n${entry.text.trim()}`).join("\n\n");
+  const clean = (text: string) => text.trim().replace(BODY_TAG_RE, "($1)").replace(BODY_OPEN_RE, "(");
+  return entries.map((e) => `${buildHarnessSystemNoticeMarker(e.type)}\n\n${clean(e.text)}`).join("\n\n");
 }

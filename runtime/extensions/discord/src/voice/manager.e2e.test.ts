@@ -135,6 +135,9 @@ vi.mock("player-one/plugin-sdk/media-understanding-runtime", () => ({
 
 let managerModule: typeof import("./manager.js");
 
+/** The owner named as for Discord's text messages. */
+const OWNER_NAMED = { commands: { ownerAllowFrom: ["discord:u-owner"] } };
+
 function createClient() {
   return {
     fetchChannel: vi.fn(async (channelId: string) => ({
@@ -179,10 +182,11 @@ describe("DiscordVoiceManager", () => {
   const createManager = (
     discordConfig: ConstructorParameters<typeof managerModule.DiscordVoiceManager>[0]["discordConfig"] = {},
     clientOverride?: ReturnType<typeof createClient>,
+    cfg: ConstructorParameters<typeof managerModule.DiscordVoiceManager>[0]["cfg"] = {},
   ) =>
     new managerModule.DiscordVoiceManager({
       client: (clientOverride ?? createClient()) as never,
-      cfg: {},
+      cfg,
       discordConfig,
       accountId: "default",
       runtime: createRuntime(),
@@ -330,7 +334,7 @@ describe("DiscordVoiceManager", () => {
     expect(turn).toMatchObject({ sessionKey: "discord:g1:c1", ctx: { SenderId: "u-guest" } });
   });
 
-  it("passes senderIsOwner=true for allowlisted voice speakers", async () => {
+  it("passes senderIsOwner=true for a speaker commands.ownerAllowFrom names", async () => {
     const client = createClient();
     client.fetchMember.mockResolvedValue({
       nickname: "Owner Nick",
@@ -341,7 +345,7 @@ describe("DiscordVoiceManager", () => {
         discriminator: "1234",
       },
     });
-    const manager = createManager({ allowFrom: ["discord:u-owner"] }, client);
+    const manager = createManager({}, client, OWNER_NAMED);
     await processVoiceSegment(manager, "u-owner");
 
     const commandArgs = agentCommandMock.mock.calls.at(-1)?.[0] as
@@ -363,7 +367,7 @@ describe("DiscordVoiceManager", () => {
         discriminator: "4321",
       },
     });
-    const manager = createManager({ allowFrom: ["discord:u-owner"] }, client);
+    const manager = createManager({}, client, OWNER_NAMED);
     await processVoiceSegment(manager, "u-guest");
 
     const commandArgs = agentCommandMock.mock.calls.at(-1)?.[0] as
@@ -372,6 +376,31 @@ describe("DiscordVoiceManager", () => {
     expect(commandArgs?.senderIsOwner).toBe(false);
     expect(commandArgs?.replyIsSpoken).toBe(true);
     expect(commandArgs?.parseInlineDirectives).toBe(false);
+  });
+
+  it.each([
+    ["is on the direct-message allow list", ["discord:u-guest"]],
+    ["may write because direct messages are open to everyone", ["*"]],
+  ])("passes senderIsOwner=false for a speaker who only %s", async (_label, allowFrom) => {
+    await processVoiceSegment(createManager({ allowFrom }, undefined, OWNER_NAMED), "u-guest");
+
+    expect(agentCommandMock).toHaveBeenCalledTimes(1);
+    expect(agentCommandMock.mock.calls[0]?.[0]).toMatchObject({ senderIsOwner: false });
+  });
+
+  it("answers an owner who is only on the direct-message allow list, and speaks the reply", async () => {
+    textToSpeechMock.mockClear();
+    agentCommandMock.mockResolvedValue({ payloads: [{ text: "a reply to speak" }] });
+    const manager = createManager({ allowFrom: ["discord:u-owner"] });
+
+    expect((await manager.join({ guildId: "g1", channelId: "1001" })).ok).toBe(true);
+    await processVoiceSegment(manager, "u-owner");
+
+    expect(agentCommandMock.mock.calls[0]?.[0]).toMatchObject({
+      message: expect.stringContaining("hello from voice"),
+      senderIsOwner: false,
+    });
+    expect(textToSpeechMock).toHaveBeenCalledTimes(1);
   });
 
   it("disables inline directive parsing on voice ingress turns", async () => {

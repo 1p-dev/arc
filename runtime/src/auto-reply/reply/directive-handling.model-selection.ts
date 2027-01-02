@@ -103,8 +103,8 @@ export function resolveModelSelectionFromDirective(params: {
       errorText: [
         "Numeric model selection is not supported in chat.",
         "",
-        "Browse: /models or /models <provider>",
-        "Switch: /model <provider/model>",
+        "Browse: `/models` or `/models <provider>`",
+        "Switch: `/model <provider/model>`",
       ].join("\n"),
     };
   }

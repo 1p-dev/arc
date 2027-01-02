@@ -352,4 +352,65 @@ describe("the history a turn's model reads, when that turn may not reach the ope
     expect(attemptHistoryHidesEntries({ messages: withLine, sidekickEntriesHidden: false })).toBe(false);
     expect(attemptHistoryHidesEntries({ messages: [], sidekickEntriesHidden: true })).toBe(false);
   });
+
+  it("keeps model-fallback and account-pools notices on owner turns and drops them on outside turns while keeping other system-notice rows", () => {
+    const modelFallback = {
+      role: "user",
+      content: "[system] Switched to fallback model anthropic/claude-sonnet-4-5.",
+      playerOneSystem: { type: "model-fallback", severity: "warn", forwardToModel: true },
+    };
+    const legacyAccountPools = {
+      role: "user",
+      content: "[system] Sign-in passed over; pool accounts pay now.",
+      openclawSystem: {
+        type: "system-notice",
+        severity: "info",
+        data: { source: "account-pools", event: "sign-in-passed-over" },
+      },
+    };
+    const otherNotice = {
+      role: "user",
+      content: "[system] Session checkpoint recorded.",
+      playerOneSystem: { type: "system-notice", severity: "info", data: { source: "session-checkpoint" } },
+    };
+    const history = [ownerMessage, modelFallback, legacyAccountPools, otherNotice, reply];
+
+    // Owner / closed-DM turns keep all entries and preserve array identity.
+    expect(
+      resolveAttemptHistoryForTurn({
+        messages: history,
+        sidekickEntriesHidden: false,
+        omitOutsideTurnNotices: false,
+      }),
+    ).toBe(history);
+    expect(
+      attemptHistoryHidesEntries({
+        messages: history,
+        sidekickEntriesHidden: false,
+        omitOutsideTurnNotices: false,
+      }),
+    ).toBe(false);
+
+    // Outside turns drop model-fallback and account-pools notices while keeping non-account-pools system-notice rows.
+    const filtered = resolveAttemptHistoryForTurn({
+      messages: history,
+      sidekickEntriesHidden: false,
+      omitOutsideTurnNotices: true,
+    });
+    expect(filtered).toEqual([ownerMessage, otherNotice, reply]);
+    expect(
+      attemptHistoryHidesEntries({
+        messages: history,
+        sidekickEntriesHidden: false,
+        omitOutsideTurnNotices: true,
+      }),
+    ).toBe(true);
+    expect(
+      attemptHistoryHidesEntries({
+        messages: [ownerMessage, otherNotice, reply],
+        sidekickEntriesHidden: false,
+        omitOutsideTurnNotices: true,
+      }),
+    ).toBe(false);
+  });
 });

@@ -9,6 +9,7 @@ import {
 import { VAULT_IMPORT_CAPABILITY_HEADER, VAULT_IMPORT_RUNTIME_HEADER } from "../../canon/wire-headers.js";
 import { issueDeviceBootstrapToken } from "../../infra/device-bootstrap.js";
 import { getDevicePairingEpoch } from "../../infra/device-pairing-cache-epoch.js";
+import { arePlatformDeviceTokensUnretired } from "../../infra/device-pairing.js";
 import { resolveManagedPlayerOneTmpDir } from "../../infra/managed-temp.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/generated-media-destination.js";
 import { getCardVaultTickets, isCardVaultTicket } from "../../ui-cards/vault-tickets.js";
@@ -257,9 +258,8 @@ function loadDeviceTokenMap(): Record<string, DeviceOperatorToken> {
   try {
     const parsedRevoked = JSON.parse(readFileSync(revokedPath, "utf-8")) as unknown;
     if (!Array.isArray(parsedRevoked)) {
-      // Fail closed on malformed revocation store so revoked tokens are never admitted.
-      cachedDeviceTokens = { stateDir, epoch, pairedSig, revokedSig, map: {} };
-      return cachedDeviceTokens.map;
+      cachedDeviceTokens = null;
+      return {};
     }
     for (const entry of parsedRevoked) {
       if (typeof entry === "string" && entry.trim()) {
@@ -267,11 +267,9 @@ function loadDeviceTokenMap(): Record<string, DeviceOperatorToken> {
       }
     }
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException | null)?.code;
-    if (code !== "ENOENT") {
-      // Fail closed on read or JSON parse errors in revoked.json.
-      cachedDeviceTokens = { stateDir, epoch, pairedSig, revokedSig, map: {} };
-      return cachedDeviceTokens.map;
+    if ((err as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+      cachedDeviceTokens = null;
+      return {};
     }
   }
 
@@ -290,7 +288,10 @@ function loadDeviceTokenMap(): Record<string, DeviceOperatorToken> {
         continue;
       }
       const platformDeviceId = typeof d?.platformSignIn?.deviceId === "string" ? d.platformSignIn.deviceId.trim() : "";
-      if (platformDeviceId && revokedIds.has(`platform:${platformDeviceId}`)) {
+      if (
+        (d?.platformSignIn && arePlatformDeviceTokensUnretired()) ||
+        (platformDeviceId && revokedIds.has(`platform:${platformDeviceId}`))
+      ) {
         continue;
       }
       const tok = d?.tokens?.operator;
@@ -298,11 +299,18 @@ function loadDeviceTokenMap(): Record<string, DeviceOperatorToken> {
         const scopes = Array.isArray(tok.scopes)
           ? tok.scopes.filter((scope): scope is string => typeof scope === "string")
           : [];
-        map[normalizedId] = { token: tok.token, scopes, isPlatformToken: Boolean(d?.platformSignIn) };
+        map[normalizedId] = {
+          token: tok.token,
+          scopes,
+          isPlatformToken: Boolean(d?.platformSignIn), // secret-scan-ok: boolean flag, holds no literal
+        };
       }
     }
-  } catch {
-    // no paired devices / unreadable -- empty map
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+      cachedDeviceTokens = null;
+      return {};
+    }
   }
   cachedDeviceTokens = { stateDir, epoch, pairedSig, revokedSig, map };
   return cachedDeviceTokens.map;
@@ -327,7 +335,11 @@ function deviceForBearer(bearer: string): MatchedDeviceToken | undefined {
   let matched: MatchedDeviceToken | undefined;
   for (const [deviceId, entry] of Object.entries(loadDeviceTokenMap())) {
     if (timingSafeCompare(entry.token, bearer)) {
-      matched = { deviceId, scopes: entry.scopes, isPlatformToken: entry.isPlatformToken };
+      matched = {
+        deviceId,
+        scopes: entry.scopes,
+        isPlatformToken: entry.isPlatformToken, // secret-scan-ok: boolean flag, holds no literal
+      };
     }
   }
   return matched;
@@ -1163,10 +1175,10 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
     return;
   }
 
-  // Writes: a header token only, and a paired device must hold the write
-  // scope (`workspace.files.upload` and `backup.import.create` need it over
-  // the gateway too). A signed file link never authorises an upload.
-  if (!checkBearerAuth(req, { deviceScope: WRITE_SCOPE })) {
+  // Writes: a header token only, and a paired device must hold the admin
+  // scope, matching the workspace and job upload RPCs. A signed file link
+  // never authorises an upload.
+  if (!checkBearerAuth(req, { deviceScope: ADMIN_SCOPE })) {
     json(res, 401, { error: "unauthorized", message: "Unauthorized" }, { "WWW-Authenticate": "Bearer" });
     return;
   }
@@ -2104,6 +2116,7 @@ async function handleDeviceBootstrap(req: IncomingMessage, res: ServerResponse, 
     const result = await issueDeviceBootstrapToken({
       roles: DEVICE_BOOTSTRAP_OPERATOR_ROLES,
       scopes: DEVICE_BOOTSTRAP_OPERATOR_SCOPES,
+      signInMethod: "setup-code",
     });
     json(res, 200, { ok: true, token: result.token, expiresAtMs: result.expiresAtMs });
   } catch (error) {

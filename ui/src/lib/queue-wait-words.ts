@@ -20,3 +20,9 @@ export const GOES_AFTER_REPLY = {
   label: "Goes after this reply",
   note: "Kept safely. It can't join this reply, so it goes as soon as the reply ends.",
 } as const;
+
+/** Another chat is using a command-line model that serves one chat at a time. */
+export const WAITING_FOR_OTHER_CHAT = {
+  label: "Waiting for another chat",
+  note: "Kept safely. This model answers one chat at a time and another chat is using it. It goes as soon as the model is free.",
+} as const;

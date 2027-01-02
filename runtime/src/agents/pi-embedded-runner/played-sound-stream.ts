@@ -32,8 +32,10 @@ const OVER_LIMIT_LINE =
   "[Not attached: this request already carries as much newer sound as it can. You are not hearing this file. Read it again to hear it.]";
 const FILE_CHANGED_LINE =
   "[Not attached: the file has changed or gone since it was read. You are not hearing it. Read it again to hear it.]";
-const FAILED_LINE =
-  "[Not attached: the request failed with this sound in it. You are not hearing this file, and must not say that you did.]";
+const FAILED_HEARD_LINE =
+  "[Not attached to this request: a request with sound in it failed, so its sounds were left out. You are not hearing this file now. An earlier request that was answered did carry it. Read it again to hear it.]";
+const FAILED_UNKNOWN_LINE =
+  "[Not attached to this request: a request with sound in it failed, so its sounds were left out. You are not hearing this file now, and it isn't known whether an earlier answered request carried it. You can read it again once; if that fails too, don't try again and say that you can't hear it.]";
 
 /** When a chat passes the sound limit, older reads leave together down to half so later reads keep the cache. */
 const TRIM_SOUND_SECONDS = MAX_SOUND_SECONDS / 2;
@@ -48,6 +50,8 @@ type SessionSoundState = {
   dropped: Set<string>;
   /** Reads dropped when the chat reached the sound limit, remembered so they stay out and keep the prefix steady. */
   evicted: Set<string>;
+  /** Reads carried in an earlier request that came to a normal end. */
+  heard: Set<string>;
   /** Reads in the last request, when it failed in a way that may not be the sound's fault. Cleared by an answer. */
   suspected: Set<string>;
 };
@@ -56,7 +60,12 @@ const MAX_TRACKED_SESSIONS = 500;
 const stateBySession = new Map<string, SessionSoundState>();
 
 function sessionSoundState(sessionId: string): SessionSoundState {
-  const state = stateBySession.get(sessionId) ?? { dropped: new Set(), evicted: new Set(), suspected: new Set() };
+  const state = stateBySession.get(sessionId) ?? {
+    dropped: new Set(),
+    evicted: new Set(),
+    heard: new Set(),
+    suspected: new Set(),
+  };
   stateBySession.delete(sessionId);
   stateBySession.set(sessionId, state);
   if (stateBySession.size > MAX_TRACKED_SESSIONS) {
@@ -147,7 +156,7 @@ function exceedsSoundLimit(reads: SoundRead[], state: Pick<SessionSoundState, "d
 /** `silent` attaches nothing: a request going again after a refusal carries no older sound in the freed room either. */
 async function planSound(
   reads: SoundRead[],
-  state: Pick<SessionSoundState, "dropped" | "evicted">,
+  state: Pick<SessionSoundState, "dropped" | "evicted" | "heard">,
   silent = false,
 ): Promise<SoundPlan> {
   const plan: SoundPlan = { byCallId: new Map(), attached: [], evicted: [] };
@@ -155,7 +164,10 @@ async function planSound(
   const carried = { seconds: 0, bytes: 0 };
   let full = silent;
   for (const { toolCallId, text, sound, latest } of reads) {
-    const planned: PlannedRead = { text, line: FAILED_LINE };
+    const planned: PlannedRead = {
+      text,
+      line: state.heard.has(toolCallId) ? FAILED_HEARD_LINE : FAILED_UNKNOWN_LINE,
+    };
     if (!state.dropped.has(toolCallId)) {
       if (silent || state.evicted.has(toolCallId)) {
         planned.line = OVER_LIMIT_LINE;
@@ -242,12 +254,32 @@ function soundFailure(message: string): "refused" | "unclear" | "unrelated" {
   }
 }
 
+/** Fixed failure kind for the drop log: never provider text, a path, sound or a key. */
+function soundDropKind(message: string, aborted: boolean) {
+  if (aborted) {
+    return "aborted" as const;
+  }
+  if (SOUND_REFUSAL_RE.test(message)) {
+    return "refused" as const;
+  }
+  if (isLikelyContextOverflowError(message)) {
+    return "too_long" as const;
+  }
+  const reason = classifyFailoverReason(message);
+  if (reason === null || reason === "unknown") {
+    return "not_recognized" as const;
+  }
+  return reason;
+}
+
+export type SoundDropKind = ReturnType<typeof soundDropKind>;
+
 export function wrapStreamFnPlayedSound(
   baseFn: StreamFn,
   opts: {
     sessionId: string;
     authProfileId?: string;
-    onDropped?: (event: { model: string; sounds: number }) => void;
+    onDropped?: (event: { model: string; sounds: number; kind: SoundDropKind }) => void;
   },
 ): StreamFn {
   return (model, context, options) => {
@@ -285,7 +317,7 @@ export function wrapStreamFnPlayedSound(
         }
         plan.attached.forEach((id) => state.dropped.add(id));
         state.suspected.clear();
-        opts.onDropped?.({ model: model.id, sounds: plan.attached.length });
+        opts.onDropped?.({ model: model.id, sounds: plan.attached.length, kind: soundDropKind(message, aborted) });
         return !aborted && !answering;
       };
       const release = () => {
@@ -310,6 +342,9 @@ export function wrapStreamFnPlayedSound(
             answering = true;
             if (event.type === "done" && carriesSound) {
               state.suspected.clear();
+              if (event.reason === "stop" || event.reason === "toolUse") {
+                plan.attached.forEach((id) => state.heard.add(id));
+              }
             }
           }
           release();

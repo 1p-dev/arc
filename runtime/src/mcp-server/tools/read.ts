@@ -286,7 +286,9 @@ const chatRead = defineMcpTool({
           includeRunRefusals: true,
         }),
       )
-      .map((message) => sanitizeHistoryMessage(message, { includeReasoning: false, includeTurnInfo: false }))
+      .map((message) =>
+        sanitizeHistoryMessage(message, { includeReasoning: false, includeTurnInfo: false, hideKeys: true }),
+      )
       .filter((entry) => !entry.drop && historyMessageText(entry.message, false) !== NON_TEXT_HISTORY_MESSAGE)
       .map((entry) => entry.message);
     const structuredRows = rows.map((message) => {

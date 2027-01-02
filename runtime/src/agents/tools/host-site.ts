@@ -917,7 +917,7 @@ async function readBody(req: any, maxBytes: number): Promise<Buffer> {
 }
 
 function jsonError(res: any, status: number, code: string, message: string): void {
-  const body = JSON.stringify({ error: code, message });
+  const body = JSON.stringify({ ok: false, error: code, message });
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": Buffer.byteLength(body, "utf-8"),
@@ -1762,7 +1762,9 @@ function ok(data: Record<string, unknown>) {
 }
 
 function fail(code: string, message: string) {
-  return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify({ ok: false, error: code, message }) }],
+  };
 }
 
 /**

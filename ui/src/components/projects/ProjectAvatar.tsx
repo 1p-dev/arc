@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 
 import { getProjectIconOption } from "@/components/projects/project-icons";
 import { cn } from "@/lib/utils";
+import { resolveInitialsDisplay } from "@/lib/initials-avatar";
 import {
   getProjectAvatarImageUrl,
   getProjectIconAssetUrl,
   getProjectInitials,
-  getProjectInitialsColor,
 } from "@/lib/project-avatar";
 import { DEFAULT_PROJECT_ID, type Project } from "@/monitors/projects";
 import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
@@ -74,16 +74,22 @@ export function ProjectAvatar({
   }
 
   if (avatar.kind === "initials") {
+    const display = resolveInitialsDisplay({
+      value: avatar.value,
+      seed: project.id,
+      fallbackText: getProjectInitials(project.name),
+    });
     return (
       <span
         aria-hidden="true"
         className={cn(
           baseClass,
           "font-semibold leading-none",
-          getProjectInitialsColor(project.id),
+          display.className,
         )}
+        style={display.style}
       >
-        {getProjectInitials(project.name)}
+        {display.text}
       </span>
     );
   }

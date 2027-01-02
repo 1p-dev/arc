@@ -3,6 +3,8 @@ import type { ProviderAuth } from "./provider-usage.auth.js";
 import {
   PROVIDER_USAGE_POLICIES,
   ProviderUsageOrchestrator,
+  resolveProviderUsagePolicy,
+  ROUTER_VENDOR_ACCOUNT_USAGE_POLICY,
   type ProviderUsageInvalidationTarget,
 } from "./provider-usage.orchestrator.js";
 import type { ProviderUsageSnapshot } from "./provider-usage.types.js";
@@ -645,5 +647,125 @@ describe("ProviderUsageOrchestrator", () => {
     await Promise.all([staleLoad, renewedLoad]);
 
     expect(committed).toEqual([{ usedPercent: 40, token: "renewed-token" }]);
+  });
+
+  it("awaits a due refresh when awaitRefresh is true without bypassing floors or rate-limit backoffs", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:paused");
+    const pendingSecond = deferred<ProviderUsageSnapshot>();
+    const read = vi
+      .fn<(entry: ProviderAuth) => Promise<ProviderUsageSnapshot>>()
+      .mockResolvedValueOnce(snapshot(auth, 100))
+      .mockImplementationOnce(async () => await pendingSecond.promise)
+      .mockResolvedValueOnce({
+        ...snapshot(auth, 100),
+        windows: [],
+        error: "HTTP 429: Too Many Requests",
+        refreshIssue: { message: "HTTP 429: Too Many Requests", observedAt: start + 20 * minute },
+      })
+      .mockResolvedValueOnce(snapshot(auth, 15));
+
+    // Initial observation at start -> nextRefreshAt = start + 10m.
+    const first = await orchestrator.load({ auths: [auth], now: start, read, awaitRefresh: true });
+    expect(first.providers[0]).toMatchObject({
+      stale: false,
+      lastSuccessAt: start,
+      nextRefreshAt: start + 10 * minute,
+      windows: [{ usedPercent: 100 }],
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // Inside the 10-minute normal interval: awaitRefresh does NOT bypass the floor.
+    const held = await orchestrator.load({ auths: [auth], now: start + 5 * minute, read, awaitRefresh: true });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(held.providers[0]).toMatchObject({ stale: false, lastSuccessAt: start, windows: [{ usedPercent: 100 }] });
+
+    // Once due (10m): awaitRefresh awaits the due fetch and returns the fresh non-stale reading.
+    const dueLoad = orchestrator.load({ auths: [auth], now: start + 10 * minute, read, awaitRefresh: true });
+    // A concurrent caller joins the exact same in-flight fetch without starting a second request.
+    const joinedLoad = orchestrator.load({ auths: [auth], now: start + 10 * minute, read, awaitRefresh: true });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    pendingSecond.resolve(snapshot(auth, 20));
+    const [second, joined] = await Promise.all([dueLoad, joinedLoad]);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(second.providers[0]).toMatchObject({
+      stale: false,
+      refreshing: false,
+      lastSuccessAt: start + 10 * minute,
+      nextRefreshAt: start + 20 * minute,
+      windows: [{ usedPercent: 20 }],
+    });
+    expect(joined.providers[0]).toMatchObject({ stale: false, windows: [{ usedPercent: 20 }] });
+
+    // Rate-limited refresh at 20m -> Anthropic 15m backoff (nextRefreshAt = 35m), never bypassed by awaitRefresh.
+    const rateLimited = await orchestrator.load({ auths: [auth], now: start + 20 * minute, read, awaitRefresh: true });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(rateLimited.providers[0]).toMatchObject({
+      stale: true,
+      nextRefreshAt: start + 35 * minute,
+      refreshIssue: expect.objectContaining({ message: "HTTP 429: Too Many Requests" }),
+    });
+    await orchestrator.load({ auths: [auth], now: start + 34 * minute, read, awaitRefresh: true });
+    expect(read).toHaveBeenCalledTimes(3);
+
+    // At 35m backoff expires -> reads again cleanly.
+    const recovered = await orchestrator.load({ auths: [auth], now: start + 35 * minute, read, awaitRefresh: true });
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(recovered.providers[0]).toMatchObject({
+      stale: false,
+      lastSuccessAt: start + 35 * minute,
+      windows: [{ usedPercent: 15 }],
+    });
+  });
+
+  it("resolves direct, virtual, and default usage policies consistently", () => {
+    expect(resolveProviderUsagePolicy("anthropic")).toBe(PROVIDER_USAGE_POLICIES.anthropic);
+    expect(resolveProviderUsagePolicy("anthropic", true)).toBe(ROUTER_VENDOR_ACCOUNT_USAGE_POLICY);
+    expect(resolveProviderUsagePolicy("player-one-trial")).toMatchObject({
+      enabled: true,
+      scheduled: true,
+      minimumIntervalMs: 5 * minute,
+      normalIntervalMs: 5 * minute,
+      rateLimitBackoffMs: 5 * minute,
+    });
+  });
+
+  it("peekBlockedProfile reports active floors, backoffs, Retry-After, and in-flight reads", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:paused");
+    const pending = deferred<ProviderUsageSnapshot>();
+    const retryAt = start + 45 * minute;
+    const read = vi
+      .fn<(entry: ProviderAuth) => Promise<ProviderUsageSnapshot>>()
+      .mockImplementationOnce(async () => await pending.promise)
+      .mockResolvedValueOnce({
+        ...snapshot(auth, 100),
+        windows: [],
+        error: "HTTP 429: Too Many Requests",
+        refreshIssue: { message: "HTTP 429: Too Many Requests", observedAt: start + 10 * minute, retryAt },
+      });
+
+    expect(orchestrator.peekBlockedProfile("anthropic:paused", start)).toBeUndefined();
+
+    // In-flight first load blocks until settled.
+    const first = orchestrator.load({ auths: [auth], now: start, read, awaitRefresh: true });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    expect(orchestrator.peekBlockedProfile("anthropic:paused", start + 1_000)?.refreshing).toBe(true);
+    pending.resolve(snapshot(auth, 100));
+    await first;
+
+    // Inside the 10-minute normal floor -> blocked; at 10m -> open.
+    expect(orchestrator.peekBlockedProfile("anthropic:paused", start + 9 * minute)?.nextRefreshAt).toBe(
+      start + 10 * minute,
+    );
+    expect(orchestrator.peekBlockedProfile("anthropic:paused", start + 10 * minute)).toBeUndefined();
+
+    // After 429 with Retry-After -> blocked until Retry-After expires (unless requestReread is pending).
+    await orchestrator.load({ auths: [auth], now: start + 10 * minute, read, awaitRefresh: true });
+    expect(orchestrator.peekBlockedProfile("anthropic:paused", retryAt - 1_000)?.refreshIssue?.retryAt).toBe(retryAt);
+    expect(orchestrator.peekBlockedProfile("anthropic:paused", retryAt)).toBeUndefined();
+
+    orchestrator.requestReread({ profileId: "anthropic:paused" });
+    expect(orchestrator.peekBlockedProfile("anthropic:paused", start + 11 * minute)).toBeUndefined();
   });
 });

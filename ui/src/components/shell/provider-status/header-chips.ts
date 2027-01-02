@@ -267,6 +267,7 @@ export type HeaderChip = {
   /** Optional adapter/router transport display label (e.g. "CLIProxyAPI"), shown inside the detail popup only. */
   viaLabel?: string;
   profileId?: string;
+  poolMemberIds?: readonly string[];
   provider: ProviderUsageSnapshot | null;
   percents: number[];
   max: number;
@@ -439,6 +440,19 @@ export function buildHeaderChips(args: {
   for (const snap of providers) {
     if (snap.profileId) snapByProfile.set(snap.profileId, snap);
   }
+  const poolField = (matches: (provider: string) => boolean) => {
+    if (!accounts) return {};
+    const ids = new Set<string>();
+    for (const [id, entry] of Object.entries(profileMap)) {
+      if (!matches(entry.provider) || ("type" in entry && entry.type === "machine")) continue;
+      if (entry.extensionStatus === "extension_not_installed") continue;
+      if (!isAccountHiddenFromHeader(entry, now, snapByProfile.get(id) ?? null)) ids.add(id);
+    }
+    for (const [prov, list] of Object.entries(accounts.configAccountIds ?? {})) {
+      if (matches(prov)) list.forEach((id) => ids.add(id));
+    }
+    return ids.size > 0 ? { poolMemberIds: [...ids] } : {};
+  };
 
   const allAccountsHiddenFromHeader = (matchesGroup: (provider: string) => boolean): boolean => {
     if (allAccountsOperatorDisabled(accounts, matchesGroup, now)) return true;
@@ -493,8 +507,12 @@ export function buildHeaderChips(args: {
     family: HeaderProviderFamily,
     snaps: ProviderUsageSnapshot[],
     headerChipMode: ProviderHeaderChipMode = "usage",
+    fallbackPool: { poolMemberIds?: readonly string[] } = {},
   ): HeaderChip[] => {
     const single = snaps.length === 1;
+    const owned = new Set(snaps.map((s) => s.profileId));
+    const unclaimed = fallbackPool.poolMemberIds?.filter((id) => !owned.has(id));
+    const fallback = unclaimed?.length ? { poolMemberIds: unclaimed } : {};
     const resolvedFamily =
       (typeof family === "string" ? family.trim() : "") ||
       (snaps[0]?.provider ? providerDisplayName(snaps[0].provider) : "") ||
@@ -512,7 +530,7 @@ export function buildHeaderChips(args: {
         headerChipMode,
         ...(snap.usageKind ? { usageKind: snap.usageKind } : {}),
         ...(viaLabel ? { viaLabel } : {}),
-        ...(snap.profileId ? { profileId: snap.profileId } : {}),
+        ...(snap.profileId ? { profileId: snap.profileId } : fallback),
         provider: snap,
         percents,
         max: percents.length > 0 ? Math.max(...percents) : 0,
@@ -579,7 +597,7 @@ export function buildHeaderChips(args: {
         visible.find((snap) => typeof snap.displayName === "string" && snap.displayName.trim())?.displayName.trim() ||
         accounts?.usageKinds?.[providerId]?.displayName?.trim() ||
         headerFamilyLabel(providerId, accounts);
-      chips.push(...makeKeyChips(family, visible, "usage"));
+      chips.push(...makeKeyChips(family, visible, "usage", poolField(own)));
     }
     for (const [providerId, meta] of Object.entries(accounts?.usageKinds ?? {})) {
       if (meta.usageKind !== "cpa-key-billing" || emittedProviders.has(providerId)) continue;
@@ -620,7 +638,7 @@ export function buildHeaderChips(args: {
           providerId,
           usageKind: "cpa-key-billing",
           headerChipMode: "usage",
-          ...(singleProfileId ? { profileId: singleProfileId } : {}),
+          ...(singleProfileId ? { profileId: singleProfileId } : poolField(own)),
           provider: null,
           percents: [],
           max: 0,
@@ -736,7 +754,7 @@ export function buildHeaderChips(args: {
     if (!configured) return [];
     const visibleKeySnaps = filterVisibleKeySnapshots(visibleSnaps, matchesGroup);
     if (visibleKeySnaps.length > 0) {
-      return makeKeyChips(family, visibleKeySnaps, "usage");
+      return makeKeyChips(family, visibleKeySnaps, "usage", poolField(matchesGroup));
     }
 
     // Before first snapshot arrives: only emit a single-card placeholder when the provider's mode is explicitly
@@ -753,6 +771,7 @@ export function buildHeaderChips(args: {
           family,
           providerId: memberIds[0] ?? groupKey,
           headerChipMode: "usage",
+          ...poolField(matchesGroup),
           provider: null,
           percents: [],
           max: 0,
@@ -801,6 +820,7 @@ export function buildHeaderChips(args: {
         providerId: account?.provider ?? memberIds[0] ?? groupKey,
         headerChipMode: "token-count",
         ...(profileId ? { profileId } : {}),
+        ...poolField(matchesGroup),
         provider: null,
         percents: [0, 0],
         max: 0,
@@ -939,6 +959,13 @@ export function buildHeaderChips(args: {
   return [...cpaChips, ...usageChips, ...tokenChips, ...signInChips];
 }
 
+export function headerChipPoolIds(chip: HeaderChip): readonly string[] {
+  const own = chip.profileId ?? (chip.provider?.signIn ? chip.provider.profileId : undefined);
+  const list = chip.poolMemberIds;
+  if (!list?.length) return own ? [own] : [];
+  return own && !list.includes(own) ? [own, ...list] : list;
+}
+
 /**
  * The provider id a chip belongs to, for ordering only.
  *
@@ -1009,10 +1036,9 @@ export function sortHeaderChipsByProviderOrder(
   defaultPoolOrder.forEach((profileId, index) => {
     if (!poolRank.has(profileId)) poolRank.set(profileId, index);
   });
-  const poolRankOf = (chip: HeaderChip): number => {
-    if (!chip.profileId) return Number.MAX_SAFE_INTEGER;
-    return poolRank.get(chip.profileId) ?? Number.MAX_SAFE_INTEGER;
-  };
+  const max = Number.MAX_SAFE_INTEGER;
+  const poolRankOf = (chip: HeaderChip): number =>
+    headerChipPoolIds(chip).reduce((best, id) => Math.min(best, poolRank.get(id) ?? best), max);
   const rank = new Map(providerOrder.map((id, index) => [id.toLowerCase(), index]));
   const rankOf = (chip: HeaderChip): number => {
     const id = headerChipProviderId(chip);
@@ -1153,6 +1179,10 @@ export function resolveHeaderProviderAlert(
   // issues so a stale read carrying `refreshIssue` never masks Signed out or Error into Idle or Not reported yet.
   const snapshotStatus = chip.provider?.status;
   if (snapshotStatus === "needs-sign-in") {
+    return { kind: "error", error: "Signed out" };
+  }
+  const acct = chip.account;
+  if (acct?.routerSignInFailed && !acct.routerDown && !acct.disabledInRouter && !acct.routerPaused && !acct.suspendedByProvider) {
     return { kind: "error", error: "Signed out" };
   }
   if (snapshotStatus === "error") {

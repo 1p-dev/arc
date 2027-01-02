@@ -8,6 +8,8 @@ import {
   INBOUND_MEDIA_WITHOUT_CAPTION_BODY,
 } from "../auto-reply/media-note.js";
 import { playerOneStatePath } from "../canon/paths.js";
+import { buildLargeTranscriptReferenceMessage } from "../media-understanding/workspace-attachment-preprocessor.js";
+import { appendAttachmentManifestToText } from "../sessions/chat-attachment-manifest-codec.js";
 import { recordInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 
@@ -555,5 +557,103 @@ describe("a message stored with queued system events in front", () => {
 
     vi.stubEnv("PLAYER_ONE_STATE_DIR", fs.mkdtempSync(path.join(os.tmpdir(), "stored-events-none-")));
     expect(asStored({ role: "user", timestamp: BEFORE, content: text })).toBe(true);
+  });
+});
+
+describe("long voice recording reference trailer read-back", () => {
+  const voiceRef = {
+    workspaceId: "ws-main",
+    path: "voice/recording.webm",
+    fileName: "recording.webm",
+    mimeType: "audio/webm",
+    size: 40_000,
+    origin: "voice-recorder" as const,
+  };
+  const photoRef = {
+    workspaceId: "ws-main",
+    path: "uploads/diagram.png",
+    fileName: "diagram.png",
+    mimeType: "image/png",
+    size: 12_000,
+  };
+  const transcriptPath = "attachments/transcripts/audio-transcript-delivery-7.txt";
+
+  test("strips the agent instructions from a chat long recording while keeping typed words and the recording manifest", () => {
+    const withWordsBase = appendAttachmentManifestToText("Please check the dates.", [voiceRef]);
+    const withWordsStored = buildLargeTranscriptReferenceMessage({
+      userMessage: withWordsBase,
+      relativePath: transcriptPath,
+      transcriptBytes: 14_500,
+    });
+    const withWordsOut = stripEnvelopeFromMessage({
+      role: "user",
+      content: [{ type: "text", text: withWordsStored }],
+      __playerOne: { id: "entry-1", seq: 4 },
+    }) as { content: Array<{ type: string; text?: string }>; __playerOne?: Record<string, unknown> };
+    expect(withWordsOut.content).toEqual([{ type: "text", text: withWordsBase }]);
+    expect(withWordsOut.__playerOne).toEqual({
+      id: "entry-1",
+      seq: 4,
+      audioTranscript: { path: transcriptPath, bytes: 14_500 },
+    });
+
+    const wordlessBase = appendAttachmentManifestToText("", [voiceRef]);
+    const wordlessStored = buildLargeTranscriptReferenceMessage({
+      userMessage: wordlessBase,
+      relativePath: transcriptPath,
+      transcriptBytes: 14_500,
+    });
+    const wordlessOut = stripEnvelopeFromMessage({
+      role: "user",
+      content: wordlessStored,
+    }) as { content: string; __playerOne?: Record<string, unknown> };
+    expect(wordlessOut.content).toBe(wordlessBase);
+    expect(wordlessOut.__playerOne).toEqual({
+      audioTranscript: { path: transcriptPath, bytes: 14_500 },
+    });
+  });
+
+  test("strips the agent instructions from an Inbox reply with a picture and long recording, and omits emptied text blocks beside an image", () => {
+    const base = appendAttachmentManifestToText("Compare with this slide.", [photoRef, voiceRef]);
+    const stored = buildLargeTranscriptReferenceMessage({
+      userMessage: base,
+      relativePath: transcriptPath,
+      transcriptBytes: 15_200,
+    });
+    const imageBlock = { type: "image", data: "aGVsbG8=", mimeType: "image/png" };
+    const result = stripEnvelopeFromMessage({
+      role: "user",
+      provenance: { kind: "external_user", sourceChannel: "in-app", origin: "operator", passedOn: true },
+      content: [{ type: "text", text: stored }, imageBlock],
+    }) as { content: Array<Record<string, unknown>>; __playerOne?: Record<string, unknown> };
+    expect(result.content).toEqual([{ type: "text", text: base }, imageBlock]);
+    expect(result.__playerOne).toEqual({ audioTranscript: { path: transcriptPath, bytes: 15_200 } });
+
+    const preManifestWordless = buildLargeTranscriptReferenceMessage({
+      userMessage: "",
+      relativePath: transcriptPath,
+      transcriptBytes: 15_200,
+    });
+    const preManifestOut = stripEnvelopeFromMessage({
+      role: "user",
+      provenance: { kind: "external_user", sourceChannel: "in-app", origin: "operator", passedOn: true },
+      content: [{ type: "text", text: preManifestWordless }, imageBlock],
+    }) as { content: Array<Record<string, unknown>>; __playerOne?: Record<string, unknown> };
+    expect(preManifestOut.content).toEqual([imageBlock]);
+    expect(preManifestOut.__playerOne).toEqual({ audioTranscript: { path: transcriptPath, bytes: 15_200 } });
+  });
+
+  test("keeps the same words verbatim when a person types or pastes them", () => {
+    const pasted = buildLargeTranscriptReferenceMessage({
+      userMessage: "Quoted line:",
+      relativePath: transcriptPath,
+      transcriptBytes: 14_500,
+    });
+    const out = stripEnvelopeFromMessage({
+      role: "user",
+      content: pasted,
+    }) as { content: string; __playerOne?: Record<string, unknown> };
+    expect(out.content).toBe(pasted);
+    expect(out.__playerOne).toBeUndefined();
   });
 });

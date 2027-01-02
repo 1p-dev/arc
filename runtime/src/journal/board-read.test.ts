@@ -748,4 +748,143 @@ describe("readJournalBoard", () => {
     // Today moves: sb-open appeared (+1), sb-done completed (0), sb-prev stayed waiting (0) => 1 move total!
     expect(res.sevenDays[6]).toMatchObject({ moves: 1, completed: 1 });
   });
+
+  it("returns exact nextTotal and checkingTotal, caps open to openLimit, prioritises working+checking without crowding out newer Next tasks, and handles mixed-case active keys", async () => {
+    const { db, store } = memoryJournal();
+    const { days, now } = makeSevenDays();
+
+    // 1. Running chat with 2 active tasks + 1 Checking task + 17 old time waits (20 tasks total).
+    const heavyRunning = "agent:lead:web:heavy";
+    await store.append(
+      entry({
+        at: now - 12 * HOUR_MS,
+        taskId: "run-active-old",
+        sessionKey: heavyRunning,
+        status: "active",
+        note: "Older active",
+      }),
+    );
+    await store.append(
+      entry({
+        at: now - 11 * HOUR_MS,
+        taskId: "run-active-new",
+        sessionKey: heavyRunning,
+        status: "active",
+        note: "Newest active",
+      }),
+    );
+    await store.append(
+      entry({
+        at: now - 11 * HOUR_MS + 1_000,
+        taskId: "run-check",
+        sessionKey: heavyRunning,
+        status: "waiting",
+        waitsOn: { kind: "review", ref: "agent:robin:acp:1" },
+        note: "In review",
+      }),
+    );
+    for (let i = 0; i < 17; i += 1) {
+      await store.append(
+        entry({
+          at: now - 11 * HOUR_MS + (2 + i) * 1_000,
+          taskId: `run-wait-${i}`,
+          sessionKey: heavyRunning,
+          status: "waiting",
+          waitsOn: { kind: "time", ref: new Date(now + HOUR_MS).toISOString() },
+          note: `Wait ${i}`,
+        }),
+      );
+    }
+    // 2. Running chat (>24 h old entry stored lowercased, activeSessionKeys passes mixed case) -> found via bySession & counted as working!
+    await store.append(
+      entry({
+        at: now - 30 * HOUR_MS,
+        taskId: "mixed-case-run",
+        sessionKey: "agent:mixedlead:web:c1",
+        status: "active",
+        note: "Long-running mixed-case chat",
+      }),
+    );
+    // 3. Two older non-running Checking tasks (run & report).
+    await store.append(
+      entry({
+        at: now - 9 * HOUR_MS,
+        taskId: "old-check-run",
+        sessionKey: "agent:c1:web:1",
+        status: "waiting",
+        waitsOn: { kind: "run", ref: "whk_1" },
+        note: "Check run",
+      }),
+    );
+    await store.append(
+      entry({
+        at: now - 9 * HOUR_MS + 1_000,
+        taskId: "old-check-report",
+        sessionKey: "agent:c2:web:1",
+        status: "waiting",
+        waitsOn: { kind: "report", ref: "rep_1" },
+        note: "Check report",
+      }),
+    );
+    // 4. 20 newer idle open tasks (newest is an operator question) — must NOT be crowded out by heavyRunning's 17 old time waits!
+    for (let i = 0; i < 19; i += 1) {
+      await store.append(
+        entry({
+          at: now - (20 - i) * 60_000,
+          taskId: `idle-${i}`,
+          sessionKey: `agent:idle-${i}:web:1`,
+          status: "waiting",
+          waitsOn: { kind: "time", ref: new Date(now + 2 * HOUR_MS).toISOString() },
+          note: `Idle ${i}`,
+        }),
+      );
+    }
+    await store.append(
+      entry({
+        at: now - 30_000,
+        taskId: "newest-question",
+        sessionKey: "agent:ask:web:1",
+        status: "waiting",
+        waitsOn: { kind: "question", ref: "op_1" },
+        note: "Needs operator",
+      }),
+    );
+
+    const parsed = parseJournalBoardParams({ days, project: PROJECTS.build.id, openLimit: 10 }, (id) => id);
+    if (!parsed.ok) {
+      throw new Error(parsed.message);
+    }
+
+    const res = await readJournalBoard(parsed.value, {
+      db,
+      now: () => now,
+      filterLiveSessions: (keys) => new Set(keys),
+      activeSessionKeys: () => [heavyRunning, "agent:MixedLead:web:C1"],
+    });
+
+    // Total open = 20 (heavy) + 1 (mixed-case) + 2 (old checks) + 20 (idle/question) = 43.
+    expect(res.openTotal).toBe(43);
+    expect(res.openTruncated).toBe(true);
+    // Hard cap respected: open.length === openLimit (10), never blown past openLimit!
+    expect(res.open).toHaveLength(10);
+    // Checking = 3 (run-check, old-check-run, old-check-report).
+    expect(res.checkingTotal).toBe(3);
+    // Working = 2 (run-active-new + mixed-case-run) -> Next = 43 - 2 - 3 = 38.
+    expect(res.nextTotal).toBe(38);
+
+    const sentIds = new Set(res.open.map((c) => c.taskId));
+    // Working (2) + Checking (3) + newest Next including newest-question (5) = 10.
+    for (const mustHave of [
+      "run-active-new",
+      "mixed-case-run",
+      "run-check",
+      "old-check-run",
+      "old-check-report",
+      "newest-question",
+    ]) {
+      expect(sentIds.has(mustHave), `expected ${mustHave} in open`).toBe(true);
+    }
+    // heavyRunning's 17 old time waits did NOT crowd out newest-question.
+    expect(sentIds.has("run-wait-0")).toBe(false);
+  });
 });

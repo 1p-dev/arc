@@ -9,6 +9,7 @@ import {
   SandboxPathEscapeError,
   type SandboxFsBridge,
   type SandboxFsStat,
+  type SandboxListPrune,
   type SandboxResolvedPath,
 } from "./fs-bridge.js";
 import { isPathInsideContainerRoot, normalizeContainerPath as normalizeSandboxContainerPath } from "./path-utils.js";
@@ -306,13 +307,18 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     cwd?: string;
     maxFiles: number;
     noFollow?: boolean;
+    prune?: SandboxListPrune;
     signal?: AbortSignal;
   }): Promise<string[]> {
     const target = this.resolveTarget({ filePath: params.dir ?? ".", cwd: params.cwd });
     if (params.noFollow) {
       const pinned = this.pinnedTarget(target.containerPath);
       const max = String(Math.max(0, Math.floor(params.maxFiles)));
-      const result = await this.runPinnedRead(["list", pinned.root, pinned.rel, max], params.signal);
+      const args = ["list", pinned.root, pinned.rel, max];
+      if (params.prune) {
+        args.push(JSON.stringify(params.prune));
+      }
+      const result = await this.runPinnedRead(args, params.signal);
       return parseListedFilePaths(result.stdout.toString("utf8"));
     }
     const exists = await this.remotePathExists(target.containerPath, params.signal);

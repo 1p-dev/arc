@@ -7,10 +7,17 @@
 
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
+import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { harnessSessionSecrets } from "../acp/harness-client/session-secrets.js";
+import type { AbortReason } from "../agents/abort-reason.js";
 import { ignoredRuleModelLine, takeIgnoredRuleModel } from "../agents/harness-chat-model/ignored-rule-model.js";
+import {
+  persistPendingChatAbortToSessionManager,
+  queuePendingChatAbortPersistence,
+  type ChatAbortPersistenceOrigin,
+} from "../agents/pi-embedded-runner/chat-abort-persistence.js";
 import {
   flushSessionManagerWithoutAssistant,
   prepareSessionManagerForRun,
@@ -24,13 +31,14 @@ import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
+import { applyClientMessageIdToUserMessage, readClientMessageId } from "../sessions/client-message-id.js";
 import { readStampedTurnNo, stampMessageWithTurn } from "../sessions/external-user-input.js";
 import { harnessSubagentSessionKey } from "../sessions/harness-subagent.js";
 import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { refuseTranscriptLink } from "../sessions/transcript-file.js";
+import { isPersistedSystemEntryMessage } from "../sessions/transcript-idempotency.js";
 import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
 import { harnessTurnEndpointUsage } from "./acp-turn-endpoint-usage.js";
 import { harnessTurnSnapshots, type TurnSnapshot } from "./acp-turn-snapshots.js";
@@ -313,6 +321,9 @@ export function createAcpTurnTranscriptWriter(
         writeModelNotice(event.text);
         return;
       }
+      if (event.type === "status" && event.waitingForPlace) {
+        return;
+      }
       writeSystemRows();
       if (event.type === "done" && event.usage) {
         reportedUsage = event.usage;
@@ -568,4 +579,227 @@ export async function openExternalTurnSessionManager(params: {
     playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
   });
   return { sessionManager, sessionFile, sessionEntry };
+}
+
+const EXTERNAL_TRANSCRIPT_USAGE = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    total: 0,
+  },
+} as const;
+
+type ExternalTurnUsage = {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  total?: number;
+};
+
+function buildExternalTranscriptUsage(usage?: ExternalTurnUsage) {
+  if (!usage) {
+    return EXTERNAL_TRANSCRIPT_USAGE;
+  }
+  const input = usage.input ?? 0;
+  const output = usage.output ?? 0;
+  const cacheRead = usage.cacheRead ?? 0;
+  const cacheWrite = usage.cacheWrite ?? 0;
+  const totalTokens = usage.total ?? input + output + cacheRead + cacheWrite;
+  return {
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    totalTokens,
+    cost: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      total: 0,
+    },
+  };
+}
+
+/**
+ * Persist a completed external-runner turn (such as a CLI backend turn) into the session's
+ * guarded transcript under its write lock, once per turn, and notify listeners.
+ */
+export async function persistExternalTurnTranscript(params: {
+  body: string;
+  finalText: string;
+  sessionId: string;
+  sessionKey: string;
+  sessionEntry: SessionEntry | undefined;
+  sessionStore?: Record<string, SessionEntry>;
+  storePath?: string;
+  sessionAgentId: string;
+  threadId?: string | number;
+  sessionCwd: string;
+  /** Explicit transcript path when the caller already resolved it without a store. */
+  sessionFile?: string;
+  /** Run id stamped on the user message so retries or failed-turn writers do not duplicate it. */
+  userIdempotencyKey?: string;
+  /** Skip appending the user message when an earlier attempt or caller already persisted it. */
+  skipUserMessage?: boolean;
+  systemEntries?: readonly InputSystemEntry[];
+  /** Re-prove session generation or admission guard after taking the transcript write lock. */
+  beforeTranscriptWrite?: () => void | Promise<void>;
+  clientMessageId?: AgentCommandOpts["clientMessageId"];
+  uiResponse?: AgentCommandOpts["uiResponse"];
+  replyToMessage?: boolean;
+  inputProvenance?: AgentCommandOpts["inputProvenance"];
+  teamChat?: AgentCommandOpts["teamChat"];
+  suppressAssistantDisplay?: boolean;
+  assistantProvider?: string;
+  assistantModel?: string;
+  assistantUsage?: ExternalTurnUsage;
+  expectedSessionId?: string | null;
+  /** When the turn was stopped before answering, write its interrupted marker under the same transcript lock. */
+  abortedTurn?: {
+    runId: string;
+    abortOrigin: ChatAbortPersistenceOrigin;
+    abortReason: AbortReason;
+  };
+}): Promise<SessionEntry | undefined> {
+  const hasSystemEntries = Boolean(params.systemEntries?.length);
+  const promptText = params.skipUserMessage || hasSystemEntries ? "" : params.body;
+  const replyText = params.finalText;
+  if (!promptText && !hasSystemEntries && !replyText && !params.abortedTurn) {
+    return params.sessionEntry;
+  }
+
+  const { sessionFile, sessionEntry } =
+    params.sessionStore && params.storePath
+      ? await resolveSessionTranscriptFile({
+          sessionId: params.sessionId,
+          sessionKey: params.sessionKey,
+          sessionEntry: params.sessionEntry,
+          sessionStore: params.sessionStore,
+          storePath: params.storePath,
+          agentId: params.sessionAgentId,
+          threadId: params.threadId,
+          expectedSessionId: params.expectedSessionId,
+        })
+      : params.sessionFile
+        ? { sessionFile: params.sessionFile, sessionEntry: params.sessionEntry }
+        : await resolveSessionTranscriptFile({
+            sessionId: params.sessionId,
+            sessionKey: params.sessionKey,
+            sessionEntry: params.sessionEntry,
+            sessionStore: params.sessionStore,
+            storePath: params.storePath,
+            agentId: params.sessionAgentId,
+            threadId: params.threadId,
+            expectedSessionId: params.expectedSessionId,
+          });
+
+  const lock = await acquireSessionWriteLock({ sessionFile });
+  try {
+    await params.beforeTranscriptWrite?.();
+    await fs.mkdir(path.dirname(sessionFile), { recursive: true });
+    const hadSessionFile = await fs
+      .access(sessionFile)
+      .then(() => true)
+      .catch(() => false);
+    refuseTranscriptLink(sessionFile);
+    const rawSessionManager = SessionManager.open(sessionFile);
+    const sessionManager = guardSessionManager(rawSessionManager, {
+      agentId: params.sessionAgentId,
+      sessionKey: params.sessionKey,
+      clientMessageId: params.clientMessageId,
+      uiResponse: hasSystemEntries ? undefined : params.uiResponse,
+      replyToMessage: params.replyToMessage,
+      inputProvenance: params.inputProvenance,
+      teamChat: hasSystemEntries ? undefined : params.teamChat,
+      suppressAssistantDisplay: params.suppressAssistantDisplay,
+    });
+    await prepareSessionManagerForRun({
+      sessionManager,
+      sessionFile,
+      hadSessionFile,
+      sessionId: params.sessionId,
+      cwd: params.sessionCwd,
+      playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
+    });
+
+    let wroteSystem = false;
+    const hasSys = (key: string | undefined) =>
+      sessionManager.getEntries().some((r) => r.type === "message" && isPersistedSystemEntryMessage(r.message, key));
+    for (const entry of params.systemEntries ?? []) {
+      if (!hasSys(entry.idempotencyKey)) {
+        sessionManager.appendMessage(buildSystemEntryMessage(entry) as never);
+        wroteSystem = true;
+      }
+    }
+    const alreadyHasUserMessage =
+      Boolean(promptText) &&
+      sessionManager.getEntries().some((entry) => {
+        if (entry.type !== "message" || entry.message.role !== "user") {
+          return false;
+        }
+        const message = entry.message as { idempotencyKey?: unknown };
+        if (params.userIdempotencyKey && message.idempotencyKey === params.userIdempotencyKey) {
+          return true;
+        }
+        if (params.clientMessageId && readClientMessageId(entry.message) === params.clientMessageId) {
+          return true;
+        }
+        return false;
+      });
+
+    const wroteUser = Boolean(promptText) && !alreadyHasUserMessage;
+    if (wroteUser) {
+      const userMessage = externalTurnUserMessage(promptText, params);
+      sessionManager.appendMessage({
+        ...userMessage,
+        ...(params.userIdempotencyKey ? { idempotencyKey: params.userIdempotencyKey } : {}),
+      } as never);
+    }
+
+    if (replyText) {
+      sessionManager.appendMessage({
+        role: "assistant",
+        content: [{ type: "text", text: replyText }],
+        api: "openai-responses",
+        provider: params.assistantProvider ?? "player-one",
+        model: params.assistantModel ?? "acp-runtime",
+        usage: buildExternalTranscriptUsage(params.assistantUsage),
+        stopReason: "stop",
+        timestamp: Date.now(),
+      });
+    } else if (params.abortedTurn) {
+      queuePendingChatAbortPersistence({
+        runId: params.abortedTurn.runId,
+        sessionId: params.sessionId,
+        sessionKey: params.sessionKey,
+        abortOrigin: params.abortedTurn.abortOrigin,
+        abortReason: params.abortedTurn.abortReason,
+      });
+      persistPendingChatAbortToSessionManager({
+        runId: params.abortedTurn.runId,
+        sessionId: params.sessionId,
+        sessionKey: params.sessionKey,
+        sessionFile,
+        sessionManager,
+      });
+    } else if (wroteUser || wroteSystem) {
+      flushSessionManagerWithoutAssistant(sessionManager);
+    }
+  } finally {
+    await lock.release();
+  }
+
+  if (hasSystemEntries || !params.teamChat) {
+    announceExternalTurnTranscript(sessionFile, params.sessionKey);
+  }
+  return sessionEntry;
 }

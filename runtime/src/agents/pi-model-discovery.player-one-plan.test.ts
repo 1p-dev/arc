@@ -55,7 +55,7 @@ vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
 useBundledProviderPlugins([cliproxyPlugin, playerOneProviderPlugin, playerOneTrialPlugin]);
 
 const FIXTURE_KEY = "fixture-key-never-sent"; // secret-scan-ok: inert fixture
-const ROUTER_MODELS = ["gemini-4-neon", "claude-sonnet-5-5"];
+const ROUTER_MODELS = ["gemini-4-neon", "claude-sonnet-5-6"];
 
 const routerModel = (id: string): ModelDefinitionConfig => ({
   id,

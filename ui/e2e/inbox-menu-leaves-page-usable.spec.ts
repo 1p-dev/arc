@@ -65,7 +65,11 @@ async function openChat(page: Page) {
 }
 
 async function openPanel(page: Page) {
-  await page.locator("[data-inbox-tray]").first().click();
+  await page.evaluate(async () => {
+    const path = "/src/lib/inbox/inbox-open.ts";
+    const { openInbox } = (await import(/* @vite-ignore */ path)) as { openInbox: () => void };
+    openInbox();
+  });
   await expect(page.locator(PANEL)).toBeVisible();
 }
 

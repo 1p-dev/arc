@@ -31,3 +31,24 @@ function subscribe(listener: () => void): () => void {
 export function useCornerPageSlot(): HTMLElement | null {
   return useSyncExternalStore(subscribe, () => slot, () => null);
 }
+
+/** Whether the desktop corner draws the Inbox icon: true only when tight space hides the rail without a panel (`tight && !panelOpen`) or Compact Sidebar is away or covered by a panel (`away || panelOpen`). */
+let cornerInbox = false;
+const inboxListeners = new Set<() => void>();
+
+export function setCornerInbox(next: boolean): void {
+  if (cornerInbox === next) return;
+  cornerInbox = next;
+  for (const listener of inboxListeners) listener();
+}
+
+export function useCornerInbox(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      inboxListeners.add(listener);
+      return () => inboxListeners.delete(listener);
+    },
+    () => cornerInbox,
+    () => false,
+  );
+}

@@ -1,6 +1,6 @@
 import type { PlayerOneAuthLoginResponse, GatewayConfig } from "./types";
 
-const CONFIG_KEY = "oc:gateway";
+export const SIGN_IN_STORAGE_KEY = "oc:gateway";
 
 /**
  * Base URL for the runtime-owned Player One auth API (login, refresh, logout and device RPCs).
@@ -38,7 +38,7 @@ export const defaultConfig: GatewayConfig = {
 
 export function loadConfig(): GatewayConfig {
   try {
-    const raw = localStorage.getItem(CONFIG_KEY);
+    const raw = localStorage.getItem(SIGN_IN_STORAGE_KEY);
     if (raw) return { ...defaultConfig, ...JSON.parse(raw) };
   } catch { /* ignore corrupt data */ }
   return { ...defaultConfig };
@@ -69,7 +69,7 @@ export function resolveGatewayUrl(gatewayUrl: string | undefined | null): string
 
 export function saveConfig(config: GatewayConfig): void {
   const normalised = { ...config, url: normaliseUrl(config.url) };
-  localStorage.setItem(CONFIG_KEY, JSON.stringify(normalised));
+  localStorage.setItem(SIGN_IN_STORAGE_KEY, JSON.stringify(normalised));
 }
 
 export function isConfigured(config?: GatewayConfig): boolean {
@@ -84,18 +84,36 @@ export function isConfigured(config?: GatewayConfig): boolean {
 }
 
 /**
- * The session fields to store from a login or refresh answer: the token, and
- * when it was issued and lapses. Both are measured on this browser's clock from
+ * Whether the stored sign-in, or `stored` as it was written, is one that a person's own sign-out left (`defaultConfig`),
+ * or a device that was removed. A session that ran out clears its credentials and keeps the server's address, and "Sign
+ * in again" on a connection that is stuck leaves no entry at all: neither is a sign-out. Nor is storage that is blocked.
+ */
+export function isSignedOut(stored?: string | null): boolean {
+  try {
+    const entry = stored === undefined ? localStorage.getItem(SIGN_IN_STORAGE_KEY) : stored;
+    if (!entry) return false;
+    const config = { ...defaultConfig, ...JSON.parse(entry) } as GatewayConfig;
+    return !isConfigured(config) && config.sidecarUrl === "";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The session fields to store from a login or refresh answer: the server that
+ * gave it (isSignedOut goes by it), the token, and when it was issued and
+ * lapses. Both are measured on this browser's clock from
  * the lifetime the runtime reports, so renewal (sessionRefresh.ts) keeps no
  * copy of that lifetime and no clock skew between the two reaches it.
  */
 export function sessionFrom(
   response: PlayerOneAuthLoginResponse,
   now = Date.now(),
-): Pick<GatewayConfig, "sidecarToken" | "sidecarIssuedAtMs" | "sidecarExpiresAtMs"> {
+): Pick<GatewayConfig, "sidecarUrl" | "sidecarToken" | "sidecarIssuedAtMs" | "sidecarExpiresAtMs"> {
   const lifetime = response.expiresInMs;
   const known = typeof lifetime === "number" && lifetime > 0;
   return {
+    sidecarUrl: getPlayerOneAuthUrl(),
     sidecarToken: response.token, // secret-scan-ok: runtime-issued, not a literal
     sidecarIssuedAtMs: known ? now : undefined,
     sidecarExpiresAtMs: known ? now + lifetime : undefined,

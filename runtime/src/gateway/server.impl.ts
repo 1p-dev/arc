@@ -18,6 +18,7 @@ import { scheduleDurableWakeReload } from "../agents/durable-wake-ledger.js";
 import { haltedInputsOf, type QueuedRowTaken } from "../agents/halted-inputs.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
+import { refreshDiscoveryForVaultItem } from "../agents/providers/discovery-cache.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
@@ -58,13 +59,22 @@ import {
   observeOperatorReplyRunProgress,
   syncOperatorReplyTurnDispatch,
 } from "../channels/operator/conversation-state.js";
-import { noteOperatorBodyCardUpdated, reconcileHeldInboxRepliesOnBoot } from "../channels/operator/registry.js";
+import {
+  noteOperatorBodyCardUpdated,
+  reconcileHeldInboxRepliesOnBoot,
+  settleHeldInboxRepliesOnBoot,
+} from "../channels/operator/registry.js";
 import {
   installOperatorChatBridge,
   isSameAgentSessionKey,
   OPERATOR_REQUEST_ENTRY_TYPE,
   operatorRequestTurnInput,
 } from "../channels/operator/request-entries.js";
+import {
+  closeVaultInboxEntry,
+  reconcileVaultInboxRequests,
+  registerVaultRequestStatusLookup,
+} from "../channels/operator/vault-request-sync.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import {
   listChannelMessageCapabilitiesForChannel,
@@ -135,7 +145,6 @@ import {
 } from "../infra/skills-remote.js";
 import { clearStartupDegraded, markStartupDegraded } from "../infra/startup-degraded.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
-import { scheduleGatewayUpdateCheck } from "../infra/update-startup.js";
 import {
   notifyFoldFirstModelWatcher,
   startFoldFirstModelReindexWatcher,
@@ -152,14 +161,16 @@ import { listConnectedMemorySpaces } from "../memory-space-registry/registry.js"
 import { notifyOperatorOfMemorySpace } from "../memory-spaces/operator-notice.js";
 import { clearXaiSetupDefaultApiFromConfig } from "../migrations/2026-09-25-xai-setup-default-api.js";
 import { rewriteLegacyAgentConfigHomePaths } from "../migrations/2026-10-15-agent-config-home-paths.js";
-import { preparePlayerOneMigrations, runPlayerOneMigrations } from "../migrations/index.js";
+import { PLAYER_ONE_MIGRATIONS, preparePlayerOneMigrations, runPlayerOneMigrations } from "../migrations/index.js";
 import { registerMessagingNotificationChannels } from "../notifications/index.js";
 import { startContactModeExpiryScheduler, stopContactModeExpiryScheduler } from "../notifications/modes-store.js";
 import { createFilePermissionRequestPendingStore, createPermissionRequestHost } from "../permission-requests/host.js";
 import {
   configurePermissionRequests,
+  PERMISSION_REQUEST_CHANGED_EVENT,
   restorePendingPermissionRequests,
   settleExpiredRestoredPermissionRequests,
+  subscribePermissionRequestEvents,
 } from "../permission-requests/registry.js";
 import { startPlatformLink } from "../platform/platform-link.js";
 import { startSignUpWelcome } from "../platform/sign-up-welcome.js";
@@ -216,12 +227,18 @@ import { registerTeamProjectEntityPresenceCheck } from "../teams/project-links.j
 import { configureCardChannelHost } from "../ui-cards/channels/channels.js";
 import { onUiCardsChanged } from "../ui-cards/events.js";
 import { onUiPrefsUpdated } from "../ui-prefs/events.js";
+import { createInboxNoticesDelivery, createUpdateInboxEntriesSync } from "../updates/inbox-entries.js";
+import { startGatewayUpdatesCoordinator } from "../updates/update-coordinator.js";
 import { registerVaultApprovalEmitters, VAULT_APPROVAL_ENTRY_TYPE } from "../vault/approval-entries.js";
 import { reconcileConfigVaultGrants } from "../vault/config-grants.js";
 import { getVaultInstallationProfile, initializeVaultInstallationProfile } from "../vault/installation-profile.js";
 import { syncManagedGroqCredential } from "../vault/managed-infrastructure-credentials.js";
 import { registerVaultMigrationEntryPointsFromBoot } from "../vault/migration/register.js";
-import { getVaultService } from "../vault/runtime.js";
+import { syncManagedOidcClientSecret } from "../vault/platform-sign-in-custody.js";
+import { registerVaultRequestLifecycleHandler } from "../vault/request-lifecycle.js";
+import { getOpenVaultStoreForMaintenance, getVaultService } from "../vault/runtime.js";
+import { registerVaultUnlockedHook } from "../vault/unlock-hooks.js";
+import { registerVaultUnlockListener } from "../vault/unlock-listeners.js";
 import { runSetupWizard } from "../wizard/setup.js";
 import { beginGatewayInstance, recoverInterruptedRuns, registerGatewayRestartRecoveryRun } from "./active-runs.js";
 import { listActiveSessionRuns } from "./active-session-runs.js";
@@ -243,9 +260,9 @@ import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark, printCoreBootWindow } from "./core-boot-trace.js";
 import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
 import { registerDefaultModelMoveAnswer } from "./default-model-move.js";
+import { recordDeviceAccessEnded } from "./device-access-endings.js";
 import { installDiskHoldNotices } from "./disk-hold-notices.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
-import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { recordHarnessOwnTurn } from "./harness-own-turn.js";
@@ -268,6 +285,7 @@ import { NEW_MODELS_CHECK_DELAY_MS, runNewModelsCheck } from "./new-models-notic
 import { NodeRegistry } from "./node-registry.js";
 import { isCardOnlyBroadcastEvent, redactBroadcastEventForNonOwner } from "./owner-failure-visibility.js";
 import { startPayerUpgradeNotice } from "./payer-upgrade-notice/start.js";
+import { peekProcessPlayerOneAuthService } from "./player-one-auth-process.js";
 import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
 import { installPlayerOneRegistrations } from "./player-one-registrations/install.js";
 import { reportProviderConfigNotices } from "./provider-config-notices.js";
@@ -372,6 +390,7 @@ import { loadSessionEntry } from "./session-utils.lookup.js";
 import { removeSessionWakes, takeOverSessionWakes } from "./session-wake-jobs.js";
 import { runSettingsSwapCheck, SETTINGS_SWAP_CHECK_DELAY_MS } from "./settings-swap-notice.js";
 import { registerStaleWaitSweep } from "./stale-wait-sweep.js";
+import { recordStarRequestAnswer } from "./star-request.js";
 import { ensureGatewayStartupAuth, mergeGatewayAuthConfig, mergeGatewayTailscaleConfig } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
 import { installStoreFailureNotices } from "./store-failure-notices.js";
@@ -605,6 +624,35 @@ export type GatewayServerOptions = {
     prompter: import("../wizard/prompts.js").WizardPrompter,
   ) => Promise<void>;
 };
+
+const VAULT_SIGN_IN_UNLOCK_REGISTERED_KEY = Symbol.for("player-one.gateway.vaultSignInUnlockRegistered");
+
+function registerPlatformSignInVaultUnlockRecovery(log: ReturnType<typeof createSubsystemLogger>): void {
+  const host = globalThis as Record<PropertyKey, unknown>;
+  if (host[VAULT_SIGN_IN_UNLOCK_REGISTERED_KEY] === true) {
+    return;
+  }
+  host[VAULT_SIGN_IN_UNLOCK_REGISTERED_KEY] = true;
+  registerVaultUnlockListener(async () => {
+    try {
+      const managedOidc = await syncManagedOidcClientSecret({ env: process.env });
+      if (managedOidc.status === "synced") {
+        log.info(
+          `gateway: managed OIDC client secret synchronized into vault after unlock (created=${managedOidc.created} rotated=${managedOidc.rotated})`,
+        );
+      } else if (managedOidc.status === "vault-held") {
+        log.info("gateway: managed OIDC client secret verified in vault after unlock");
+      }
+    } catch (err) {
+      log.warn(`gateway: managed OIDC client secret synchronization after vault unlock deferred: ${String(err)}`);
+    }
+    try {
+      await peekProcessPlayerOneAuthService()?.retryPlatformSessionCustodyOnVaultUnlock();
+    } catch (err) {
+      log.warn(`gateway: platform session custody recovery after vault unlock deferred: ${String(err)}`);
+    }
+  });
+}
 
 export async function startGatewayServer(port = 18789, opts: GatewayServerOptions = {}): Promise<GatewayServer> {
   const ownership = claimGatewayProcessOwnership();
@@ -914,6 +962,25 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // and synchronization retries on the next boot.
       log.warn(`gateway: managed Groq credential synchronization deferred: ${String(err)}`);
     }
+    registerPlatformSignInVaultUnlockRecovery(log);
+    try {
+      const managedOidc = await syncManagedOidcClientSecret({ env: process.env });
+      if (managedOidc.status === "synced") {
+        log.info(
+          `gateway: managed OIDC client secret synchronized into vault (created=${managedOidc.created} rotated=${managedOidc.rotated})`,
+        );
+      } else if (managedOidc.status === "vault-held") {
+        log.info("gateway: managed OIDC client secret resolved from vault");
+      }
+    } catch (err) {
+      // Keep the process booting if Vault is unavailable; any environment value
+      // remains intact and Vault synchronization retries once Vault unlocks.
+      log.warn(`gateway: managed OIDC client secret synchronization deferred: ${String(err)}`);
+      markStartupDegraded({
+        code: "CREDENTIAL_UNRESOLVED",
+        message: "Managed OIDC client secret Vault sync deferred while Vault is unavailable",
+      });
+    }
   }
   coreBootMark("credentials-synced");
 
@@ -1168,8 +1235,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // in Settings. Reconcile it on every boot so fresh and upgraded tenants are
   // ready before plugin registration can start coordinator work.
   coreBootMark("matrix-migration");
-  const canonicalGatewayPairing = await ensureCanonicalGatewayDevicePairing();
-  if (canonicalGatewayPairing.changed) {
+  const reportPairingBootReadError = (err: unknown) => {
+    const file = (err as NodeJS.ErrnoException | null)?.path;
+    const name = typeof file === "string" && file ? `devices/${path.basename(file)}` : "devices/paired.json";
+    log.warn(`gateway: could not read ${name} at startup: ${String(err)}`);
+    markStartupDegraded({ code: "CREDENTIAL_UNRESOLVED", message: `Could not read ${name} at startup` });
+    return null;
+  };
+  const canonicalGatewayPairing = await ensureCanonicalGatewayDevicePairing().catch(reportPairingBootReadError);
+  if (canonicalGatewayPairing?.changed) {
     log.info(
       `gateway: reconciled Player One Internal Network pairing (created=${canonicalGatewayPairing.created} revocationCleared=${canonicalGatewayPairing.revocationCleared} pendingCleared=${canonicalGatewayPairing.pendingRequestsCleared})`,
     );
@@ -1178,10 +1252,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // always enough to name a browser; an older build paired some under the same
   // name, and here, before any connects, the device in use keeps it and the
   // others are numbered (`infra/paired-device-names.ts`).
-  const uniqueDeviceNames = await ensureUniquePairedDeviceNames({
-    protectedDeviceIds: [canonicalGatewayPairing.device.deviceId],
-  });
-  if (uniqueDeviceNames.renamed.length > 0) {
+  const uniqueDeviceNames = canonicalGatewayPairing
+    ? await ensureUniquePairedDeviceNames({
+        protectedDeviceIds: [canonicalGatewayPairing.device.deviceId],
+      }).catch(reportPairingBootReadError)
+    : null;
+  if (uniqueDeviceNames && uniqueDeviceNames.renamed.length > 0) {
     log.info(`evt=paired-device-names-numbered count=${uniqueDeviceNames.renamed.length}`);
   }
   // Housekeeping: the start does not wait for it, and nothing in it may end the process.
@@ -1248,9 +1324,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         }),
         runComposerCommand: createComposerCommandRunner({ loadGatewayModelCatalog }),
         refreshInboxThread: refreshInboxReplyThread,
-        onInboxRowHeld: (_item, info) => {
-          noteOperatorInboxRowHeld(info);
-        },
+        onInboxRowHeld: (_item, info) => noteOperatorInboxRowHeld(info),
         onInboxRowWaiting: (_item, info) => {
           noteOperatorInboxRowWaiting(info);
         },
@@ -1302,7 +1376,38 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // empty. See src/migrations/README.md. The asynchronous half (a
   // migration's `prepare`, such as an image re-encode) is awaited first, still
   // before anything below is registered.
-  runPlayerOneMigrations({ prepared: await preparePlayerOneMigrations() });
+  const migrationSummary = runPlayerOneMigrations({ prepared: await preparePlayerOneMigrations() });
+  const deferredMigrationIds = new Set(
+    migrationSummary.results.filter((entry) => entry.outcome === "deferred").map((entry) => entry.id),
+  );
+  if (deferredMigrationIds.size > 0) {
+    let runningDeferred = false;
+    const unsubscribe = registerVaultUnlockedHook(async () => {
+      if (runningDeferred || deferredMigrationIds.size === 0) {
+        return;
+      }
+      runningDeferred = true;
+      try {
+        const pending = PLAYER_ONE_MIGRATIONS.filter((entry) => deferredMigrationIds.has(entry.id));
+        if (pending.length === 0) {
+          unsubscribe();
+          return;
+        }
+        const prepared = await preparePlayerOneMigrations({ migrations: pending });
+        const retry = runPlayerOneMigrations({ migrations: pending, prepared });
+        for (const result of retry.results) {
+          if (result.outcome !== "deferred") {
+            deferredMigrationIds.delete(result.id);
+          }
+        }
+        if (deferredMigrationIds.size === 0) {
+          unsubscribe();
+        }
+      } finally {
+        runningDeferred = false;
+      }
+    });
+  }
   if (!minimalTestGateway) {
     // Before scheduled jobs and connections: a router addressed by the config alone asks the operator again when that
     // address is another one. Never throws.
@@ -1803,6 +1908,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     : startGatewayPush({
         connections: () => clients,
         messageSubscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
+        itemWindowsOf: (sessionKey) => sessionMessageSubscribers.getItemWindows(sessionKey),
       });
   // The web UI bell as a notification channel (`notifications/web-ui.ts`, N-03):
   // live browser presence + targeted alert fan-out separate from the inbox record.
@@ -1819,6 +1925,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     : startGatewayReplyAlerts({
         connections: () => clients,
         messageSubscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
+        itemWindowsOf: (sessionKey) => sessionMessageSubscribers.getItemWindows(sessionKey),
       });
   const agentUnsub = minimalTestGateway
     ? null
@@ -1827,6 +1934,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           onChatReplyFinal: (reply) => {
             replyAlertService?.replyFinished(reply);
             observeOperatorReplyAssistantOutput(reply);
+            void recordStarRequestAnswer(reply, clients).catch(() => undefined);
           },
           onRunProgress: (event) => {
             push?.runs.progress(event);
@@ -2410,7 +2518,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // background-command halt). The sessions of one halt share its time.
   let haltCronList: { haltedAtMs: number; jobs: ReturnType<typeof cron.list> } | undefined;
   const releaseSessionRunStop = registerSessionStopper({
-    stopRuns: ({ sessionKey, stopReason, abortReason }) =>
+    stopRuns: ({ sessionKey, stopReason, abortReason, skipQueuedRuns }) =>
       abortChatRunsForSessionKey(
         {
           chatAbortControllers,
@@ -2423,7 +2531,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           broadcast,
           nodeSendToSession,
         },
-        { sessionKey, stopReason, abortReason },
+        { sessionKey, stopReason, abortReason, ...(skipQueuedRuns ? { skipQueuedRuns } : {}) },
       ).runIds,
     cancelHarnessTurn: (sessionKey) => getAcpSessionManager().cancelTurnForStop(sessionKey),
     endHarnessProcesses: (sessionKey) => getAcpSessionManager().endSessionProcesses(sessionKey, "halted"),
@@ -2611,6 +2719,31 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       }),
   });
 
+  // Close Vault Inbox entries when their underlying Vault request ends, and
+  // reconcile expired or missing requests at boot and on the maintenance sweep.
+  registerVaultRequestLifecycleHandler({
+    onRequestEnded: async (event) => {
+      await closeVaultInboxEntry(event);
+    },
+    onVaultOpened: () => {
+      void reconcileVaultInboxRequests().catch((err) => {
+        log.warn(`vault inbox reconcile after open failed: ${String(err)}`);
+      });
+    },
+    onItemChanged: refreshDiscoveryForVaultItem,
+  });
+  registerVaultRequestStatusLookup((ref) => {
+    const store = getOpenVaultStoreForMaintenance();
+    if (!store) {
+      return undefined;
+    }
+    const row = ref.kind === "access" ? store.getAccessRequest(ref.id) : store.getCapabilityRequest(ref.id);
+    return row ? row.status : "missing";
+  });
+  void reconcileVaultInboxRequests().catch((err) => {
+    log.warn(`vault inbox boot reconcile failed: ${String(err)}`);
+  });
+
   // What the channel's message-tool discovery says it renders: a question's
   // choices, or an approval's Once/Always/No, go out as buttons only where it
   // offers them.
@@ -2788,12 +2921,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const permissionRequestLog = log.child("permission-requests");
   configurePermissionRequests(
     createPermissionRequestHost({
-      appendSystemEntry: (params) => appendSystemEntryInSessionLane(params),
+      appendSystemEntry: (params) => appendSystemEntryInSessionLane(params, { allowActiveRun: true }),
       deliverSystemSessionInput: (params) => deliverSystemSessionInput(params),
       store: createFilePermissionRequestPendingStore({ log: permissionRequestLog }),
       log: permissionRequestLog,
     }),
   );
+  const permissionRequestsUnsub = subscribePermissionRequestEvents((event) => {
+    broadcast(PERMISSION_REQUEST_CHANGED_EVENT, event);
+  });
   let restoredPermissionRequests = { restored: 0, expired: 0 };
   try {
     restoredPermissionRequests = await restorePendingPermissionRequests();
@@ -2913,6 +3049,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       if (!deviceId) {
         return;
       }
+      recordDeviceAccessEnded(deviceId);
       // An app the device opened ends with it: its credential goes, and that closes the app's own sockets
       // (`app-connections.ts`), which carry no device of their own.
       getAppCredentialStore().revokeForDevice(deviceId);
@@ -3023,6 +3160,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
   let clearResumedInputDelivery: (() => void) | undefined;
+  const resumedCronJobIds = new Set<string>();
   if (sessionInputService) {
     setGatewaySessionInputRuntime(createGatewayBoundSessionInputRuntime(sessionInputService));
     setGatewayComposerQueueService(sessionInputService);
@@ -3034,6 +3172,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         sessionInputService.deliverWithRunAuthority(params, runAuthority),
       gaveUp: (run) => void noticeRecoveryGaveUp(run),
       scheduledJobDecides: (sessionKey) => oneTimeCronJobOwnsSession(cfgAtStart, sessionKey),
+      onResumed: (run) => {
+        if (run.cronJobId) {
+          resumedCronJobIds.add(run.cronJobId);
+        }
+      },
     });
     if (restartRecovery.found > 0) {
       logSessionInput.info(
@@ -3054,6 +3197,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     installBackupJobNoticeDeliver((params) => deliverSystemSessionInput(params));
     installBackupJobNoticeAppend((params) => appendSystemEntryInSessionLane(params));
     if (!minimalTestGateway) {
+      bootJobs.start("inbox:settle-held-replies", (signal) => settleHeldInboxRepliesOnBoot(signal));
       bootJobs.start("backup:end-notices", async () => {
         await deliverPendingBackupEndNotices();
       });
@@ -3126,7 +3270,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       const onAbort = () => bootCron.stop();
       signal.addEventListener("abort", onAbort, { once: true });
       try {
-        await bootCron.start();
+        await bootCron.start(resumedCronJobIds.size > 0 ? { resumedJobIds: resumedCronJobIds } : undefined);
       } catch (err) {
         if (signal.aborted) {
           throw err;
@@ -3247,16 +3391,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     log,
     isNixMode,
   });
-  const stopGatewayUpdateCheck = minimalTestGateway
-    ? () => {}
-    : scheduleGatewayUpdateCheck({
-        cfg: cfgAtStart,
+  // Signed updates.1p.dev/latest.json coordinator: updates model lists
+  // automatically by default on self-hosted installations while Arc versions
+  // and notices wait for the owner's choice; hosted keeps models automatic.
+  const stopUpdatesCoordinator = minimalTestGateway
+    ? null
+    : startGatewayUpdatesCoordinator({
+        broadcast,
         log,
-        isNixMode,
-        onUpdateAvailableChange: (updateAvailable) => {
-          const payload: GatewayUpdateAvailableEventPayload = { updateAvailable };
-          broadcast(GATEWAY_EVENT_UPDATE_AVAILABLE, payload, { dropIfSlow: true });
-        },
+        onStatusUpdated: createUpdateInboxEntriesSync({ log }),
+        onNotices: createInboxNoticesDelivery({ log }),
       });
   // The platform link (private-repo/1p/plans/platform-sign-in/): asks the control plane with
   // the instance credential whether an upgrade is waiting, thirty seconds after
@@ -3531,10 +3675,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     resourceGovernor,
     engramCoordinatorStop: minimalTestGateway ? undefined : stopEngramCoordinator,
     noteCleanShutdown: () => writeCleanShutdownSentinelSync("gateway-close"),
-    // The platform link stops with the update check it was started beside:
+    // The platform link stops with the updates coordinator it was started beside:
     // both are the gateway's own pollers of "is a newer version waiting".
     updateCheckStop: () => {
-      stopGatewayUpdateCheck();
+      stopUpdatesCoordinator?.();
       stopPlatformLink?.();
       stopSignUpWelcome?.();
       stopPayerUpgradeNotice?.();
@@ -3630,6 +3774,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       inboxBodyCardsUnsub?.();
       panelsUnsub?.();
       composerQueueUnsub?.();
+      permissionRequestsUnsub();
       projectsChangeUnsub();
       uiPrefsChangeUnsub();
       authRateLimiter?.dispose();

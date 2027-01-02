@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-/** A chat's own picture and its number of agents: what a row draws, its menu's "Change picture", and the dialog that saves it. */
+/** A chat's own picture and its number of agents: what a row draws, its menu's "Change picture", and the Name and picture dialog that saves it. */
 import { cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,24 +14,37 @@ vi.mock("@/components/AvatarCropDialog", () => ({
   ),
 }));
 
+import { NEW_CHAT_TITLE } from "@/components/session-helpers";
 import ChatPictureDialog, { type ChatPictureDialogProps } from "@/components/sidebar/recent-chats/ChatPictureDialog";
 import { ChatRowBody, type ChatRowBodyProps } from "@/components/sidebar/recent-chats/ChatRowBody";
-import { chatPicture, chatRowContent } from "@/components/sidebar/recent-chats/chat-picture";
+import { chatPicture, chatRowContent, supportsChatInitials } from "@/components/sidebar/recent-chats/chat-picture";
 import { CHAT_IMAGE_MAX_BYTES } from "@/components/sidebar/recent-chats/chat-picture-save";
 import { GatewayContext } from "@/gateway/store";
 import { ChatRowsHarness, chatSession, installRowStubs } from "./helpers/sidebar-chat-rows";
 
 const KEY = "agent:nova:aa:tides";
 
+let prevCreateObjectURL: PropertyDescriptor | undefined;
+let prevRevokeObjectURL: PropertyDescriptor | undefined;
+
 beforeEach(() => {
   installRowStubs();
   crop.type = "image/webp";
   crop.content = "abc";
   toast.error.mockClear();
+  toast.success.mockClear();
+  prevCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+  prevRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+  Object.defineProperty(URL, "createObjectURL", { configurable: true, writable: true, value: vi.fn(() => "blob:chat-preview") });
+  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, writable: true, value: vi.fn() });
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  if (prevCreateObjectURL) Object.defineProperty(URL, "createObjectURL", prevCreateObjectURL);
+  else Reflect.deleteProperty(URL, "createObjectURL");
+  if (prevRevokeObjectURL) Object.defineProperty(URL, "revokeObjectURL", prevRevokeObjectURL);
+  else Reflect.deleteProperty(URL, "revokeObjectURL");
 });
 
 function drawRow(props: Partial<ChatRowBodyProps>) {
@@ -55,6 +68,28 @@ describe("a row's picture", () => {
   it("is the chosen icon", () => {
     const { picture } = drawRow({ picture: chatPicture({ avatarKind: "icon", avatarValue: "lucide:brain" }) });
     expect(picture()).toHaveAttribute("data-entry-picture", "icon");
+  });
+
+  it("is the chosen letters and colours, and falls back to automatic letters on a bad value", () => {
+    const pair = drawRow({
+      picture: chatPicture({ avatarKind: "initials", avatarValue: '{"text":"WL","color":"teal"}' }),
+    });
+    expect(pair.picture()).toHaveTextContent("WL");
+    expect(pair.picture().className).toContain("bg-teal-100");
+    cleanup();
+
+    const custom = drawRow({
+      picture: chatPicture({ avatarKind: "initials", avatarValue: '{"text":"FN","bg":"#1e3a5f","fg":"#f0f9ff"}' }),
+    });
+    expect(custom.picture()).toHaveTextContent("FN");
+    expect(custom.picture().style.backgroundColor).toBe("rgb(30, 58, 95)");
+    expect(custom.picture().style.color).toBe("rgb(240, 249, 255)");
+    cleanup();
+
+    const bad = drawRow({
+      picture: chatPicture({ avatarKind: "initials", avatarValue: '{"text":"🚀"}' }),
+    });
+    expect(bad.picture()).toHaveTextContent("TT");
   });
 
   it.each([[{}], [{ avatarKind: "initials", avatarValue: null }], [{ avatarKind: "image", avatarValue: null }]] as const)("is the letters for %o", (stored) => {
@@ -105,42 +140,101 @@ describe("Change picture on a row's menu", () => {
     expect(menu.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
     expect(menu.queryByRole("menuitem", { name: "Change picture" })).toBeNull();
   });
+
+  it("is not offered when the runtime does not advertise chat.avatar.initials", () => {
+    expect(supportsChatInitials({ methods: ["sidebar.chats.set_picture"], capabilities: ["avatar.initials"] })).toBe(false);
+    expect(supportsChatInitials({ methods: ["sidebar.chats.set_picture"], capabilities: ["avatar.initials", "chat.avatar.initials"] })).toBe(true);
+    render(<ChatRowsHarness rows={[CHAT]} canChangePicture={false} />);
+    const menu = openMenu();
+    expect(menu.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
+    expect(menu.queryByRole("menuitem", { name: "Change picture" })).toBeNull();
+  });
 });
 
-describe("the dialog that changes a chat's picture", () => {
+describe("the dialog that changes a chat's name and picture", () => {
   const request = vi.fn();
   const saves = () => request.mock.calls.filter(([method]) => method === "sidebar.chats.set_picture").map(([, params]) => params);
+  const renames = () => request.mock.calls.filter(([method]) => method === "sessions.title.set").map(([, params]) => params);
   let refusal: string | null;
+  let renameRefused: boolean;
   beforeEach(() => {
     refusal = null;
+    renameRefused = false;
     request.mockReset();
     request.mockImplementation(async (method: string) => {
       if (method === "project.avatar.icons.search") return { ok: true, payload: { icons: [] } };
+      if (method === "sessions.title.set") {
+        return renameRefused ? { ok: false, error: { code: "INVALID_REQUEST", message: "owner_only" } } : { ok: true, payload: { ok: true } };
+      }
       return refusal === null ? { ok: true, payload: { ok: true } } : { ok: false, error: { code: "INVALID_REQUEST", message: refusal } };
     });
   });
 
-  function openDialog(chat: Partial<ChatPictureDialogProps["chat"]> = {}) {
+  function openDialog(
+    chat: Partial<ChatPictureDialogProps["chat"]> = {},
+    extra: Partial<Pick<ChatPictureDialogProps, "title" | "agentName">> = {},
+  ) {
     const onClose = vi.fn();
     const onSaved = vi.fn();
     render(
       <GatewayContext.Provider value={{ status: "connected", request } as never}>
-        <ChatPictureDialog chat={{ key: KEY, ...chat }} name="Tide tables" onClose={onClose} onSaved={onSaved} />
+        <ChatPictureDialog
+          chat={{ key: KEY, ...chat }}
+          title={extra.title ?? "Tide tables"}
+          agentName={extra.agentName ?? "Nova"}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
       </GatewayContext.Provider>,
     );
     return { onClose, onSaved };
   }
   const showTab = (name: string) => fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0, ctrlKey: false });
   function upload() {
-    fireEvent.change(screen.getByLabelText("Upload chat image"), { target: { files: [new File(["x"], "boat.png", { type: "image/png" })] } });
+    fireEvent.change(screen.getByLabelText("Upload image"), { target: { files: [new File(["x"], "boat.png", { type: "image/png" })] } });
     fireEvent.click(screen.getByText("Adjust image"));
   }
 
-  it("saves an icon, has the row read again and closes", async () => {
+  it("opens with a round preview, changes only the preview until Save, and saves an icon", async () => {
     const { onClose, onSaved } = openDialog();
+    const dialog = screen.getByRole("dialog", { name: "Name and picture" });
+    expect(dialog.querySelector("[data-entry-picture]")).toHaveClass("rounded-full");
+    expect(screen.getByLabelText("Name")).toHaveAttribute("maxlength", "64");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    showTab("Icons");
     fireEvent.click(screen.getByRole("option", { name: "Brain" }));
+    expect(saves()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(saves()).toEqual([{ sessionKey: KEY, picture: { kind: "icon", value: "lucide:brain" } }]);
+    expect(renames()).toEqual([]);
+    expect(onSaved).toHaveBeenCalledWith(KEY);
+  });
+
+  it("saves chosen letters and colours, and uses agent letters for an unnamed chat", async () => {
+    const { onClose } = openDialog({}, { title: NEW_CHAT_TITLE, agentName: "Marlow" });
+    const dialog = screen.getByRole("dialog", { name: "Name and picture" });
+    expect(dialog.querySelector("[data-entry-picture]")).toHaveTextContent(/^MA$/);
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Letters" }), { target: { value: "WL" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Teal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(saves()).toEqual([{ sessionKey: KEY, picture: { kind: "initials", value: '{"text":"WL","color":"teal"}' } }]);
+    expect(renames()).toEqual([]);
+  });
+
+  it("renames via renameSession without touching the picture when only the name changed", async () => {
+    const { onClose, onSaved } = openDialog();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Spring tide tables" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(renames()).toEqual([{ sessionKey: KEY, title: "Spring tide tables" }]);
+    expect(saves()).toEqual([]);
     expect(onSaved).toHaveBeenCalledWith(KEY);
   });
 
@@ -148,6 +242,7 @@ describe("the dialog that changes a chat's picture", () => {
     crop.type = type;
     const { onClose } = openDialog();
     upload();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(saves()).toEqual([{ sessionKey: KEY, picture: { kind: "image", dataUrl: `data:${type};base64,${btoa("abc")}` } }]);
   });
@@ -165,6 +260,7 @@ describe("the dialog that changes a chat's picture", () => {
     });
     const { onClose } = openDialog();
     upload();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(sizes).toEqual([[512, 512]]);
     expect(close).toHaveBeenCalledOnce();
@@ -175,34 +271,47 @@ describe("the dialog that changes a chat's picture", () => {
     crop.type = "";
     const { onClose } = openDialog();
     upload();
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Pick an icon")));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Pick an icon/);
     expect(saves()).toEqual([]);
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("takes a chosen picture off again, and has nothing to take off without one", async () => {
+  it("takes a chosen picture off again with Use automatic picture, and disables it when already automatic", async () => {
     const { onClose } = openDialog({ avatarKind: "icon", avatarValue: "lucide:brain" });
     expect(screen.getByRole("option", { name: "Brain" })).toHaveAttribute("aria-selected", "true");
-    showTab("Letters");
-    fireEvent.click(screen.getByRole("button", { name: "Use letters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use automatic picture" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(saves()).toEqual([{ sessionKey: KEY, picture: { kind: "initials" } }]);
     cleanup();
     openDialog();
-    showTab("Letters");
-    expect(screen.getByRole("button", { name: "Use letters" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Use automatic picture" })).toBeDisabled();
   });
 
   it.each([
-    ["the runtime's words when it was refused", "There is no such chat.", "There is no such chat."],
-    ["its own words when there are none", "", "The picture could not be changed."],
-  ])("says %s, and stays open with the old picture", async (_case, message, said) => {
+    ["the runtime's words when it was refused", "There is no such chat.", "The picture could not be saved: There is no such chat."],
+    ["its own words when there are none", "", "The picture could not be saved: Please try again."],
+  ])("says %s, and stays open with the draft", async (_case, message, said) => {
     refusal = message;
     const { onClose, onSaved } = openDialog();
+    showTab("Icons");
     fireEvent.click(screen.getByRole("option", { name: "Brain" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(said));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(said);
     expect(onSaved).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByRole("option", { name: "Brain" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+  });
+
+  it("keeps the dialog open and preserves the typed title when renaming fails", async () => {
+    renameRefused = true;
+    const { onClose, onSaved } = openDialog();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed tide" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The name could not be saved: Please try again.");
+    expect(screen.getByLabelText("Name")).toHaveValue("Renamed tide");
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

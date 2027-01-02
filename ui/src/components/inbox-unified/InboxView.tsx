@@ -1,9 +1,11 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
+import { toast } from "sonner";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { ShareRequestCard } from "@/components/sharing/ShareRequestCard";
 import { requestCardFromView } from "@/components/sharing/share-request-data";
 import type { OperatorRequest } from "@/gateway/jobsApi";
+import { useIsMobile } from "@/hooks/use-mobile";
 import type { InboxView as InboxTab } from "@/lib/inbox/useInboxList";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { cn } from "@/lib/utils";
@@ -89,6 +91,7 @@ export function InboxView({
 }) {
   const sources = useInboxSources();
   const { list } = sources;
+  const phone = useIsMobile() || form === "phone";
   const [detail, setDetail] = useState<Detail | null>(null);
   const [entryTitle, setEntryTitle] = useState("");
   // The list as it was left for an entry: its scroll, and the row opened, shown selected on the way back.
@@ -105,8 +108,30 @@ export function InboxView({
     setListView(tab);
   }, [setListView, tab]);
 
+  // Keep an open notice's row in Updates (shown read) while he is on it, even across refreshes; drop it when he moves on.
+  const [pinned, setPinned] = useState<{ entryId: string; item: InboxListItem; nextId: string | null } | null>(null);
+  if (pinned && pinned.entryId !== entryId) setPinned(null);
+  if (entryId && pinned?.entryId !== entryId) {
+    const idx = sources.updates.findIndex((i) => i.source.type === "entry" && i.source.row.id === entryId);
+    if (idx >= 0) {
+      setPinned({
+        entryId,
+        item: { ...sources.updates[idx], unread: false },
+        nextId: sources.updates[idx + 1]?.id ?? null,
+      });
+    }
+  }
+  const updatesWithPinned = useMemo(() => {
+    if (!pinned || pinned.entryId !== entryId || sources.updates.some((i) => i.id === pinned.item.id)) {
+      return sources.updates;
+    }
+    const at = pinned.nextId ? sources.updates.findIndex((i) => i.id === pinned.nextId) : -1;
+    if (at < 0) return [...sources.updates, pinned.item];
+    return [...sources.updates.slice(0, at), pinned.item, ...sources.updates.slice(at)];
+  }, [entryId, pinned, sources.updates]);
+
   // --- Held rows: the screen never moves under the pointer, focus or typing (Frank, 23 Nov 2026) ---
-  const live = useMemo(() => ({ needsYou: sources.needsYou, updates: sources.updates }), [sources.needsYou, sources.updates]);
+  const live = useMemo(() => ({ needsYou: sources.needsYou, updates: updatesWithPinned }), [sources.needsYou, updatesWithPinned]);
   const [held, setHeld] = useState(live);
   const [busy, setBusy] = useState(false);
   const releaseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -171,7 +196,9 @@ export function InboxView({
       };
       if (s.type === "entry") {
         const raw = s.row.raw as OperatorRequest | null | undefined;
-        if (raw && tab !== "others" && entryAction(raw)) {
+        // Only a page-opening link runs directly from the row; actions that send a message or change settings open the
+        // entry first so the person reads it in full and presses its button.
+        if (raw && tab !== "others" && entryAction(raw)?.kind === "open_path") {
           if (item.unread || s.row.updatedMark) void sources.markEntryRead(raw);
           void sources.runAction(raw);
           return;
@@ -266,7 +293,7 @@ export function InboxView({
   const shownMarkedId = split ? (detail ? detail.itemId : entryId ? `entry:${entryId}` : null) : (markedId ?? lastOpenedId);
 
   const modeControls = {
-    onMode: (modeId: string) => void sources.switchMode(modeId),
+    onMode: (modeId: string) => sources.switchMode(modeId),
     onOpenAlertSettings: () => sources.goTo("/admin/alerts"),
   };
   const controls = (
@@ -297,7 +324,7 @@ export function InboxView({
       // overflow menu; the strip is flat, with no fill of its own behind the overflow button.
       actions={ownStrip ? undefined : framed ? headActions : controls}
       persistentActions={framed ? headMode : undefined}
-      className={ownStrip ? undefined : "border-b-0 bg-transparent pl-0 pr-0 [&_.sticky]:bg-transparent"}
+      className={ownStrip ? "pr-[var(--page-gutter)]" : "border-b-0 bg-transparent pl-0 pr-0 [&_.sticky]:bg-transparent"}
     >
       <ResponsiveTab active={tab === "waiting"} onClick={() => onTab("waiting")}>
         Inbox
@@ -421,6 +448,38 @@ export function InboxView({
     if (!split) return detailNode;
   }
 
+  const dismissRow = async (id: string) => {
+    const item = updatesWithPinned.find((i) => i.id === id);
+    if (!item || item.source.type !== "entry") return;
+    const row = item.source.row;
+    const leaveOpen = () => {
+      setPinned(null);
+      list.refresh(false);
+      onBack();
+    };
+    if (entryId === row.id && !sources.updates.some((i) => i.id === item.id)) {
+      leaveOpen();
+      return;
+    }
+    const res = await list.dismiss(row);
+    if (!res?.ok) {
+      if (entryId === row.id) leaveOpen();
+      else toast.error(res?.message || "Could not dismiss this entry.");
+      return;
+    }
+    if (entryId === row.id) leaveOpen();
+    const told = row.agent.hasChat;
+    toast(told ? `Dismissed · ${item.from} will be told in 10s` : "Dismissed", {
+      action: {
+        label: "Undo",
+        onClick: () =>
+          void list.undoDismiss(row.id).then((u) => {
+            if (!u?.ok) toast.error(told ? "Dismissal already sent." : "Could not undo.");
+          }),
+      },
+    });
+  };
+
   // --- The list ---
   const failed = Boolean(list.error) && tabItems.length === 0;
   const loading = !list.loaded && !list.error;
@@ -430,6 +489,8 @@ export function InboxView({
         needsYou={shown.needsYou}
         updates={shown.updates}
         onOpen={open}
+        onDismiss={(id) => void dismissRow(id)}
+        phone={phone}
         markedId={shownMarkedId}
         failed={failed}
         onRetry={() => list.refresh(true)}

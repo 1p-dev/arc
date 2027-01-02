@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Active Agents (web UI)
 
-The Active Agents page is the operator's live view of conversations that are running now. It is the last page in Dashboard's ribbon menu, after Scheduled; the Dashboard's **Agents** and **Commands** figures open it. The page follows the project selected in the sidebar's project row; choosing **All projects** there groups each conversation under the project that owns the chat. **Refresh** re-reads the list, and the agent and sort selectors narrow it. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running. The page's description says so under the title, and an **Explain more** button beside it opens this panel.
+The Active Agents page is the operator's live view of conversations that are running now. It is under **Settings** > **Activity**, after Scheduled; the Dashboard's **Agents** and **Commands** figures open it. The page follows the selected project; choosing **All projects** groups each conversation under the project that owns the chat. **Refresh** re-reads the list, and the agent and sort selectors narrow it. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running. The page's description says so under the title, and an **Explain more** button beside it opens this panel.
 
 ## Linking to the right view
 
@@ -31,7 +31,7 @@ Use a real project ID from the project tools. Do not substitute the project's di
 - **Open chat** preserves the exact conversation and goes to its normal chat page.
 - **Stop agent** interrupts the active run but keeps the chat and any partial reply. It does not delete, reset or archive the conversation.
 
-Project scope comes only from the global project dropdown; the page has no scope control of its own. A legacy `?scope=all` link seeds **All projects**, while `/by-project/<projectId>` seeds that exact project, so both remain safe reloadable links. The agent selector contains agents represented in the current active set, and sort changes between latest activity and longest running. Keep `scope=all`, `agent` and `sort` when building a global link unless the operator asks to narrow it.
+Project scope comes only from the selected project; the page has no scope control of its own. A legacy `?scope=all` link seeds **All projects**, while `/by-project/<projectId>` seeds that exact project, so both remain safe reloadable links. The agent selector contains agents represented in the current active set, and sort changes between latest activity and longest running. Keep `scope=all`, `agent` and `sort` when building a global link unless the operator asks to narrow it.
 
 ## The queue panel
 

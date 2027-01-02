@@ -17,7 +17,7 @@
  * its foreign-agent label, when one member received them.
  *
  * A card is written only for words that reached somebody: a send no member
- * took (all unreachable or refused) draws nothing, and the result says why.
+ * took (all unreachable, unconfirmed or refused) draws nothing, and the result says why.
  */
 
 import { SHARE_TOOL_NAME } from "../../../canon/permission-requests-share.js";

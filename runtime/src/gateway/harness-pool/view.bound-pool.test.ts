@@ -214,19 +214,30 @@ describe("a harness bound to an Account Pool, as the page reads it", () => {
     expect(view.addable.map((account) => account.profileId).toSorted()).toEqual(["d1", "u1"]);
   });
 
-  it("lists nothing and offers no addable accounts when its named pool cannot be read", async () => {
-    const record: HarnessPoolRecord = { accounts: [{ profileId: "a2" }], poolId: "claude-code-pool" };
+  it("lists nothing, omits Default Pool, and sets poolUnreadable when looking up its pool throws", async () => {
+    const cases: Array<[string, HarnessPoolRecord]> = [
+      ["named pool", { accounts: [{ profileId: "a2" }], poolId: "claude-code-pool" }],
+      ["default pool", { accounts: [{ profileId: "a2" }], poolId: "default" }],
+      ["unbound harness", { accounts: [{ profileId: "a2" }] }],
+    ];
     failing.read = true;
     try {
-      const view = await readHarnessPoolView("claude", deps(record));
-      expect(view.list).toEqual([]);
-      expect(view.addable).toEqual([]);
+      for (const [label, record] of cases) {
+        const view = await readHarnessPoolView("claude", deps(record));
+        expect(view.storedSettings, label).toEqual({ state: "ok" });
+        expect(view.poolUnreadable, label).toBe(true);
+        expect(view.poolId, label).toBeUndefined();
+        expect(view.poolName, label).toBeUndefined();
+        expect(view.list, label).toEqual([]);
+        expect(view.readyAccounts, label).toEqual([]);
+        expect(view.addable, label).toEqual([]);
+      }
     } finally {
       failing.read = false;
     }
   });
 
-  it("offers no addable accounts when the stored record is unreadable", async () => {
+  it("offers no addable accounts and leaves poolUnreadable unset when the stored record is unreadable", async () => {
     for (const status of ["unavailable", "malformed"] as const) {
       const view = await readHarnessPoolView(
         "claude",
@@ -235,6 +246,9 @@ describe("a harness bound to an Account Pool, as the page reads it", () => {
           readRecordStrict: () => ({ status, error: `store ${status}` }),
         }),
       );
+      expect(view.poolId).toBeUndefined();
+      expect(view.poolName).toBeUndefined();
+      expect(view.poolUnreadable).toBeUndefined();
       expect(view.addable).toEqual([]);
     }
   });

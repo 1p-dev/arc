@@ -7,8 +7,13 @@ import {
   type ResolvedLineAccount,
 } from "../runtime-api.js";
 
+/**
+ * An allow-list entry without its prefix, a full id in LINE's own form: a capital letter and 32 small hex characters. A
+ * chat's key holds the id in small letters, so the two compare equal only in one form.
+ */
 export function normalizeLineAllowFrom(entry: string): string {
-  return entry.replace(/^line:(?:user:)?/i, "");
+  const id = entry.replace(/^line:(?:user:)?/i, "");
+  return /^[UCR][a-f0-9]{32}$/i.test(id) ? id.charAt(0).toUpperCase() + id.slice(1).toLowerCase() : id;
 }
 
 export const lineConfigAdapter = createScopedChannelConfigAdapter<

@@ -1,6 +1,6 @@
-import { realtimeVoiceName, type AgentVoiceConfig } from "@/components/agent-voice/useAgentVoice";
+import { realtimeVoiceName, type AgentVoice, type AgentVoiceConfig } from "@/components/agent-voice/useAgentVoice";
 import type { Answers } from "@/components/agent-voice/useVoiceAnswers";
-import type { VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
+import type { VoiceConnectionStatus, VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
 import { callLanguageName } from "@/lib/call-language";
 import { voiceProviderLabel } from "@/lib/voice-providers";
 
@@ -40,14 +40,42 @@ export function agentVoiceLine(summary: {
   return [ownVoice ? own : "Standard voice", ...(fastCalls ? ["Fast calls"] : [])].join(" · ");
 }
 
+export type NoVoiceAccount = "unconnected" | "unusable";
+type VoiceAccounts = { services: Pick<AgentVoice["services"], "known" | "connections">; providers: readonly string[] };
+
+/**
+ * Whether no voice account can serve now, once the connections are known: "unconnected" when each provider's own reason
+ * is plain not-connected, "unusable" for any other (switched off, resting, outside the chat's pool). A call runs only on
+ * one that serves, so the resolver's providers for a call are then the list's first guesses, not who would speak.
+ */
+export function noVoiceAccount({ services, providers }: VoiceAccounts): NoVoiceAccount | undefined {
+  if (!services.known || providers.length > 0) return undefined;
+  return services.connections.every((entry) => entry.connected === false && entry.reason === "not-connected")
+    ? "unconnected"
+    : "unusable";
+}
+
+/** What an agent's own voice says when its provider can't serve: a reply on it stays unspoken, never moved to another. */
+export function ownVoiceCannotSpeak(provider: string | undefined, connections: VoiceConnectionStatus[]): string | undefined {
+  const entry = connections.find((connection) => connection.provider === provider);
+  if (!entry || entry.connected !== false) return undefined;
+  return entry.reason === "not-connected"
+    ? `It can’t speak with this voice until ${voiceProviderLabel(entry.provider)} is connected, under Accounts & Pools.`
+    : "It can’t speak with this voice right now.";
+}
+
 /** What happens when you call the agent, in one sentence, from the resolver's answer for a call started in a chat. */
 export function callSentence(
   answers: Answers | null,
   agentName: string,
   voiceName: (provider: string, voiceId: string) => string | undefined,
+  noAccount?: "unconnected" | "unusable",
 ): string | undefined {
   const call = answers?.call;
   if (!call) return undefined;
+  if (noAccount) {
+    return `A call would not start: no voice account ${noAccount === "unconnected" ? "is connected" : "can be used right now"}.`;
+  }
   if (call.refusal) return `A call would not start: ${call.refusal.message}`;
   const step = (name: string) => call.steps.find((entry) => entry.step === name);
   const conversing = step("conversing");
@@ -66,9 +94,9 @@ export function callSentence(
 }
 
 /** Why a call is not on the live model its settings name, when it is not. */
-export function fastCallProblem(answers: Answers | null, wantsFast: boolean): string | undefined {
+export function fastCallProblem(answers: Answers | null, wantsFast: boolean, noAccount?: NoVoiceAccount) {
   const call = answers?.call;
-  if (!call || call.refusal) return undefined;
+  if (!call || call.refusal || noAccount) return undefined;
   const conversing = call.steps.find((entry) => entry.step === "conversing");
   if (wantsFast && !conversing) return "No live model can serve now, so its calls are standard ones until one can.";
   const passed = conversing?.passedBy?.[0];

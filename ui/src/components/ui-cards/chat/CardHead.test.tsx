@@ -55,6 +55,17 @@ describe("CardHead", () => {
     expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
   });
 
+  it("keeps room for the icon that shows the card somewhere else, alone and after the tag's, and none where there is no icon", () => {
+    const rooms = (props: Partial<Parameters<typeof CardHead>[0]>) => {
+      const { container } = render(<CardHead head={{ title: "Stays", summary: null }} {...props} />);
+      return [...container.querySelectorAll(".uc-head-room > *")].map((part) => part.className);
+    };
+    const tag = <AnsweredTag {...host({ id: "answered-room" })} ghost text="Answered" />;
+    expect(rooms({})).toEqual([]);
+    expect(rooms({ iconRoom: true })).toEqual(["uc-place-room"]);
+    expect(rooms({ iconRoom: true, room: tag })).toEqual(["uc-answered", "uc-place-room"]);
+  });
+
   it("floats the room at the head's top end with the usual gap, the head holding it; no fixed width is kept for the tag", () => {
     const rules = chatRules();
     const body = (selector: string) => rules.find((rule) => rule.selector === selector)?.body ?? "";

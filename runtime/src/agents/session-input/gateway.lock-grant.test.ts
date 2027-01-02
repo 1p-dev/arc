@@ -20,6 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noteAgentRunWorkStarted } from "../../infra/agent-run-work.js";
+import { startGrantedClaim } from "../../locks/grant-start.js";
 import { setLockServiceDepsForTests } from "../../locks/service-state.js";
 import { claimLock, listActiveLocksForResource, releaseLock } from "../../locks/service.js";
 import { stopLockService } from "../../locks/sweeper.js";
@@ -303,7 +304,8 @@ describe("lock grant wake delivery through session-input", () => {
     await claimLock(holder("b"), claim({ ttl_minutes: 10 }), { queue: true });
     await releaseLock("agent:main:a", "machine:worker-1");
 
-    // Advance past B's 10-minute TTL without running sweepDueLocks.
+    // B's turn has started its time; advance past its 10-minute TTL without running sweepDueLocks.
+    expect(await startGrantedClaim("claim-2")).toBe(true);
     now += 11 * MIN;
 
     service.start();

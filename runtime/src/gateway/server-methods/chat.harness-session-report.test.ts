@@ -42,6 +42,7 @@ const { resolveSessionStorePathForAcp } = await import("../../acp/runtime/sessio
 const { harnessTargetRefusal } = await import("../../agents/harness-permissions/index.js");
 const { createGatewaySessionInputDeliveryService } = await import("../../agents/session-input/gateway.js");
 const { createSessionInputQueueStore } = await import("../../agents/session-input/store.js");
+const { resolveSessionOwnerAuthority } = await import("../../agents/session-owner-authority.js");
 const { readTurnOrigin, resetRunTurnOriginsForTest } = await import("../../agents/turn-origin.js");
 const { closeChatCatalogDbForTests, recordExternalUserActivity, setChatCatalogDbPathForTests } =
   await import("../../chat-catalog/store.js");
@@ -50,7 +51,11 @@ const { INLINE_USER_TURN_LIMIT_BYTES } = await import("../inline-user-turn-limit
 const { sendHarnessChatMessage } = await import("./chat-send-harness.js");
 const { sanitizeChatSendMessageInput } = await import("./chat-send-sanitize.js");
 const { TEAM_CHAT_MAX_CAUSAL_HOPS } = await import("../../sessions/team-chat.js");
-const { __testing: turnChainTesting, holdTeamChatTurnChain } = await import("../../sessions/team-chat-turn-chain.js");
+const {
+  __testing: turnChainTesting,
+  holdTeamChatTurnChain,
+  recordTeamChatPairSend,
+} = await import("../../sessions/team-chat-turn-chain.js");
 const { SessionStore } = await import("../../config/sessions/session-store.js");
 const { closeSessionsDb, setSessionsDbPathForTests } = await import("../../config/sessions/sessions-db.js");
 const { getPlayerOneDb } = await import("../../player-one-db/database.js");
@@ -68,6 +73,7 @@ const { MANAGER_RESPOND_TOOL } = await import("../../mcp-server/tools/manager-re
 const { runGatewaySubagentFromSessionInput, setFallbackGatewayContext } = await import("../server-plugins.js");
 const { createGatewayBoundSessionInputRuntime } = await import("../session-input-runtime.js");
 const { ensureSessionInputTarget } = await import("../session-input-target.js");
+const { loadSessionEntry } = await import("../session-utils.js");
 
 const STARTER = "agent:research:aa:the-starter";
 const OTHER = "agent:research:aa:someone-else";
@@ -351,7 +357,90 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
     });
     // From another session, as the same harness's `teammate` send is (security review of lane N, L2).
     expect(starterTurn).toMatchObject({ origin: "operator", passedOn: true });
+    expect(run.inputProvenance?.ownerAuthorityWithheld).toBeUndefined();
+    expect(starterTurn.ownerAuthorityWithheld).toBeUndefined();
     expect(refusal).toBeUndefined();
+  });
+
+  it("carries ownerAuthorityWithheld from a notice-woken harness turn through the door to an owner-stamped starter without owner rights", async () => {
+    const { storePath, canonicalKey } = loadSessionEntry(STARTER);
+    await SessionStore.update(storePath, canonicalKey, async () => ({ ownerAuthority: true }));
+    const noticeTurn = readTurnOrigin({
+      sessionKey: HARNESS,
+      inputProvenance: { kind: "internal_system", sourceTool: "acp-progress", origin: "operator" },
+      inputSystemEntry: { type: "acp-progress", text: "worker run failed." },
+    });
+    expect(noticeTurn.origin).toBe("operator");
+    expect(noticeTurn.ownerAuthorityWithheld).toBe(true);
+
+    const { run, starterTurn, refusal } = await reportThenAnswer(noticeTurn);
+
+    expect(run).toMatchObject({
+      senderIsOwner: false,
+      ownerAuthoritySource: "none",
+      inputProvenance: {
+        kind: "remote_peer",
+        sourceChannel: "mcp",
+        remoteAuthor: { peerId: `mcp:${HARNESS}` },
+        origin: "operator",
+        ownerAuthorityWithheld: true,
+      },
+    });
+    expect(starterTurn).toMatchObject({
+      origin: "operator",
+      passedOn: true,
+      ownerAuthorityWithheld: true,
+    });
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionKey: STARTER,
+        sessionOwnerAuthority: true,
+        ownerAuthorityWithheld: starterTurn.ownerAuthorityWithheld,
+      }),
+    ).toEqual({ isOwner: false, source: "none" });
+    expect(refusal).toBeUndefined();
+  });
+
+  it("forwards ownerAuthorityWithheld to steerIntoActiveRun when a notice-woken harness reports to a busy starter", async () => {
+    doubles.steerIntoActiveRun.mockReturnValueOnce(true);
+    await writeHarnessSession(STARTER, "fix the build");
+    const { principal } = sessionPrincipal();
+    const noticeTurn = readTurnOrigin({
+      sessionKey: HARNESS,
+      inputProvenance: { kind: "internal_system", sourceTool: "acp-progress", origin: "operator" },
+      inputSystemEntry: { type: "acp-progress", text: "worker run failed." },
+    });
+    const release = holdHarnessTurnOrigin({
+      sessionKey: HARNESS,
+      runId: "harness-notice-busy-1",
+      origin: noticeTurn,
+    });
+    const result = await runMcpSessionTool({
+      tool: managerRespond(),
+      actor: harnessSessionActor(principal),
+      args: { message: "Done after notice.", id: "notice-busy-1" },
+    });
+    release();
+
+    expect(result.isError, JSON.stringify(result)).toBeUndefined();
+    await vi.waitFor(() => expect(doubles.steerIntoActiveRun).toHaveBeenCalledTimes(1));
+    const [, , options] = doubles.steerIntoActiveRun.mock.calls[0] as unknown as [
+      string,
+      string,
+      {
+        source?: string;
+        inputProvenance?: { remoteAuthor?: { peerId?: string }; origin?: string; ownerAuthorityWithheld?: boolean };
+      },
+    ];
+    expect(options).toMatchObject({
+      source: "remote_peer",
+      inputProvenance: {
+        remoteAuthor: { peerId: `mcp:${HARNESS}` },
+        origin: "operator",
+        ownerAuthorityWithheld: true,
+      },
+    });
+    expect(doubles.agentCommand).not.toHaveBeenCalled();
   });
 
   // Security review of lane N, finding 1: with an origin that lets the starter answer, the two could answer each other
@@ -379,7 +468,10 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
     expect(run.inputProvenance?.chain).toEqual({ id: "chain-1", hop: 8 });
 
     releaseChain();
-    releaseChain = holdTeamChatTurnChain(HARNESS, { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS });
+    for (let i = 1; i < TEAM_CHAT_MAX_CAUSAL_HOPS; i++) {
+      recordTeamChatPairSend(HARNESS, STARTER);
+    }
+    releaseChain = holdTeamChatTurnChain(HARNESS, { id: "chain-1", hop: 8 });
     const refused = await runMcpSessionTool({
       tool: managerRespond(),
       actor: harnessSessionActor(principal),
@@ -391,6 +483,7 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
 
     expect(refused.isError).toBe(true);
     expect(JSON.stringify(refused)).toContain("loop limit");
+    expect(JSON.stringify(refused)).toContain("30 minutes");
     expect(doubles.agentCommand).toHaveBeenCalledTimes(1);
   });
 

@@ -28,8 +28,10 @@ import { parseVirtualAccountProfileId } from "../../canon/provider-account-subje
 import { normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { guardRouterManagementFetch } from "../../gateway/router-panel/management-hold.js";
 import { resolveRouterManagementUsageKey } from "../../gateway/router-panel/usage-key.js";
+import { clearSignedOutUsageHold } from "../../infra/provider-usage.orchestrator.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { emitCatalogChanged } from "../providers/events.js";
 import type { RouterManagementView } from "../providers/router-provider.types.js";
 import {
   clearRouterSyncFailure,
@@ -907,9 +909,27 @@ export function applyAdapterAccountsToStore(
     }
     noteObservedSlot(targetProfileId, prefix);
 
+    const prevCred = existingMatch?.credential;
+    const preservePriorModels = Boolean(
+      snap.modelListUnreadable &&
+      prevCred &&
+      snap.display?.status !== "disabled_upstream" &&
+      snap.display?.status !== "sign_in_failed",
+    );
+    const effectiveServedModels = preservePriorModels ? [...prevCred!.servedModels] : [...snap.servedModels];
+    const effectiveWireModelIds = preservePriorModels
+      ? prevCred!.wireModelIds && Object.keys(prevCred!.wireModelIds).length > 0
+        ? { ...prevCred!.wireModelIds }
+        : undefined
+      : snap.wireModelIds && Object.keys(snap.wireModelIds).length > 0
+        ? { ...snap.wireModelIds }
+        : undefined;
+
     const display: VirtualAccountDisplay | undefined = (() => {
       const base = snap.display ? { ...snap.display } : {};
-      if (snap.servedModels.length === 0 && (!base.status || base.status === "active")) {
+      if (preservePriorModels && effectiveServedModels.length > 0 && base.status === "not_serving") {
+        base.status = "active";
+      } else if (effectiveServedModels.length === 0 && (!base.status || base.status === "active")) {
         base.status = "not_serving";
       }
       return Object.keys(base).length > 0 ? base : undefined;
@@ -923,11 +943,9 @@ export function applyAdapterAccountsToStore(
       provider: upstreamProvider,
       keyRef: { ...connection.keyRef },
       accountKind,
-      servedModels: [...snap.servedModels],
+      servedModels: effectiveServedModels,
       servedKinds: [...snap.servedKinds],
-      ...(snap.wireModelIds && Object.keys(snap.wireModelIds).length > 0
-        ? { wireModelIds: { ...snap.wireModelIds } }
-        : {}),
+      ...(effectiveWireModelIds ? { wireModelIds: effectiveWireModelIds } : {}),
       ...(display ? { display } : {}),
       via: {
         adapter: adapterId,
@@ -942,7 +960,7 @@ export function applyAdapterAccountsToStore(
     keptProfileIds.add(targetProfileId);
     syncedCount += 1;
 
-    if (!existingMatch) {
+    if (!existingMatch || !prevCred) {
       planned.push({
         kind: "add",
         targetProfileId,
@@ -953,7 +971,6 @@ export function applyAdapterAccountsToStore(
     }
 
     const prevProfileId = existingMatch.profileId;
-    const prevCred = existingMatch.credential;
     const mergedCred = carryForwardOperatorMetadata(prevCred, nextCred) as VirtualAccountCredential;
     // The router had this account off (or said the vendor suspended it) at the last sync: a change to active now
     // is the router saying the suspension is over (#997 review P3-1). Read before this write replaces the display.
@@ -1313,6 +1330,8 @@ export type SyncAdapterAccountsParams = {
     rewriteConfig?: typeof applySavedChoicesConfigRewrite;
     rewriteHarnessAgents?: typeof rewriteHarnessAgentsSavedChoices;
   };
+  /** Clear held signed-out usage issues for unflagged accounts on an operator-triggered sync. */
+  clearSignedOutHolds?: boolean;
   fetchFn?: typeof fetch;
   now?: () => number;
 };
@@ -1431,7 +1450,16 @@ export async function syncAdapterAccounts(
         );
         return undefined;
       }
-      clearRouterSyncFailure(providerId);
+      if (snapshots.some((snap) => snap.modelListUnreadable)) {
+        recordRouterSyncFailure({
+          provider: providerId,
+          reason: "models_unreadable",
+          managementKeyItemId: readRouterPanelMeta(record?.meta)?.managementKeyVaultItemId,
+          now,
+        });
+      } else {
+        clearRouterSyncFailure(providerId);
+      }
     } else if (params.fallbackView) {
       snapshots = snapshotsFromRouterManagementView(params.fallbackView, {
         knownPrefixesByRef,
@@ -1443,8 +1471,39 @@ export async function syncAdapterAccounts(
     }
   }
 
-  // Record latest listed snapshots for panel status & naming confirm prompts.
-  setAdapterSnapshots(providerId, snapshots);
+  // Record latest listed snapshots for panel status & naming confirm prompts, keeping prior models when unreadable.
+  const snapshotsForCache =
+    connectionProfileId && snapshots.some((snap) => snap.modelListUnreadable)
+      ? snapshots.map((snap) => {
+          if (
+            !snap.modelListUnreadable ||
+            snap.display?.status === "disabled_upstream" ||
+            snap.display?.status === "sign_in_failed"
+          ) {
+            return snap;
+          }
+          const prev = Object.values(initialStore.profiles ?? {}).find(
+            (cred): cred is VirtualAccountCredential =>
+              isVirtualAccountCredential(cred) &&
+              cred.via.connectionProfileId === connectionProfileId &&
+              cred.via.ref === snap.ref,
+          );
+          if (!prev) {
+            return snap;
+          }
+          const status =
+            prev.servedModels.length > 0 && snap.display?.status === "not_serving" ? "active" : snap.display?.status;
+          return {
+            ...snap,
+            servedModels: [...prev.servedModels],
+            ...(prev.wireModelIds && Object.keys(prev.wireModelIds).length > 0
+              ? { wireModelIds: { ...prev.wireModelIds } }
+              : {}),
+            ...(snap.display ? { display: { ...snap.display, ...(status ? { status } : {}) } } : {}),
+          };
+        })
+      : snapshots;
+  setAdapterSnapshots(providerId, snapshotsForCache);
 
   // Feed adapter-reported model effort definitions (e.g. Antigravity) into the virtual-account synthesizer cache.
   for (const snap of snapshots) {
@@ -1495,6 +1554,7 @@ export async function syncAdapterAccounts(
     string,
     { connectionProfileId: string; ref: string; provider: string; accountId?: string; email?: string }
   >();
+  let signedOutRefsBefore = new Set<string>();
   let migrationStillPendingForConnection = false;
   let routerChangedInFlight = false;
   const initialRecordRoot = normalizeRouterUpstreamRootUrl(record?.baseUrl);
@@ -1526,6 +1586,7 @@ export async function syncAdapterAccounts(
         string,
         { connectionProfileId: string; ref: string; provider: string; accountId?: string; email?: string }
       >();
+      const failedBefore = new Set<string>();
       for (const [id, cred] of Object.entries(store.profiles ?? {})) {
         if (isVirtualAccountCredential(cred)) {
           refsBefore.set(id, {
@@ -1535,6 +1596,9 @@ export async function syncAdapterAccounts(
             ...(cred.display?.accountId ? { accountId: cred.display.accountId } : {}),
             ...(cred.display?.email ? { email: cred.display.email } : {}),
           });
+          if (cred.via.connectionProfileId === connectionProfileId && cred.display?.status === "sign_in_failed") {
+            failedBefore.add(cred.via.ref);
+          }
         }
       }
       const routerRoot = normalizeRouterUpstreamRootUrl(params.conn?.baseUrl ?? record?.baseUrl);
@@ -1551,6 +1615,7 @@ export async function syncAdapterAccounts(
       });
       syncResult = outcome;
       preOwnedRefs = refsBefore;
+      signedOutRefsBefore = failedBefore;
       liveProfileIdsAfterSync = Object.keys(store.profiles ?? {});
       if (outcome.changed) {
         postStoreSnapshot = structuredClone(store);
@@ -1561,6 +1626,27 @@ export async function syncAdapterAccounts(
 
   if (routerChangedInFlight || migrationStillPendingForConnection || !saved || !syncResult) {
     return undefined;
+  }
+
+  let signInCleared = false;
+  let signInStatusChanged = false;
+  for (const [profileId, cred] of Object.entries((postStoreSnapshot ?? saved).profiles ?? {})) {
+    if (!isVirtualAccountCredential(cred) || cred.via.connectionProfileId !== connectionProfileId) {
+      continue;
+    }
+    const wasFailed = signedOutRefsBefore.has(cred.via.ref);
+    const nowFailed = cred.display?.status === "sign_in_failed";
+    if ((wasFailed || params.clearSignedOutHolds) && !nowFailed && cred.display?.status !== "disabled_upstream") {
+      clearSignedOutUsageHold({ profileId }, wasFailed);
+      signInCleared ||= wasFailed;
+    } else if (wasFailed !== nowFailed) {
+      signInStatusChanged = true;
+    }
+  }
+  if (signInCleared) {
+    emitCatalogChanged("router.signInCleared");
+  } else if (signInStatusChanged) {
+    emitCatalogChanged("router.statusChanged");
   }
 
   // Clear stale removal rows for any account that was already live before this sync or is

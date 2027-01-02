@@ -59,12 +59,12 @@ export function foldStatus(): { configured: boolean; url?: string } {
   };
 }
 
-export async function foldHealth(): Promise<FoldHealthResponse> {
+export async function foldHealth(options?: { signal?: AbortSignal }): Promise<FoldHealthResponse> {
   const client = await getFoldClient();
   if (!client) {
     throw new Error("fold_not_configured");
   }
-  return client.health();
+  return client.health(options);
 }
 
 // Path translation between the runtime's workspace tree and the path Fold

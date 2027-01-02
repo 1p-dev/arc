@@ -193,7 +193,9 @@ function toolOutputsFromCaptures(captures: readonly HarnessCapture[]): Array<Rec
     for (const item of items) {
       if (item?.type !== "function_call_output" || typeof item.output !== "string") continue;
       try {
-        const parsed = JSON.parse(item.output) as unknown;
+        // A failed call's result reaches the model with a note in front of its JSON.
+        const noteEnd = item.output.startsWith("⚠") ? item.output.indexOf("\n---") : -1;
+        const parsed = JSON.parse(noteEnd < 0 ? item.output : item.output.slice(noteEnd + 4)) as unknown;
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
           outputs.push(parsed as Record<string, unknown>);
         }
@@ -343,7 +345,7 @@ test.describe("connections refuse before writing owner Vault grant (#1224, T-121
       ]);
 
       await sendChatMessage(page, "Please open readwrite access to the test scheduler connection.");
-      await expect(page.getByText(stepAReply), "Step A agent turn did not finish").toBeVisible({ timeout: 60_000 });
+      await expect(page.locator("[data-message-id]").getByText(stepAReply), "Step A agent turn did not finish").toBeVisible({ timeout: 60_000 });
 
       const captures = await readCaptures(descriptor.harnessOrigin, descriptor.sessionKey);
       const outputs = toolOutputsFromCaptures(captures);
@@ -409,7 +411,7 @@ test.describe("connections refuse before writing owner Vault grant (#1224, T-121
       ]);
 
       await sendChatMessage(page, "Please open readonly access to the test scheduler connection.");
-      await expect(page.getByText(stepBReply), "Step B agent turn did not finish").toBeVisible({ timeout: 60_000 });
+      await expect(page.locator("[data-message-id]").getByText(stepBReply), "Step B agent turn did not finish").toBeVisible({ timeout: 60_000 });
 
       const captures = await readCaptures(descriptor.harnessOrigin, descriptor.sessionKey);
       const outputs = toolOutputsFromCaptures(captures);

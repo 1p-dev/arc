@@ -3,6 +3,7 @@
 
 import { getProject } from "../../projects/store.js";
 import type { VaultToolContext } from "../../vault/access.js";
+import { parseFlowConnectionPrincipalId } from "../../vault/flow-connection-grant.js";
 import { parseFlowWebhookPrincipalId } from "../../vault/flow-webhook-principal.js";
 import type { VaultSearchResult } from "../../vault/service.js";
 import type { VaultAction, VaultPrincipalType } from "../../vault/types.js";
@@ -187,6 +188,12 @@ export function flowWebhookDisplayName(principalId: string | undefined): string 
     : "an integration";
 }
 
+/** A flow runtime principal as the operator reads it: whose flow, not its principal string. */
+export function flowConnectionDisplayName(principalId: string | undefined): string {
+  const parsed = parseFlowConnectionPrincipalId(principalId);
+  return parsed ? `the flow ${compactDisplayText(parsed.flowName, "flow")}` : "a flow";
+}
+
 export function accessRequestQuestion(input: {
   context: VaultToolContext;
   requesterAgentId: string;
@@ -208,7 +215,9 @@ export function accessRequestQuestion(input: {
         ? `the harness agent ${agentDisplayName(input.context, input.target.principalId ?? "an agent")}${project}`
         : input.target.principalType === "integration"
           ? `${flowWebhookDisplayName(input.target.principalId)}${project}`
-          : `${agentDisplayName(input.context, input.target.principalId ?? "an agent")}${project}`;
+          : parseFlowConnectionPrincipalId(input.target.principalId)
+            ? `${flowConnectionDisplayName(input.target.principalId)}${project}`
+            : `${agentDisplayName(input.context, input.target.principalId ?? "an agent")}${project}`;
   const item = itemDisplayName(input.item, input.itemId);
   let request: string;
   if (input.target.principalType === "harness" && input.effect === "allow") {

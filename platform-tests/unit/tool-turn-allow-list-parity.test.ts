@@ -41,6 +41,7 @@ vi.mock("../../runtime/src/agents/tools/policy/session-loaded-tools.js", async (
 
 import {
   resolveTurnAllowList,
+  resolveTurnToolDispatch,
   resolveTurnToolPlan,
   type ToolVisibilityTurnInputs,
 } from "player-one/plugin-sdk/tool-policy";
@@ -354,6 +355,24 @@ describe("the run tool plan the decider produces", () => {
     expect(
       resolveTurnToolPlan(planInputs(), { ...flagged, senderIsOwner: true }).fingerprint,
     ).not.toBe(base);
+
+    // An inside non-owner turn with declareOwnerOnlyDeferred shares the owner plan and fingerprint,
+    // while keeping owner-only names off its dispatchable surface even when persisted in loadedTools.
+    const ownerInputs = planInputs({
+      allowlist: [...planInputs().allowlist!, "oc_cron"],
+      registryToolNames: [...registryToolNames, "oc_cron"],
+      loadedTools: ["oc_cron", "read"],
+    });
+    const ownerPlan = resolveTurnToolPlan(ownerInputs, { ...flagged, senderIsOwner: true });
+    const insideNonOwnerOpts = { ...flagged, senderIsOwner: false, declareOwnerOnlyDeferred: true };
+    const insideNonOwnerPlan = resolveTurnToolPlan(ownerInputs, insideNonOwnerOpts);
+    const insideNonOwnerDispatch = resolveTurnToolDispatch(ownerInputs, insideNonOwnerOpts);
+
+    expect([...insideNonOwnerPlan.kernel]).toEqual([...ownerPlan.kernel]);
+    expect([...insideNonOwnerPlan.deferred]).toEqual([...ownerPlan.deferred]);
+    expect(insideNonOwnerPlan.fingerprint).toBe(ownerPlan.fingerprint);
+    expect(insideNonOwnerDispatch.dispatchable).not.toContain("oc_cron");
+    expect(insideNonOwnerDispatch.dispatchable).toContain("read");
   });
 
   it("stays inert for a jailed agent and leaves the jail branch alone", () => {

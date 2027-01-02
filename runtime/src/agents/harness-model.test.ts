@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
+import type { HarnessDefinition } from "../canon/harnesses/index.js";
 
 // resolveHarnessModel composes the model router (resolveRoute) with the curated
 // catalogue. Mock both seams so the branches are deterministic; modelKey (the
@@ -8,8 +8,10 @@ import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 const mocks = vi.hoisted(() => ({
   resolveRoute: vi.fn(),
   curatedModelsForRole: vi.fn(),
+  extraHarness: undefined as { id: string; def: HarnessDefinition } | undefined,
+  routable: undefined as ((ref: string) => boolean) | undefined,
 }));
-// Spread the real modules and override only the two seams — curated-models.js also
+// Spread the real modules and override only the seams — curated-models.js also
 // exports CURATED, which model-selection.ts (pulled in via modelKey) needs at load.
 vi.mock("./routing/router.js", async (orig) => ({
   ...(await orig<typeof import("./routing/router.js")>()),
@@ -19,8 +21,40 @@ vi.mock("../catalog/curated-models.js", async (orig) => ({
   ...(await orig<typeof import("../catalog/curated-models.js")>()),
   curatedModelsForRole: mocks.curatedModelsForRole,
 }));
+vi.mock("../canon/harnesses/index.js", async (orig) => {
+  const actual = await orig<typeof import("../canon/harnesses/index.js")>();
+  return {
+    ...actual,
+    harnessDefinitionOf: (value: string | undefined) =>
+      mocks.extraHarness && value?.trim().toLowerCase() === mocks.extraHarness.id
+        ? mocks.extraHarness.def
+        : actual.harnessDefinitionOf(value),
+  };
+});
+vi.mock("./routing/chat-row-routability.js", async (orig) => {
+  const actual = await orig<typeof import("./routing/chat-row-routability.js")>();
+  return {
+    ...actual,
+    readChatRowJudge: (params?: Parameters<typeof actual.readChatRowJudge>[0]) => {
+      if (mocks.routable) {
+        const allow = mocks.routable;
+        return (row: { provider: string; model: string }) =>
+          allow(`${row.provider}/${row.model}`)
+            ? { routable: true as const, decidedBy: "nothing" as const }
+            : {
+                routable: false as const,
+                level: "account" as const,
+                decidedBy: "account" as const,
+                reason: "placed_not_routable" as const,
+                drop: "account_not_routable" as const,
+              };
+      }
+      return actual.readChatRowJudge(params);
+    },
+  };
+});
 
-const { harnessRunsOnPlan, resolveHarnessModel, resolveHarnessRoute, resolveHarnessRuleThinking } =
+const { harnessCatalogueModels, resolveHarnessModel, resolveHarnessRoute, resolveHarnessRuleThinking } =
   await import("./harness-model.js");
 const { resolveRoute, curatedModelsForRole } = mocks;
 
@@ -146,20 +180,30 @@ describe("resolveHarnessRuleThinking", () => {
   });
 });
 
-describe("harnessRunsOnPlan, from the catalogue's account block", () => {
-  // The same answers the hand-kept subscription flags gave before the account
-  // block carried them: claude and codex run on a plan (claude through its
-  // sign-in), Kimi Code's every account is one, and a harness with no provider
-  // (OpenCode) is on none.
-  // Claude runs on a plan through its sign-in, which the Claude sign-in add-on supplies.
-  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))("claude runs on a plan: true", () => {
-    expect(harnessRunsOnPlan("claude")).toBe(true);
+describe("harnessCatalogueModels: one rule for every harness with a provider of its own", () => {
+  beforeEach(() => {
+    resolveRoute.mockReset();
+    curatedModelsForRole.mockReset();
+    mocks.extraHarness = undefined;
+    mocks.routable = undefined;
   });
-  it.each([
-    ["codex", true],
-    ["kimi", true],
-    ["opencode", false],
-  ])("%s runs on a plan: %s", (harness, onPlan) => {
-    expect(harnessRunsOnPlan(harness)).toBe(onPlan);
+
+  it("returns coding models for Claude and a per-token-provider harness (Gemini) when switched on, and empty when off", () => {
+    mocks.extraHarness = { id: "gemini", def: { id: "gemini", provider: "google" } as unknown as HarnessDefinition };
+    curatedModelsForRole.mockReturnValue(["anthropic/fake-claude", "google/fake-gemini", "openai-codex/fake-codex"]);
+    resolveRoute.mockReturnValue(defaultRoute());
+
+    mocks.routable = () => true;
+    expect(harnessCatalogueModels("claude")).toEqual(["anthropic/fake-claude"]);
+    expect(resolveHarnessModel("claude")).toBe("anthropic/fake-claude");
+    expect(harnessCatalogueModels("gemini")).toEqual(["google/fake-gemini"]);
+    expect(resolveHarnessModel("gemini")).toBe("google/fake-gemini");
+    expect(harnessCatalogueModels("opencode")).toEqual([]);
+
+    mocks.routable = () => false;
+    expect(harnessCatalogueModels("claude")).toEqual([]);
+    expect(resolveHarnessModel("claude")).toBeUndefined();
+    expect(harnessCatalogueModels("gemini")).toEqual([]);
+    expect(resolveHarnessModel("gemini")).toBeUndefined();
   });
 });

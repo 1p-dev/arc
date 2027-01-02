@@ -206,6 +206,34 @@ describe("the strict endpoint, with the provider's switch", () => {
     },
   );
 
+  it("answers 403 and sends nothing when every account is behind a switched-off router", async () => {
+    state.rows = [claudeAt(KNOWN_PROVIDERS.anthropic.baseUrl)];
+    state.store = {
+      version: 1,
+      profiles: {
+        "anthropic:via:cliproxy:a1": {
+          type: "api_key",
+          provider: "anthropic",
+          key: "fixture", // secret-scan-ok: test fixture
+          accountKind: "subscription",
+          servedModels: [],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a1",
+            ref: "a1",
+            label: "Router",
+          },
+        },
+      },
+    } as unknown as AuthProfileStore;
+    upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: false, discovery: false }, "operator");
+    const sent = stubUpstream(200);
+    expect((await forward()).statusCode).toBe(403);
+    expect(sent).toHaveLength(0);
+  });
+
   it("answers 403, not 404, when the switch is why the model isn't served", async () => {
     state.rows = [];
     const sent = stubUpstream(200);

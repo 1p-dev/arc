@@ -533,7 +533,7 @@ function walkSchedulableJobs(
   return changed;
 }
 
-function recomputeJobNextRunAtMs(params: { state: CronServiceState; job: CronJob; nowMs: number }) {
+export function recomputeJobNextRunAtMs(params: { state: CronServiceState; job: CronJob; nowMs: number }) {
   let changed = false;
   try {
     const newNext = computeJobNextRunAtMs(params.job, params.nowMs);
@@ -824,6 +824,7 @@ export function applyJobPatch(
     // The scheduler's own marks that a one-time job may have acted, and its record of refusals, are never taken from a patch.
     const {
       actedAtMs: _acted,
+      resumedAtMs: _resumed,
       stoppedAfterActing: _stopped,
       settingsUnreadableCount: _refusals,
       settingsUnreadableSinceMs: _refusedSince,

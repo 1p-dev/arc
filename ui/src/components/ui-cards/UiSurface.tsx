@@ -243,7 +243,7 @@ export default function UiSurface({
     current.drafting = false;
     current.engine.process([cardData(card)]);
     current.drafting = was;
-    clearDraft(card.uiId);
+    clearDraft(card.uiId, card.revision);
   }, [current, card]);
   // A form keeps its step in the same draft while the card can be answered.
   const uiId = card.uiId;

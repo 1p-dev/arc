@@ -11,6 +11,7 @@ import {
   sidekickModeRefusalMessage,
 } from "../infra/sidekick-mode.js";
 import { logInfo, logWarn } from "../logger.js";
+import { prepareNodeShellRunNoticeSecrets, type NodeShellRunNoticeSecrets } from "../run-notice/exec-ref.js";
 import type { MessageOrigin } from "../sessions/message-origin.js";
 import { resolveShownDeviceName } from "../shared/device-name.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
@@ -29,6 +30,7 @@ import {
   type NodeOutputLimits,
   resolveNodeOutputLimits,
   resolveNodeWireClampBytes,
+  splitShownBudget,
 } from "./bash-tools.exec-node-output.js";
 import {
   claimNodeShell,
@@ -40,12 +42,14 @@ import {
   type NodeShellRunInFlight,
 } from "./bash-tools.exec-node-shell-busy.js";
 import {
+  NODE_SHELL_MISMATCH_CODE,
   NODE_SHELL_MODE_REFUSED_CODE,
   nodeShellRefusal,
   normalizeNodeShellName,
   parseNodeShellRunResult,
   parseNodeShellStartAck,
   type NodeShellError,
+  type NodeShellName,
   type NodeShellRunParams,
   type NodeShellRunResult,
   type NodeShellStartAck,
@@ -106,8 +110,12 @@ export type ExecuteNodeShellCommandParams = {
 
 const MIN_INVOKE_TIMEOUT_MS = 10_000;
 const INVOKE_TIMEOUT_MARGIN_MS = 5_000;
+// How long a command's start is waited for: the caller's own `yieldMs` window, within these bounds. A busy computer
+// took longer than the 10s a close gets (a one-off shell, a stop), and the default `yieldMs` is 10s itself.
+const START_WAIT_MIN_MS = 20_000;
+const START_WAIT_MAX_MS = 30_000;
 
-function shellSessionKeyFor(params: ExecuteNodeShellCommandParams): string {
+export function shellSessionKeyFor(params: Pick<ExecuteNodeShellCommandParams, "sessionKey" | "agentId">): string {
   return params.sessionKey?.trim() || (params.agentId ? `agent:${params.agentId}` : "exec");
 }
 
@@ -250,7 +258,41 @@ function createNodeShellSession(params: {
   return session;
 }
 
-function scrubResultStreams(result: NodeShellRunResult, secrets: NodeShellSecrets | null): number {
+type NodeShellCombinedSecrets = NodeShellSecrets & {
+  noticeIds: string[];
+};
+
+function mergeNodeShellSecrets(
+  vault: NodeShellSecrets | null,
+  runNotice: NodeShellRunNoticeSecrets | null,
+): NodeShellCombinedSecrets | null {
+  if (!vault && !runNotice) {
+    return null;
+  }
+  const substitutions: Record<string, string> = {
+    ...vault?.substitutions,
+    ...runNotice?.substitutions,
+  };
+  const values = [...new Set([...(vault?.values ?? []), ...(runNotice?.values ?? [])])];
+  return {
+    itemIds: vault?.itemIds ?? [],
+    noticeIds: runNotice?.noticeIds ?? [],
+    substitutions,
+    values,
+    forget: () => {
+      for (const key of Object.keys(substitutions)) {
+        delete substitutions[key];
+      }
+      vault?.forget();
+      runNotice?.forget();
+    },
+    release: async () => {
+      await vault?.release();
+    },
+  };
+}
+
+function scrubResultStreams(result: NodeShellRunResult, secrets: NodeShellCombinedSecrets | null): number {
   if (!secrets || secrets.values.length === 0) {
     return 0;
   }
@@ -263,6 +305,31 @@ function scrubResultStreams(result: NodeShellRunResult, secrets: NodeShellSecret
     result.error.message = error.text;
   }
   return stdout.matches + stderr.matches + (error?.matches ?? 0);
+}
+
+function isNodeShellFailure(result: NodeShellRunResult | null): boolean {
+  return !result || result.timedOut || result.ok === false || result.exitCode !== 0;
+}
+
+function nodeShellExitFailure(
+  result: NodeShellRunResult | null,
+): { kind: "overall-timeout" | "runtime-error"; reason: string } | undefined {
+  if (!result) {
+    return { kind: "runtime-error", reason: "the computer ended the run without a readable result" };
+  }
+  if (result.timedOut) {
+    return {
+      kind: "overall-timeout",
+      reason: result.error?.message ?? "the command timed out on the computer",
+    };
+  }
+  if (result.error?.message) {
+    return { kind: "runtime-error", reason: result.error.message };
+  }
+  if (result.ok === false || result.exitCode === null) {
+    return { kind: "runtime-error", reason: "the command ended without an exit code" };
+  }
+  return undefined;
 }
 
 function detailsFor(params: {
@@ -279,7 +346,7 @@ function detailsFor(params: {
   // `process log` pages it.
   const aggregated = [result.stdout, result.stderr].filter(Boolean).join("\n");
   return {
-    status: result.timedOut || (result.exitCode !== null && result.exitCode !== 0) ? "failed" : "completed",
+    status: isNodeShellFailure(result) ? "failed" : "completed",
     exitCode: result.exitCode,
     durationMs: Date.now() - params.startedAt,
     sessionId: params.sessionId,
@@ -288,14 +355,20 @@ function detailsFor(params: {
   } satisfies ExecToolDetails;
 }
 
+type NodeShellOneOff =
+  | { kind: "busy"; busyWith: NodeShellRunInFlight; cwd?: string; shell?: NodeShellRunParams["shell"] }
+  | { kind: "other-shell"; requestedShell: NodeShellName; chatShell?: string; cwd?: string };
+
+type NodeShellFallback = { busyReported?: NodeShellRunInFlight; shellMismatch?: { chatShell?: string; cwd?: string } };
+
 /**
  * Where one command runs: the chat's own shell, or a one-off shell beside it
- * while the chat's shell is busy with another command (1p-dev/sidekick#1).
+ * while the chat's shell is busy (1p-dev/sidekick#1) or open in another shell.
  */
 type NodeShellRoute = {
   shellSessionKey: string;
-  /** Present when the command runs in a one-off shell because the chat's own is busy. */
-  oneOff?: { busyWith: NodeShellRunInFlight; cwd?: string; shell?: NodeShellRunParams["shell"] };
+  /** Present when the command runs in a one-off shell instead of the chat's own. */
+  oneOff?: NodeShellOneOff;
   /**
    * The run is over on the computer, or never started there: give the chat's
    * shell back, or close the one-off shell. Only the first call does anything.
@@ -314,7 +387,7 @@ type NodeShellRoute = {
 /** What one attempt came to: the tool result, or the computer saying the chat's shell is busy. */
 type NodeShellAttempt =
   | { kind: "done"; result: AgentToolResult<ExecToolDetails> }
-  | { kind: "busy"; busyWith: NodeShellRunInFlight; message: string; oneOff: boolean };
+  | { kind: "retry"; fallback: NodeShellFallback; log: string; message: string; oneOff: boolean };
 
 export async function executeNodeShellCommand(
   params: ExecuteNodeShellCommandParams,
@@ -343,8 +416,8 @@ export async function executeNodeShellCommand(
   // caller. A busy refusal means nothing ran, so the command goes to a one-off
   // shell without any risk of running twice. Only a Sidekick that answers
   // `SIDEKICK_SHELL_BUSY` gets here; an older one holds the command instead.
-  logInfo(`exec: ${nodeId} says the chat's shell is busy with run ${first.busyWith.runId}; running in a one-off shell`);
-  const second = await attemptNodeShellCommand(params, first.busyWith);
+  logInfo(`exec: ${nodeId} ${first.log}; running in a one-off shell`);
+  const second = await attemptNodeShellCommand(params, first.fallback);
   if (second.kind === "done") {
     return second.result;
   }
@@ -365,13 +438,25 @@ function routeNodeShellRun(args: {
   params: ExecuteNodeShellCommandParams;
   runId: string;
   timeoutMs: number;
-  busyReported?: NodeShellRunInFlight;
+  fallback?: NodeShellFallback;
 }): NodeShellRoute {
   const nodeId = args.params.node.nodeId;
   const chatKey = shellSessionKeyFor(args.params);
-  const busyWith = args.busyReported ?? nodeShellRunInFlight(nodeId, chatKey);
+  const busyWith = args.fallback?.busyReported ?? nodeShellRunInFlight(nodeId, chatKey);
+  const requestedShell = normalizeNodeShellName(args.params.requestedShell);
+  const seen = lastSeenNodeShell(nodeId, chatKey);
   let settled = false;
-  if (!busyWith) {
+  const oneOff: NodeShellOneOff | undefined = busyWith
+    ? { kind: "busy", busyWith, cwd: seen.cwd, shell: seen.shell }
+    : requestedShell && (args.fallback?.shellMismatch || (seen.shell && requestedShell !== seen.shell))
+      ? {
+          kind: "other-shell",
+          requestedShell,
+          chatShell: args.fallback?.shellMismatch?.chatShell ?? seen.shell,
+          cwd: args.fallback?.shellMismatch?.cwd ?? seen.cwd,
+        }
+      : undefined;
+  if (!oneOff) {
     const release = claimNodeShell({
       nodeId,
       shellSessionKey: chatKey,
@@ -393,10 +478,9 @@ function routeNodeShellRun(args: {
     };
   }
   const key = oneOffShellKeyFor(chatKey, args.runId);
-  const seen = lastSeenNodeShell(nodeId, chatKey);
   return {
     shellSessionKey: key,
-    oneOff: { busyWith, cwd: seen.cwd, shell: seen.shell },
+    oneOff,
     settle: (options) => {
       if (settled) {
         return;
@@ -422,6 +506,7 @@ function closeOneOffShell(nodeId: string, shellSessionKey: string): void {
     {
       nodeId,
       command: NODE_SHELL_CLOSE_COMMAND,
+      timeoutMs: MIN_INVOKE_TIMEOUT_MS,
       params: { shellSessionKey },
       idempotencyKey: crypto.randomUUID(),
     },
@@ -431,17 +516,31 @@ function closeOneOffShell(nodeId: string, shellSessionKey: string): void {
 }
 
 const ONE_OFF_NOTE_COMMAND_CHARS = 80;
+const ONE_OFF_BACKGROUND_NOTE =
+  "Anything this command left running in the background ends with this shell; " +
+  "start it again in the chat's own shell when that is free. ";
 
 /**
  * What the result says when the command did not run in the chat's own shell.
  * `startsIn` is where the one-off shell starts: the workdir the agent asked for,
  * else where the chat's shell was last seen, else nowhere this gateway knows.
  */
-function oneOffShellNote(
-  computer: string,
-  oneOff: NonNullable<NodeShellRoute["oneOff"]>,
-  startsIn: string | undefined,
-): string {
+function oneOffShellNote(computer: string, oneOff: NodeShellOneOff, startsIn: string | undefined): string {
+  const start = startsIn
+    ? `starting in ${startsIn}`
+    : "starting in the computer's default directory, not where the chat's shell is " +
+      "(this gateway does not know where that is, so an earlier cd does not apply; pass workdir to start elsewhere)";
+  if (oneOff.kind === "other-shell") {
+    const open = oneOff.chatShell ? `is running ${oneOff.chatShell}` : "is running another shell";
+    return (
+      `Ran in a one-off ${oneOff.requestedShell} shell: this chat's shell on ${computer} ${open}, ` +
+      "so switching it would drop its working directory and variables. " +
+      `This command got a shell of its own ${start}, closed when it ends, ` +
+      "so a cd or a variable set here does not carry into the chat's shell, and variables set there are not here. " +
+      ONE_OFF_BACKGROUND_NOTE +
+      "The chat's shell is as it was."
+    );
+  }
   const busy = oneOff.busyWith;
   const command = busy.command?.trim().replace(/\s+/g, " ");
   const shown =
@@ -449,59 +548,70 @@ function oneOffShellNote(
       ? `${command.slice(0, ONE_OFF_NOTE_COMMAND_CHARS - 1)}…`
       : command;
   const since = busy.startedAt === undefined ? undefined : formatDurationCompact(Date.now() - busy.startedAt);
-  // Only a run this gateway holds can be polled. One the computer named from
-  // before a restart, or one that never answered, has no session here, and
-  // pointing at it would read as an invented id.
+  // Only a run this gateway holds can be polled or stopped through `process`.
+  // One from before a restart, an in-flight waiting run, or one that never
+  // answered has no session here, so naming its run id leads nowhere.
   const pollable = getSession(busy.runId) !== undefined;
-  const holder = pollable
-    ? `still running session ${busy.runId}`
-    : `still busy with an earlier command (run ${busy.runId})`;
-  // After a gateway restart, or before the chat's shell has reported a working
-  // directory, nothing says where it is. The computer then starts the shell in
-  // its own default directory, so an agent that cd'd earlier must hear that the
-  // cd does not apply here, and that `workdir` is how to start somewhere else.
-  const start = startsIn
-    ? `starting in ${startsIn}`
-    : "starting in the computer's default directory, not where the chat's shell is " +
-      "(this gateway does not know where that is, so an earlier cd does not apply; pass workdir to start elsewhere)";
+  const holder = pollable ? `still running session ${busy.runId}` : "still busy with an earlier command";
   return (
     `Ran in a one-off shell: this chat's shell on ${computer} is ${holder}` +
     `${since ? `, started ${since} ago` : ""}${shown ? `: ${shown}` : ""}. ` +
     `This command got a shell of its own ${start}, closed when it ends, ` +
     "so a cd or a variable set here does not carry into the chat's shell, and variables set there are not here. " +
+    ONE_OFF_BACKGROUND_NOTE +
     (pollable
       ? `The chat's shell is as it was; process poll sessionId=${busy.runId} checks on what it is running.`
-      : "The chat's shell is as it was.")
+      : "The chat's shell is as it was. That earlier command cannot be polled or stopped from here; " +
+        "later commands also run in one-off shells meanwhile, and the chat's shell is used again once it finishes " +
+        "or its time limit passes.")
   );
 }
 
+function unansweredWait(error: unknown, fallbackMs: number): string | undefined {
+  const message = error instanceof Error ? error.message : String(error);
+  const gw = /^gateway timeout after (\d+)ms/.exec(message);
+  if (gw) {
+    return formatDurationCompact(Number(gw[1])) ?? `${gw[1]}ms`;
+  }
+  const node = /did not answer within ([^.]+)/.exec(message);
+  if (node) {
+    return node[1].trim();
+  }
+  if (/node invoke timed out|gateway request timeout for node\.invoke/i.test(message)) {
+    return formatDurationCompact(fallbackMs) ?? `${fallbackMs}ms`;
+  }
+  return undefined;
+}
+
 /**
- * The words for a shell.run the computer never answered, on the chat's own
- * shell.
+ * The words for a shell.run the computer never answered.
  *
  * The bare gateway sentence, `gateway timeout after 10000ms`, reads as a
  * passing fault and the runtime marks it retriable, so the agent sent the same
- * command again and met the same wait (1p-dev/sidekick#1). The likeliest cause
- * on the chat's own shell is a command still running there that this gateway
- * does not hold, and on a Sidekick older than the busy refusal the unanswered
- * command is queued behind it and may still run by itself. Sending it again is
- * the one thing not to do, so the sentence says so, and it keeps clear of the
- * words the error classifier reads as transient.
+ * command again and met the same wait (1p-dev/sidekick#1). On the chat's own
+ * shell, the likeliest cause is an earlier command holding it; on a one-off
+ * shell, the computer itself is asleep, offline, or slow. In both cases the
+ * command may still have reached it, so the wording avoids transient phrases.
  */
-function explainUnansweredRun(error: unknown, computer: string): unknown {
-  const message = error instanceof Error ? error.message : String(error);
-  const match = /^gateway timeout after (\d+)ms/.exec(message);
-  if (!match) {
+function explainUnansweredRun(error: unknown, computer: string, oneOff: boolean, fallbackMs: number): unknown {
+  const waited = unansweredWait(error, fallbackMs);
+  if (!waited) {
     return error;
   }
-  const waited = formatDurationCompact(Number(match[1])) ?? `${match[1]}ms`;
+  if (oneOff) {
+    return new Error(
+      `exec host=node: ${computer} did not answer within ${waited}. It may be asleep, offline, or slow to answer; ` +
+        "this command may still have reached it, so check before sending it again or ask the person to check " +
+        `${computer}.`,
+    );
+  }
   return new Error(
     `exec host=node: ${computer} did not answer within ${waited}. The likeliest cause is that this chat's shell there ` +
       "is still running an earlier command this gateway lost track of (for example one started before the gateway " +
       "restarted); a Sidekick from before the busy refusal holds a new command until the shell is free, so this one " +
       "may still run there by itself once that ends. Do not send it again as it is: check first, or ask the person. " +
       "Until the shell is free, this chat's next commands run in a one-off shell beside it. If nothing else is " +
-      "running there, the computer or its link is slow to answer.",
+      "running there, the computer may be asleep, offline, or slow to answer.",
   );
 }
 
@@ -518,9 +628,44 @@ function busyRefusal(error: NodeShellError | undefined, ok?: boolean): NodeShell
   };
 }
 
+function oneOffRetryAttempt(args: {
+  error: NodeShellError | undefined;
+  ok: boolean | undefined;
+  shellName?: string;
+  cwd?: string;
+  requestedShell?: NodeShellName;
+  chatShell: { nodeId: string; key: string } | null;
+}): Extract<NodeShellAttempt, { kind: "retry" }> | undefined {
+  const busyWith = busyRefusal(args.error, args.ok);
+  if (busyWith) {
+    return {
+      kind: "retry",
+      fallback: { busyReported: busyWith },
+      log: `says the chat's shell is busy with run ${busyWith.runId}`,
+      message: nodeShellRefusal(args.error, args.ok) ?? NODE_SHELL_BUSY_CODE,
+      oneOff: !args.chatShell,
+    };
+  }
+  if (!args.requestedShell || args.ok === true || args.error?.code !== NODE_SHELL_MISMATCH_CODE) {
+    return undefined;
+  }
+  const running = normalizeNodeShellName(args.shellName);
+  const chatShellName = running && running !== args.requestedShell ? running : undefined;
+  if (args.chatShell && (chatShellName || args.cwd)) {
+    rememberNodeShell(args.chatShell.nodeId, args.chatShell.key, { cwd: args.cwd, shell: chatShellName });
+  }
+  return {
+    kind: "retry",
+    fallback: { shellMismatch: { chatShell: chatShellName, cwd: args.cwd } },
+    log: `chat shell is running ${chatShellName ?? "another shell"}`,
+    message: nodeShellRefusal(args.error, args.ok) ?? NODE_SHELL_MISMATCH_CODE,
+    oneOff: !args.chatShell,
+  };
+}
+
 async function attemptNodeShellCommand(
   params: ExecuteNodeShellCommandParams,
-  busyReported?: NodeShellRunInFlight,
+  fallback?: NodeShellFallback,
 ): Promise<NodeShellAttempt> {
   const nodeId = params.node.nodeId;
   const computer = resolveShownDeviceName(params.node) ?? nodeId;
@@ -538,24 +683,38 @@ async function attemptNodeShellCommand(
     Math.floor((typeof params.timeoutSec === "number" ? params.timeoutSec : params.defaultTimeoutSec) * 1000),
   );
   const invokeTimeoutMs = params.startRequested
-    ? MIN_INVOKE_TIMEOUT_MS
+    ? Math.min(START_WAIT_MAX_MS, Math.max(START_WAIT_MIN_MS, params.yieldWindowMs ?? 0))
     : Math.max(MIN_INVOKE_TIMEOUT_MS, timeoutMs + INVOKE_TIMEOUT_MARGIN_MS);
-  const effectiveShell =
-    normalizeNodeShellName(params.requestedShell) ?? lastSeenNodeShell(nodeId, shellSessionKeyFor(params))?.shell;
-  const secrets = await prepareNodeShellSecrets({
+  const requestedShell = normalizeNodeShellName(params.requestedShell);
+  const effectiveShell = requestedShell ?? lastSeenNodeShell(nodeId, shellSessionKeyFor(params))?.shell;
+  const runNoticeSecrets = prepareNodeShellRunNoticeSecrets({
     node: params.node,
     command: params.command,
     env: params.env,
     shell: effectiveShell,
-    agentId: params.agentId,
     sessionKey: params.sessionKey,
-    workspaceRoot: params.vaultWorkspaceRoot,
   });
+  let vaultSecrets: NodeShellSecrets | null;
+  try {
+    vaultSecrets = await prepareNodeShellSecrets({
+      node: params.node,
+      command: params.command,
+      env: params.env,
+      shell: effectiveShell,
+      agentId: params.agentId,
+      sessionKey: params.sessionKey,
+      workspaceRoot: params.vaultWorkspaceRoot,
+    });
+  } catch (error) {
+    runNoticeSecrets?.forget();
+    throw error;
+  }
+  const secrets = mergeNodeShellSecrets(vaultSecrets, runNoticeSecrets);
 
   // Nothing is awaited from here to the invoke, so asking whether the chat's
   // shell is busy and taking it are one step: two commands from one chat
   // cannot both take it.
-  const route = routeNodeShellRun({ params, runId, timeoutMs, busyReported });
+  const route = routeNodeShellRun({ params, runId, timeoutMs, fallback });
   const chatShell = route.oneOff ? null : { nodeId, key: route.shellSessionKey };
 
   const closeShell = () =>
@@ -565,6 +724,7 @@ async function attemptNodeShellCommand(
       {
         nodeId,
         command: NODE_SHELL_CLOSE_COMMAND,
+        timeoutMs: MIN_INVOKE_TIMEOUT_MS,
         params: { shellSessionKey: route.shellSessionKey },
         idempotencyKey: crypto.randomUUID(),
       },
@@ -596,7 +756,7 @@ async function attemptNodeShellCommand(
       runId,
       command: params.command,
       shellSessionKey: route.shellSessionKey,
-      shell: normalizeNodeShellName(params.requestedShell) ?? route.oneOff?.shell,
+      shell: requestedShell ?? (route.oneOff?.kind === "busy" ? route.oneOff.shell : undefined),
       mode: params.startRequested ? "start" : "run",
       cwd: workdir,
       env: params.env && Object.keys(params.env).length > 0 ? params.env : undefined,
@@ -642,7 +802,7 @@ async function attemptNodeShellCommand(
       throw error;
     }
     // The route first, so nothing below can leave it open.
-    const explained = chatShell ? explainUnansweredRun(error, computer) : error;
+    const explained = explainUnansweredRun(error, computer, Boolean(route.oneOff), invokeTimeoutMs);
     if (explained !== error || String(error).includes(RUN_LEFT_CODE)) {
       // Unanswered: the shell may well be holding this command, so it stays
       // marked busy and the chat's next command goes to a one-off shell.
@@ -681,23 +841,38 @@ async function attemptNodeShellCommand(
   if (!result) {
     throw new Error(`exec host=node: ${nodeId} returned an invalid shell.run result.`);
   }
-  const busyWith = busyRefusal(result.error, result.ok);
-  if (busyWith) {
-    return {
-      kind: "busy",
-      busyWith,
-      message: nodeShellRefusal(result.error, result.ok) ?? NODE_SHELL_BUSY_CODE,
-      oneOff: !chatShell,
-    };
+  const retry = oneOffRetryAttempt({
+    error: result.error,
+    ok: result.ok,
+    shellName: result.shell.name,
+    cwd: result.session.cwd,
+    requestedShell,
+    chatShell,
+  });
+  if (retry) {
+    return retry;
   }
+  const scrubbedMatches = scrubResultStreams(result, secrets);
   const refusal = nodeShellRefusal(result.error, result.ok);
   if (refusal) {
-    throw new Error(refusal);
+    const out = result.stdout.trimEnd();
+    const err = result.stderr.trimEnd();
+    if (!out && !err) {
+      throw new Error(refusal);
+    }
+    const budget = splitShownBudget(out.length, err.length, shownChars);
+    const parts = [refusal];
+    if (out) {
+      parts.push(`stdout:\n${out.slice(0, budget.stdout)}`);
+    }
+    if (err) {
+      parts.push(`stderr:\n${err.slice(0, budget.stderr)}`);
+    }
+    throw new Error(parts.join("\n\n"));
   }
   if (chatShell) {
     rememberNodeShell(chatShell.nodeId, chatShell.key, { cwd: result.session.cwd, shell: result.shell.name });
   }
-  const scrubbedMatches = scrubResultStreams(result, secrets);
   const session = createNodeShellSession({
     runId,
     command: params.command,
@@ -711,16 +886,13 @@ async function attemptNodeShellCommand(
   });
   appendOutput(session, "stdout", result.stdout);
   appendOutput(session, "stderr", result.stderr);
-  markExited(
-    session,
-    result.exitCode,
-    null,
-    result.timedOut || (result.exitCode !== null && result.exitCode !== 0) ? "failed" : "completed",
-  );
+  const failed = isNodeShellFailure(result);
+  markExited(session, result.exitCode, null, failed ? "failed" : "completed", nodeShellExitFailure(result));
   const text = buildNodeShellResultText({
     result,
     sessionId: runId,
     substitutedRefs: secrets?.itemIds ?? [],
+    substitutedRunNoticeRefs: secrets?.noticeIds ?? [],
     scrubbedMatches,
     limits: {
       shownChars,
@@ -759,7 +931,7 @@ function listenToStartedRun(args: {
   ack: NodeShellStartAck;
   params: ExecuteNodeShellCommandParams;
   runId: string;
-  secrets: NodeShellSecrets | null; // secret-scan-ok: a type, not a value
+  secrets: NodeShellCombinedSecrets | null; // secret-scan-ok: a type, not a value
   held: HeldNodeShellRun;
   route: NodeShellRoute;
   chatShell: { nodeId: string; key: string } | null;
@@ -815,7 +987,8 @@ function listenToStartedRun(args: {
       // In place, so the error message a failure reports is scrubbed too and
       // the streams below are the scrubbed ones.
       const scrubbedMatches = result ? scrubResultStreams(result, secrets) : 0;
-      const failed = !result || result.timedOut || (result.exitCode !== null && result.exitCode !== 0);
+      const failed = isNodeShellFailure(result);
+      const exitFailure = nodeShellExitFailure(result);
       for (const stream of ["stdout", "stderr"] as const) {
         appendOutput(session, stream, scrubbers[stream].flush());
       }
@@ -826,7 +999,7 @@ function listenToStartedRun(args: {
           appendOutput(session, stream, result[stream]);
         }
       }
-      markExited(session, result?.exitCode ?? null, null, failed ? "failed" : "completed");
+      markExited(session, result?.exitCode ?? null, null, failed ? "failed" : "completed", exitFailure);
       logInfo(`exec: node shell run ${runId} finished on ${params.node.nodeId} (${failed ? "failed" : "completed"})`);
       const durationMs = Date.now() - session.startedAt;
       resolveEnd({
@@ -840,12 +1013,8 @@ function listenToStartedRun(args: {
               durationMs,
               aggregated: session.aggregated,
               timedOut: result?.timedOut === true,
-              failureKind: "runtime-error",
-              reason:
-                result?.error?.message ??
-                (result?.timedOut === true
-                  ? "the command timed out on the computer"
-                  : "the command exited with a non-zero code"),
+              failureKind: exitFailure?.kind ?? "runtime-error",
+              reason: exitFailure?.reason ?? "the command exited with a non-zero code",
             }
           : {
               status: "completed",
@@ -887,7 +1056,7 @@ async function stopUnlistenedRun(args: {
   computer: string;
   held: HeldNodeShellRun;
   route: NodeShellRoute;
-  secrets: NodeShellSecrets | null; // secret-scan-ok: a type, not a value
+  secrets: NodeShellCombinedSecrets | null; // secret-scan-ok: a type, not a value
   remoteKill: () => Promise<unknown>;
 }): Promise<Error> {
   const { cause, runId, nodeId, computer, held, route, secrets } = args;
@@ -934,7 +1103,7 @@ async function handleStartedRun(args: {
   params: ExecuteNodeShellCommandParams;
   runId: string;
   payload: unknown;
-  secrets: NodeShellSecrets | null; // secret-scan-ok: a type, not a value
+  secrets: NodeShellCombinedSecrets | null; // secret-scan-ok: a type, not a value
   remoteKill: NonNullable<ProcessSession["remoteKill"]>;
   limits: NodeOutputLimits;
   shownChars: number;
@@ -947,15 +1116,22 @@ async function handleStartedRun(args: {
   const { params, runId, secrets, held, route, chatShell } = args;
   const ack = parseNodeShellStartAck(args.payload);
   const startedFlag = ack?.started === true ? true : undefined;
-  const busyWith = busyRefusal(ack?.error, startedFlag);
   const refusal = nodeShellRefusal(ack?.error, startedFlag);
   if (refusal || !ack?.started) {
     held.release();
     route.settle();
     await secrets?.release();
   }
-  if (busyWith) {
-    return { kind: "busy", busyWith, message: refusal ?? NODE_SHELL_BUSY_CODE, oneOff: !chatShell };
+  const retry = oneOffRetryAttempt({
+    error: ack?.error,
+    ok: startedFlag,
+    shellName: ack?.shell?.name,
+    cwd: ack?.session.cwd,
+    requestedShell: normalizeNodeShellName(params.requestedShell),
+    chatShell,
+  });
+  if (retry) {
+    return retry;
   }
   if (refusal) {
     throw new Error(refusal);
@@ -1034,6 +1210,7 @@ async function handleStartedRun(args: {
               result: end.result,
               sessionId: runId,
               substitutedRefs: secrets?.itemIds ?? [],
+              substitutedRunNoticeRefs: secrets?.noticeIds ?? [],
               scrubbedMatches: end.scrubbedMatches,
               limits: {
                 shownChars: args.shownChars,
@@ -1073,6 +1250,7 @@ async function handleStartedRun(args: {
             shell: ack.shell,
             session: ack.session,
             substitutedRefs: secrets?.itemIds ?? [],
+            substitutedRunNoticeRefs: secrets?.noticeIds ?? [],
             retainMs: args.limits.retainMs,
             warningText: params.warnings.join("\n"),
           }),

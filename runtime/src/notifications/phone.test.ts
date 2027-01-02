@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { inboxEntryWebPath, type NotificationDeliveryInput } from "./contract.js";
-import { createPhoneNotificationChannel, shouldRingPhone } from "./phone.js";
+import { createPhoneNotificationChannel, type PhoneRingOutcome, shouldRingPhone } from "./phone.js";
 
 const URGENT: NotificationDeliveryInput = {
   itemId: "req-1",
@@ -88,6 +88,73 @@ describe("the phone channel's delivery", () => {
     const channel = createPhoneNotificationChannel({ hasPhone: () => true, notify: async () => false, ring });
     expect(await channel.deliver({ ...URGENT, level: "normal" })).toEqual({ ok: false, error: "no_phone_registered" });
     expect(ring).not.toHaveBeenCalled();
+  });
+});
+
+describe("a phone registered only for calls", () => {
+  const callOnly = (ring?: () => Promise<PhoneRingOutcome>) =>
+    createPhoneNotificationChannel({
+      hasPhone: () => false,
+      hasCallPhone: () => true,
+      notify: async () => false,
+      ...(ring ? { ring } : {}),
+    });
+
+  it("makes the channel available, and only when there is such a phone", () => {
+    expect(callOnly().canDeliverNow()).toEqual({ ok: true });
+    const none = createPhoneNotificationChannel({
+      hasPhone: () => false,
+      hasCallPhone: () => false,
+      notify: async () => false,
+    });
+    expect(none.canDeliverNow()).toEqual({ ok: false, reason: "no_phone_registered" });
+    // A port without the check is as before.
+    const before = createPhoneNotificationChannel({ hasPhone: () => false, notify: async () => false });
+    expect(before.canDeliverNow()).toEqual({ ok: false, reason: "no_phone_registered" });
+  });
+
+  it("counts a ring that was taken as delivered, though no ordinary notification could be queued", async () => {
+    const ring = vi.fn(async (): Promise<PhoneRingOutcome> => ({ rung: 1, phones: 1 }));
+    expect(await callOnly(ring).deliver(URGENT)).toEqual({ ok: true });
+    expect(ring).toHaveBeenCalledOnce();
+  });
+
+  it("fails a ring that none took, as for any phone", async () => {
+    expect(await callOnly(async () => ({ rung: 0, phones: 1 })).deliver(URGENT)).toEqual({
+      ok: false,
+      error: "call_not_rung",
+    });
+  });
+
+  it("turns an ordinary notice away, marked as not for this channel", async () => {
+    const ring = vi.fn(async (): Promise<PhoneRingOutcome> => ({ rung: 1, phones: 1 }));
+    const channel = callOnly(ring);
+    for (const input of [
+      { ...URGENT, level: "normal" as const },
+      { ...URGENT, routedByOperatorMode: undefined },
+    ]) {
+      expect(await channel.deliver(input)).toEqual({
+        ok: false,
+        error: "no_phone_registered",
+        notForThisChannel: true,
+      });
+    }
+    expect(ring).not.toHaveBeenCalled();
+  });
+
+  it("does not mark a refusal for an item that should have rung but found no phone to ring", async () => {
+    expect(await callOnly(async () => "no-phone").deliver(URGENT)).toEqual({
+      ok: false,
+      error: "no_phone_registered",
+    });
+  });
+
+  it("does not mark a phone with ordinary registrations whose notification could not be queued", async () => {
+    const channel = createPhoneNotificationChannel({ hasPhone: () => true, notify: async () => false });
+    expect(await channel.deliver({ ...URGENT, level: "normal" })).toEqual({
+      ok: false,
+      error: "no_phone_registered",
+    });
   });
 });
 

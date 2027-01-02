@@ -71,7 +71,7 @@ async function readUnseenModelNews(gateway: GatewayClient): Promise<ModelNews | 
 }
 
 /** Records the revision as seen. Never lowers the mark another device may have raised. */
-async function recordModelNewsSeen(gateway: GatewayClient, revision: number): Promise<void> {
+export async function recordModelNewsSeen(gateway: GatewayClient, revision: number): Promise<void> {
   const seen = Math.max(seenRevisionIn(getCachedUiPrefs(gateway)) ?? revision, revision);
   patchCachedUiPrefs(gateway, { [SEEN_REVISION_KEY]: seen });
   await gateway.request("ui.prefs.set", { prefs: { [SEEN_REVISION_KEY]: seen } });

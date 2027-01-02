@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"io"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,7 +15,7 @@ import (
 var (
 	ErrInvalidCapability = errors.New("vault use session is invalid or revoked")
 	ErrPeerMismatch      = ErrInvalidCapability
-	ErrExpired           = ErrInvalidCapability
+	ErrExpired           = errors.New("vault use session has expired")
 	ErrLimitExceeded     = errors.New("vault use session limit has been reached")
 	ErrDuplicate         = errors.New("vault use session is already registered")
 	ErrInvalidSelector   = errors.New("vault use revocation selector is invalid")
@@ -47,11 +48,15 @@ type entry struct {
 	revoked           bool
 }
 
+const maxExpiredRecords = 512
+
 type Store struct {
-	mu     sync.Mutex
-	now    func() time.Time
-	byHash map[[32]byte]*entry
-	byID   map[string]*entry
+	mu           sync.Mutex
+	now          func() time.Time
+	byHash       map[[32]byte]*entry
+	byID         map[string]*entry
+	expired      map[[32]byte]uint32
+	expiredOrder [][32]byte
 
 	// Lifecycle records are queued under pendingMu while the store lock is
 	// held and written under writeMu once it is not. The two locks are
@@ -72,6 +77,7 @@ func NewStore(options Options) *Store {
 	return &Store{
 		now: now, log: options.Log,
 		byHash: make(map[[32]byte]*entry), byID: make(map[string]*entry),
+		expired: make(map[[32]byte]uint32),
 	}
 }
 
@@ -105,6 +111,10 @@ func (store *Store) RegisterBroker(registration contract.BrokerSessionRegistrati
 		registration: contract.CloneBrokerRegistration(registration),
 		openedAtMs:   nowMs,
 	}
+	if _, wasExpired := store.expired[hash]; wasExpired {
+		delete(store.expired, hash)
+		store.expiredOrder = slices.DeleteFunc(store.expiredOrder, func(existing [32]byte) bool { return existing == hash })
+	}
 	store.byHash[hash] = item
 	store.byID[registration.Session.ID] = item
 	store.recordLocked(lifecycleEvent(item, eventOpen, "", 0))
@@ -132,7 +142,13 @@ func (store *Store) AcquireOpaque(capability *opaque.Bytes, runtimeUID uint32) (
 	defer store.flushLifecycle()
 	defer store.mu.Unlock()
 	item := store.byHash[hash]
-	if item == nil || item.revoked {
+	if item == nil {
+		if expiredUID, expired := store.expired[hash]; expired && expiredUID == runtimeUID {
+			return nil, ErrExpired
+		}
+		return nil, ErrInvalidCapability
+	}
+	if item.revoked {
 		return nil, ErrInvalidCapability
 	}
 	if item.registration.RuntimeUID != runtimeUID {
@@ -298,6 +314,9 @@ func (store *Store) RevokeAll() int {
 	for _, item := range store.byID {
 		store.removeLocked(item, OutcomeDropped, nowMs)
 	}
+	clear(store.expired)
+	clear(store.expiredOrder)
+	store.expiredOrder = store.expiredOrder[:0]
 	return removed
 }
 
@@ -332,7 +351,25 @@ func (store *Store) removeLocked(item *entry, outcome Outcome, nowMs int64) {
 	item.revoked = true
 	delete(store.byHash, item.hash)
 	delete(store.byID, item.registration.Session.ID)
+	if outcome == OutcomeExpired {
+		store.recordExpiredLocked(item.hash, item.registration.RuntimeUID)
+	}
 	store.recordLocked(lifecycleEvent(item, eventClose, outcome, nowMs-item.openedAtMs))
+}
+
+func (store *Store) recordExpiredLocked(hash [32]byte, runtimeUID uint32) {
+	if _, exists := store.expired[hash]; exists {
+		store.expired[hash] = runtimeUID
+		return
+	}
+	if len(store.expiredOrder) >= maxExpiredRecords {
+		delete(store.expired, store.expiredOrder[0])
+		copy(store.expiredOrder, store.expiredOrder[1:])
+		store.expiredOrder[len(store.expiredOrder)-1] = hash
+	} else {
+		store.expiredOrder = append(store.expiredOrder, hash)
+	}
+	store.expired[hash] = runtimeUID
 }
 
 func lifecycleEvent(item *entry, event string, outcome Outcome, durationMs int64) LifecycleEvent {

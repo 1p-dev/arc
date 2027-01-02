@@ -85,7 +85,7 @@ export type AppManifest = {
  * (`permissions/installation.ts`).
  */
 export type AppEntry =
-  | { ref: AppRef; key: string; ok: true; manifest: AppManifest; trust: AppSource }
+  | { ref: AppRef; key: string; ok: true; manifest: AppManifest; trust: AppSource; revision?: string }
   | { ref: AppRef; key: string; ok: false; problems: string[] };
 
 /** A ref's stable key: `arc/<name>` or `project/<projectId>/<name>`. */

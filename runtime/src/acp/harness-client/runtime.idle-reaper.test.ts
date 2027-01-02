@@ -211,7 +211,13 @@ async function turn(
 function createRuntime(
   opts: Pick<
     ArcHarnessRuntimeDeps,
-    "ownProcessIdleMs" | "ownProcessIdleSweepMs" | "now" | "checkOwnSignIn" | "ensureKeyFiles" | "seat"
+    | "ownProcessIdleMs"
+    | "ownProcessIdleSweepMs"
+    | "now"
+    | "checkOwnSignIn"
+    | "signInChangedAt"
+    | "ensureKeyFiles"
+    | "seat"
   > = {},
 ) {
   sidekick = standInSidekick(16);
@@ -235,6 +241,7 @@ function createRuntime(
     ...(opts.ownProcessIdleSweepMs !== undefined ? { ownProcessIdleSweepMs: opts.ownProcessIdleSweepMs } : {}),
     ...(opts.now ? { now: opts.now } : {}),
     ...(opts.checkOwnSignIn ? { checkOwnSignIn: opts.checkOwnSignIn } : {}),
+    ...(opts.signInChangedAt ? { signInChangedAt: opts.signInChangedAt } : {}),
     ...(opts.seat ? { seat: opts.seat } : {}),
     ...(opts.ensureKeyFiles ? { ensureKeyFiles: opts.ensureKeyFiles } : {}),
     computer: {
@@ -375,6 +382,114 @@ describe("own-process idle reaper", () => {
 
     checkOwnSignIn.mockResolvedValue(undefined);
     expect(await turn(rt, handle, "turn 3")).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(resumes()).toHaveLength(1);
+  });
+
+  it("starts its process again, once, at the first turn after its sign-in changed, and only when it may be used", async () => {
+    let clock = 1_000_000;
+    let changedAt: number | undefined;
+    const signInChangedAt = vi.fn(() => changedAt);
+    const checkOwnSignIn = vi.fn(async () => {});
+    const rt = createRuntime({
+      now: () => clock,
+      checkOwnSignIn,
+      signInChangedAt,
+      ensureKeyFiles: async () => undefined,
+    });
+    const sessionKey = "agent:robin:acp:own-sign-in-changed";
+    seedSession(sessionKey, "codex");
+    const handle = await rt.ensureSession({ sessionKey, agent: "own-sign-in", mode: "persistent", computer: PC });
+    const ended = { type: "done", stopReason: "end_turn" };
+    expect(await turn(rt, handle, "turn 1")).toEqual(ended);
+    const [first] = sidekick.live.keys();
+
+    changedAt = clock + 1;
+    clock += 2;
+    checkOwnSignIn.mockRejectedValue(new Error("another account is signed in there"));
+    await expect(turn(rt, handle, "turn 2")).rejects.toThrow(/could not be resumed: another account is signed in/u);
+    expect(checkOwnSignIn).toHaveBeenLastCalledWith(expect.objectContaining({ prompted: true, signInChanged: true }));
+    expect([...sidekick.live.keys()]).toEqual([first]);
+
+    checkOwnSignIn.mockResolvedValue(undefined);
+    expect(await turn(rt, handle, "turn 3")).toEqual(ended);
+    expect(signInChangedAt).toHaveBeenCalledWith({ harness: "codex", nodeId: NODE });
+    expect(resumes()).toHaveLength(1);
+    expect(sidekick.live.size).toBe(1);
+    expect(sidekick.live.has(first)).toBe(false);
+    expect(JSON.stringify(logged("session/prompt").at(-1)?.params.prompt)).toContain(
+      "because its sign-in there changed",
+    );
+
+    clock += 1;
+    expect(await turn(rt, handle, "turn 4")).toEqual(ended);
+    expect(resumes()).toHaveLength(1);
+  });
+
+  it("keeps the sign-in-changed notice when reopen fails after stopping the old process", async () => {
+    let clock = 1_000_000;
+    let changedAt: number | undefined;
+    let failNextAcquire = false;
+    const rt = createRuntime({
+      now: () => clock,
+      checkOwnSignIn: async () => {},
+      signInChangedAt: () => changedAt,
+      ensureKeyFiles: async () => undefined,
+      seat: {
+        acquire: async () => {
+          if (failNextAcquire) {
+            failNextAcquire = false;
+            throw new Error("seat temporarily unavailable");
+          }
+          return 1;
+        },
+        release: async () => {},
+      },
+    });
+    const sessionKey = "agent:robin:acp:own-sign-in-reopen-fail";
+    seedSession(sessionKey, "codex");
+    const handle = await rt.ensureSession({ sessionKey, agent: "own-sign-in", mode: "persistent", computer: PC });
+    const ended = { type: "done", stopReason: "end_turn" };
+    expect(await turn(rt, handle, "turn 1")).toEqual(ended);
+    const [first] = sidekick.live.keys();
+
+    changedAt = clock + 1;
+    clock += 2;
+    failNextAcquire = true;
+    await expect(turn(rt, handle, "turn 2")).rejects.toThrow(/seat temporarily unavailable/u);
+    expect(sidekick.live.has(first)).toBe(false);
+    expect(sidekick.live.size).toBe(0);
+
+    clock += 1;
+    expect(await turn(rt, handle, "turn 3")).toEqual(ended);
+    expect(resumes()).toHaveLength(1);
+    expect(JSON.stringify(logged("session/prompt").at(-1)?.params.prompt)).toContain(
+      "because its sign-in there changed",
+    );
+  });
+
+  it("starts its process again when its sign-in changed between the check and the process's start", async () => {
+    let clock = 1_000_000;
+    let changedAt: number | undefined;
+    const checkOwnSignIn = vi.fn(async () => {});
+    const rt = createRuntime({
+      now: () => clock,
+      checkOwnSignIn,
+      signInChangedAt: () => changedAt,
+      ensureKeyFiles: async () => undefined,
+      seat: { acquire: async () => 1, release: async () => {} },
+    });
+    const sessionKey = "agent:robin:acp:own-sign-in-raced";
+    seedSession(sessionKey, "codex");
+    const handle = await rt.ensureSession({ sessionKey, agent: "own-sign-in", mode: "persistent", computer: PC });
+    // The last check before the process starts has read the account when the change is recorded.
+    checkOwnSignIn.mockImplementationOnce(async () => {});
+    checkOwnSignIn.mockImplementationOnce(async () => {
+      changedAt = clock;
+      clock += 5;
+    });
+    await turn(rt, handle, "turn 1");
+    expect(resumes()).toHaveLength(0);
+    await turn(rt, handle, "turn 2");
     expect(resumes()).toHaveLength(1);
   });
 

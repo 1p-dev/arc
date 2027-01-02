@@ -97,9 +97,11 @@ describe("save_memory with project parents", () => {
 
     const list = await listWritable(child.id);
     expect(list).toMatch(
-      /`group-notes` \(system: instance\)[\s\S]*?From project Northwind Holding: only what is about that project/,
+      /### From project Northwind Holding: only what is about that project\n\n2\. `group-notes` \(system: instance\)/,
     );
-    expect(list).toMatch(/`acme-notes` \(system: instance\)[\s\S]*?This project's memory/);
+    expect(list).toMatch(
+      /### This project's memory: what holds for this project\n\n1\. `acme-notes` \(system: instance\)/,
+    );
   });
 
   it("a sole writable inherited Space returns the list, not the guide", async () => {

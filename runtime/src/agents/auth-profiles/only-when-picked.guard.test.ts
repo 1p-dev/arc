@@ -101,6 +101,8 @@ const READS_ONLY: Record<string, string> = {
   "extensions/github-copilot/index.ts": "the catalogue's host from the first usable account; no model call",
   "src/agents/model-auth-label.ts": "the label of the account a session shows; sends nothing",
   "src/agents/models-config.providers.ts": "catalogue and discovery first-key shortcuts; no model call",
+  "src/agents/provider-off.ts":
+    "whether every account a call could use is behind a router that is off; picks none and sends nothing",
   "src/agents/providers/discovery-cache.ts": "reads a provider's model list with a key; no model call",
   "src/agents/providers/model-declined-by-accounts.ts":
     "whether the accounts the walk would use decline a model; picks none and sends nothing",

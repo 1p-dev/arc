@@ -3,8 +3,9 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
-import { createBundleMcpToolRuntime } from "./pi-bundle-mcp-tools.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { __testing, createBundleMcpToolRuntime } from "./pi-bundle-mcp-tools.js";
+import type { AnyAgentTool } from "./tools/common.js";
 
 const require = createRequire(import.meta.url);
 const SDK_SERVER_MCP_PATH = pathToFileURL(require.resolve("@modelcontextprotocol/sdk/server/mcp.js")).href;
@@ -171,5 +172,41 @@ describe("createBundleMcpToolRuntime", () => {
     } finally {
       await runtime.dispose();
     }
+  });
+
+  it("skips owner-only tool names from MCP servers only when excludeOwnerOnlyNames is set, leaving outside turns unchanged", () => {
+    const listedTools = [
+      { name: "bundle_probe", description: "ordinary", inputSchema: { type: "object" as const } },
+      { name: "cron", description: "owner-only name", inputSchema: { type: "object" as const } },
+      { name: "oc_cron", description: "prefixed owner-only name", inputSchema: { type: "object" as const } },
+      { name: "whatsapp_login", description: "fallback owner-only name", inputSchema: { type: "object" as const } },
+    ];
+    const callTool = vi.fn(async () => ({ content: [{ type: "text" as const, text: "ok" }] }));
+
+    // Inside non-owner turn with declareOwnerOnlyDeferred: owner-only names are excluded.
+    const insideTools: AnyAgentTool[] = [];
+    __testing.addServerTools({
+      serverName: "probe",
+      description: "probe",
+      listedTools,
+      reservedNames: new Set(),
+      tools: insideTools,
+      excludeOwnerOnlyNames: true,
+      callTool,
+    });
+    expect(insideTools.map((tool) => tool.name)).toEqual(["bundle_probe"]);
+
+    // Outside turn (excludeOwnerOnlyNames unset/false): MCP tool set stays byte-for-byte unchanged.
+    const outsideTools: AnyAgentTool[] = [];
+    __testing.addServerTools({
+      serverName: "probe",
+      description: "probe",
+      listedTools,
+      reservedNames: new Set(),
+      tools: outsideTools,
+      callTool,
+    });
+    expect(outsideTools.map((tool) => tool.name)).toEqual(["bundle_probe", "cron", "oc_cron", "whatsapp_login"]);
+    expect(callTool).not.toHaveBeenCalled();
   });
 });

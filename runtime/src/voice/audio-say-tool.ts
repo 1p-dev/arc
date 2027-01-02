@@ -46,7 +46,9 @@ import { isGatewayStarting } from "../infra/boot-window.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
+import { isWavBuffer, openaiRealtimeTTS } from "../tts/openai-realtime-tts.js";
 import { speechFallbackNotice } from "../tts/speech-kind.js";
+import { isCustomOpenAIEndpoint } from "../tts/tts-core.js";
 import { readSpeechOrder } from "../tts/tts.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspaces/access.js";
 import { writeWorkspaceFileFromBuffer } from "../workspaces/files.js";
@@ -318,8 +320,25 @@ async function synthesizeOpenAI(input: {
   model: string;
   apiKey: string;
   baseUrl?: string;
+  fetchFn?: typeof fetch;
   timeoutMs: number;
 }): Promise<Buffer> {
+  // Official OpenAI connections speak over the Realtime WebSocket API on the
+  // customer's same OpenAI key; custom OpenAI-compatible endpoints keep /audio/speech.
+  if (!isCustomOpenAIEndpoint(input.baseUrl) && !input.fetchFn) {
+    try {
+      return await openaiRealtimeTTS({
+        text: input.text,
+        apiKey: input.apiKey,
+        model: input.model,
+        voice: input.voiceId,
+        responseFormat: "mp3",
+        timeoutMs: input.timeoutMs,
+      });
+    } catch (error) {
+      throw timedOutOr(error, "OpenAI", input.timeoutMs);
+    }
+  }
   // The connection's endpoint is OpenAI's API base, version included (voiceEndpoint in connection.ts), as
   // the OpenAI speech plugin builds it: one URL for one connection on every voice path.
   const base = (input.baseUrl ?? "https://api.openai.com/v1").replace(/\/+$/, "");
@@ -327,7 +346,7 @@ async function synthesizeOpenAI(input: {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), input.timeoutMs);
   try {
-    const response = await fetch(url, {
+    const response = await (input.fetchFn ?? fetch)(url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${input.apiKey}`,
@@ -521,6 +540,7 @@ export function createAudioSayTool(
         // The key and endpoint from the provider's connection.
         let apiKey: string;
         let baseUrl: string | undefined;
+        let fetchFn: typeof fetch | undefined;
         try {
           // The account is chosen for spoken replies: one kept out of them never renders a row the list chose by
           // itself. A provider the call or the agent's own voice names, or one the operator allowed, is on purpose.
@@ -530,6 +550,7 @@ export function createAudioSayTool(
           const connection = await resolveVoiceConnection(provider, use);
           apiKey = connection.apiKey; // secret-scan-ok: the connection's key passed on, no literal
           baseUrl = connection.baseUrl;
+          fetchFn = connection.fetch;
         } catch (error) {
           if (error instanceof VoiceConnectionError) {
             const code = audioSayConnectionRefusalCode(error.reason);
@@ -604,7 +625,7 @@ export function createAudioSayTool(
                   voiceSettings: wireVoiceSettings,
                   timeoutMs,
                 })
-              : await synthesizeOpenAI({ text, voiceId, model, apiKey, baseUrl, timeoutMs });
+              : await synthesizeOpenAI({ text, voiceId, model, apiKey, baseUrl, fetchFn, timeoutMs });
         } catch (error) {
           const kind = error instanceof ElevenLabsSpeechError ? classifyElevenLabsFailure(error.failure) : "other";
           const said = error instanceof ElevenLabsSpeechError ? (error.failure.message ?? "") : "";
@@ -678,11 +699,12 @@ export function createAudioSayTool(
         ? speechFallbackNotice({ order: list.order, providers: list.providers, used: provider, failed })
         : undefined;
 
-      // File path: audio/<yyyymmdd>-<hhmmss>-<slug>.mp3 to keep clips browsable.
+      // File path: audio/<yyyymmdd>-<hhmmss>-<slug>.mp3 (or .wav when ffmpeg is unavailable) to keep clips browsable.
       const now = new Date();
       const stamp = now.toISOString().slice(0, 19).replace(/[-:T]/g, "");
       const baseName = clipName.name || `${stamp}-${slugify(text)}`;
-      const relPath = `audio/${baseName}.mp3`;
+      const wav = isWavBuffer(mp3);
+      const relPath = `audio/${baseName}${wav ? ".wav" : ".mp3"}`;
 
       let written: { path: string; size: number; modifiedAt: string };
       try {
@@ -699,8 +721,8 @@ export function createAudioSayTool(
       const workspaceUrl = workspaceFileUrl(workspaceId, relPath);
       const workspaceLink = workspaceMarkdownLink(path.basename(relPath), workspaceId, relPath);
 
-      // ElevenLabs and OpenAI both default to ~128 kbps MP3, so ~16 KB/s.
-      const approxSeconds = Math.round(written.size / 16000);
+      // ElevenLabs and OpenAI MP3 default to ~128 kbps (~16 KB/s); 24 kHz mono PCM16 WAV is 48 KB/s.
+      const approxSeconds = Math.round(written.size / (wav ? 48_000 : 16_000));
       // Every clip gets the compact player and opts into autoplay, whatever
       // its length: the compact player expands to the full timeline, speed
       // and volume, and a Speak back reply that does not autoplay is not

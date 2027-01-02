@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { PurposeListRow } from "@/gateway/modelPurposesApi";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
+import { useVoiceConnections } from "@/hooks/useVoiceConnections";
 import {
   CALL_TURN_PAUSE_LABEL,
   CALL_TURN_PAUSES,
@@ -19,7 +20,7 @@ import {
 import { useAgentList } from "@/monitors/hooks";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-import { builtInVoiceName } from "../agents/agent-voice-words";
+import { builtInVoiceName, noVoiceAccount } from "../agents/agent-voice-words";
 import { notVoiced } from "../agents/not-voiced";
 import { useProviderVoices } from "../agents/useProviderVoices";
 import { useStandardVoice } from "../agents/useStandardVoice";
@@ -96,6 +97,8 @@ export function ServicesTab() {
   const showLoading = useDelayedTrue(loading && !purposes, LOADER_DELAY_MS);
   const pause = useCallTurnPause();
   const offInPool = useKindOffInPool();
+  const { connections, connected } = useVoiceConnections();
+  const noAccount = noVoiceAccount({ services: { known: connections.length > 0, connections }, providers: connected });
 
   const speech = { lists: purposes?.purposes.speech?.lists, offIn: offInPool("spoken-replies") };
   const roster = useAgentList();
@@ -138,6 +141,7 @@ export function ServicesTab() {
     lists: purposes.purposes["realtime-voice"]?.lists,
     offIn: offInPool("realtime"),
     callsOffIn: offInPool("live-voice"),
+    noAccount,
   });
   const mode = purposes.callMode ?? "chained";
   const row = (part: VoiceServicePart) => ({ part, open: open === part, onToggle: toggle });
@@ -150,7 +154,7 @@ export function ServicesTab() {
           changes="what speaks"
           title={speaksNow ? `${serviceName(speaksNow)}${standardName ? `, as ${standardName}` : ""}` : "Nothing speaks now"}
           mark={speaksNow ? <BillingChip phrase={rowBilling(speaksNow)} /> : null}
-          help={speaksSentence(speech, standard.callsSpeakOn)}
+          help={speaksSentence(speech, connections.length > 0 && !noAccount ? standard.callsSpeakOn : undefined)}
           leading={<Logo row={speaksNow} />}
         >
           <SpeaksLists state={state} />
@@ -226,7 +230,7 @@ export function ServicesTab() {
           {...row("allowed")}
           changes="the services allowed on calls"
           title="Services allowed on calls"
-          help={allowedOnCalls(purposes.liveVoice?.lists)}
+          help={allowedOnCalls(purposes.liveVoice?.lists, noAccount)}
         >
           <AllowedOnCallsLists state={state} />
         </ServiceRow>

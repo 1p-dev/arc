@@ -207,6 +207,8 @@ export type MsgContext = {
   CommandTargetSessionKey?: string;
   /** Runtime client scopes when the message originates from the runtime. */
   GatewayClientScopes?: string[];
+  /** Runtime client device id when the message originates from an operator connection. */
+  GatewayClientDeviceId?: string;
   /** The message came over an Arc app's connection, which can't say yes to what needs the operator's own. */
   GatewayClientIsApp?: boolean;
   /** Server-stamped when an internal chat message came over a direct owner-operator connection (`isDirectOwnerOperatorCaller`). */
@@ -255,6 +257,12 @@ export type MsgContext = {
    * Never populate this from an inbound message or client payload.
    */
   TrustedRunAuthority?: "owner";
+  /**
+   * Internal-only system-event drain constraint set by trusted runners (such as
+   * plain inside heartbeats) so only runtime session-settings notices may drain
+   * into the turn. Never populate this from an inbound message or client payload.
+   */
+  SystemEventDrainFilter?: "session-settings-only";
   /** Thread identifier (Telegram topic id or Matrix thread event id). */
   MessageThreadId?: string | number;
   /** Platform-native channel/conversation id (e.g. Slack DM channel "D…" id). */

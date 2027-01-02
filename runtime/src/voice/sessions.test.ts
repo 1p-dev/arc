@@ -280,10 +280,10 @@ describe("voice session registration", () => {
     const live = startVoiceSession({ sessionKey, callId });
     try {
       expect(() => startVoiceSession({ sessionKey, callId: `${callId}-other` })).toThrow(
-        "Voice session was replaced by a newer call.",
+        "A newer call has taken this one's place.",
       );
       expect(() => startVoiceSession({ sessionKey, callId, instanceId: "other-attempt" })).toThrow(
-        "Voice session was replaced by a newer call.",
+        "A newer call has taken this one's place.",
       );
       // Control: the live record survives both refusals unchanged.
       expect(getVoiceSession({ sessionKey })?.instanceId).toBe(live.instanceId);
@@ -916,6 +916,31 @@ describe("voice call marker text", () => {
       expect(entry.data).not.toHaveProperty("startedByOperatorId");
     } finally {
       endVoiceSession({ sessionKey: remoteSessionKey });
+    }
+  });
+
+  it("records startedByOrigin phone for telephony sessions on start and reconnect", () => {
+    const phoneCallId = uniqueCallId("telephony-origin");
+    const phoneSessionKey = `agent:main:voice:${phoneCallId}`;
+    const started = startVoiceSession({
+      sessionKey: phoneSessionKey,
+      callId: phoneCallId,
+      transport: "telephony",
+    });
+    try {
+      expect(started.startedByOrigin).toBe("phone");
+      expect(started.startedByOperatorId).toBeUndefined();
+      const reconnected = startVoiceSession({
+        sessionKey: phoneSessionKey,
+        callId: phoneCallId,
+        instanceId: started.instanceId,
+        startedByOrigin: "operator",
+        startedByOperatorId: "user-owner",
+      });
+      expect(reconnected.startedByOrigin).toBe("phone");
+      expect(reconnected.startedByOperatorId).toBeUndefined();
+    } finally {
+      endVoiceSession({ sessionKey: phoneSessionKey });
     }
   });
 });

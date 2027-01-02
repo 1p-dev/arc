@@ -132,6 +132,11 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/gateway/harness-pool/session-target-pool-order.test.ts": ["anthropic-subscription"],
   "src/gateway/harness-pool/two-projects-isolation.test.ts": ["anthropic-subscription"],
   "src/gateway/harness-pool/unread-agent-row.test.ts": ["anthropic-subscription"],
+  "src/gateway/paused-account-usage-recheck.test.ts": [
+    "anthropic-subscription",
+    "player-one-provider",
+    "player-one-trial",
+  ],
   "src/gateway/protocol-proxy-account-walk.pool.test.ts": ["anthropic-subscription"],
   "src/gateway/protocol-proxy-anthropic-strict.retention.test.ts": ["anthropic-subscription"],
   "src/gateway/protocol-proxy-anthropic-strict.sign-in-walk.test.ts": ["anthropic-subscription"],

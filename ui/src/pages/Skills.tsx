@@ -243,7 +243,7 @@ export default function Skills() {
               title="Help with skills"
             />
           )}
-          description="Browse built-in and shared skills. Skills owned by the current project are managed under Project > Manage > Skills."
+          description="Browse built-in and shared skills. Skills owned by the current project are managed on the project's page, under Resources > Skills."
         />
 
         {/* Category toggles */}

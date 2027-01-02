@@ -102,6 +102,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
     machine:
       "api_key check skips non-api_key entries when detecting stripped stores without a sidecar; the tombstone drop takes OAuth rows only, so a sign-in on a tombstoned slot stays",
   },
+  "src/agents/auth-profiles/usage.ts": {
+    branches: 1,
+    machine: "API keys only: the hour of a router key's pause; a machine sign-in keeps its stored rest",
+  },
   "src/agents/auth-profiles/store.ts": { branches: 10, machine: "parsed apart; no inline secret; saved as is" },
   "src/agents/availability/evaluate.ts": {
     branches: 2,
@@ -185,6 +189,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/gateway/harness-pool/pool.ts": {
     branches: 1,
     machine: "never kept for a pick (only-when-picked.ts), so never among the accounts it reads; words only",
+  },
+  "src/gateway/paused-account-usage-selection.ts": {
+    branches: 4,
+    machine: 'explicitly skips `type === "machine"` before stored-token and meter checks',
   },
   "src/gateway/protocol-proxy-account-walk.ts": {
     branches: 5,
@@ -403,6 +411,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/gateway/harness-pool/view.ts": {
     mentions: 3,
     does: "served only by these; skipped; names the sign-in a session is on by its account name",
+  },
+  "src/gateway/paused-account-usage-selection.ts": {
+    mentions: 1,
+    does: "skipped from periodic paused-account usage recheck selection (no call path)",
   },
   "src/gateway/server-methods/cooldowns.ts": { mentions: 1, does: "left out of a provider-wide clear" },
   "src/gateway/server-methods/onboard.ts": { mentions: 2, does: "training reads its provider's subscription entry" },

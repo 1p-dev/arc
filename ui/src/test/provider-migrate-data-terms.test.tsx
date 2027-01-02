@@ -146,6 +146,18 @@ describe("Migrate asks the data terms question before a key goes into use", () =
     expect(within(dialog).getByRole("button", { name: "Migrate" })).toBeEnabled();
   });
 
+  it("names the company, not the product label, when migrating an Anthropic key", async () => {
+    state.rows = [ENV_ROWS[0]];
+    const dialog = await pressMigrate();
+
+    const box = within(dialog).getByRole("checkbox") as HTMLInputElement;
+    expect(box).toHaveAccessibleName(/Anthropic handles my data under its own terms, not Player One's/);
+    expect(box).toHaveAccessibleDescription(/is processed by Anthropic\./);
+    fireEvent.click(box);
+    const stored = JSON.parse(window.localStorage.getItem(PROVIDER_DATA_TERMS_STORAGE_KEY) ?? "{}");
+    expect(Object.keys(stored)).toEqual(["anthropic-api:api_key"]);
+  });
+
   it("migrates nothing when cancelled", async () => {
     const dialog = await pressMigrate();
     fireEvent.click(within(dialog).getByRole("checkbox"));

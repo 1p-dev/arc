@@ -97,7 +97,7 @@ A skill can switch those prompts off for the session that loads it. `TOOL_FAILUR
 
 Admin > Skills (`/admin/skills`) is the catalogue. It reads `skills.status`, which returns one agent's eligible skills, optionally folding in a project's library, with each skill's missing requirements. Rows are grouped as Built-in, Added here and One agent's own, which map to the bundled, managed and workspace sources underneath. Opening a skill previews its files through `skills.files`, and the preview's Notes section reads `skills.notes`, a read-only method that asks the same two questions a load asks, in the same order, so a reader sees what an agent would read. Nothing on the page edits or deletes a note.
 
-`skills.install` installs a missing dependency, `skills.update` enables or disables an entry, and `skills.search` and `skills.refresh` back search and the index rebuild. There is no per-skill enable control on the page: skills are created, imported and edited through the assistant, or on Project > Manage > Skills (`/project/manage/skills`) for a project's own library.
+`skills.install` installs a missing dependency, `skills.update` enables or disables an entry, and `skills.search` and `skills.refresh` back search and the index rebuild. There is no per-skill enable control on the page: skills are created, imported and edited through the assistant, or on Settings > Agents and data > Project > Resources > Skills (`/project/manage/skills`) for a project's own library.
 
 ## Why a skill did not load
 

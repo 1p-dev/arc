@@ -23,18 +23,19 @@ import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { AppWindow, Bot, FlaskConical, FolderKanban, Globe } from "lucide-react";
 import "../src/index.css";
 import { AppRail } from "../src/components/app-rail/AppRail";
-import { AppRailPageList } from "../src/components/app-rail/AppRailPageList";
 import { AppRailTile } from "../src/components/app-rail/AppRailTile";
-import { appRailGroups } from "../src/components/app-rail/app-rail-entries";
+import { appRailGroups, appRailProjectEntry } from "../src/components/app-rail/app-rail-entries";
 import { appRailEntryActions } from "../src/components/app-rail/app-rail-entry-actions";
+import { RAIL_TILE_STYLE, RAIL_WIDTHS } from "../src/components/app-rail/app-rail-measures";
 import { appRailOffers } from "../src/components/app-rail/app-rail-offers";
-import { orderAppRail, withMove, type AppRailChange, type SavedRailEntry } from "../src/components/app-rail/app-rail-order";
+import { canMoveEntry, orderAppRail, withMove, type AppRailChange, type SavedRailEntry } from "../src/components/app-rail/app-rail-order";
 import { appRailPlusItems } from "../src/components/app-rail/app-rail-plus-items";
 import type { AppRailEntry, AppRailGroups } from "../src/components/app-rail/app-rail-types";
 import { EntryPicture } from "../src/components/entry-picture/EntryPicture";
 import type { EntryPictureSource } from "../src/components/entry-picture/entry-picture";
 import { inboxBadgeOf } from "../src/components/inbox-unified/inbox-badge";
 import { MAIN_NAV, filterNavTree } from "../src/components/nav/nav-tree";
+import { PlayerOneInlineMark } from "../src/components/PlayerOneInlineMark";
 import type { ProjectAvatar } from "../src/monitors/projects";
 
 const params = new URLSearchParams(window.location.search);
@@ -84,7 +85,6 @@ const CHATS = [
 const AGENTS = [{ id: "marlow", name: "Marlow" }, { id: "wren", name: "Wren" }];
 
 type Saved = { pinned: string[]; menuPages: string[]; lines: SavedRailEntry[] };
-const withSearch = params.get("search") !== "0";
 const initialPinned = set === "new" || set === "new-no-projects" ? [] : (set === "many" ? [...PINNED, ...MORE] : PINNED).map((candidate) => candidate.id);
 const initialPages = set === "new" || set === "new-no-projects" ? [] : ["tides"];
 const START: Saved = {
@@ -94,44 +94,63 @@ const START: Saved = {
     set === "new" || set === "new-no-projects"
       ? []
       : [
-          { kind: "builtin" as const, ref: "chats" },
-          { kind: "builtin" as const, ref: "inbox" },
-          { kind: "builtin" as const, ref: "dashboard" },
-          { kind: "builtin" as const, ref: "manage" },
-          ...(withSearch ? [{ kind: "builtin" as const, ref: "search" }] : []),
-          { kind: "builtin" as const, ref: "all" },
-          ...initialPinned.map((ref) => ({ kind: "project" as const, ref })),
-          ...initialPages.map((ref) => ({ kind: "page" as const, ref })),
-          ...(set === "added" ? [{ kind: "chat" as const, ref: CHATS[0].sessionKey }, { kind: "agent" as const, ref: "marlow" }] : []),
+          { kind: "builtin", ref: "inbox", zone: "top" },
+          { kind: "builtin", ref: "chats", zone: "top" },
+          ...initialPinned.map((ref): SavedRailEntry => ({ kind: "project", ref, zone: "top" })),
+          ...initialPages.map((ref): SavedRailEntry => ({ kind: "page", ref, zone: "top" })),
+          ...(set === "added"
+            ? ([
+                { kind: "chat", ref: CHATS[0].sessionKey, zone: "top" },
+                { kind: "agent", ref: "marlow", zone: "top" },
+              ] satisfies SavedRailEntry[])
+            : []),
+          { kind: "builtin", ref: "dashboard", zone: "bottom" },
         ],
 };
+
+function savedFromGroups(groups: AppRailGroups): SavedRailEntry[] {
+  return [
+    ...groups.top.filter(canMoveEntry).map(({ kind, ref }): SavedRailEntry => ({ kind, ref, zone: "top" })),
+    ...groups.bottom.filter(canMoveEntry).map(({ kind, ref }): SavedRailEntry => ({ kind, ref, zone: "bottom" })),
+  ];
+}
 
 /** What the runtime does with one change, as far as this page needs it. `shown` is the rail as it was drawn. */
 function save(saved: Saved, change: AppRailChange, shown: AppRailGroups): Saved {
   const { op, entry } = change;
   const hidden = saved.lines.filter((line) => line.hidden);
-  const current = [...shown.top, ...shown.middle].filter((line) => !line.passing).map(({ kind, ref }) => ({ kind, ref }));
+  const current = savedFromGroups(shown);
   const others = [...current, ...hidden].filter((line) => line.kind !== entry.kind || line.ref !== entry.ref);
   if (op === "move") {
-    const after = withMove(shown, change);
-    const lines = [...after.top, ...after.middle].filter((line) => !line.passing).map(({ kind, ref }) => ({ kind, ref }));
-    return { ...saved, lines: [...lines, ...hidden] };
+    return { ...saved, lines: [...savedFromGroups(withMove(shown, change)), ...hidden] };
   }
+  const zone = entry.kind === "builtin" && entry.ref === "dashboard" ? "bottom" : "top";
+  const added: SavedRailEntry = { ...entry, zone };
   const put = (ids: string[]) => (op === "add" ? [...ids.filter((id) => id !== entry.ref), entry.ref] : ids.filter((id) => id !== entry.ref));
-  if (entry.kind === "project") return { ...saved, lines: op === "add" ? [...others, entry] : others, pinned: put(saved.pinned) };
-  if (entry.kind === "page") return { ...saved, lines: op === "add" ? [...others, entry] : others, menuPages: put(saved.menuPages) };
-  if (entry.kind === "builtin") return { ...saved, lines: op === "remove" ? [...others, { ...entry, hidden: true }] : [...others, entry] };
-  return { ...saved, lines: op === "add" ? [...others, entry] : others };
+  if (entry.kind === "project") return { ...saved, lines: op === "add" ? [...others, added] : others, pinned: put(saved.pinned) };
+  if (entry.kind === "page") return { ...saved, lines: op === "add" ? [...others, added] : others, menuPages: put(saved.menuPages) };
+  if (entry.kind === "builtin") return { ...saved, lines: op === "remove" ? [...others, { ...entry, hidden: true }] : [...others, added] };
+  return { ...saved, lines: op === "add" ? [...others, added] : others };
 }
 
 function Frame() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [projectId, setProjectId] = useState(params.get("project") ?? (set === "new" ? "all" : "p-harbour"));
-  const [listed, setListed] = useState<string | null>(null);
+  const [activePanel, setActivePanel] = useState<"projects" | "settings" | null>(null);
   const [saved, setSaved] = useState(START);
   const [said, setSaid] = useState("");
   const [trashCount, setTrashCount] = useState(set === "new" || set === "new-no-projects" || params.get("trash") === "0" ? 0 : 3);
+
+  const projectsInput =
+    set === "new-no-projects"
+      ? null
+      : {
+          current: PROJECTS.find((candidate) => candidate.id === projectId) ?? null,
+          pinned: saved.pinned.flatMap((id) => PROJECTS.find((candidate) => candidate.id === id) ?? []),
+        };
+  const unreadChats = params.get("counts") === "0" ? null : { all: 104, byProject: { "p-harbour": 1, "p-lantern": 12 } };
+  const presentation = drawer ? "drawer" : "desktop";
 
   const builtIn = appRailGroups({
     nav: NAV,
@@ -143,22 +162,15 @@ function Frame() {
     })),
     pathname,
     chatsTo: "/",
-    searchTo: "/search",
-    projects:
-      set === "new-no-projects"
-        ? null
-        : {
-            current: PROJECTS.find((candidate) => candidate.id === projectId) ?? null,
-            pinned: saved.pinned.flatMap((id) => PROJECTS.find((candidate) => candidate.id === id) ?? []),
-          },
-    unreadChats: params.get("counts") === "0" ? null : { all: 104, byProject: { "p-harbour": 1, "p-lantern": 12 } },
+    projects: projectsInput,
+    unreadChats,
     inboxBadge: inboxBadgeOf(Array.from({ length: inboxUnread + inboxRead }, (_, index) => ({ unread: index < inboxUnread }))),
-    activeFlowRuns: set === "new" || set === "new-no-projects" ? 0 : 2,
     trashCount,
     chats: CHATS.filter((chat) => saved.lines.some((line) => line.ref === chat.sessionKey)),
     agents: AGENTS.filter((agent) => saved.lines.some((line) => line.kind === "agent" && line.ref === agent.id)),
   });
   const groups = orderAppRail(builtIn, saved.lines);
+  const projectEntry = appRailProjectEntry({ projects: projectsInput, unreadChats });
   const change = (next: AppRailChange) => setSaved((was) => save(was, next, groups));
   const offers = appRailOffers({
     groups: builtIn,
@@ -168,24 +180,37 @@ function Frame() {
     agents: AGENTS,
     openChat: { sessionKey: CHATS[1].sessionKey, title: CHATS[1].title },
   });
-  const every = [...groups.top, ...groups.middle, ...groups.bottom];
-  const listedEntry = every.find((entry) => entry.section && (listed ? entry.ref === listed : entry.current));
 
   const press = (entry: AppRailEntry) => {
-    setListed(drawer && entry.section ? entry.ref : null);
+    setActivePanel(null);
     if (entry.kind === "project") setProjectId(entry.ref);
-    else if (entry.ref === "all") setProjectId("all");
-    else if (entry.to && !(drawer && entry.section)) navigate(entry.to);
+    else if (entry.to) navigate(entry.to);
   };
 
   return (
     <div className="flex h-dvh bg-background text-foreground">
       <AppRail
         groups={groups}
-        presentation={drawer ? "drawer" : "desktop"}
-        listed={listed ?? undefined}
+        presentation={presentation}
+        logo={
+          <div
+            aria-hidden="true"
+            data-app-rail-logo="mark"
+            className={`mx-auto flex shrink-0 items-center justify-center ${RAIL_WIDTHS.desktop.tile}`}
+            style={RAIL_TILE_STYLE.desktop}
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#121A2D] dark:ring-1 dark:ring-[hsl(var(--brand-mark-ring))]">
+              <PlayerOneInlineMark plain className="h-9 w-9" />
+            </span>
+          </div>
+        }
+        project={projectEntry}
+        projectOpen={activePanel === "projects"}
+        onProjectPress={() => setActivePanel((open) => (open === "projects" ? null : "projects"))}
+        activePanel={activePanel}
+        settingsOpen={activePanel === "settings"}
+        onSettingsPress={() => setActivePanel((open) => (open === "settings" ? null : "settings"))}
         onPress={press}
-        onOpenPage={(page) => navigate(page.to)}
         actionsFor={(entry) =>
           appRailEntryActions(entry, groups, {
             change,
@@ -197,7 +222,7 @@ function Frame() {
         plusItems={appRailPlusItems(offers, { change, newPage: () => setSaid("A new page") })}
         card={
           <AppRailTile
-            presentation={drawer ? "drawer" : "desktop"}
+            presentation={presentation}
             entry={{
               name: "Robin",
               current: false,
@@ -215,8 +240,32 @@ function Frame() {
         }
       />
       <div className="w-72 shrink-0 bg-sidebar text-sidebar-foreground">
-        {drawer && listedEntry ? (
-          <AppRailPageList entry={listedEntry} onOpenPage={(page) => navigate(page.to)} />
+        {activePanel === "projects" ? (
+          <div className="space-y-1 p-4 text-sm">
+            <p className="pb-1 font-medium text-foreground">Projects</p>
+            <button
+              type="button"
+              className="block text-left text-muted-foreground hover:text-foreground"
+              onClick={() => { setProjectId("all"); setActivePanel(null); }}
+            >
+              All projects
+            </button>
+            {PROJECTS.map((candidate) => (
+              <button
+                key={candidate.id}
+                type="button"
+                className="block text-left text-muted-foreground hover:text-foreground"
+                onClick={() => { setProjectId(candidate.id); setActivePanel(null); }}
+              >
+                {candidate.name}
+              </button>
+            ))}
+          </div>
+        ) : activePanel === "settings" ? (
+          <div className="space-y-2 p-4 text-sm text-muted-foreground">
+            <p className="font-medium text-foreground">Settings</p>
+            <p>Settings panel</p>
+          </div>
         ) : (
           <div className="space-y-2 p-4 text-sm text-muted-foreground">
             <p>The page's list</p>

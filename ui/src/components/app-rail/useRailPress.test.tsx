@@ -21,7 +21,7 @@ vi.mock("@/hooks/useOpenChat", () => ({ useOpenChat: () => held.openChat }));
 vi.mock("@/components/inbox-unified/inbox-back", () => ({ useInboxRowToList: () => held.inboxToList }));
 
 const CHAT = "/chat/agent/marlow/aa/fair-1";
-const onListed = vi.fn();
+const onShowChats = vi.fn();
 const onNavigate = vi.fn();
 
 function entry(kind: AppRailEntryKind, ref: string, over: Partial<AppRailEntry> = {}): AppRailEntry {
@@ -32,7 +32,7 @@ function at(path: string, { drawer = false, agent = null as string | null } = {}
   const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>;
   const view = renderHook(
     () => ({
-      rail: useRailPress({ presentation: drawer ? "drawer" : "desktop", scopedAgentId: agent, onListed, onNavigate }),
+      rail: useRailPress({ presentation: drawer ? "drawer" : "desktop", scopedAgentId: agent, onShowChats, onNavigate }),
       path: useLocation().pathname,
       navigate: useNavigate(),
     }),
@@ -41,9 +41,7 @@ function at(path: string, { drawer = false, agent = null as string | null } = {}
   return {
     switchTo: (kind: AppRailEntryKind, ref: string, here = false) => act(() => view.result.current.rail.switchProject({ kind, ref, here })),
     press: (target: AppRailEntry, event?: object) => act(() => view.result.current.rail.press(target, event as never)),
-    openPage: (to: string) => act(() => view.result.current.rail.openPage({ key: "p", name: "P", icon: (() => null) as never, to, current: false })),
     navigate: (to: string) => act(() => view.result.current.navigate(to)),
-    preferProject: () => view.result.current.rail.preferProject,
     path: () => view.result.current.path,
   };
 }
@@ -114,7 +112,7 @@ describe("a press on Chats", () => {
   it("only changes the list in the drawer, which a new address would close", () => {
     const app = at("/dashboard", { drawer: true });
     app.press(chats);
-    expect(onListed).toHaveBeenCalledWith("chats");
+    expect(onShowChats).toHaveBeenCalledOnce();
     expect(app.path()).toBe("/dashboard");
     expect(onNavigate).not.toHaveBeenCalled();
   });
@@ -124,20 +122,38 @@ describe("a press on a project or All", () => {
   const harbour = entry("project", "p-harbour");
   const all = entry("builtin", "all");
 
-  it.each([[CHAT, CHAT], ["/jobs", "/jobs"], ["/jobs/job-1", "/dashboard"], ["/agents/wren", "/dashboard"], ["/new-chat", "/"]])(
-    "chooses the project from %s and stands on %s",
-    (from, to) => {
+  it.each([CHAT, "/jobs", "/jobs/job-1", "/agents/wren", "/new-chat", "/dashboard"])(
+    "opens that project's chats screen on desktop from %s",
+    (from) => {
       const app = at(from);
       app.press(harbour);
       expect(held.project.setSelectedProjectId).toHaveBeenCalledWith("p-harbour");
-      expect(app.path()).toBe(to);
-      // The list that floats closes over a new page, and stays where only the list changed.
-      expect(onNavigate).toHaveBeenCalledTimes(from === to ? 0 : 1);
+      expect(held.session.resetChat).toHaveBeenCalledWith(undefined);
+      expect(app.path()).toBe("/");
+      expect(onNavigate).toHaveBeenCalledOnce();
     },
   );
 
-  it.each([[CHAT, CHAT], ["/", "/new-chat"], ["/chat/wren", "/new-chat"], ["/jobs/job-1", "/dashboard"]])(
-    "chooses every project from %s and stands on %s",
+  it("opens the scoped agent's chats screen when pressing a pinned project", () => {
+    const app = at(CHAT, { agent: "wren" });
+    app.press(harbour);
+    expect(held.project.setSelectedProjectId).toHaveBeenCalledWith("p-harbour");
+    expect(held.session.resetChat).toHaveBeenCalledWith("wren");
+    expect(app.path()).toBe("/chat/wren");
+    expect(onNavigate).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a blank chat in place when pressing a concrete project on /", () => {
+    const app = at("/");
+    app.press(harbour);
+    expect(held.project.setSelectedProjectId).toHaveBeenCalledWith("p-harbour");
+    expect(held.session.resetChat).not.toHaveBeenCalled();
+    expect(app.path()).toBe("/");
+    expect(onNavigate).toHaveBeenCalledOnce();
+  });
+
+  it.each([[CHAT, CHAT], ["/dashboard", "/dashboard"], ["/jobs", "/jobs"], ["/", "/new-chat"], ["/chat/wren", "/new-chat"], ["/jobs/job-1", "/dashboard"]])(
+    "chooses All projects from %s and stands on %s",
     (from, to) => {
       const app = at(from);
       app.press(all);
@@ -147,30 +163,26 @@ describe("a press on a project or All", () => {
     },
   );
 
-  it("from the list of projects does the same as on the entry", () => {
-    const app = at("/jobs/job-1");
+  it("from the Projects panel opens the picked project's chats screen, while All stays", () => {
+    const app = at("/dashboard");
     app.switchTo("project", "p-kiln");
     expect(held.project.setSelectedProjectId).toHaveBeenCalledWith("p-kiln");
-    expect(app.path()).toBe("/dashboard");
-    app.switchTo("builtin", "all");
+    expect(app.path()).toBe("/");
+
+    const onChat = at(CHAT);
+    onChat.switchTo("builtin", "all");
     expect(held.project.setAllProjects).toHaveBeenCalledWith(true);
+    expect(onChat.path()).toBe(CHAT);
   });
 
-  it("from that list sets the chat list to the project the person is in already, and changes nothing else", () => {
+  it("keeps the phone drawer's behaviour unchanged (stays on route and shows chats in drawer)", () => {
     writeSidebarProjectScope("all");
-    const app = at("/jobs/job-1");
-    app.switchTo("project", "p-harbour", true);
+    const app = at("/jobs/job-1", { drawer: true });
+    app.press({ ...harbour, here: true });
     expect(readSidebarProjectScope()).toBe("project");
     expect(held.project.setSelectedProjectId).not.toHaveBeenCalled();
     expect(app.path()).toBe("/jobs/job-1");
-  });
-
-  it("chooses nothing again where the person already is, but shows the chats in the drawer", () => {
-    const app = at("/jobs/job-1", { drawer: true });
-    app.press({ ...harbour, here: true });
-    expect(held.project.setSelectedProjectId).not.toHaveBeenCalled();
-    expect(app.path()).toBe("/jobs/job-1");
-    expect(onListed).toHaveBeenCalledWith("chats");
+    expect(onShowChats).toHaveBeenCalledOnce();
   });
 });
 
@@ -210,72 +222,16 @@ describe("a press on anything else", () => {
     expect(onNavigate).toHaveBeenCalledOnce();
   });
 
-  it("opens Dashboard on the desktop, and its list of pages in the drawer", () => {
+  it("opens Dashboard directly on both desktop and phone drawer", () => {
     const dashboard = entry("builtin", "dashboard", { to: "/dashboard" });
     const desktop = at("/jobs");
     desktop.press(dashboard);
     expect(desktop.path()).toBe("/dashboard");
+    expect(onNavigate).toHaveBeenCalledTimes(1);
     const drawer = at("/jobs", { drawer: true });
     drawer.press(dashboard);
-    expect(drawer.path()).toBe("/jobs");
-    expect(onListed).toHaveBeenCalledWith("dashboard");
-  });
-});
-
-describe("lighting the clicked project while on a chat", () => {
-  const harbour = entry("project", "p-harbour");
-  const all = entry("builtin", "all");
-
-  it("sets preferProject on a project or All click while on a chat, and clears it on Chats, chat, agent, or route change", () => {
-    const app = at(CHAT);
-    expect(app.preferProject()).toBe(false);
-
-    app.press(harbour);
-    expect(app.preferProject()).toBe(true);
-
-    // Pressing an already-open pinned chat counts as a fresh chat press and clears the project highlight.
-    app.press(entry("chat", "agent:marlow:aa:fair-1", { current: true }));
-    expect(app.preferProject()).toBe(false);
-
-    app.press(all);
-    expect(app.preferProject()).toBe(true);
-
-    app.press(entry("agent", "wren"));
-    expect(app.preferProject()).toBe(false);
-
-    app.switchTo("builtin", "all", true);
-    expect(app.preferProject()).toBe(true);
-
-    app.press(entry("builtin", "chats"));
-    expect(app.preferProject()).toBe(false);
-    expect(app.path()).toBe("/");
-  });
-
-  it("clears preferProject when navigating away and stays cleared if navigating back to the same chat", () => {
-    const app = at(CHAT);
-    app.press(harbour);
-    expect(app.preferProject()).toBe(true);
-
-    app.navigate("/dashboard");
-    expect(app.preferProject()).toBe(false);
-
-    app.navigate(CHAT);
-    expect(app.preferProject()).toBe(false);
-  });
-
-  it("clears preferProject in the drawer when switching to Dashboard or Manage pages", () => {
-    const app = at(CHAT, { drawer: true });
-    app.press(harbour);
-    expect(app.preferProject()).toBe(true);
-
-    app.press(entry("builtin", "manage"));
-    expect(app.preferProject()).toBe(false);
-    expect(onListed).toHaveBeenLastCalledWith("manage");
-  });
-
-  it("does not set preferProject when clicking a project from a non-chat page", () => {
-    const app = at("/inbox");
-    app.press(harbour);
-    expect(app.preferProject()).toBe(false);
+    expect(drawer.path()).toBe("/dashboard");
+    expect(onNavigate).toHaveBeenCalledTimes(2);
+    expect(onShowChats).not.toHaveBeenCalled();
   });
 });

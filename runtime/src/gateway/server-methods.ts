@@ -22,6 +22,7 @@ import { createJournalHandlers } from "../journal/rpc.js";
 import { createPanelsHandlers } from "../panels/rpc.js";
 import { getPanelsService } from "../panels/service.js";
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
+import { getProject } from "../projects/store.js";
 import { createArcApprovalHandlers } from "../sessions/arc-approval-rpc.js";
 import { createArcMoveHandlers } from "../sessions/arc-move-rpc.js";
 import { CHAT_SETTINGS_DAMAGED_REASON } from "../sessions/damaged-chat.js";
@@ -158,6 +159,7 @@ import { ttsHandlers } from "./server-methods/tts.js";
 import type { GatewayRequestHandlers, GatewayRequestOptions } from "./server-methods/types.js";
 import { uiPrefsHandlers } from "./server-methods/ui-prefs.js";
 import { updateHandlers } from "./server-methods/update.js";
+import { updatesHandlers } from "./server-methods/updates.js";
 import { usageHandlers } from "./server-methods/usage.js";
 import { voiceDictationHandlers } from "./server-methods/voice-dictation.js";
 import { voiceHandlers } from "./server-methods/voice.js";
@@ -270,6 +272,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createPanelsHandlers({
     service: getPanelsService,
     siteFolder: (address, workspace) => hostedSiteFolder(address, workspace),
+    appWorkspace: (projectId) => getProject(projectId)?.defaultWorkspaceId ?? undefined,
   }),
   // Arc apps (private-repo/1p/plans/panels/ phase 4): the registry, project apps and the operator's placements.
   ...createAppsHandlers({ service: getAppsService }),
@@ -374,6 +377,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...machinesHandlers,
   ...machineSeatLimitHandlers,
   ...updateHandlers,
+  ...updatesHandlers,
   ...nodeHandlers,
   ...nodePendingHandlers,
   ...nodeUnpairHandlers,

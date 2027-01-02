@@ -13,6 +13,7 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { noteChatStartedFromList } from "@/components/sidebar/recent-chats/list-hold";
 import { useGateway } from "@/gateway/hooks";
 import { useSelectProjectForNavigation } from "@/hooks/useProjectAwareNavigate";
 import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
@@ -29,6 +30,10 @@ export interface StartChatOptions {
   skills?: string[];
   /** Send the prompt as a hidden kickoff: only the agent's reply shows. */
   hidden?: boolean;
+  /** Starter chat id from Things to try; marked used once the first send is accepted. */
+  starterId?: string;
+  /** Icon reference (`lucide:<name>`) applied to the new chat once accepted. */
+  picture?: string;
 }
 
 /** Returns `startChat(options)`, which resolves once the chat has been opened, and rejects if the Project assignment fails. */
@@ -38,13 +43,14 @@ export function useStartChat(): (options: StartChatOptions) => Promise<void> {
   const selectProjectForNavigation = useSelectProjectForNavigation();
 
   return useCallback(
-    async ({ prompt, agentId, projectId, skills, hidden }: StartChatOptions) => {
+    async ({ prompt, agentId, projectId, skills, hidden, starterId, picture }: StartChatOptions) => {
       const sessionKey = createChatKickoffSessionKey(agentId);
+      if (starterId) noteChatStartedFromList(sessionKey);
       if (projectId) {
         await assignInitialSessionProject(gateway, sessionKey, projectId);
         selectProjectForNavigation(projectId);
       }
-      navigateToChatKickoff(navigate, prompt, agentId, { sessionKey, hidden, skills });
+      navigateToChatKickoff(navigate, prompt, agentId, { sessionKey, hidden, skills, starterId, picture });
     },
     [gateway, navigate, selectProjectForNavigation],
   );

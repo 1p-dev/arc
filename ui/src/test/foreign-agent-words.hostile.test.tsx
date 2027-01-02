@@ -141,6 +141,12 @@ describe("a foreign agent's words draw no remote media: labelled, text and links
       "https://example.test/__files__/tok/chart.png",
     );
   });
+
+  it("a backslash after a leading slash is treated as another host, never as a picture on this site", () => {
+    renderRow(fromSpeaker(AUTHORS[0].author, "Look ![x](/\\attacker.example/pixel.png) here"));
+    expect(document.querySelector("[data-team-chat-body] img")).toBeNull();
+    expect(document.querySelector("a[data-foreign-picture]")).not.toBeNull();
+  });
 });
 
 describe("the control: an assistant reply keeps the trusted renderer", () => {

@@ -63,7 +63,8 @@ export type RouterSyncFailure =
   | "redirect_to_signin"
   | "unreachable"
   | "client_key_refused"
-  | "client_key_missing";
+  | "client_key_missing"
+  | "models_unreadable";
 
 /** What the Routers card says for each reason accounts or models are not listed (T-1209, T-1210). */
 export const ROUTER_SYNC_FAILURE_TEXT: Record<RouterSyncFailure, string> = {
@@ -73,6 +74,7 @@ export const ROUTER_SYNC_FAILURE_TEXT: Record<RouterSyncFailure, string> = {
   unreachable: "Management not reachable.",
   client_key_refused: "Client key refused. Models could not be listed.",
   client_key_missing: "Router needs a client key. Models could not be listed.",
+  models_unreadable: "Router did not return a model list.",
 };
 
 export interface RouterPanelStatus {

@@ -1,4 +1,4 @@
-import { estimateBase64DecodedBytes } from "../media/base64.js";
+import { estimateBase64DecodedBytes, hasBase64CharsOnly } from "../media/base64.js";
 import { sniffMimeFromBase64 } from "../media/sniff-mime-from-base64.js";
 
 export type ChatAttachment = {
@@ -43,7 +43,7 @@ function isImageMime(mime?: string): boolean {
 
 function isValidBase64(value: string): boolean {
   // Minimal validation; avoid full decode allocations for large payloads.
-  return value.length > 0 && value.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(value);
+  return value.length > 0 && value.length % 4 === 0 && hasBase64CharsOnly(value);
 }
 
 function normalizeAttachment(

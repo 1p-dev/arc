@@ -12,7 +12,6 @@ const rules = vi.hoisted(() => ({ blocked: new Set<string>() }));
 vi.mock("../../agents/harness-model.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/harness-model.js")>()),
   resolveHarnessRoute: () => undefined,
-  harnessRunsOnPlan: () => true,
   routableHarnessRef: () => (ref: string) => !rules.blocked.has(ref),
 }));
 vi.mock("./providers.js", () => ({ readHarnessPoolProviders: () => ["anthropic"] }));

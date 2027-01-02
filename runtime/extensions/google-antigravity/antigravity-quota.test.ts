@@ -6,12 +6,14 @@ import {
   AgyQuotaWatch,
   type AgySignInEvent,
   agyLimitResetMs,
+  agyLimitRestsSignIn,
   agyPlanNameOf,
   agyQuotaGroupForModel,
   agyQuotaWindows,
   agySignInFailureOf,
   agySignInFailureOfError,
   isAgyLimitFailure,
+  isAgyLimitSaidInReply,
   parseAgyUsageJson,
 } from "./antigravity-quota.js";
 
@@ -61,6 +63,17 @@ describe("Google's named reset", () => {
     expect(isAgyLimitFailure({ rpcCode: -32603, message: REACHED })).toBe(true);
   });
 
+  it("is a limit for the other makers' models too, which leaves the sign-in's Gemini models running", () => {
+    const thirdParty = new Error(
+      "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 3h20m.",
+    );
+    expect(isAgyLimitFailure(thirdParty)).toBe(true);
+    expect(agyLimitResetMs(thirdParty)).toBe(200 * 60_000);
+    expect(agyLimitRestsSignIn(thirdParty)).toBe(false);
+    expect(agyLimitRestsSignIn(new Error(REACHED))).toBe(true);
+    expect(agyLimitRestsSignIn(new Error("getaddrinfo ENOTFOUND"))).toBe(false);
+  });
+
   it("reads Google's 'Resets in' wait in days, hours, minutes and seconds", () => {
     expect(agyLimitResetMs(new Error(REACHED))).toBe((2 * 60 + 54) * 60_000);
     expect(agyLimitResetMs(new Error("Individual quota reached. Resets in 1d 3h."))).toBe((24 + 3) * 3_600_000);
@@ -98,6 +111,26 @@ describe("a session's view of its sign-in", () => {
     expect(told).toEqual([]);
     watch.afterFailure(true);
     expect(told).toEqual([{ kind: "resting", rest: { until: NOW + AGY_LIMIT_REST_FALLBACK_MS, reason: "limit" } }]);
+  });
+
+  it("a limit only the turn's text told of carries how long it rests when the quota can't be read", () => {
+    const said = new Error(
+      "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h54m0s.",
+    );
+    expect(isAgyLimitSaidInReply(said)).toBe(true);
+    expect(isAgyLimitSaidInReply(new Error(`Antigravity CLI prompt failed: ${REACHED}`))).toBe(false);
+    const { watch, told } = watched();
+    watch.afterFailure(true, agyLimitResetMs(said), isAgyLimitSaidInReply(said));
+    expect(told).toEqual([
+      {
+        kind: "resting",
+        rest: {
+          until: NOW + (2 * 60 + 54) * 60_000,
+          reason: "limit",
+          untilIfUnread: NOW + AGY_LIMIT_REST_FALLBACK_MS,
+        },
+      },
+    ]);
   });
 
   it("a session's failed turns and its good ones tell the account, without holding up the watch", () => {

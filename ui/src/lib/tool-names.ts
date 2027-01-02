@@ -645,6 +645,7 @@ const TOOL_ACTION_LABELS: Record<string, ToolActionLabels> = {
       request: "Requesting a secret",
       access_request: "Requesting access",
       access_request_status: "Checking access request",
+      access_request_cancel: "Cancelling access request",
       share: "Sharing a secret",
       grant_revoke: "Revoking access",
       release: "Releasing a secret",

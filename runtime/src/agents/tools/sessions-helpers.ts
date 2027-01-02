@@ -50,7 +50,16 @@ export type SessionListDeliveryContext = {
   accountId?: string;
 };
 
-export type SessionRunStatus = "running" | "done" | "failed" | "killed" | "timeout";
+export type SessionRunStatus =
+  | "running"
+  | "queued"
+  | "paused"
+  | "waiting"
+  | "idle"
+  | "done"
+  | "failed"
+  | "killed"
+  | "timeout";
 
 export type SessionListRow = {
   key: string;

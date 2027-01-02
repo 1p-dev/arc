@@ -23,7 +23,10 @@ import { attachRecentMessages } from "../agents/tools/sessions-list-row.js";
 import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import {
   filterTranscriptMessageForNonOwner,
+  filterTranscriptMessageForOutsideReader,
+  filterTranscriptMessagesForNonOwner,
   isNonOwnerHiddenSystemEntry,
+  isOutsideTurnHiddenSystemEntry,
 } from "../sessions/owner-failure-redaction.js";
 import { ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import {
@@ -365,5 +368,52 @@ describe("owner-only visibility for account and connection notices", () => {
     expect(finalized).toHaveLength(1);
     expect(JSON.stringify(finalized)).not.toContain("86%");
     expect(JSON.stringify(finalized)).toContain("Hello");
+  });
+
+  it("leaves paired read-only Gateway WS reads unchanged by default, and drops model-fallback and account-pools notices for outside tool readers", () => {
+    const ordinary = { role: "user", content: "Hello" };
+    const modelFallback = {
+      role: "user",
+      content: "[system] Model fallback triggered.",
+      playerOneSystem: { type: "model-fallback", severity: "warn" },
+    };
+    const accountPools = {
+      role: "user",
+      content: "[system] Pool account moved.",
+      playerOneSystem: { type: "system-notice", severity: "info", data: { source: "account-pools", event: "moved" } },
+    };
+    const legacyAccountPools = {
+      role: "user",
+      content: "[system] Legacy pool notice.",
+      openclawSystem: { type: "system-notice", severity: "info", data: { source: "account-pools" } },
+    };
+    const surfacedAccountPools = {
+      role: "user",
+      content: "[system] Surfaced pool notice.",
+      __playerOne: { system: { type: "system-notice", data: { source: "account-pools" } } },
+    };
+    const checkpointNotice = {
+      role: "user",
+      content: "[system] Checkpoint saved.",
+      playerOneSystem: { type: "system-notice", severity: "info", data: { source: "session-checkpoint" } },
+    };
+    const all = [ordinary, modelFallback, accountPools, legacyAccountPools, surfacedAccountPools, checkpointNotice];
+
+    // Owner and paired read-only Gateway WS readers stay unchanged when omitOutsideTurnNotices is not set.
+    const readOnlyDevice = makeClient("operator", [READ_SCOPE]).client;
+    expect(filterMessagesForClient(all, readOnlyDevice)).toHaveLength(all.length);
+    expect(filterTranscriptMessagesForNonOwner(all)).toBe(all);
+
+    // Outside-turn tool readers drop model-fallback and account-pools notices across all three metadata shapes, keeping other system-notice rows.
+    for (const row of [modelFallback, accountPools, legacyAccountPools, surfacedAccountPools]) {
+      expect(isOutsideTurnHiddenSystemEntry(row)).toBe(true);
+      expect(filterTranscriptMessageForOutsideReader(row)).toEqual({ drop: true });
+    }
+    expect(isOutsideTurnHiddenSystemEntry(checkpointNotice)).toBe(false);
+    expect(filterTranscriptMessageForOutsideReader(checkpointNotice)).toMatchObject({ drop: false });
+    expect(filterTranscriptMessagesForNonOwner(all, { omitOutsideTurnNotices: true })).toEqual([
+      ordinary,
+      checkpointNotice,
+    ]);
   });
 });

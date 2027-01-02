@@ -438,7 +438,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "chat-catalog/session-index.ts": { store: "1p.db+orchestration.db", route: "slot" },
   "trash/chat-trash.ts": { store: "1p.db+orchestration.db", route: "sync" },
 
-  // ---- 1p.db (38) ----
+  // ---- 1p.db (102) ----
   "agents/routing/pool-fence-seen.ts": {
     store: "1p.db",
     route: "sync",
@@ -800,6 +800,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     note: "deletes one never-run chat's catalogue and project rows (#166): once at the end of an ephemeral sessions.delete, or inside a Trash move's own transaction, as chat-trash.ts writes the same tables.",
   },
   "ui-prefs/store.ts": { store: "1p.db", route: "sync" },
+  "updates/inbox-entries.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "owner Inbox update and notice marks (`player_one_meta` keys `updates_inbox_announced_arc_version`, `updates_inbox_announced_models_revision`, and `updates_inbox_notice_delivered:<id>`): upserts one row at most once per newly announced self-hosted Arc version, model list revision, or eligible signed notice id; wired only as `onStatusUpdated`/`onNotices` on the gateway's updates coordinator (`gateway/server.impl.ts`) for gateway startup, the 30-minute `updates-check` maintenance job, and owner-only `updates.*` policy/check/apply actions (gateway process only, never on a turn path).",
+  },
 
   // ---- history.db (1) ----
   "infra/resource-store.ts": { store: "history.db", route: "sync" },

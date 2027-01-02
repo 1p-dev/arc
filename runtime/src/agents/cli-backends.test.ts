@@ -20,12 +20,12 @@ describe("resolveCliBackendConfig reliability merge", () => {
     ]);
     expect(resolved?.config.resumeArgs).toEqual([
       "exec",
-      "resume",
-      "{sessionId}",
       "--color",
       "never",
       "--sandbox",
       "workspace-write",
+      "resume",
+      "{sessionId}",
       "--skip-git-repo-check",
     ]);
   });

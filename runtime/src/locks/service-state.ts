@@ -6,6 +6,7 @@
 
 import crypto from "node:crypto";
 import { cancelSystemSessionInput, deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
+import { runtimeNoticeOriginForSession } from "../agents/turn-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { LockNotice, LockRow } from "./types.js";
 
@@ -24,6 +25,10 @@ export type ServiceState = {
   timer?: ReturnType<typeof setTimeout>;
   armedFor?: number;
   started: boolean;
+  /** Stops following the turns that start granted claims (`grant-start.ts`). */
+  stopWatching?: () => void;
+  /** The runs whose turn has started and not ended, each with its session (`grant-start.ts`). */
+  runningTurns: Map<string, string>;
   delivering: Promise<void>;
   prunedAt?: number;
   /** A wake the queue did not accept is tried again at this time, whatever else is due. */
@@ -38,7 +43,12 @@ export type ServiceState = {
 
 const defaultDeps: LockServiceDeps = {
   now: () => Date.now(),
-  deliver: deliverSystemSessionInput,
+  deliver: (p) =>
+    deliverSystemSessionInput(
+      p.input.kind === "system" && p.input.origin === undefined
+        ? { ...p, input: { ...p.input, ...runtimeNoticeOriginForSession({ sessionKey: p.sessionKey }) } }
+        : p,
+    ),
   cancel: cancelSystemSessionInput,
   newId: () => crypto.randomUUID(),
 };
@@ -46,6 +56,7 @@ const defaultDeps: LockServiceDeps = {
 export const lockServiceState = resolveGlobalSingleton<ServiceState>(Symbol.for("player-one.locks.service"), () => ({
   deps: defaultDeps,
   started: false,
+  runningTurns: new Map(),
   delivering: Promise.resolve(),
   changeListeners: new Set(),
   noticeSuppressors: new Set(),

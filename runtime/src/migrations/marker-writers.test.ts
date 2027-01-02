@@ -91,6 +91,10 @@ const ALLOWLIST: Record<string, string> = {
     "routing.poolFenceSeen live payer-fence latch (with lost), recomputed on write and kept outside routing.db; not a one-time migration.",
   "runtime/src/sharing/operator-join.ts":
     "the operator's own join of a share (share_operator_join:<share>), kept from the ask until the one turn that follows it, and dropped when it is used or the share is over; live per-share state, not a migration marker.",
+  "runtime/src/channels/operator/registry.ts":
+    "24-hour cooldown stamps for show-once Inbox notices (notice_cooldown:*), written when a notice is read, opened or dismissed; live runtime notification state, not a one-time migration marker.",
+  "runtime/src/updates/inbox-entries.ts":
+    "highest announced Arc version and model list revision marks for self-hosted update Inbox notices (updates_inbox_announced_arc_version, updates_inbox_announced_models_revision), written after posting a notice; live runtime notification state, not a one-time migration marker.",
   "runtime/src/agents/skills/sync.ts":
     "a custom-skills cache kept under the state directory's migrations folder. It is not a migration marker: the two that were (migration-of-custom-skills.done, forge-skills-workspace-sweep.done) were deleted on 2026-08-29. The folder is a poor home for a cache, but moving it is a state-path change, not this runner's business. The skills-synced hash that used to sit beside it was replaced by the installed-skills manifest in the config home (2026-09-28). Keyed at plugin/src/skills-sync.ts until the sync engine moved into the gateway on 2026-08-29.",
 };

@@ -283,6 +283,23 @@ export type PlatformCallerCheckerRegisterResult =
   | { ok: true; unregister: () => void }
   | HostAppOperatorRefusal<PlatformCallerCheckerRegisterCode>;
 
+export type HostAppInstanceTokenParams = {
+  /** Target audience (for example `"connect"`). Omit or pass `null` for the default platform API audience. */
+  audience?: string | null;
+  /** Bypass any cached token and request a fresh client-credentials grant. */
+  forceRefresh?: boolean;
+};
+
+export type HostAppInstanceTokenCode =
+  | HostAppOperatorCommonCode
+  | "not_configured"
+  | "credentials_refused"
+  | "token_unavailable";
+
+export type HostAppInstanceTokenResult =
+  | { ok: true; accessToken: string; expiresAtMs?: number }
+  | HostAppOperatorRefusal<HostAppInstanceTokenCode>;
+
 /** The gateway's side of the operator-only calls. `caller` is the extension's own `api`, checked at call time. */
 export type HostAppsOperatorBridge = {
   ensureHostApp: (caller: unknown, spec: HostAppEnsureSpec) => Promise<HostAppEnsureResult>;
@@ -298,6 +315,10 @@ export type HostAppsOperatorBridge = {
     caller: unknown,
     checker: PlatformCallerChecker,
   ) => PlatformCallerCheckerRegisterResult;
+  mintInstanceServiceToken: (
+    caller: unknown,
+    params?: HostAppInstanceTokenParams,
+  ) => Promise<HostAppInstanceTokenResult>;
 };
 
 const OPERATOR_BRIDGE_KEY = Symbol.for("player-one.plugins.host-apps-operator-bridge");

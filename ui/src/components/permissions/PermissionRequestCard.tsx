@@ -41,7 +41,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PermissionModeBadge, PermissionModeIcon } from "@/components/permissions/PermissionModeBadge";
 import { resolveProviderFamily } from "@/components/modelProviders";
@@ -53,6 +53,7 @@ import {
   PermissionRequestStaleError,
   resolvePermissionRequest,
   type PermissionRequestDecision,
+  type PermissionRequestResolvedStatus,
   type PermissionRequestStaleWhat,
 } from "@/gateway/permissionRequests";
 import { useGateway } from "@/gateway/hooks";
@@ -620,7 +621,7 @@ export function AnsweredLine({
   stateAttribute = "data-permission-request-state",
   sentence,
 }: {
-  state: "approved" | "denied" | "expired";
+  state: PermissionRequestResolvedStatus;
   asked: ReactNode;
   stateAttribute?: string;
   /** A whole sentence in place of "<label>: <asked>", for a card whose short form would not say what happened. */
@@ -631,7 +632,9 @@ export function AnsweredLine({
       ? ([Check, "Approved", "text-[hsl(var(--tone-success-fg))]"] as const)
       : state === "denied"
         ? ([X, "No", "text-muted-foreground"] as const)
-        : ([Clock, "Nobody answered", "text-muted-foreground"] as const);
+        : state === "withdrawn"
+          ? ([X, "Withdrawn", "text-muted-foreground"] as const)
+          : ([Clock, "Nobody answered", "text-muted-foreground"] as const);
   return (
     <p
       role="status"
@@ -650,11 +653,29 @@ export function AnsweredLine({
   );
 }
 
-export function PermissionRequestNoticeCard({ system }: { system: { data?: Record<string, unknown> } }) {
+const NO_PINNED_PERMISSIONS: { ids: ReadonlySet<string>; resolved: ReadonlyMap<string, PermissionRequestResolvedStatus> } = {
+  ids: new Set(),
+  resolved: new Map(),
+};
+
+/** Request ids currently shown above the composer (and recently settled outcomes) so transcript copies stand down while waiting. */
+export const PinnedPermissionsContext = createContext(NO_PINNED_PERMISSIONS);
+
+export function PermissionRequestNoticeCard({
+  system,
+  pinned = false,
+  onResolved,
+}: {
+  system: { data?: Record<string, unknown> };
+  pinned?: boolean;
+  onResolved?: (id: string, status: "approved" | "denied") => void;
+}) {
   const gateway = useGateway();
+  const pinnedState = useContext(PinnedPermissionsContext);
   const data = system.data;
   const event = text(data, "event") ?? "";
   const requestId = text(data, "requestId") ?? "";
+  const resolvedRemotely = !pinned && requestId ? pinnedState.resolved.get(requestId) : undefined;
   const question = text(data, "question") ?? "An agent asks for more access";
   const asked = text(data, "asked") ?? question;
   const reason = text(data, "reason");
@@ -681,7 +702,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   // Approve/Allow goes, and the card says so where the buttons were (A-1201).
   const [stale, setStale] = useState<{ what: PermissionRequestStaleWhat; message: string } | undefined>(undefined);
 
-  const live = event === "requested" && answered === undefined;
+  const live = event === "requested" && answered === undefined && resolvedRemotely === undefined;
   const now = useNowAt(live && expiresAtMs !== undefined ? [expiresAtMs - EXPIRES_SOON_MS, expiresAtMs] : []);
   const timedOut = live && expiresAtMs !== undefined && now >= expiresAtMs;
 
@@ -692,7 +713,9 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
     try {
       const answer = decision === "approve" && asksForPlan(change) ? { accountPlan: onPlan } : undefined;
       await resolvePermissionRequest(gateway, requestId, decision, answer);
-      setAnswered(decision === "approve" ? "approved" : "denied");
+      const outcome = decision === "approve" ? "approved" : "denied";
+      setAnswered(outcome);
+      onResolved?.(requestId, outcome);
     } catch (error) {
       if (error instanceof PermissionRequestStaleError) {
         setStale({ what: error.what, message: error.message });
@@ -718,7 +741,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   // What was answered is on the settled entry; until it arrives, it is what this card just sent.
   const savedPlan = typeof data?.accountPlan === "boolean" ? data.accountPlan : answered ? onPlan : undefined;
   const planLine = asksForPlan(change) && savedPlan !== undefined ? planOutcome(change, savedPlan) : undefined;
-  const answeredSentence = (state: "approved" | "denied" | "expired"): ReactNode =>
+  const answeredSentence = (state: PermissionRequestResolvedStatus): ReactNode =>
     planLine && state === "approved" ? (
       <>
         <span className="font-medium text-foreground/80">{planLine.label}:</span> {planLine.what}
@@ -731,12 +754,16 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
       <>
         You turned down {agentName}&apos;s request to {shareWhat}. Nothing changed.
       </>
+    ) : state === "withdrawn" ? (
+      <>
+        {agentName} withdrew the request to {shareWhat}. Nothing changed.
+      </>
     ) : (
       <>
         {agentName}&apos;s request to {shareWhat} expired before anyone answered it. Nothing changed.
       </>
     );
-  const line = (state: "approved" | "denied" | "expired") => (
+  const line = (state: PermissionRequestResolvedStatus) => (
     <AnsweredLine state={state} asked={asked} sentence={answeredSentence(state)} />
   );
 
@@ -748,12 +775,14 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   if (answered) {
     return line(answered);
   }
-  if (event === "approved" || event === "denied" || event === "expired") {
+  if (event === "approved" || event === "denied" || event === "expired" || event === "withdrawn") {
     return line(event);
   }
+  if (!pinned && resolvedRemotely) return line(resolvedRemotely);
   if (timedOut) {
     return line("expired");
   }
+  if (!pinned && requestId && pinnedState.ids.has(requestId)) return null;
 
   const soon = expiresAtMs !== undefined && now >= expiresAtMs - EXPIRES_SOON_MS;
   // A card that asks for a yes on terms (an account that bills) says Allow and Not now; the rest, Approve and No.
@@ -767,18 +796,12 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   const endsTrial = change.kind === "account-place" && change.endsTrial === true && goesOn.includes("chat");
   const savesOnly = asksForPlan(change) && goesOn.length === 0;
 
-  return (
-    <div
-      role="group"
-      aria-label={malformedPoolAssign ? "Arc can't read this request." : question}
-      data-permission-request-state={busy ? "running" : "requested"}
-      className={noticeClassName({ thread: true })}
-    >
-      <div className="flex items-start gap-2">
-        <span className="mt-0.5 flex shrink-0 items-center text-muted-foreground">
-          <ChangeIcon change={change} />
-        </span>
-        <div className="min-w-0 flex-1">
+  const cardBody = (
+    <div className="flex items-start gap-2">
+      <span className="mt-0.5 flex shrink-0 items-center text-muted-foreground">
+        <ChangeIcon change={change} />
+      </span>
+      <div className="min-w-0 flex-1">
           <p className="font-medium text-foreground">
             {malformedPoolAssign ? (
               "Arc can't read this request."
@@ -812,6 +835,12 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           ) : (
             <ChangeDetail change={change} />
           )}
+      </div>
+    </div>
+  );
+
+  const cardActions = (
+    <>
           {stale ? (
             <p
               role="alert"
@@ -831,7 +860,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
               Allowing this ends your free Player One AI.
             </p>
           ) : null}
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <div className={cn("flex flex-wrap items-center gap-1.5", !pinned && "mt-2")}>
             {stale || malformedPoolAssign ? null : (
             <DecisionButton
               icon={deletes ? Trash2 : Check}
@@ -901,7 +930,32 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
               <ArrowRight aria-hidden className="h-3 w-3" />
             </Link>
           ) : null}
-        </div>
+    </>
+  );
+
+  return (
+    <div
+      role="group"
+      aria-label={malformedPoolAssign ? "Arc can't read this request." : question}
+      data-permission-request-state={busy ? "running" : "requested"}
+      {...(pinned ? { "data-permission-request-pinned": "true" } : {})}
+      className={
+        pinned
+          ? cn(noticeClassName({ thread: false }, false), "flex max-h-[38dvh] flex-col overflow-hidden")
+          : noticeClassName({ thread: true })
+      }
+    >
+      <div
+        {...(pinned ? { "data-permission-request-scroll-body": "" } : {})}
+        className={pinned ? "min-h-0 flex-1 overflow-y-auto px-3.5 pb-2 pt-3" : undefined}
+      >
+        {cardBody}
+      </div>
+      <div
+        {...(pinned ? { "data-permission-request-actions": "" } : {})}
+        className={pinned ? "shrink-0 pb-3 pl-[calc(0.875rem+1.375rem)] pr-3.5 pt-1.5" : "pl-[1.375rem]"}
+      >
+        {cardActions}
       </div>
     </div>
   );

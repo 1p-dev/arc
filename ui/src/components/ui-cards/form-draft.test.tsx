@@ -209,6 +209,18 @@ describe("a half-filled form's draft", () => {
     expect(draftKeys().filter((key) => key.endsWith(":1"))).toEqual([]);
   });
 
+  it("discards the earlier revision's draft instead of keeping it as sent when a new revision arrives in place", () => {
+    const view = render(<UiSurface card={liveForm()} onAction={vi.fn()} readOnly={false} live />);
+    halfFill();
+    expect(draftKeys()).toEqual(["uc-draft:ui_draftdraftdraftdraft:1"]);
+    view.rerender(<UiSurface card={liveForm({ revision: 2, data: { answers: { name: "Grace", city: "", favourite_colour: "" } } })} onAction={vi.fn()} readOnly={false} live />);
+    expect(draftKeys().filter((key) => key.endsWith(":1"))).toEqual([]);
+    expect(Object.keys(sessionStorage).filter((key) => key.startsWith("uc-sent:"))).toEqual([]);
+    view.unmount();
+    render(<UiSurface card={liveForm()} onAction={vi.fn()} readOnly={false} live />);
+    expect(textbox("Your name").value).toBe("");
+  });
+
   it("is never laid over a card that is no longer open", () => {
     const first = render(<UiSurface card={liveForm()} onAction={vi.fn()} readOnly={false} live />);
     halfFill();

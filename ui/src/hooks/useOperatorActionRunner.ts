@@ -85,10 +85,10 @@ export function useOperatorActionRunner({ onOpened, lease }: { onOpened?: () => 
         }
         return;
       }
-      if (action.kind === "open_path" && hasVaultRequest(req)) {
+      if (action.kind === "open_path" && (hasVaultRequest(req) || req.source?.kind === "job")) {
         try {
-          // A Vault request stays pending in the Inbox until decided in the Vault or expired: open the page without
-          // claiming or finalising the entry, and still close the Inbox.
+          // Vault requests and job asks stay pending in the Inbox until decided or the job closes/resumes: open the
+          // page without claiming or finalising the entry, and still close the Inbox.
           opened();
           navigate(safeAppPath(action.path) as string);
         } finally {

@@ -7,7 +7,7 @@ import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { updateSessionStoreKeys } from "../config/sessions.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { getQueueSize } from "../process/command-queue.js";
+import { getQueueSize, isLaneHeld } from "../process/command-queue.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { formatModelFitRefusal } from "../sessions/model-fit-check.js";
 import { projectSessionLineage } from "../sessions/session-lineage-stamp.js";
@@ -161,7 +161,8 @@ export async function applyOperatorSessionPatch(params: {
     : undefined;
 
   if (applied.modelRefused) {
-    const laneBusy = getQueueSize(resolveSessionLane(target.canonicalKey)) > 0;
+    const sessionLane = resolveSessionLane(target.canonicalKey);
+    const laneBusy = getQueueSize(sessionLane) > 0 || isLaneHeld(sessionLane);
     const appending = appendModelFitRefusalSystemEntry({
       sessionKey: target.canonicalKey,
       refusal: applied.modelRefused,

@@ -1,9 +1,11 @@
 import path from "node:path";
 import { resolveSessionFilePath, resolveSessionFilePathOptions, resolveStorePath } from "../../config/sessions.js";
 import type { callGateway } from "../../gateway/call.js";
+import { getTurnHoldForSession } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { filterTranscriptMessagesForNonOwner } from "../../sessions/owner-failure-redaction.js";
 import { type SessionAccount, readSessionAccount } from "../../sessions/session-account.js";
+import { isPostRestartGrace, isSessionLiveQueued, isSessionLiveRunning } from "../../sessions/session-subtree.js";
 import { isCardOnlyFailureEntry } from "../../sessions/system-entry-reader.js";
 import { sandboxedAccountRef, standInsInText } from "./sandboxed-profile-ids.js";
 import {
@@ -14,6 +16,7 @@ import {
   stripToolMessages,
 } from "./sessions-helpers.js";
 import { historyForSandboxedReader } from "./sessions-history-format.js";
+import { isHarnessSession } from "./sessions-list-compact.js";
 import { projectPublicChatMessage } from "./sessions-public-chat.js";
 
 /**
@@ -98,6 +101,17 @@ export function buildFullSessionRow(params: {
   const requestedModel =
     typeof entry.requestedModel === "string" && entry.requestedModel.trim() ? entry.requestedModel.trim() : undefined;
 
+  const rawStatus = typeof entry.status === "string" ? entry.status : undefined;
+  const runActive = isSessionLiveRunning({ sessionKey: key, sessionId });
+  const status =
+    rawStatus === "running" && !runActive && !isPostRestartGrace() && !isHarnessSession(key, entry)
+      ? getTurnHoldForSession(key)
+        ? "paused"
+        : isSessionLiveQueued({ sessionKey: key, sessionId })
+          ? "queued"
+          : "idle"
+      : rawStatus;
+
   return {
     key: params.displayKey,
     kind,
@@ -122,7 +136,7 @@ export function buildFullSessionRow(params: {
     contextTokens: typeof entry.contextTokens === "number" ? entry.contextTokens : undefined,
     totalTokens: typeof entry.totalTokens === "number" ? entry.totalTokens : undefined,
     estimatedCostUsd: typeof entry.estimatedCostUsd === "number" ? entry.estimatedCostUsd : undefined,
-    status: typeof entry.status === "string" ? entry.status : undefined,
+    status,
     startedAt: typeof entry.startedAt === "number" ? entry.startedAt : undefined,
     endedAt: typeof entry.endedAt === "number" ? entry.endedAt : undefined,
     runtimeMs: typeof entry.runtimeMs === "number" ? entry.runtimeMs : undefined,
@@ -198,7 +212,7 @@ export async function attachRecentMessages(params: {
       // As `sessions_history` does: why a contact's message failed is the owner's to read.
       const historyMessages = Array.isArray(history?.messages) ? history.messages : [];
       const transcriptMessages = params.nonOwnerReader
-        ? filterTranscriptMessagesForNonOwner(historyMessages)
+        ? filterTranscriptMessagesForNonOwner(historyMessages, { omitOutsideTurnNotices: true })
         : historyMessages.filter((message) => !isCardOnlyFailureEntry(message));
       // A sandboxed reader gets what `sessions_history` gives it: no card-only entry, no names from an entry's data.
       const rawMessages = params.sandboxed

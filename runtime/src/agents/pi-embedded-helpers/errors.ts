@@ -1,6 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { CONTEXT_OVERFLOW_NOTICE } from "../../canon/displacement.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { isCallStackFault } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   extractLeadingHttpStatus,
@@ -20,6 +21,7 @@ import { parseVendorSuspension } from "../providers/virtual-account-adapter.js";
 import { formatSandboxToolPolicyBlockedMessage } from "../sandbox/runtime-status.js";
 import { stableStringify } from "../stable-stringify.js";
 import {
+  BARE_TERMINATED_RE,
   isAuthErrorMessage,
   isAuthPermanentErrorMessage,
   isBillingErrorMessage,
@@ -297,6 +299,7 @@ function formatTransportErrorCopy(raw: string): string | undefined {
 
   if (
     lower.includes("fetch failed") ||
+    BARE_TERMINATED_RE.test(raw) ||
     lower.includes("connection error") ||
     lower.includes("network request failed")
   ) {
@@ -394,6 +397,18 @@ export function isContextOverflowError(errorMessage?: string): boolean {
 
 const RETRY_DELAY_CAP_PREFIX_RE = /^server requested \d+(?:\.\d+)?s? retry delay \(max: [^)]+\)\.?\s*/i;
 const CONTEXT_WINDOW_TOO_SMALL_RE = /context window.*(too small|minimum is)/i;
+const OUTPUT_TOKEN_LIMIT_PARAM_RE = /\b(?:max_tokens|max_output_tokens|max_completion_tokens)\b/i;
+const OUTPUT_TOKEN_LIMIT_SIGNAL_RE =
+  />\s*[\d,]+|<=|\b(?:maximum|max|limit|most|exceed\w*|above|greater than|less than or equal|too (?:large|big|high))\b/i;
+const OUTPUT_TOKEN_CONTEXT_RE = /\b(?:context|prompt|input\s+(?:length|tokens?))\b/i;
+
+function isOutputTokenLimitErrorMessage(raw: string): boolean {
+  return (
+    OUTPUT_TOKEN_LIMIT_PARAM_RE.test(raw) &&
+    OUTPUT_TOKEN_LIMIT_SIGNAL_RE.test(raw) &&
+    !OUTPUT_TOKEN_CONTEXT_RE.test(raw)
+  );
+}
 const CONTEXT_OVERFLOW_HINT_RE =
   // The last alternative carries the EXCEED-FIRST word order. Every other
   // branch expects the noun before the verb ("context window ... exceeded"),
@@ -439,6 +454,11 @@ export function isLikelyContextOverflowError(errorMessage?: string): boolean {
     return true;
   }
   if (RATE_LIMIT_HINT_RE.test(errorMessage)) {
+    return false;
+  }
+  // Output-token-limit refusals share the 400 invalid_request_error envelope
+  // with overflows and trip the broad request.*token.*maximum hint below.
+  if (isOutputTokenLimitErrorMessage(errorMessage)) {
     return false;
   }
   return CONTEXT_OVERFLOW_HINT_RE.test(errorMessage);
@@ -1200,6 +1220,9 @@ export function isNoUsableAccountMessage(raw: string): boolean {
 }
 
 export function classifyFailoverReason(raw: string): FailoverReason | null {
+  if (isCallStackFault(raw)) {
+    return "own_fault";
+  }
   if (isImageDimensionErrorMessage(raw)) {
     return null;
   }

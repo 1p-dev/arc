@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { constants as fsConstants, createReadStream } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { hasNoLinkOnTheWay } from "../../agents/sandbox/chat-folder-links.js";
 import { withChatFoldersOf } from "../../agents/sandbox/chat-folder-queue.js";
 import { admitChatUpload } from "../../agents/sandbox/chat-upload-eviction.js";
 import type { ChatUploadLimits, ChatUploadRefusal } from "../../agents/sandbox/chat-upload-quota.js";
-import { copyFileWithinRoot } from "../../infra/fs-safe.js";
+import { isSamePath } from "../../canon/paths.js";
+import { copyFileWithinRoot, openFileWithinRoot, SafeOpenError } from "../../infra/fs-safe.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 
 /**
@@ -68,15 +70,74 @@ export async function placeInboundFile(params: PlaceInboundFileParams): Promise<
   return await withChatFoldersOf(params.workspaceDir, async () => await placeUnderFreeName(params));
 }
 
-async function placeUnderFreeName(params: PlaceInboundFileParams): Promise<PlaceInboundFileResult> {
+const SOURCE_OPEN_FLAGS = fsConstants.O_RDONLY | ("O_NONBLOCK" in fsConstants ? fsConstants.O_NONBLOCK : 0);
+
+function linkedFolderError(): NodeJS.ErrnoException {
+  return Object.assign(new Error("a folder on the way to the chat's folder is a link"), { code: "ELINKEDFOLDER" });
+}
+
+async function assertNoLinkedFolder(params: PlaceInboundFileParams): Promise<void> {
   if (params.refuseLinkedFolders && !(await hasNoLinkOnTheWay(params.workspaceDir, params.relativeDir))) {
-    throw Object.assign(new Error("a folder on the way to the chat's folder is a link"), { code: "ELINKEDFOLDER" });
+    throw linkedFolderError();
   }
+}
+
+async function placeUnderFreeName(params: PlaceInboundFileParams): Promise<PlaceInboundFileResult> {
+  await assertNoLinkedFolder(params);
   const parsed = path.parse(params.fileName ?? path.basename(params.source));
   const dir = path.join(params.workspaceDir, ...params.relativeDir.split("/"));
+  const workspaceReal = params.refuseLinkedFolders
+    ? await fs.realpath(params.workspaceDir).catch(() => path.resolve(params.workspaceDir))
+    : undefined;
   for (let attempt = 0; attempt < MAX_NAME_ATTEMPTS; attempt++) {
+    await assertNoLinkedFolder(params);
     const name = attempt === 0 ? parsed.base : `${parsed.name}-${attempt}${parsed.ext}`;
     const relativePath = path.posix.join(params.relativeDir, name);
+    if (params.refuseLinkedFolders) {
+      let opened: Awaited<ReturnType<typeof openFileWithinRoot>> | null = null;
+      try {
+        opened = await openFileWithinRoot({
+          rootDir: params.workspaceDir,
+          relativePath,
+          rejectHardlinks: true,
+        });
+      } catch (err) {
+        await assertNoLinkedFolder(params);
+        if (err instanceof SafeOpenError && err.code === "not-found") {
+          const refusal = params.quota ? await refuseOverQuota(params) : null;
+          if (refusal) {
+            return { ok: false, refusal };
+          }
+          await assertNoLinkedFolder(params);
+          await copyFileWithinRoot({
+            sourcePath: params.source,
+            rootDir: params.workspaceDir,
+            relativePath,
+            maxBytes: params.maxBytes,
+            rejectSourceHardlinks: true,
+          });
+          return { ok: true, relativePath };
+        }
+        if (err instanceof SafeOpenError && err.code === "invalid-path") {
+          continue;
+        }
+        throw err;
+      }
+      try {
+        const expectedRealPath = path.resolve(workspaceReal!, ...relativePath.split("/"));
+        if (!isSamePath(opened.realPath, expectedRealPath, { realpath: false })) {
+          throw linkedFolderError();
+        }
+        await assertNoLinkedFolder(params);
+        if (await isSameContentFromHandle(params.source, opened.handle, opened.stat.size)) {
+          await assertNoLinkedFolder(params);
+          return { ok: true, relativePath };
+        }
+      } finally {
+        await opened.handle.close().catch(() => {});
+      }
+      continue;
+    }
     const existing = await fs.lstat(path.join(dir, name)).catch(() => null);
     if (!existing) {
       const refusal = params.quota ? await refuseOverQuota(params) : null;
@@ -138,6 +199,35 @@ async function refuseOverQuota(params: PlaceInboundFileParams): Promise<ChatUplo
     );
   }
   return refusal;
+}
+
+async function isSameContentFromHandle(source: string, targetHandle: FileHandle, targetSize: number): Promise<boolean> {
+  const sourceHandle = await fs.open(source, SOURCE_OPEN_FLAGS);
+  try {
+    const sourceStat = await sourceHandle.stat();
+    if (!sourceStat.isFile() || sourceStat.size !== targetSize) {
+      return false;
+    }
+    const [left, right] = await Promise.all([sha256Handle(sourceHandle), sha256Handle(targetHandle)]);
+    return left === right;
+  } finally {
+    await sourceHandle.close().catch(() => {});
+  }
+}
+
+async function sha256Handle(handle: FileHandle): Promise<string> {
+  const hash = createHash("sha256");
+  const buffer = Buffer.allocUnsafe(64 * 1024);
+  let position = 0;
+  for (;;) {
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+    if (bytesRead === 0) {
+      break;
+    }
+    hash.update(buffer.subarray(0, bytesRead));
+    position += bytesRead;
+  }
+  return hash.digest("hex");
 }
 
 async function isSameContent(source: string, target: string, targetSize: number): Promise<boolean> {

@@ -22,7 +22,12 @@ export type HarnessPoolRow = {
   state?: ReadinessListed["state"];
 };
 
-export type HarnessPoolRead = { list?: HarnessPoolRow[]; addable?: HarnessPoolRow[] };
+export type HarnessPoolRead = {
+  list?: HarnessPoolRow[];
+  addable?: HarnessPoolRow[];
+  poolUnreadable?: true;
+  storedSettings?: { state: "ok" | "damaged" | "unavailable" };
+};
 
 export type HarnessReadinessDeps = {
   config: () => PlayerOneConfig;
@@ -44,6 +49,8 @@ export type HarnessReadinessDeps = {
   }) => Promise<HarnessEndpointModels>;
   /** The harness's list and the accounts that could go in, as the Admin Harnesses page reads them. */
   poolView: (harness: string) => Promise<HarnessPoolRead>;
+  /** Whether this installation offers a sign-in flow for a provider (`setup-options.ts`). */
+  providerHasSignIn?: (provider: string, cfg: PlayerOneConfig) => boolean;
 };
 
 /**
@@ -105,6 +112,12 @@ export async function readArcAccountFacts(
       deps.servedModels({ harness: harness.id, cfg, ...pinned }),
       deps.poolView(harness.id),
     ]);
+    if (view.poolUnreadable) {
+      return { unreadable: "pool_unreadable" };
+    }
+    if (view.storedSettings?.state === "damaged" || view.storedSettings?.state === "unavailable") {
+      return { unreadable: `harness_settings_${view.storedSettings.state}` };
+    }
     return {
       route,
       ...(models.provider ? { provider: models.provider } : {}),

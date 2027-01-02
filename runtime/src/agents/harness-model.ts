@@ -1,4 +1,5 @@
 import type { AcpAgentSource } from "../acp/runtime/types.js";
+import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../canon/availability.js";
 import {
   HARNESS_IDS,
   HARNESSES,
@@ -8,7 +9,6 @@ import {
 } from "../canon/harnesses/index.js";
 import {
   curatedModelsForRole,
-  curatedProviderAccount,
   curatedRowsForProvider,
   curatedSuccessor,
   harnessModelIdFor,
@@ -16,7 +16,9 @@ import {
 } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { resolveCanonicalCliHarness } from "./claude-cli-provision.js";
+import { profileIdsOfProvider } from "./auth-profiles/routability.js";
+import { ensureAuthProfileStore } from "./auth-profiles/store.js";
+import { isProfileInCooldown } from "./auth-profiles/usage.js";
 import { displayHarnessModelRef, isReportedModelName } from "./harness-chat-model/model-ref.js";
 import { harnessRoutingScope } from "./harness-scope.js";
 import { modelKey, type ThinkLevel } from "./model-selection.js";
@@ -25,13 +27,7 @@ import { resolveRoute } from "./routing/router.js";
 
 const log = createSubsystemLogger("agents/harness-model");
 
-/**
- * The harnesses with a provider of their own (`claude`, `codex`, `kimi`, `gemini`), from their definitions
- * (`canon/harnesses/`). Whether that account draws on a plan or bills per token is the catalogue's answer
- * (harnessRunsOnPlan), never a list kept here. Kimi Code's is Kimi Code's membership (`kimi`), whose accounts are all
- * on a plan. OpenCode is on no provider of its own: it runs on whatever model and accounts the operator gives it (a
- * `harness:<name>` rule and the harness's own list).
- */
+/** The harnesses with a provider of their own (`claude`, `codex`, `kimi`, `copilot`, ...); OpenCode has none. */
 export function knownHarnesses(): string[] {
   return HARNESS_IDS.filter((id) => HARNESSES[id].provider);
 }
@@ -42,31 +38,16 @@ export function harnessProviderOf(harness: string): string | undefined {
 }
 
 /**
- * True when a harness's turns draw on a plan rather than bill per token: its provider's
- * account is a plan for every account (`account.plan: "always"`), or a sign-in is a plan
- * (`"oauth"`) and the harness runs on Player One's canonical sign-in (the credential bridge
- * projects it). A plan harness gets a silent catalogue default; a per-token one does NOT
- * (no silent spend) unless an operator routes it. Read from the catalogue in hand.
- */
-export function harnessRunsOnPlan(harness: string): boolean {
-  const provider = harnessProviderOf(harness);
-  const plan = provider ? curatedProviderAccount(provider)?.plan : undefined;
-  return plan === "always" || (plan === "oauth" && resolveCanonicalCliHarness(harness) !== undefined);
-}
-
-/**
  * Resolve, from the MODEL ROUTER + CURATED CATALOGUE (never a hardcoded id), the model a
  * coding harness should run on. The harness CLIs bypass Player One's model router for their own
  * turns, so we resolve here and inject the result via the acpx `model` config control.
  *
  * Precedence:
- *   1. An operator route on scope `harness:<name>` (resolveRoute source "rule") wins — and
- *      is the only way a per-token harness (gemini) gets an auto model (explicit billing
- *      opt-in). Operators set it with `routing set_rule when:[{provider:"scope",
- *      value:"harness:codex"}] models:[...]`.
+ *   1. An operator route on scope `harness:<name>` (resolveRoute source "rule") wins
+ *      (`routing set_rule when:[{provider:"scope", value:"harness:codex"}] models:[...]`).
  *   2. Else the catalogue's recommended coding model for the harness's OWN provider
- *      (`curatedModelsForRole("coding")` filtered to that provider, flagship-first),
- *      for a harness on a plan only (harnessRunsOnPlan).
+ *      (`curatedModelsForRole("coding")`, flagship-first) that the one rule lets run by
+ *      itself (`routableHarnessRef`: switched-on account serves it; off does not).
  *   3. Else undefined → the harness keeps its own baked default (don't override).
  *
  * Returns a `<provider>/<id>` ref; `harnessModelIdFor` translates it into the harness
@@ -119,9 +100,7 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneCon
         ...(route.primaryProfileId ? { profileId: route.primaryProfileId } : {}),
       };
     }
-    // 2. Catalogue auto-default — only for KNOWN harnesses, where we know the provider
-    //    AND whether it's plan-billed. An unknown/future harness with no operator route
-    //    falls through here to keep its own baked default (no guessing its provider).
+    // 2. Catalogue auto-default for any harness with a provider of its own (filtered by `routableHarnessRef`).
     const recommended = harnessCatalogueModels(harness)[0];
     if (recommended) {
       log.info("harness model: catalogue-recommended default", { harness, model: recommended });
@@ -164,31 +143,44 @@ export function resolveHarnessRuleThinking(
 
 /**
  * Arc's own models for a harness with no rule of the operator's: its family's coding rows, flagship first, that the one
- * rule lets run by themselves for chat (their account not kept out, or the model allowed; the model not blocked), as
- * `<provider>/<id>` refs. Empty for a harness with no family (OpenCode), and for one whose family bills per token: a
- * per-token harness gets no silent default, and must be routed by the operator to opt into the spend. The first is the
- * harness's catalogue default (`resolveHarnessRoute`); the whole list is its built-in routing profile while it has no
- * rule (`agents/routing/profiles.ts`). Throws when the stores cannot be read.
+ * rule lets run by themselves for chat (account switched on, or model allowed; model not blocked). Empty for a harness
+ * with no family (OpenCode) or when neither its provider nor its maker's other provider has a switched-on account.
  */
 export function harnessCatalogueModels(harness: string): string[] {
   const provider = harnessProviderOf(harness);
   if (!provider) {
     return [];
   }
-  if (!harnessRunsOnPlan(harness)) {
-    log.info("harness model: no silent default for per-token harness (route to opt in)", { harness, provider });
-    return [];
-  }
   const routable = routableHarnessRef();
-  return curatedModelsForRole("coding").filter((ref) => ref.startsWith(`${provider}/`) && routable(ref));
+  const coding = curatedModelsForRole("coding");
+  const own = coding.filter((ref) => ref.startsWith(`${provider}/`) && routable(ref));
+  const fallback = harnessDefinitionOf(harness)?.fallbackProvider;
+  if (fallback) {
+    try {
+      const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      const now = Date.now();
+      const hasLiveOwn = profileIdsOfProvider(store, provider).some((id) => {
+        const refresh = store.usageStats?.[id]?.oauthRefreshFailure;
+        const dead = isProfileInCooldown(store, id, now) && hasTerminalOAuthRefreshEvidence(refresh);
+        return !isOperatorDisableActive(store.operatorDisabled?.[id], now) && !dead;
+      });
+      if (!(own.length > 0 && hasLiveOwn) && profileIdsOfProvider(store, fallback).length > 0) {
+        const other = coding.filter((ref) => ref.startsWith(`${fallback}/`) && routable(ref));
+        return other.length > 0 ? other : own;
+      }
+    } catch {
+      return own;
+    }
+  }
+  return own;
 }
 
 /**
  * Whether the one rule lets a `<provider>/<id>` catalogue ref run by itself
  * for chat (routing/chat-row-routability.ts), read once for one decision.
  */
-export function routableHarnessRef(): (ref: string) => boolean {
-  const judge = readChatRowJudge();
+export function routableHarnessRef(params?: Parameters<typeof readChatRowJudge>[0]): (ref: string) => boolean {
+  const judge = readChatRowJudge(params);
   return (ref) => {
     const slash = ref.indexOf("/");
     return slash > 0 && judge({ provider: ref.slice(0, slash), model: ref.slice(slash + 1) }).routable;

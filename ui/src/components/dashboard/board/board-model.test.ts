@@ -678,4 +678,105 @@ describe("buildBoardViewModel", () => {
     // Cron row dropped: counts.next equals 3 (the 3 cards in Next), NOT 4!
     expect(vm.counts.next).toBe(3);
   });
+
+  it("uses gateway nextTotal and checkingTotal when present and falls back cleanly when omitted", () => {
+    const baseBoard: JournalBoardResponse = {
+      ok: true,
+      open: [
+        makeJournalCard({ id: 1, taskId: "chk-1", sessionKey: "agent:c1:web:1", status: "waiting", waitsOn: { kind: "run", ref: "whk_1" }, at: NOW - 5 * MIN, headline: "Check 1" }),
+        makeJournalCard({ id: 2, taskId: "next-1", sessionKey: "agent:n1:web:1", status: "waiting", waitsOn: { kind: "time", ref: new Date(NOW + 60 * MIN).toISOString() }, at: NOW - 10 * MIN, headline: "Wait 1" }),
+      ],
+      // 2 sent + 14 unreturned checking + 409 unreturned next = 425 openTotal (checkingTotal 15, nextTotal 410).
+      openTotal: 425,
+      openTruncated: true,
+      doneTodayTotal: 0,
+      doneToday: [],
+      sevenDays: makeSevenDays(0),
+      journalOldestAtMs: NOW - 10 * 86_400_000,
+      cacheHit: true,
+    };
+    const automations: AutomationCard[] = [
+      { id: "job:j-rev", kind: "job", bucket: "active", stateKey: "needs_input", title: "Review job", statusLabel: "Needs input", statusTone: "input", createdAtMs: NOW - 8 * MIN, agentIds: ["lead"], href: "/jobs/j-rev", sourceId: "j-rev", pendingReview: true },
+      { id: "job:j-pause", kind: "job", bucket: "active", stateKey: "paused", title: "Paused job", statusLabel: "Paused", statusTone: "idle", createdAtMs: NOW - 12 * MIN, agentIds: ["ops"], href: "/jobs/j-pause", sourceId: "j-pause" },
+    ];
+
+    const withTotals = buildBoardViewModel({
+      board: { ...baseBoard, nextTotal: 410, checkingTotal: 15 },
+      todoSummaries: {},
+      conversations: [],
+      queue: null,
+      automations,
+      agentsById: new Map(),
+      systemAlerts: [],
+      nowMs: NOW,
+    });
+    // checkingTotal (15) + standalone pendingReview job (1) = 16; nextTotal (410) + standalone paused job (1) = 411.
+    expect(withTotals.counts.checking).toBe(16);
+    expect(withTotals.counts.next).toBe(411);
+
+    const withoutTotals = buildBoardViewModel({
+      board: baseBoard,
+      todoSummaries: {},
+      conversations: [],
+      queue: null,
+      automations,
+      agentsById: new Map(),
+      systemAlerts: [],
+      nowMs: NOW,
+    });
+    // Fallback without gateway totals: Checking = sent checking cards (2); Next = 2 + (425 - 2) = 425.
+    expect(withoutTotals.counts.checking).toBe(2);
+    expect(withoutTotals.counts.next).toBe(425);
+  });
+
+  it("handles start/stop drift, job-join column shifts, and mixed-case session keys without double-counting or phantom remainders", () => {
+    // Non-truncated board where gateway saw 0 running (nextTotal: 3, checkingTotal: 1),
+    // but since then:
+    // - t-started (mixed-case key) started running in conversations -> moves Next -> Working
+    // - t-revjob joined a pendingReview job -> moves Next -> Checking
+    // - t-askchk (waiting on run) joined a needs_input job -> moves Checking -> Next
+    const board: JournalBoardResponse = {
+      ok: true,
+      open: [
+        makeJournalCard({ id: 1, taskId: "t-started", sessionKey: "agent:Ada:web:C1", status: "active", at: NOW - 3 * MIN, headline: "Started mixed case" }),
+        makeJournalCard({ id: 2, taskId: "t-revjob", sessionKey: "agent:ops:subagent:job-j-rev2:1", status: "active", at: NOW - 4 * MIN, headline: "Idle active joined review" }),
+        makeJournalCard({ id: 3, taskId: "t-askchk", sessionKey: "agent:ops:subagent:job-j-ask2:1", status: "waiting", waitsOn: { kind: "run", ref: "whk_2" }, at: NOW - 5 * MIN, headline: "Check joined needs_input" }),
+        makeJournalCard({ id: 4, taskId: "t-idle", sessionKey: "agent:n1:web:1", status: "waiting", waitsOn: { kind: "time", ref: new Date(NOW + 60 * MIN).toISOString() }, at: NOW - 6 * MIN, headline: "Ordinary wait" }),
+      ],
+      openTotal: 4,
+      openTruncated: false,
+      nextTotal: 3,
+      checkingTotal: 1,
+      doneTodayTotal: 0,
+      doneToday: [],
+      sevenDays: makeSevenDays(0),
+      journalOldestAtMs: NOW - 10 * 86_400_000,
+      cacheHit: true,
+    };
+    const automations: AutomationCard[] = [
+      { id: "job:j-rev2", kind: "job", bucket: "active", stateKey: "needs_input", title: "Review job 2", statusLabel: "Needs input", statusTone: "input", createdAtMs: NOW - 8 * MIN, agentIds: ["ops"], href: "/jobs/j-rev2", sourceId: "j-rev2", pendingReview: true },
+      { id: "job:j-ask2", kind: "job", bucket: "active", stateKey: "needs_input", title: "Ask job 2", statusLabel: "Needs input", statusTone: "input", createdAtMs: NOW - 9 * MIN, agentIds: ["ops"], href: "/jobs/j-ask2", sourceId: "j-ask2" },
+    ];
+
+    const vm = buildBoardViewModel({
+      board,
+      todoSummaries: { "agent:ADA:web:c1": { done: 2, total: 5, failed: 0, hidden: false, currentText: "Step 3", currentStatus: "in_progress", updatedAt: NOW - MIN } },
+      conversations: [makeLiveConv("ada", "agent:ada:web:c1")],
+      queue: null,
+      automations,
+      agentsById: new Map(),
+      systemAlerts: [],
+      nowMs: NOW,
+    });
+
+    // Mixed-case key matched into 1 Working card with steps (no duplicate session: card, no leftover Next card).
+    expect(vm.columns.working.map((c) => [c.title, c.steps?.done, c.steps?.total])).toEqual([["Started mixed case", 2, 5]]);
+    expect(vm.counts.working).toBe(1);
+    // Checking holds only t-revjob (t-askchk moved to Next; checkingTotal is 1, NOT 2 or phantom).
+    expect(vm.columns.checking.map((c) => c.title)).toEqual(["Idle active joined review"]);
+    expect(vm.counts.checking).toBe(1);
+    // Next holds t-askchk + t-idle with exact count 2 (no phantom "and N older").
+    expect(vm.columns.next.map((c) => c.title)).toEqual(["Check joined needs_input", "Ordinary wait"]);
+    expect(vm.counts.next).toBe(2);
+  });
 });

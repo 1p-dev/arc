@@ -747,14 +747,18 @@ describe("ProjectDashboard", () => {
     renderDashboard("/project");
 
     fireEvent.click(screen.getByRole("button", { name: "Change project avatar" }));
-    const searchInput = screen.getByPlaceholderText("Search thousands of icons...");
+    const iconsTab = await screen.findByRole("tab", { name: "Icons" });
+    fireEvent.mouseDown(iconsTab, { button: 0, ctrlKey: false });
+    const searchInput = screen.getByPlaceholderText("Search icons...");
     expect(screen.getByRole("option", { name: "Project" })).toBeInTheDocument();
 
     fireEvent.change(searchInput, { target: { value: "brain" } });
     expect(screen.getByRole("option", { name: "Brain" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Briefcase" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("option", { name: "Brain" }));
+    expect(state.setProjectAvatar).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(state.setProjectAvatar).toHaveBeenCalledWith(
         state.gateway,
@@ -765,23 +769,46 @@ describe("ProjectDashboard", () => {
     expect(state.refreshProjects).toHaveBeenCalledOnce();
   });
 
-  it("can use generated initials from the Overview avatar picker", async () => {
-    renderDashboard("/project");
+  it("can choose letters and a colour pair from the Overview Name and picture window", async () => {
+    const toastSuccess = vi.spyOn(toast, "success");
+    try {
+      renderDashboard("/project");
 
-    fireEvent.click(screen.getByRole("button", { name: "Change project avatar" }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Initials" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Use project initials" }));
+      fireEvent.click(screen.getByRole("button", { name: "Change project avatar" }));
+      fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Launch Renamed" } });
+      fireEvent.change(screen.getByRole("textbox", { name: "Letters" }), { target: { value: "CL" } });
+      fireEvent.click(screen.getByRole("radio", { name: "Emerald" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() =>
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Saved."));
       expect(state.setProjectAvatar).toHaveBeenCalledWith(
         state.gateway,
         project.id,
-        { kind: "initials" },
-      ),
-    );
+        { kind: "initials", value: '{"text":"CL","color":"emerald"}' },
+      );
+      expect(state.updateProject).toHaveBeenCalledWith(state.gateway, project.id, { name: "Launch Renamed" });
+      expect(toastSuccess).toHaveBeenCalledTimes(1);
+    } finally {
+      toastSuccess.mockRestore();
+    }
+  });
+
+  it("reports a picture save failure only inside the window, not as a second toast", async () => {
+    const toastError = vi.spyOn(toast, "error");
+    state.setProjectAvatar.mockRejectedValueOnce(new Error("invalid_project_avatar_initials"));
+    try {
+      renderDashboard("/project");
+
+      fireEvent.click(screen.getByRole("button", { name: "Change project avatar" }));
+      fireEvent.click(await screen.findByRole("radio", { name: "Teal" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(/picture could not be saved: Please try again\./i);
+      expect(toastError).not.toHaveBeenCalled();
+    } finally {
+      toastError.mockRestore();
+    }
   });
 
   it("infinitely reveals large job lists and bulk-moves selected jobs into the project", async () => {

@@ -3,6 +3,7 @@ import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { accountUseRefusal } from "../agents/auth-profiles/account-use-refusal.js";
 import { isProfileModelInCooldown } from "../agents/auth-profiles/model-cooldowns.js";
 import { isVirtualConnectionUnreachable, resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
+import { reservedLast } from "../agents/auth-profiles/placement-strategy.js";
 import { planOwnStopMatcher } from "../agents/auth-profiles/plan-own-stop.js";
 import { listProfilesForProvider } from "../agents/auth-profiles/provider-profiles.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
@@ -17,6 +18,7 @@ import { normalizeProviderId, normalizeProviderIdForAuth } from "../agents/provi
 import { resolveOutboundTransport, type ResolvedVirtualTransport } from "../agents/providers/outbound-transport.js";
 import { routerConnectionOf } from "../agents/providers/router-credential-binding.js";
 import { type SignInTarget, signInDestinationRefusal } from "../agents/providers/sign-in-destination.js";
+import { switchedOffRouterOf } from "../agents/providers/switched-off.js";
 import { isVirtualAccountProfileId } from "../agents/providers/virtual-account-adapter.js";
 import { readAccountPool } from "../agents/routing/pools-store.js";
 import type { AvailabilityCaller } from "../canon/availability-verdict.js";
@@ -26,7 +28,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelApi } from "../config/types.models.js";
 import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { accountAtLimit } from "./harness-pool/entry-account.js";
-import { refuseSwitchedOffProvider, switchedOffRouterOf } from "./protocol-proxy-provider-off.js";
+import { refuseSwitchedOffProvider } from "./protocol-proxy-provider-off.js";
 
 /**
  * Which account serves a forwarded model request, one account at a time: the walk every model endpoint that forwards
@@ -226,7 +228,14 @@ export function createAccountWalk(
       poolDerivedListed = boundPool.accountOrder.filter((id) => routableSet.has(id));
     }
   }
-  const effectiveListed = params.listed ?? poolDerivedListed;
+  const walked = params.listed ?? poolDerivedListed;
+  // An account the owner keeps back is asked once the list's others have no room.
+  const effectiveListed =
+    walked &&
+    reservedLast(walked, params.cfg, {
+      listed: true,
+      ...(normalizedBoundPoolId ? { poolId: normalizedBoundPoolId } : {}),
+    });
 
   const tried = new Set<string>(initialExcluded);
   let handedOut = 0;
@@ -488,6 +497,7 @@ export function createAccountWalk(
         agentDir,
         allowProviderPlugins: false,
         routableFor: "chat",
+        skipTurnedOff: true,
         ...(keysOnly ? { apiKeyOnly: true } : {}),
         ...(params.turnContext ? { turnContext: params.turnContext } : {}),
       });

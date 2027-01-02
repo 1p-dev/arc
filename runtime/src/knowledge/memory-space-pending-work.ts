@@ -35,6 +35,7 @@ import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/pr
 import { pendingEntryLimit } from "./memory-space-directory-listing.js";
 import { listPendingInboxEntries, type PendingInboxEntry } from "./memory-space-inbox-pending.js";
 import { organizeOnceNewFiles } from "./memory-space-zone-pending.js";
+import { walkZoneFiles } from "./memory-space-zone-walk.js";
 import { writeContractRequiresEngramCleanup } from "./memory-system-scaffold.js";
 import {
   memorySystemInboxPath,
@@ -77,6 +78,7 @@ export interface PendingWork {
   organizeOnce: ZonePendingWork[];
   /** The exact first-sleep marker remains in WRITE.md. */
   cleanupDue: boolean;
+  cleanupHasContent?: boolean;
   /** True when the engram agent has anything to do — the pre-spawn guard, so
    *  we never wake the sleep agent for a system with nothing pending. */
   hasWork: boolean;
@@ -114,6 +116,8 @@ function targetRelativeMemoryPath(systemRoot: string, memoryRoot: string, memory
 }
 
 const INBOX_KEY_PREFIX = "inbox:";
+const SCAFFOLD_ROOT = new Set(["README.md", "SUMMARY.md", "RECALL.md", "READ.md", "WRITE.md", "system", "held-back"]);
+const CLEANUP_WALK_MAX_ENTRIES = 256;
 
 function zoneKeyPrefix(zone: string): string {
   return `zone:${zone}:`;
@@ -209,11 +213,45 @@ export async function memorySystemPendingWork(
       organizeOnce.push({ zone: zonePath, newFiles });
     }
   }
+  let cleanupHasContent = cleanupDue ? inboxFiles > 0 || organizeOnce.length > 0 : undefined;
+  if (cleanupDue && !cleanupHasContent) {
+    const inboxRel = relative(resolve(row.system_root), resolve(inbox)).replaceAll("\\", "/");
+    let entriesSeen = 0;
+    try {
+      await walkZoneFiles(
+        row.system_root,
+        {
+          zone: "cleanup",
+          lexicalRoot: resolve(row.system_root),
+          unsafeCode: "engram_pending_zone_unsafe:cleanup",
+          unreadableCode: "engram_pending_zone_unreadable:cleanup",
+        },
+        (p) => {
+          entriesSeen += 1;
+          if (entriesSeen > CLEANUP_WALK_MAX_ENTRIES) {
+            throw new Error("engram_pending_cleanup_walk_limit");
+          }
+          const rel = p.slice(8);
+          return !SCAFFOLD_ROOT.has(rel) && rel !== inboxRel && !targetPathIsExcluded(rel, excludedRoots);
+        },
+        signal,
+        () => {
+          cleanupHasContent = true;
+          return false;
+        },
+        row.workspace_path,
+      );
+    } catch {
+      signal?.throwIfAborted();
+      cleanupHasContent = true;
+    }
+  }
   return {
     inboxFiles,
     inboxEntries,
     organizeOnce,
     cleanupDue,
+    ...(cleanupHasContent !== undefined ? { cleanupHasContent } : {}),
     hasWork: inboxFiles > 0 || organizeOnce.length > 0 || cleanupDue,
   };
 }

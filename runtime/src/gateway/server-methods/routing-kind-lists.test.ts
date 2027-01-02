@@ -245,12 +245,15 @@ describe("a kind's two lists over the routing RPCs", () => {
 
   describe("allowing a model that bills on one account while another's billing is what the row shows", () => {
     const AT = "2026-12-01T00:00:00.000Z";
-    const [ON, OTHER, THIRD] = ["my-router:on", "my-router:other", "my-router:third"];
-    const key = { type: "api_key" as const, provider: "my-router", key: "fixture-router" }; // secret-scan-ok
+    const [ON, OTHER, THIRD] = ["ollama:on", "ollama:other", "ollama:third"];
+    const key = { type: "api_key" as const, provider: "ollama", key: "ollama-local" }; // secret-scan-ok
     const flat = { default: { mode: "flat_rate" as const, by: "operator" as const, at: AT } };
-    const paid = { ...flat, models: { paid: { mode: "pay_per_use" as const, by: "operator" as const, at: AT } } };
+    const paid = {
+      ...flat,
+      models: { "paid:cloud": { mode: "pay_per_use" as const, by: "operator" as const, at: AT } },
+    };
     const again = { mode: "pay_per_use" as const, by: "operator" as const, at: "2026-12-02T00:00:00.000Z" };
-    const paidAgain = { ...flat, models: { paid: again } };
+    const paidAgain = { ...flat, models: { "paid:cloud": again } };
     const yes = { chat: { by: "operator" as const, at: 1, via: "page" as const, phrase: "in_your_plan" as const } };
     /** ON is on for chat and the model bills there; OTHER is used only when picked, and it costs nothing there. */
     const seed = (over: Partial<AuthProfileStore> = {}) => {
@@ -269,11 +272,12 @@ describe("a kind's two lists over the routing RPCs", () => {
       clearRuntimeAuthProfileStoreSnapshots();
       return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
     };
-    const withYes = () => [ON, OTHER, THIRD].filter((id) => read().ownerBilling?.[id]?.models?.paid?.yes?.chat);
+    const withYes = () =>
+      [ON, OTHER, THIRD].filter((id) => read().ownerBilling?.[id]?.models?.["paid:cloud"]?.yes?.chat);
     const allow = (accounts?: Array<{ id: string; setAt?: string }>) =>
       call("routing.model.setSwitch", {
         kind: "chat",
-        modelKey: "my-router/paid",
+        modelKey: "ollama/paid:cloud",
         switch: "always",
         ...(accounts ? { accounts } : {}),
       });
@@ -291,7 +295,7 @@ describe("a kind's two lists over the routing RPCs", () => {
 
         expect((await allow([{ id: ON, setAt: AT }]))[0]).toBe(true);
         expect(withYes()).toEqual([ON]);
-        expect(readModelSwitches("chat").allowed).toEqual(["my-router/paid"]);
+        expect(readModelSwitches("chat").allowed).toEqual(["ollama/paid:cloud"]);
       });
     });
 
@@ -342,7 +346,7 @@ describe("a kind's two lists over the routing RPCs", () => {
         const asked = [ON, THIRD].map((id) => ({ id, setAt: AT }));
         expect((await allow(asked))[0]).toBe(true);
         expect(withYes()).toEqual([ON]);
-        expect(readModelSwitches("chat").allowed).toEqual(["my-router/paid"]);
+        expect(readModelSwitches("chat").allowed).toEqual(["ollama/paid:cloud"]);
       });
     });
 

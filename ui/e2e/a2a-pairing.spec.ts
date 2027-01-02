@@ -482,9 +482,6 @@ test.describe("two instances pair through the Sharing page", () => {
       await beta.goto(`/chat/${encodeURIComponent(importedAgentId)}`, {
         waitUntil: "domcontentloaded",
       });
-      // Dismiss the one-time beta announcement modal on a fresh browser context
-      // so the page behind it is interactive and visible in the screenshot.
-      await beta.getByRole("button", { name: "Got it" }).click({ timeout: 5_000 }).catch(() => {});
       const note = beta.locator("[data-new-chat-remote-agent-note]");
       await expect(note).toBeVisible({ timeout: 60_000 });
       await expect(note).toContainText(new URL(instances.alpha.httpUrl).host, { timeout: 30_000 });

@@ -44,7 +44,7 @@ const { upsertAuthProfile } = await import("../../auth-profiles/profiles.js");
 
 const AGENT_ID = "dev";
 const PROVIDER = "anthropic";
-const MODEL = "claude-sonnet-5-5";
+const MODEL = "claude-sonnet-5-6";
 const CASE_BUDGET_MS = scaleTestTimeout(300_000);
 const workspaceDir = path.join(tempHome, "workspace");
 const agentHome = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID);

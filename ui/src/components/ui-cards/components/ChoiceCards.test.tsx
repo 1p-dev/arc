@@ -452,4 +452,14 @@ describe("ChoiceCards", () => {
       expect(container.querySelector(".uc-detail")).toBeNull();
     });
   });
+
+  it("does not count an empty starting string as a pick in multipleSelection (including towards min and max)", () => {
+    const onChange = vi.fn();
+    render(<ChoiceCards {...host("plans")} label="Plans" variant="multipleSelection" value="" min={1} max={1} action={action} options={PLANS} onChange={onChange} />);
+    const boxes = screen.getAllByRole("checkbox");
+    expect(screen.getByText("Choose up to 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    fireEvent.click(boxes[0]);
+    expect(onChange).toHaveBeenCalledWith(["starter"]);
+  });
 });

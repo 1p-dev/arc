@@ -7,7 +7,11 @@ import { resolveConfiguredAcpBindingSpecBySessionKey } from "../../acp/persisten
 import { resolveConfiguredAcpBindingSpecFromRecord } from "../../acp/persistent-bindings.types.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import type { ConfiguredBindingResolution, StatefulBindingTargetDescriptor } from "./binding-types.js";
+import type {
+  ConfiguredBindingInboundSender,
+  ConfiguredBindingResolution,
+  StatefulBindingTargetDescriptor,
+} from "./binding-types.js";
 import type {
   StatefulBindingTargetDriver,
   StatefulBindingTargetResetResult,
@@ -45,6 +49,7 @@ function toAcpStatefulBindingTargetDescriptor(params: {
 async function ensureAcpTargetReady(params: {
   cfg: PlayerOneConfig;
   bindingResolution: ConfiguredBindingResolution;
+  inboundSender?: ConfiguredBindingInboundSender;
 }): Promise<StatefulBindingTargetReadyResult> {
   const configuredBinding = resolveConfiguredAcpBindingSpecFromRecord(params.bindingResolution.record);
   if (!configuredBinding) {
@@ -59,6 +64,7 @@ async function ensureAcpTargetReady(params: {
       spec: configuredBinding,
       record: params.bindingResolution.record,
     },
+    ...(params.inboundSender ? { inboundSender: params.inboundSender } : {}),
   });
 }
 

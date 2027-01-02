@@ -86,12 +86,12 @@ describe("a harness session's candidate models", () => {
 
   it("are the pin alone when the session has one, its provider first and its profile's after for what it is served", () => {
     const out = readHarnessSessionCandidates(
-      { harness: "claude", profile: "gpt-coding", pinned: "anthropic/claude-sonnet-5-5" },
+      { harness: "claude", profile: "gpt-coding", pinned: "anthropic/claude-sonnet-5-6" },
       reads({ "gpt-coding": ["openai-codex/gpt-6.2-sol"] }),
     );
     expect(out).toMatchObject({
-      pinned: { provider: "anthropic", id: "claude-sonnet-5-5" },
-      models: [{ provider: "anthropic", id: "claude-sonnet-5-5" }],
+      pinned: { provider: "anthropic", id: "claude-sonnet-5-6" },
+      models: [{ provider: "anthropic", id: "claude-sonnet-5-6" }],
       providers: ["anthropic", "openai-codex"],
     });
   });
@@ -282,5 +282,26 @@ describe("a harness session's candidate models", () => {
       reads({}, undefined, ["player-one-provider"]),
     );
     expect(p1.pinned).toEqual({ provider: "player-one-provider", id: "claude-opus-5-5" });
+
+    const qualifiedSonnet = readHarnessSessionCandidates(
+      { harness: "claude", pinned: "anthropic/claude-sonnet-5-5" },
+      reads({}, undefined, ["anthropic"]),
+    );
+    expect(qualifiedSonnet.pinned).toEqual({ provider: "anthropic", id: "claude-sonnet-5-6" });
+    expect(qualifiedSonnet.models).toEqual([{ provider: "anthropic", id: "claude-sonnet-5-6" }]);
+    expect(qualifiedSonnet.pinnedName).toBeUndefined();
+
+    const bareSonnet = readHarnessSessionCandidates(
+      { harness: "claude", pinned: "claude-sonnet-5-5" },
+      reads({}, undefined, ["anthropic"]),
+    );
+    expect(bareSonnet.pinned).toEqual({ provider: "anthropic", id: "claude-sonnet-5-6" });
+    expect(bareSonnet.pinnedName).toBeUndefined();
+
+    const p1Sonnet = readHarnessSessionCandidates(
+      { harness: "claude", pinned: "player-one-provider/claude-sonnet-5-5" },
+      reads({}, undefined, ["player-one-provider"]),
+    );
+    expect(p1Sonnet.pinned).toEqual({ provider: "player-one-provider", id: "claude-sonnet-5-5" });
   });
 });

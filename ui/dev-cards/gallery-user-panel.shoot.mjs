@@ -40,7 +40,7 @@ const CARD = '[data-app-rail-card] [aria-haspopup="dialog"]';
 
 /** Runs in the page: what the open panel shows. */
 function read() {
-  const panel = document.querySelector("[data-account-panel]");
+  const panel = document.querySelector('[data-sidebar-panel="account"]');
   const aside = document.querySelector("[data-sidebar-navigation-scope]");
   const box = (el) => {
     if (!el) return null;
@@ -71,14 +71,14 @@ function read() {
     sidebarRight: aside ? Math.round(aside.getBoundingClientRect().right) : null,
     overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     bodyScrolls: (() => {
-      const body = document.querySelector("[data-account-panel-body]");
+      const body = document.querySelector('[data-sidebar-panel="account"] [data-sidebar-panel-scroller]');
       return body ? body.scrollHeight > body.clientHeight : null;
     })(),
     smallestTarget: sizes.reduce((min, s) => (min === null || s.height < min.height ? s : min), null),
-    tiles: [...document.querySelectorAll("[data-account-panel-tile]")].map((tile) => ({
-      key: tile.getAttribute("data-account-panel-tile"),
-      box: box(tile),
-      hint: tile.querySelector("[data-tile-hint]")?.textContent ?? null,
+    rows: [...document.querySelectorAll('[data-sidebar-panel="account"] [data-sidebar-panel-row]')].map((row) => ({
+      key: row.getAttribute("data-sidebar-panel-row"),
+      box: box(row),
+      hint: row.querySelector("[data-tile-hint]")?.textContent ?? null,
     })),
     focus: document.activeElement?.getAttribute("aria-label") || (document.activeElement?.textContent ?? "").trim().slice(0, 40),
   };
@@ -129,7 +129,7 @@ async function shoot(base, out) {
           await page.keyboard.press("Escape");
           await sleep(600);
           result.afterEscape = await page.evaluate((selector) => ({
-            panelGone: document.querySelector("[data-account-panel]") === null,
+            panelGone: document.querySelector('[data-sidebar-panel="account"]') === null,
             focusOnCard: document.activeElement === document.querySelector(selector),
           }), CARD);
           results[name] = result;

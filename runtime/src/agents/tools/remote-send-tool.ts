@@ -30,6 +30,7 @@
  */
 import { Type } from "@sinclair/typebox";
 import { A2A_REMOTE_SEND_TOOL } from "../../a2a/conversation/hosted-turn.js";
+import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import {
   normalizeTeamChatCausalChain,
   TEAM_CHAT_MAX_CAUSAL_HOPS,
@@ -74,7 +75,9 @@ export function createRemoteSendTool(options: RemoteSendToolOptions = {}, deps?:
     parameters: RemoteSendToolSchema,
     execute: async (_toolCallId, rawArgs) => {
       const params = (rawArgs ?? {}) as Record<string, unknown>;
-      const chain = normalizeTeamChatCausalChain(options.teamChatChain);
+      const route = options.sessionKey?.trim() ?? "";
+      const ownChain = normalizeTeamChatCausalChain(options.teamChatChain);
+      const chain = route ? teamChatTurnChain(route, ownChain) : ownChain;
       if (chain && chain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS) {
         return jsonResult({
           status: "error",
@@ -85,7 +88,6 @@ export function createRemoteSendTool(options: RemoteSendToolOptions = {}, deps?:
           hopsRemaining: 0,
         });
       }
-      const route = options.sessionKey?.trim() ?? "";
       const answer = route
         ? answerHostedPeerSend({
             action: "send",

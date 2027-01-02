@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("../../agents/pi-embedded-runner/runs.js", () => ({
   isEmbeddedPiRunActive: () => false,
+  getActiveEmbeddedRunPassiveWriter: () => undefined,
 }));
 
 vi.mock("../../acp/control-plane/manager.js", () => ({

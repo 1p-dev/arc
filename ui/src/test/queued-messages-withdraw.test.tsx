@@ -2,12 +2,14 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueuedMessagesPanel } from "@/components/assistant-ui/thread/queued-messages";
 import type { QueuedChatMessagePreview } from "@/hooks/useChatSync";
+import type { ComposerQueueWaitReason } from "@/lib/server-composer-queue";
 
 const mocks = vi.hoisted(() => ({
   queuedMessages: [] as QueuedChatMessagePreview[],
   removeQueuedMessage: vi.fn(),
   isCompacting: false,
   isQueuePaused: false,
+  cliWaitReason: null as ComposerQueueWaitReason | null,
   isRunning: true,
 }));
 
@@ -18,6 +20,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     moveQueuedMessage: vi.fn(),
     clearQueuedMessages: vi.fn(),
     isQueuePaused: mocks.isQueuePaused,
+    cliWaitReason: mocks.cliWaitReason,
     pauseQueue: vi.fn(),
     resumeQueue: vi.fn(),
     editingQueuedId: null,
@@ -52,6 +55,7 @@ describe("the queue panel's Remove on delivering messages", () => {
     mocks.removeQueuedMessage.mockClear();
     mocks.isCompacting = false;
     mocks.isQueuePaused = false;
+    mocks.cliWaitReason = null;
     mocks.isRunning = true;
   });
 
@@ -308,5 +312,162 @@ describe("the queue panel's Remove on delivering messages", () => {
     expect(screen.queryAllByTitle("Sending…")).toHaveLength(0);
     expect(screen.getByTitle("Remove")).toBeEnabled();
     expect(screen.getByTitle("Edit")).toBeEnabled();
+  });
+
+  const OTHER_CHAT_NOTE =
+    "Kept safely. This model answers one chat at a time and another chat is using it. It goes as soon as the model is free.";
+  const AFTER_REPLY_NOTE = "Kept safely. It can't join this reply, so it goes as soon as the reply ends.";
+
+  it.each([
+    ["queued while idle", false, { state: "queued", editable: true, ownTurn: true, waitReason: "other_chat" }],
+    ["queued while running", true, { state: "queued", editable: true, ownTurn: true, waitReason: "other_chat" }],
+    ["next_turn while idle", false, { state: "next_turn", editable: true, ownTurn: true, waitReason: "other_chat" }],
+    [
+      "delivering while idle",
+      false,
+      { state: "delivering", status: "delivering", editable: false, ownTurn: true, waitReason: "other_chat" },
+    ],
+    [
+      "delivering while running",
+      true,
+      { state: "delivering", status: "delivering", editable: false, ownTurn: true, waitReason: "other_chat" },
+    ],
+  ] as const)("says Waiting for another chat when held behind another chat: %s", (_name, running, extra) => {
+    mocks.isRunning = running;
+    mocks.queuedMessages = [message("other-chat-row", "check the build logs", extra)];
+    const { container } = render(<QueuedMessagesPanel />);
+
+    const label = screen.getByText("Waiting for another chat");
+    expect(label.parentElement).toHaveAttribute("title", OTHER_CHAT_NOTE);
+    expect(screen.getByText(OTHER_CHAT_NOTE)).toHaveClass("sr-only");
+    expect(container.querySelector("[class*='amber']")).toBeNull();
+    expect(screen.queryByText("Goes after this reply")).toBeNull();
+    expect(screen.queryByText("Joins at the next step")).toBeNull();
+    expect(screen.queryByText("Delivering…")).toBeNull();
+    if ("status" in extra && extra.status === "delivering") {
+      expect(screen.getByTitle("Remove before the agent reads it")).toBeEnabled();
+    }
+  });
+
+  it("keeps the file count beside Waiting for another chat", () => {
+    mocks.isRunning = false;
+    mocks.queuedMessages = [
+      {
+        ...message("file-other-chat", "", { state: "queued", editable: true, ownTurn: true, waitReason: "other_chat" }),
+        preview: {
+          role: "user",
+          content: [
+            { type: "text", text: "Review this draft" },
+            { type: "file", fileName: "notes.pdf", mimeType: "application/pdf" },
+          ],
+        },
+      } as QueuedChatMessagePreview,
+    ];
+    render(<QueuedMessagesPanel />);
+
+    const label = screen.getByText("Waiting for another chat");
+    expect(label.parentElement).toHaveAttribute("title", OTHER_CHAT_NOTE);
+    expect(label.parentElement).toHaveTextContent(/^1 file · Waiting for another chat/);
+  });
+
+  it("uses snapshot cliWaitReason other_chat for queued and delivering rows while leaving Read, failed, settings and paused rows alone", () => {
+    mocks.isRunning = false;
+    mocks.cliWaitReason = "other_chat";
+    mocks.queuedMessages = [
+      message("read-row", "already seen", { state: "read", status: "delivering", agentRead: true }),
+      message("delivering-row", "waiting in backend queue", { state: "delivering", status: "delivering" }),
+      { kind: "session-settings", id: "change", patch: { model: "claude-cli/opus" } },
+      message("queued-row", "queued behind it", { state: "queued", editable: true }),
+      message("failed-row", "could not go", {
+        state: "failed",
+        editable: false,
+        deliveryIssue: "Rate limit reached",
+      }),
+    ];
+    const { rerender } = render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("Read")).toBeInTheDocument();
+    expect(screen.getAllByText("Waiting for another chat")).toHaveLength(2);
+    expect(screen.getByText("Next turn")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(screen.queryByText("Delivering…")).toBeNull();
+
+    mocks.isQueuePaused = true;
+    mocks.queuedMessages = [message("paused-row", "held by pause", { state: "paused", editable: true })];
+    rerender(<QueuedMessagesPanel />);
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+    expect(screen.queryByText("Waiting for another chat")).toBeNull();
+  });
+
+  it("keeps Goes after this reply and its note for waitReason after_reply, whether running or idle, and holds later rows behind it", () => {
+    mocks.isRunning = true;
+    mocks.queuedMessages = [
+      message("after-row", "after this unresumable turn", { state: "queued", editable: true, waitReason: "after_reply" }),
+      message("behind-row", "and then this", { state: "queued", editable: true }),
+    ];
+    const { rerender } = render(<QueuedMessagesPanel />);
+
+    const labels = screen.getAllByText("Goes after this reply");
+    expect(labels).toHaveLength(2);
+    expect(labels[0]!.parentElement).toHaveAttribute("title", AFTER_REPLY_NOTE);
+    expect(screen.getAllByText(AFTER_REPLY_NOTE)[0]).toHaveClass("sr-only");
+    expect(screen.queryByText("Waiting for another chat")).toBeNull();
+
+    mocks.isRunning = false;
+    mocks.queuedMessages = [
+      message("after-idle-row", "still after this reply", { state: "queued", editable: true, waitReason: "after_reply" }),
+    ];
+    rerender(<QueuedMessagesPanel />);
+    const idleLabel = screen.getByText("Goes after this reply");
+    expect(idleLabel.parentElement).toHaveAttribute("title", AFTER_REPLY_NOTE);
+
+    mocks.isRunning = true;
+    mocks.cliWaitReason = "after_reply";
+    mocks.queuedMessages = [
+      message("running-own", "already running", { state: "delivering", status: "delivering" }),
+      message("waiting-next", "waiting behind it", { state: "queued", editable: true }),
+    ];
+    rerender(<QueuedMessagesPanel />);
+    expect(screen.getByText("Joins at the next step")).toBeInTheDocument();
+    expect(screen.getByText("Goes after this reply")).toBeInTheDocument();
+  });
+
+  it("prefers Waiting for another chat over Goes after this reply behind a settings change when waiting on another chat", () => {
+    mocks.isRunning = true;
+    mocks.queuedMessages = [
+      { kind: "session-settings", id: "change", patch: { model: "claude-cli/opus" } },
+      message("behind-settings", "runs after settings", {
+        state: "queued",
+        editable: true,
+        ownTurn: true,
+        waitReason: "other_chat",
+      }),
+    ];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("After this turn")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for another chat")).toBeInTheDocument();
+    expect(screen.queryByText("Goes after this reply")).toBeNull();
+  });
+
+  it("prefers Waiting for another chat over Delivering… even if ownTurnStarted is set, and keeps later rows waiting", () => {
+    mocks.isRunning = true;
+    mocks.queuedMessages = [
+      message("cli-other-chat-delivering", "waiting on another chat", {
+        state: "delivering",
+        status: "delivering",
+        editable: false,
+        ownTurn: true,
+        ownTurnStarted: true,
+        waitReason: "other_chat",
+      }),
+      message("behind-row", "queued behind it", { state: "queued", editable: true }),
+    ];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("Waiting for another chat")).toBeInTheDocument();
+    expect(screen.queryByText("Delivering…")).toBeNull();
+    expect(screen.getByText("Goes after this reply")).toBeInTheDocument();
+    expect(screen.queryByText("Joins at the next step")).toBeNull();
   });
 });

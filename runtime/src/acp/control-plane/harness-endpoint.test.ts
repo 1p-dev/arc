@@ -141,7 +141,9 @@ describe("a harness session's start", () => {
     const d = { ...deps({ plan: false }), payer: async () => ({ listOf: "claude" }) };
     const refused = start(d);
     await expect(refused).rejects.toThrow(/no account in Claude Code's account list can serve/u);
-    await expect(refused).rejects.toThrow("Ask your main assistant to add one to that list, or choose another model");
+    await expect(refused).rejects.toThrow(
+      "Ask your main assistant to add one to that list, switch Chat on for one there, or choose another model",
+    );
     expect(d.ensureKey).not.toHaveBeenCalled();
     expect(harnessSessionGoesThroughEndpoint(SESSION)).toBe(false);
   });
@@ -151,6 +153,9 @@ describe("a harness session's start", () => {
       const refused = start({ ...deps({ plan }), payer: async () => ({ pool: "Default Pool" }) });
       await expect(refused).rejects.toThrow(/in account pool "Default Pool"/u);
       await expect(refused).rejects.not.toThrow(/account list/u);
+      if (plan === false) {
+        await expect(refused).rejects.toThrow("Add one there, switch Chat on for one there, or choose another model");
+      }
     }
   });
 
@@ -219,8 +224,8 @@ describe("a harness session's start", () => {
     expect(unserved.servedModels).toHaveBeenCalledWith(expect.objectContaining({ pinned: pinnedModel }));
   });
 
-  // Review of lane W, 23 Nov 2026: a harness that bills per token gets no model nobody chose (`served-models.ts`), so a
-  // session of it with no model is refused, saying to choose one.
+  // When no model was chosen and the endpoint serves none it may start on (all unserved, or no account on its provider
+  // is switched on; `served-models.ts`), the start is refused, saying to choose one.
   it("is refused, saying to choose a model, when it has no model and the endpoint gives it none to start on", async () => {
     await expect(start(deps({ models: { served: [] } }), { agent: "copilot" })).rejects.toThrow(
       /serves none of the models it may start on.*Choose a model/su,

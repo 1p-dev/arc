@@ -9,6 +9,9 @@ export const DRAWER_ROW = "min-h-9";
 /** The same height for a row that is drawn on a computer too and grows only under a finger. */
 export const COARSE_ROW = "[@media(pointer:coarse)]:min-h-9";
 
+/** The reach of a two-line row's menu dots under a finger, not a row's height. */
+export const COARSE_ROW_DOTS_HEIGHT = "[@media(pointer:coarse)]:h-11";
+
 /**
  * What the drawer's column asks of the parts in it, by their marks:
  * - a row takes the height above, and a button inside a row fills the row: its reach is 44px wide and never taller than

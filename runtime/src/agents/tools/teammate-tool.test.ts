@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { __testing as turnChainTesting, recordTeamChatStart } from "../../sessions/team-chat-turn-chain.js";
 import { buildTeamChatInboundSystemContext, TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { PlacementRequest } from "../../teams/placement/types.js";
@@ -38,6 +39,7 @@ vi.mock("../team-chat/start-team.js", async (importOriginal) => {
 afterEach(() => {
   placement.requests.length = 0;
   teamChatTesting.setAgentProjectScopeResolver();
+  turnChainTesting.reset();
 });
 
 const config = {
@@ -276,6 +278,12 @@ describe("teammate tool", () => {
     expect(total).toBeLessThanOrEqual(5750);
   });
 
+  it("notes in the label description that coding sessions keep their label", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
+    expect(props.label?.description).toContain("coding sessions keep theirs");
+  });
+
   it("takes the keys a harness agent reads as files on its start, and on nothing else", async () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const properties = (tool.parameters as { properties?: Record<string, unknown> }).properties;
@@ -395,19 +403,25 @@ describe("teammate tool", () => {
   });
 
   it("returns remaining causal hops to the caller", async () => {
+    for (let i = 1; i <= TEAM_CHAT_MAX_CAUSAL_HOPS; i++) {
+      recordTeamChatStart("agent:main:main", `agent:main:subagent:prior-${i}`);
+    }
     const tool = createTeammateTool({
       agentSessionKey: "agent:main:main",
       config,
-      teamChatChain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },
     });
 
-    const result = await tool.execute("send-at-limit", {
-      action: "send",
-      sessionKey: "agent:researcher:subagent:chain-limit",
-      message: "This would exceed the chain limit",
+    const result = await tool.execute("start-at-limit", {
+      action: "start",
+      title: "Start at limit",
+      message: "This would exceed the start limit",
     });
 
-    expect(result.details).toMatchObject({ status: "error", hopsRemaining: 0 });
+    expect(result.details).toMatchObject({
+      status: "error",
+      hopsRemaining: 0,
+      error: expect.stringMatching(/loop limit.*30 minutes/i),
+    });
     expect(result.content).toContainEqual(
       expect.objectContaining({ text: expect.stringContaining('"hopsRemaining": 0') }),
     );

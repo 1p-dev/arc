@@ -8,14 +8,20 @@ import {
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
 import { __testing as turnChainTesting, teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
+import { __testing as turnSendersTesting } from "../../sessions/team-chat-turn-senders.js";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "../pi-embedded-runner/run/attempt.js";
 import { installIncomingTeamChatRunInputRecord } from "../pi-embedded-runner/run/team-chat-run-input.js";
 import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import { wrapStreamFnAnnotateIncomingTeamChat } from "../pi-embedded-runner/team-chat-model-context.js";
-import { __testingPendingSteers, notifyMidTurnSteerDrained } from "../steering-pending.js";
+import {
+  __testingPendingSteers,
+  flushPendingMidTurnSteersForSession,
+  notifyMidTurnSteerDrained,
+} from "../steering-pending.js";
 import { steerIntoActiveRun } from "../steering.js";
 import { finalizeSystemMessagesForModel } from "../system-message-context.js";
+import { resolveJobCreatedBySession } from "../tools/jobs/job-create.js";
 
 /**
  * A teammate `send` that lands while the target is mid-turn takes the steer
@@ -114,6 +120,7 @@ describe("mid-turn teammate delivery to a busy agent", () => {
     __testing.resetActiveEmbeddedRuns();
     __testingPendingSteers.reset();
     turnChainTesting.reset();
+    turnSendersTesting.reset();
   });
 
   it("hands the model the whole teammate body, attributed exactly once", async () => {
@@ -229,6 +236,65 @@ describe("mid-turn teammate delivery to a busy agent", () => {
 
     clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
     expect(teamChatTurnChain(SESSION_KEY)).toBeUndefined();
+  });
+
+  it("sends a new job's questions to the chat that creates it once the turn has read a second teammate's message", () => {
+    const SESSION_KEY = "agent:writer:subagent:a2a-1";
+    let steered: unknown[] = [];
+    const push = (message: unknown) => {
+      steered.push(message);
+      return message;
+    };
+    const handleOf = (runId: string) =>
+      ({
+        runId,
+        queueMessage: async () => {},
+        steerCustom: push,
+        steerMessage: push,
+        isStreaming: () => true,
+        isCompacting: () => false,
+        abort: () => {},
+      }) as unknown as Parameters<typeof setActiveEmbeddedRun>[1];
+    let handle = handleOf("run-1");
+    const steerFrom = (fromSessionKey: string, steerId: string) =>
+      steerIntoActiveRun(SESSION_ID, BODY, {
+        source: "inter_session",
+        steerId,
+        clientMessageId: steerId,
+        sessionKey: SESSION_KEY,
+        inputProvenance: { kind: "inter_session", sourceSessionKey: fromSessionKey, origin: "operator" },
+        teamChat: { ...incoming, fromSessionKey },
+      });
+    const read = () => {
+      for (const message of steered) {
+        notifyMidTurnSteerDrained(message);
+      }
+      steered = [];
+    };
+    const createdBy = (runId = "run-1") => resolveJobCreatedBySession(SESSION_KEY, incoming, runId);
+    setActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+
+    expect(steerFrom(incoming.fromSessionKey, "same-sender")).toBe(true);
+    read();
+    expect(createdBy()).toBe(incoming.fromSessionKey);
+
+    expect(steerFrom("agent:planner:dashboard:other", "second-sender")).toBe(true);
+    // Queued, not read: the turn knows one sender.
+    expect(createdBy()).toBe(incoming.fromSessionKey);
+    read();
+    expect(createdBy()).toBe(SESSION_KEY);
+
+    // A retry or a fallback of the turn is the same run, and still knows both.
+    clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+    handle = handleOf("run-1");
+    setActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+    expect(createdBy()).toBe(SESSION_KEY);
+
+    // A message whose reading is only noticed after the run ended stays that run's: the next one starts from its own.
+    expect(steerFrom("agent:planner:dashboard:other", "read-late")).toBe(true);
+    clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+    flushPendingMidTurnSteersForSession(SESSION_ID, () => true);
+    expect(createdBy("run-2")).toBe(incoming.fromSessionKey);
   });
 
   // Security review of lane N, finding 1: a harness's `manager_respond` report steered into its starter's busy turn

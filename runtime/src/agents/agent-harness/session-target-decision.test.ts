@@ -1132,7 +1132,7 @@ describe("resolveSessionStartTarget: endpoint-to-endpoint, pool first, reach gua
     });
   });
 
-  it("ignores legacy per-harness yes from another harness, enforces agentsMayUseAccount, and pins cross-harness own-family billing inside the same pool", async () => {
+  it("ignores legacy per-harness yes from another harness, enforces agentsMayUseAccount, and starts another harness on a key that is on for chat inside the same pool", async () => {
     await setAgentHarness({ ...defaultAgentHarnessRow("coder-a", "claude"), reach: "computer" });
     writeAccountPool({
       id: "bill-pool",
@@ -1181,7 +1181,7 @@ describe("resolveSessionStartTarget: endpoint-to-endpoint, pool first, reach gua
     expect(blockedLegacyYes.kind).toBe("refused");
 
     // Now make the Anthropic API key chat-routable in the same pool (operator consented for chat in the pool).
-    // Own-family rule: claude cannot start on a billable Anthropic key alone, whereas codex (foreign family) CAN inside bill-pool.
+    // Switched on, it starts codex inside bill-pool.
     const routableStore = makeStore(
       { "anthropic:api-key": BILLABLE_ANTHROPIC_KEY },
       { accountPlace: { "anthropic:api-key": "routable" } },
@@ -1363,7 +1363,8 @@ describe("resolveSessionStartTarget: removed_accounts refusal", () => {
       expect(res.error).toContain("first routing entry");
       expect(res.error).toContain("was removed");
       expect(res.error).toContain("Routing");
-      expect(res.error).toContain("reconnect");
+      expect(res.error).toContain("Change that entry in Routing.");
+      expect(res.error).not.toContain("reconnect");
       expect(res.error).not.toContain("alice@example.com");
       expect(res.error).not.toContain(emailAcc);
     }

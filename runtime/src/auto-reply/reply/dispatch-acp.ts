@@ -562,7 +562,7 @@ export async function tryDispatchAcpReply(params: {
       }
     };
     // A lock passed on while the harness could not be reached is said after the message, in the prompt only.
-    const lockNote = readHarnessLockNote(sessionKey);
+    const lockNote = readHarnessLockNote(sessionKey, !promptText.startsWith("/"));
     try {
       await acpManager.runTurn(
         withHarnessTurnOrigin(

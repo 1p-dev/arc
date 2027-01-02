@@ -53,19 +53,25 @@ export type PlayerOneConfig = {
   logging?: LoggingConfig;
   cli?: CliConfig;
   update?: {
-    /** Update channel for git + npm installs ("stable", "beta", or "dev"). */
+    /** Self-hosted Arc version update preference ("auto", "notify", or "off"). Unset until the owner chooses. */
+    arc?: "auto" | "notify" | "off";
+    /** Model list update preference ("auto", "notify", or "off"). Defaults to "auto" when unset (unless locked off by env). */
+    models?: "auto" | "notify" | "off";
+    /** ISO-8601 timestamp recorded when the owner first answered the update prompt. */
+    choiceSetAt?: string;
+    /** Legacy npm-era channel setting: accepted as an ignored no-op so existing 1p.json files still validate. */
     channel?: "stable" | "beta" | "dev";
-    /** Check for updates on runtime start (npm installs only). */
+    /** Legacy npm-era startup check setting: accepted as an ignored no-op. */
     checkOnStart?: boolean;
-    /** Core auto-update policy for package installs. */
+    /** Legacy npm-era auto-update block: accepted as an ignored no-op. */
     auto?: {
-      /** Enable background auto-update checks and apply logic. Default: false. */
+      /** Legacy no-op. Default: false. */
       enabled?: boolean;
-      /** Stable channel minimum delay before auto-apply. Default: 6. */
+      /** Legacy no-op. Default: 6. */
       stableDelayHours?: number;
-      /** Additional stable-channel jitter window. Default: 12. */
+      /** Legacy no-op. Default: 12. */
       stableJitterHours?: number;
-      /** Beta channel check cadence. Default: 1 hour. */
+      /** Legacy no-op. Default: 1 hour. */
       betaCheckIntervalHours?: number;
     };
   };

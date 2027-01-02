@@ -70,6 +70,12 @@ import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { resolveSessionAgentId, resolveSessionAgentIds } from "../agent-scope.js";
 import { pickedAccountUnableToServe } from "../auth-profiles/picked-account-extension-failure.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
+import {
+  currentTurnAccounts,
+  heldTurnAccount,
+  noteTurnAccount,
+  underTurnAccounts,
+} from "../auth-profiles/turn-accounts.js";
 import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
@@ -118,7 +124,10 @@ import { installToolResultErrorAlignment } from "../pi-tool-result-error.js";
 import { createPlayerOneCodingTools } from "../pi-tools.js";
 import { selectDuePreCompactionPinsForCompletedNotice } from "../pins/pre-compaction-pins-format.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { isOutsideOwnerViewTurn } from "../prompt/operator-section.js";
+import { providerOffFailure } from "../provider-off.js";
 import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
+import { switchedOffRouterOf } from "../providers/switched-off.js";
 import { formatRemovedRouteAccountRefusal, removedRouteAccountRecord } from "../routing/removed-account-refusal.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { resolveSandboxContext } from "../sandbox.js";
@@ -1049,6 +1058,7 @@ export async function compactEmbeddedPiSessionDirect(
     modelId,
     agentDir,
     params.config,
+    { waitForProviderList: {} },
   );
   if (!model) {
     const reason = error ?? `Unknown model: ${provider}/${modelId}`;
@@ -1070,8 +1080,22 @@ export async function compactEmbeddedPiSessionDirect(
       allowedProfiles = [own];
     }
   }
+  const heldTo = authProfileId
+    ? undefined
+    : heldTurnAccount(currentTurnAccounts(), {
+        store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+        provider,
+        modelId,
+      });
+  if (heldTo && (!allowedProfiles || allowedProfiles.includes(heldTo))) {
+    allowedProfiles = [heldTo];
+  }
   const scopedAuthProfileId =
-    authProfileId && (!allowedProfiles || allowedProfiles.includes(authProfileId)) ? authProfileId : undefined;
+    authProfileId &&
+    (!allowedProfiles || allowedProfiles.includes(authProfileId)) &&
+    switchedOffRouterOf(ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }), authProfileId) === undefined
+      ? authProfileId
+      : undefined;
   let apiKeyInfo: Awaited<ReturnType<typeof getApiKeyForModel>> | null = null;
   try {
     apiKeyInfo = await getApiKeyForModel({
@@ -1092,6 +1116,7 @@ export async function compactEmbeddedPiSessionDirect(
       turnContext: readHeldRunTurnUseContext(params.runId),
     });
 
+    noteTurnAccount(currentTurnAccounts(), provider, apiKeyInfo.profileId);
     if (!apiKeyInfo.apiKey) {
       if (apiKeyInfo.mode !== "aws-sdk") {
         throw new Error(`No API key resolved for provider "${runtimeModel.provider}" (auth mode: ${apiKeyInfo.mode}).`);
@@ -1423,6 +1448,16 @@ export async function compactEmbeddedPiSessionDirect(
               userTimeFormat,
               contextFiles,
               memoryCitationsMode: params.config?.memory?.citations,
+              hideHostPaths: isOutsideOwnerViewTurn({
+                cfg: params.config,
+                agentId: sessionAgentId,
+                sessionKey: params.sessionKey,
+                spawnedBy: params.spawnedBy ?? undefined,
+                senderIsOwner: params.senderIsOwner,
+                sandboxed: sandbox?.enabled === true,
+                outsideTurn: params.turnContext?.outside === true,
+                runId: params.runId,
+              }),
             }),
         });
     const systemPromptOverride = createSystemPromptOverride(appendPrompt);
@@ -2358,9 +2393,10 @@ export async function compactEmbeddedPiSession(
     });
   // Read at the call, in the caller's context, and entered inside the global lane's task, as run.ts does (T-1207).
   const turn = params.turnContext ?? readHeldRunTurnUseContext(params.runId) ?? currentTurnUseScope();
+  const turnAccounts = currentTurnAccounts();
   const enqueueGlobalAs = (task: () => Promise<EmbeddedPiCompactResult>) =>
     enqueueGlobal(
-      inCompactionTurn(turn, () => compactForReader(params, task)),
+      inCompactionTurn(turn, () => underTurnAccounts(turnAccounts, () => compactForReader(params, task))),
       {
         source: laneSource,
         ...(params.withdrawSignal ? { signal: params.withdrawSignal } : {}),
@@ -2373,7 +2409,8 @@ export async function compactEmbeddedPiSession(
       }
       params.onStarted?.();
       const pickUnable =
-        params.pickedAccountId && params.provider
+        (params.provider ? providerOffFailure({ provider: params.provider, model: params.model ?? "" }) : undefined) ??
+        (params.pickedAccountId && params.provider
           ? pickedAccountUnableToServe({
               store: ensureAuthProfileStore(params.agentDir ?? resolvePlayerOneCodingAgentDir(), {
                 allowKeychainPrompt: false,
@@ -2384,7 +2421,7 @@ export async function compactEmbeddedPiSession(
               ...(params.poolId ? { poolId: params.poolId } : {}),
               ...(params.config ? { config: params.config } : {}),
             })
-          : undefined;
+          : undefined);
       if (pickUnable) {
         // Before a turn's model it ends the turn; asked for by itself, it is a compaction that wasn't made.
         if (params.trigger === "local_player_one") {
@@ -2475,7 +2512,9 @@ export async function compactEmbeddedPiSession(
         const ceProvider = ceTarget.provider;
         const ceModelId = ceTarget.modelId;
         const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
-        const { model: ceModel } = await resolveModelAsync(ceProvider, ceModelId, agentDir, params.config);
+        const { model: ceModel } = await resolveModelAsync(ceProvider, ceModelId, agentDir, params.config, {
+          waitForProviderList: {},
+        });
         const ceCtxInfo = resolveContextWindowInfo({
           cfg: params.config,
           provider: ceProvider,

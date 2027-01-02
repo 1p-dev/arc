@@ -761,7 +761,7 @@ function LinkChipBody({ icon: Icon, label }: { icon: LucideIcon; label: string }
 
 /** A picture on this site: a bare path on the runtime, or a workspace file. */
 function isThisSitePicture(src: string): boolean {
-  return (src.startsWith("/") && !src.startsWith("//")) || isWorkspaceLink(src);
+  return (src.startsWith("/") && !/^\/(?:\/|\\|%5c)/i.test(src)) || isWorkspaceLink(src);
 }
 
 /**

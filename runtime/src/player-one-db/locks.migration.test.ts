@@ -79,6 +79,10 @@ describe("the locks table", () => {
         "notice",
         "created_at",
         "updated_at",
+        "start_by",
+        "wait_until",
+        "passed_over",
+        "passed_over_at",
       ]);
       const indexes = (db.prepare("PRAGMA index_list(locks)").all() as Array<{ name: string }>).map((i) => i.name);
       expect(indexes).toEqual(expect.arrayContaining(["idx_locks_resource_state", "idx_locks_one_live_claim"]));

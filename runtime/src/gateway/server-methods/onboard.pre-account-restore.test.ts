@@ -35,6 +35,9 @@ function adminAuthService(deviceId: string): PlayerOneAuthService {
   } as unknown as PlayerOneAuthService;
 }
 
+/** What Arc's own page says it is when it connects; a connection that names no client is not the owner's. */
+const BROWSER = { id: "player-one-control-ui", mode: "webchat" };
+
 async function callOnboardStatus(client: unknown): Promise<Record<string, unknown>> {
   let payload: Record<string, unknown> = {};
   await onboardHandlers["onboard.status"]({
@@ -62,7 +65,7 @@ describe("onboard.status pre-account restore fields", () => {
     mocks.peekProcessPlayerOneAuthService.mockReturnValue(adminAuthService("dev-owner"));
 
     const missingRole = await callOnboardStatus({
-      connect: { scopes: [ADMIN_SCOPE], device: { id: "dev-owner" } },
+      connect: { scopes: [ADMIN_SCOPE], device: { id: "dev-owner" }, client: BROWSER },
     });
     expect(missingRole.canRestoreBeforeAccount).toBeUndefined();
     expect(missingRole.pendingRestoreImportId).toBeUndefined();
@@ -71,7 +74,7 @@ describe("onboard.status pre-account restore fields", () => {
     expect(noClient.canRestoreBeforeAccount).toBeUndefined();
 
     const explicitOperator = await callOnboardStatus({
-      connect: { role: "operator", scopes: [ADMIN_SCOPE], device: { id: "dev-owner" } },
+      connect: { role: "operator", scopes: [ADMIN_SCOPE], device: { id: "dev-owner" }, client: BROWSER },
     });
     expect(explicitOperator.canRestoreBeforeAccount).toBe(true);
   });
@@ -81,7 +84,7 @@ describe("onboard.status pre-account restore fields", () => {
     mocks.peekProcessPlayerOneAuthService.mockReturnValue(adminAuthService("dev-owner"));
 
     const payload = await callOnboardStatus({
-      connect: { role: "operator", scopes: [ADMIN_SCOPE], device: { id: "dev-owner" } },
+      connect: { role: "operator", scopes: [ADMIN_SCOPE], device: { id: "dev-owner" }, client: BROWSER },
     });
     expect(payload.canRestoreBeforeAccount).toBeUndefined();
     expect(payload.pendingRestoreImportId).toBeUndefined();
@@ -91,8 +94,8 @@ describe("onboard.status pre-account restore fields", () => {
     mocks.peekProcessPlayerOneAuthService.mockReturnValue(adminAuthService("dev-owner"));
 
     const payload = await callOnboardStatus({
-      connect: { role: "operator", scopes: [ADMIN_SCOPE], device: { id: "dev-owner" } },
-      internal: { app: { source: "arc", name: "arc-live", actsAsOwner: true } },
+      connect: { role: "operator", scopes: [ADMIN_SCOPE], device: { id: "dev-owner" }, client: BROWSER },
+      internal: { app: { source: "arc", name: "arc-live", mintedByOwner: true } },
     });
     expect(payload.canRestoreBeforeAccount).toBeUndefined();
     expect(payload.pendingRestoreImportId).toBeUndefined();

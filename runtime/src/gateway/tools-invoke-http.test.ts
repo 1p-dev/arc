@@ -118,6 +118,21 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
       execute: async () => ({ ok: true }),
     },
     {
+      name: "oc_browser",
+      parameters: { type: "object", properties: {} },
+      execute: async () => ({ ok: true, tool: "oc_browser" }),
+    },
+    {
+      name: "oc_sessions_list",
+      parameters: { type: "object", properties: {} },
+      execute: async () => ({ ok: true, tool: "oc_sessions_list" }),
+    },
+    {
+      name: "oc_cron",
+      parameters: { type: "object", properties: {} },
+      execute: async () => ({ ok: true, tool: "oc_cron" }),
+    },
+    {
       // Mirrors job_cancel (#638): declares required fields and dereferences
       // one of them, so a hole reaches it as `undefined` and it throws.
       name: "required_args_test",
@@ -764,6 +779,101 @@ describe("POST /tools/invoke", () => {
     });
     expect((await invokeToolAuthed({ tool: "agents_list", args: {}, sessionKey: "main" })).status).toBe(404);
     expect((await invokeToolAuthed({ tool: "oc_sessions_spawn", args: {}, sessionKey: "main" })).status).toBe(200);
+  });
+
+  it("resolves everyday short names for oc_-registered tools and enforces allow and deny in both directions", async () => {
+    setMainAllowedTools({
+      allow: ["browser", "sessions_list", "cron"],
+      gatewayAllow: ["browser", "sessions_list", "cron"],
+    });
+
+    const browserRes = await invokeToolAuthed({ tool: "browser", args: {}, sessionKey: "main" });
+    const browserBody = await expectOkInvokeResponse(browserRes);
+    expect(browserBody.result).toEqual({ ok: true, tool: "oc_browser" });
+    expect(hookMocks.runBeforeToolCallHook).toHaveBeenLastCalledWith(
+      expect.objectContaining({ toolName: "oc_browser" }),
+    );
+
+    const sessionsListRes = await invokeToolAuthed({ tool: "sessions_list", args: {}, sessionKey: "main" });
+    const sessionsListBody = await expectOkInvokeResponse(sessionsListRes);
+    expect(sessionsListBody.result).toEqual({ ok: true, tool: "oc_sessions_list" });
+    expect(hookMocks.runBeforeToolCallHook).toHaveBeenLastCalledWith(
+      expect.objectContaining({ toolName: "oc_sessions_list" }),
+    );
+
+    const cronRes = await invokeToolAuthed({ tool: "cron", args: {}, sessionKey: "main" });
+    const cronBody = await expectOkInvokeResponse(cronRes);
+    expect(cronBody.result).toEqual({ ok: true, tool: "oc_cron" });
+
+    // Default HTTP deny holds for both short and oc_ spellings when not lifted.
+    cfg = {};
+    setMainAllowedTools({ allow: ["oc_cron"] });
+    expect((await invokeToolAuthed({ tool: "cron", args: {}, sessionKey: "main" })).status).toBe(404);
+    expect((await invokeToolAuthed({ tool: "oc_cron", args: {}, sessionKey: "main" })).status).toBe(404);
+
+    // Gateway allow written with oc_ also enables the short call.
+    cfg = {};
+    setMainAllowedTools({ allow: ["oc_cron"], gatewayAllow: ["oc_cron"] });
+    expect((await invokeToolAuthed({ tool: "cron", args: {}, sessionKey: "main" })).status).toBe(200);
+
+    // Short call cannot bypass a gateway deny set on the oc_ name.
+    cfg = {};
+    setMainAllowedTools({
+      allow: ["browser"],
+      gatewayAllow: ["browser"],
+      gatewayDeny: ["oc_browser"],
+    });
+    expect((await invokeToolAuthed({ tool: "browser", args: {}, sessionKey: "main" })).status).toBe(404);
+
+    // Long oc_ call cannot bypass a gateway deny set on the short name.
+    cfg = {};
+    setMainAllowedTools({
+      allow: ["oc_browser"],
+      gatewayAllow: ["oc_browser"],
+      gatewayDeny: ["browser"],
+    });
+    expect((await invokeToolAuthed({ tool: "oc_browser", args: {}, sessionKey: "main" })).status).toBe(404);
+
+    // Same in both directions for per-agent policy deny.
+    cfg = {
+      agents: {
+        list: [{ id: "main", default: true, tools: { allow: ["browser"], deny: ["oc_browser"] } }],
+      },
+    };
+    expect((await invokeToolAuthed({ tool: "browser", args: {}, sessionKey: "main" })).status).toBe(404);
+
+    cfg = {
+      agents: {
+        list: [{ id: "main", default: true, tools: { allow: ["oc_browser"], deny: ["browser"] } }],
+      },
+    };
+    expect((await invokeToolAuthed({ tool: "oc_browser", args: {}, sessionKey: "main" })).status).toBe(404);
+  });
+
+  it("enforces vault hard boundaries under short alias spellings too", async () => {
+    cfg = {
+      agents: {
+        list: [
+          { id: "main", default: true, tools: { allow: ["oc_vault", "oc_vault_manage"] } },
+          { id: "sbx", sandbox: { mode: "all" }, tools: { allow: ["oc_vault"] } },
+          { id: "passthrough", tools: { allow: ["oc_vault"] } },
+        ],
+      },
+    };
+
+    for (const request of [
+      { tool: "vault_manage", sessionKey: "agent:main:main" },
+      { tool: "vault", sessionKey: "agent:sbx:main" },
+      { tool: "vault", sessionKey: "agent:passthrough:main" },
+    ]) {
+      const denied = await invokeToolAuthed({ ...request, args: {} });
+      expect(denied.status, `${request.tool}@${request.sessionKey}`).toBe(403);
+      expect((await denied.json()).error.type).toBe("vault_boundary");
+    }
+
+    // Non-excluded agent may still reach oc_vault via its everyday name when allowed.
+    const mainVault = await invokeToolAuthed({ tool: "vault", args: {}, sessionKey: "agent:main:main" });
+    expect(mainVault.status).toBe(200);
   });
 
   it("denies a tool outside the sandboxed agent's allowlist (fail-closed jail boundary)", async () => {

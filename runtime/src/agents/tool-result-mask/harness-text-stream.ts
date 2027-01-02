@@ -2,7 +2,7 @@ import { scrubHarnessText } from "./harness-text.js";
 
 /**
  * A harness's reply or thinking as it streams, masked as the whole will be (`harness-text.ts`): only the part of the
- * text so far that no stored value or secret could still be completing is shown, so a value split across chunks never
+ * text so far that no stored value could still be completing is shown, so a value split across chunks never
  * goes out in pieces (security re-read of lane J, G1). What is held back is a stored value's possible start at the
  * end, an unclosed PEM block, and the word being written; it is shown as soon as the text goes on past it, and all of
  * it when the text ends (`end`).
@@ -11,7 +11,7 @@ import { scrubHarnessText } from "./harness-text.js";
 const PEM_BEGIN = "-----BEGIN ";
 const PEM_END = "-----END ";
 
-/** Where in `text` the part that may still be completing a secret starts; `text.length` when none. */
+/** Where in `text` the part that may still be completing a stored value starts; `text.length` when none. */
 export function harnessTextSafeCut(text: string, values: readonly string[]): number {
   let cut = text.length;
   // The earliest place the text's end is the start of a stored value that is longer than what is there.
@@ -44,7 +44,7 @@ export function harnessTextSafeCut(text: string, values: readonly string[]): num
   if (begin !== -1 && text.indexOf(PEM_END, begin) === -1) {
     cut = Math.min(cut, begin);
   }
-  // The word being written: a token's shape is known only once it ends.
+  // The word being written, which a stored value may still run across.
   if (cut === text.length && !/\s$/u.test(text)) {
     const space = Math.max(text.lastIndexOf(" "), text.lastIndexOf("\n"), text.lastIndexOf("\t"));
     cut = space + 1;
@@ -74,7 +74,7 @@ export function createHarnessTextStream(values: () => readonly string[]): Harnes
       shown = safe;
       return { text: safe, delta };
     }
-    // A masked text that no longer extends what was shown (a shape found across words, such as a flag and its value):
+    // A masked text that no longer extends what was shown (a stored value added while it streams):
     // nothing more while the text goes on, and at its end what follows the part they share. What was shown held no
     // secret when it was shown, so a reader that appends deltas may read a word twice, never a value.
     if (!ended) {

@@ -25,6 +25,7 @@ import {
   updatePairedDeviceMetadata,
   verifyDeviceToken,
 } from "../../../infra/device-pairing.js";
+import type { DeviceSignInMethod } from "../../../infra/device-sign-in-method.js";
 import { updatePairedNodeMetadata } from "../../../infra/node-pairing.js";
 import type { PlatformDeviceBindingResult } from "../../../infra/platform-device-binding.js";
 import { readSidekickModeFromCaps } from "../../../infra/sidekick-mode.js";
@@ -48,10 +49,20 @@ import {
   mintCanvasCapabilityToken,
 } from "../../canvas-capability.js";
 import { deviceSessionUserId, signInPlatformTokenUser } from "../../connection-user.js";
-import { SIGN_IN_ENDED_CLOSE_REASON, deviceAccessEndedSince, deviceAccessMark } from "../../device-access-endings.js";
+import {
+  SIGN_IN_ENDED_CLOSE_REASON,
+  deviceAccessEndedSince,
+  deviceAccessMark,
+  recordDeviceAccessEnded,
+} from "../../device-access-endings.js";
 import { normalizeDeviceMetadataForAuth } from "../../device-auth.js";
 import { revokeAuthSessionForRemovedDevice, revokeCompanionKeysForRemovedDevice } from "../../device-companion-keys.js";
-import { normalizeDeviceHardware, normalizeDeviceMachineId } from "../../device-metadata-normalization.js";
+import {
+  normalizeDeviceClientVersion,
+  normalizeDeviceHardware,
+  normalizeDeviceMachineId,
+  resolveDeviceSurface,
+} from "../../device-metadata-normalization.js";
 import { notifyMachineQuotaNodeConnected } from "../../harness-pool/machine-quota.js";
 import {
   authenticateLocalRuntimeGatewayCapability,
@@ -111,6 +122,7 @@ import { handleGatewayRequest } from "../../server-methods.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../../server-methods/types.js";
 import { formatError } from "../../server-utils.js";
 import { announceSidekickConnectionChange } from "../../sidekick-mode-entry.js";
+import { isStarRequestOwner } from "../../star-request.js";
 import { formatForLog, logWs, wsResponseErrorCode } from "../../ws-log.js";
 import { truncateCloseReason } from "../close-reason.js";
 import {
@@ -239,7 +251,7 @@ export function attachGatewayWsMessageHandler(params: {
   hasLivePresenceKey?: (key: string) => boolean;
   clearHandshakeTimer: () => void;
   getClient: () => GatewayWsClient | null;
-  setClient: (next: GatewayWsClient) => void;
+  setClient: (next: GatewayWsClient) => boolean;
   setHandshakeState: (state: "pending" | "connected" | "failed") => void;
   setCloseCause: (cause: string, meta?: Record<string, unknown>) => void;
   setLastFrameMeta: (meta: { type?: string; method?: string; id?: string }) => void;
@@ -336,6 +348,7 @@ export function attachGatewayWsMessageHandler(params: {
 
   const isWebchatConnect = (p: ConnectParams | null | undefined) => isWebchatClient(p?.client);
   const unauthorizedFloodGuard = new UnauthorizedFloodGuard();
+  let handshakeStarted = false;
   const browserSecurity = resolveHandshakeBrowserSecurityContext({
     requestOrigin,
     clientIp,
@@ -400,6 +413,25 @@ export function attachGatewayWsMessageHandler(params: {
 
       const client = getClient();
       if (!client) {
+        if (handshakeStarted) {
+          setHandshakeState("failed");
+          setCloseCause("duplicate-handshake", {
+            frameType,
+            frameMethod,
+            frameId,
+          });
+          if (validateRequestFrame(parsed)) {
+            send({
+              type: "res",
+              id: parsed.id,
+              ok: false,
+              error: errorShape(ErrorCodes.INVALID_REQUEST, "handshake already in progress"),
+            });
+          }
+          close(1008, "handshake already in progress");
+          return;
+        }
+        handshakeStarted = true;
         // Handshake must be a normal request:
         // { type:"req", method:"connect", params: ConnectParams }.
         const isRequestFrame = validateRequestFrame(parsed);
@@ -665,6 +697,7 @@ export function attachGatewayWsMessageHandler(params: {
               reset: () => authRateLimiter.reset(browserRateLimitClientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN),
             }
           : undefined;
+        const accessMark = deviceAccessMark();
         const platformConnect = await resolvePlatformTokenConnect({
           auth: connectParams.auth,
           deviceId: device?.id,
@@ -676,6 +709,9 @@ export function attachGatewayWsMessageHandler(params: {
           platformDeviceRecord: (platformDeviceId) => findPlatformDeviceRecord(platformDeviceId),
           rateLimit: platformTokenRateLimit,
         });
+        if (isClosed()) {
+          return;
+        }
         if (platformConnect.kind === "refused") {
           refusePlatformToken(platformConnect.reason, platformConnect);
           return;
@@ -758,6 +794,9 @@ export function attachGatewayWsMessageHandler(params: {
                       rateLimiter: authRateLimiter,
                       clientIp: browserRateLimitClientIp,
                     });
+        if (isClosed()) {
+          return;
+        }
         let {
           authResult,
           authOk,
@@ -955,7 +994,7 @@ export function attachGatewayWsMessageHandler(params: {
 
         // The person this connect signs the device in as, from the platform's word or the bootstrap token it spends.
         let signedInUserId = platformSignIn?.subject;
-        const accessMark = deviceAccessMark();
+        let verifiedSignInMethod: DeviceSignInMethod | undefined = platformSignIn ? "platform-token" : undefined;
         if (!appSession && !platformSignIn && !softwareConnect) {
           ({ authResult, authOk, authMethod } = await resolveConnectAuthDecision({
             state: {
@@ -984,6 +1023,7 @@ export function attachGatewayWsMessageHandler(params: {
                 scopes,
               });
               signedInUserId = verdict.ok ? verdict.userId : undefined;
+              verifiedSignInMethod = verdict.ok ? (verdict.signInMethod ?? "unknown") : undefined;
               return verdict;
             },
             verifyDeviceToken,
@@ -1075,8 +1115,25 @@ export function attachGatewayWsMessageHandler(params: {
             return;
           }
         }
+        const isCanonicalDevice = Boolean(device && isCanonicalGatewayDeviceId(device.id));
+        const normalizedClientVersion = isCanonicalDevice
+          ? undefined
+          : normalizeDeviceClientVersion(connectParams.client.version);
+        const computeDerivedDeviceSurface = () =>
+          isCanonicalDevice
+            ? undefined
+            : resolveDeviceSurface({
+                role,
+                deviceFamily: connectParams.client.deviceFamily,
+                caps: connectParams.caps,
+              });
+        const verifiedConnectSignInMethod: DeviceSignInMethod | undefined =
+          !isCanonicalDevice && (authMethod === "bootstrap-token" || authMethod === "platform-token")
+            ? (verifiedSignInMethod ?? (authMethod === "platform-token" ? "platform-token" : "unknown"))
+            : undefined;
+        const requiresPairedDevice = Boolean(device && devicePublicKey && !skipPairing && !softwareConnect);
         if (device && devicePublicKey && !skipPairing && !softwareConnect) {
-          const isInternalNetworkDevice = isCanonicalGatewayDeviceId(device.id);
+          const isInternalNetworkDevice = isCanonicalDevice;
           const formatAuditList = (items: string[] | undefined): string => {
             if (!items || items.length === 0) {
               return "<none>";
@@ -1109,39 +1166,57 @@ export function attachGatewayWsMessageHandler(params: {
           // them connected last.
           const claimedHardware = isInternalNetworkDevice ? undefined : connectParams.client.hardware;
           const claimedMachineId = isInternalNetworkDevice ? undefined : connectParams.client.machineId;
-          const clientPairingMetadata = {
-            displayName: isInternalNetworkDevice
-              ? PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME
-              : connectParams.client.displayName,
-            platform: isInternalNetworkDevice ? undefined : connectParams.client.platform,
-            deviceFamily: isInternalNetworkDevice ? undefined : connectParams.client.deviceFamily,
-            hardware: claimedHardware,
-            machineId: claimedMachineId,
-            clientId: connectParams.client.id,
-            clientMode: connectParams.client.mode,
-            role,
-            scopes,
-            remoteIp: reportedClientIp,
+          const buildClientPairingMetadata = () => {
+            const surface = computeDerivedDeviceSurface();
+            return {
+              displayName: isInternalNetworkDevice
+                ? PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME
+                : connectParams.client.displayName,
+              platform: isInternalNetworkDevice ? undefined : connectParams.client.platform,
+              deviceFamily: isInternalNetworkDevice ? undefined : connectParams.client.deviceFamily,
+              hardware: claimedHardware,
+              machineId: claimedMachineId,
+              clientId: connectParams.client.id,
+              clientMode: connectParams.client.mode,
+              ...(normalizedClientVersion ? { clientVersion: normalizedClientVersion } : {}),
+              ...(surface ? { surface } : {}),
+              role,
+              scopes,
+              remoteIp: reportedClientIp,
+            };
           };
-          const clientAccessMetadata = {
-            displayName: isInternalNetworkDevice
-              ? PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME
-              : connectParams.client.displayName,
-            ...(isInternalNetworkDevice
-              ? { platform: undefined, deviceFamily: undefined, hardware: undefined, machineId: undefined }
-              : {}),
-            // Only when the client said so: this patch is spread onto the stored
-            // record, so an absent key must leave yesterday's phrase alone
-            // rather than blanking it. The machine id follows the same rule: an
-            // older companion that reports none must not erase what the record
-            // already knows about the computer it is.
-            ...(claimedHardware ? { hardware: claimedHardware } : {}),
-            ...(claimedMachineId ? { machineId: claimedMachineId } : {}),
-            clientId: connectParams.client.id,
-            clientMode: connectParams.client.mode,
-            role,
-            scopes,
-            remoteIp: reportedClientIp,
+          const buildClientAccessMetadata = () => {
+            const surface = computeDerivedDeviceSurface();
+            return {
+              displayName: isInternalNetworkDevice
+                ? PLAYER_ONE_INTERNAL_NETWORK_DEVICE_NAME
+                : connectParams.client.displayName,
+              ...(isInternalNetworkDevice
+                ? {
+                    platform: undefined,
+                    deviceFamily: undefined,
+                    hardware: undefined,
+                    machineId: undefined,
+                    clientVersion: undefined,
+                    surface: undefined,
+                    signInMethod: undefined,
+                  }
+                : {}),
+              // Only when the client said so: this patch is spread onto the stored
+              // record, so an absent key must leave yesterday's phrase alone
+              // rather than blanking it. The machine id follows the same rule: an
+              // older companion that reports none must not erase what the record
+              // already knows about the computer it is.
+              ...(claimedHardware ? { hardware: claimedHardware } : {}),
+              ...(claimedMachineId ? { machineId: claimedMachineId } : {}),
+              ...(normalizedClientVersion ? { clientVersion: normalizedClientVersion } : {}),
+              ...(surface ? { surface } : {}),
+              clientId: connectParams.client.id,
+              clientMode: connectParams.client.mode,
+              role,
+              scopes,
+              remoteIp: reportedClientIp,
+            };
           };
           const requirePairing = async (
             reason: "not-paired" | "role-upgrade" | "scope-upgrade" | "metadata-upgrade",
@@ -1177,7 +1252,7 @@ export function attachGatewayWsMessageHandler(params: {
             const pairing = await requestDevicePairing({
               deviceId: device.id,
               publicKey: devicePublicKey,
-              ...clientPairingMetadata,
+              ...buildClientPairingMetadata(),
               silent: allowSilentLocalPairing,
             });
             const context = buildRequestContext();
@@ -1209,6 +1284,9 @@ export function attachGatewayWsMessageHandler(params: {
                 connectedDeviceIds: context.listConnectedDeviceIds(),
                 forgetReplaced: true,
                 onWrite: platformWrites?.onWrite,
+                ...(verifiedConnectSignInMethod
+                  ? { signInMethod: verifiedConnectSignInMethod, replaceSignInMethod: true }
+                  : {}),
               });
               if (approved?.status === "approved") {
                 logGateway.info(
@@ -1218,13 +1296,14 @@ export function attachGatewayWsMessageHandler(params: {
                 // a retired row keeps no renewal key to hand itself a fresh
                 // connection, and no socket.
                 for (const replacedDeviceId of approved.replaced) {
+                  recordDeviceAccessEnded(replacedDeviceId);
+                  context.closeDeviceConnections(replacedDeviceId, 1008, "device replaced");
                   const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(replacedDeviceId);
                   await revokeAuthSessionForRemovedDevice(replacedDeviceId);
                   logGateway.info(
                     `device pairing replaced device=${replacedDeviceId} by=${approved.device.deviceId} ` +
                       `revoked=no companionKeys=${companionKeysRemoved}`,
                   );
-                  context.closeDeviceConnections(replacedDeviceId, 1008, "device replaced");
                 }
                 context.broadcast(
                   "device.pair.resolved",
@@ -1353,7 +1432,7 @@ export function attachGatewayWsMessageHandler(params: {
 
             // Metadata pinning is approval-bound. Reconnects can update access metadata,
             // but platform/device family must stay on the approved pairing record.
-            await updatePairedDeviceMetadata(device.id, clientAccessMetadata);
+            await updatePairedDeviceMetadata(device.id, buildClientAccessMetadata());
           }
         }
 
@@ -1463,15 +1542,50 @@ export function attachGatewayWsMessageHandler(params: {
         // for this computer. Silent for an unpaired connection: there is no
         // record to stamp. The connected set lets a numbered device take its
         // machine's own name back from a row that is not here.
+        const finalDeviceSurface = computeDerivedDeviceSurface();
         const connectedDeviceRecord = device
           ? await markDevicePairingConnected(device.id, undefined, undefined, {
               connectedDeviceIds: buildRequestContext().listConnectedDeviceIds(),
               signedInUserId,
               sessionUserId: deviceSessionUserId(device.id),
+              ...(verifiedConnectSignInMethod ? { signInMethod: verifiedConnectSignInMethod } : {}),
+              ...(normalizedClientVersion ? { clientVersion: normalizedClientVersion } : {}),
+              ...(finalDeviceSurface ? { surface: finalDeviceSurface } : {}),
             })
           : null;
         connectedDeviceStamped = Boolean(connectedDeviceRecord);
         if (isClosed()) {
+          await abortClosedHandshake();
+          return;
+        }
+        const rejectIfPairingRevokedOrMissing = async (knownPaired?: null): Promise<boolean> => {
+          if (!device || softwareConnect) {
+            return false;
+          }
+          const latestPaired =
+            knownPaired === null ? null : requiresPairedDevice ? await getPairedDevice(device.id) : undefined;
+          const latestPlatformId =
+            platformSignIn?.deviceId ??
+            latestPaired?.platformSignIn?.deviceId ??
+            connectedDeviceRecord?.platformSignIn?.deviceId;
+          const latestRevokedPlatformId = latestPlatformId ? platformDeviceRevocationId(latestPlatformId) : undefined;
+          if (
+            (await isDeviceRevoked(device.id)) ||
+            (latestRevokedPlatformId !== undefined && (await isDeviceRevoked(latestRevokedPlatformId)))
+          ) {
+            rejectRevokedDevice(device.id);
+            return true;
+          }
+          if (requiresPairedDevice && !latestPaired) {
+            setHandshakeState("failed");
+            setCloseCause("pairing-required", { deviceId: device.id, reason: "device-unpaired" });
+            sendHandshakeErrorResponse(ErrorCodes.NOT_PAIRED, "device unpaired");
+            close(1008, "device unpaired");
+            return true;
+          }
+          return false;
+        };
+        if (requiresPairedDevice && !connectedDeviceRecord && (await rejectIfPairingRevokedOrMissing(null))) {
           await abortClosedHandshake();
           return;
         }
@@ -1562,6 +1676,7 @@ export function attachGatewayWsMessageHandler(params: {
         // Resolved once per process behind the cache, so this is a field read
         // on the handshake path, not a disk read per connection.
         const helloBuildInfo = getPlayerOneBuildInfo();
+        const helloMethods = localRuntimeCapability ? [...localRuntimeCapability.allowedMethods] : gatewayMethods;
         const helloOk = {
           type: "hello-ok",
           protocol: PROTOCOL_VERSION,
@@ -1575,8 +1690,13 @@ export function attachGatewayWsMessageHandler(params: {
             builtAt: helloBuildInfo.builtAt,
           },
           features: {
-            methods: localRuntimeCapability ? [...localRuntimeCapability.allowedMethods] : gatewayMethods,
+            methods: helloMethods,
             events: localRuntimeCapability ? [] : events,
+            capabilities: [
+              ...(helloMethods.includes("workspace.files.upload") ? ["workspace.files.upload.baseHash"] : []),
+              ...(helloMethods.includes("project.avatar.set") ? ["avatar.initials"] : []),
+              ...(helloMethods.includes("sidebar.chats.set_picture") ? ["chat.avatar.initials"] : []),
+            ],
           },
           snapshot,
           canvasHostUrl: scopedCanvasHostUrl,
@@ -1595,41 +1715,35 @@ export function attachGatewayWsMessageHandler(params: {
           },
         };
 
-        // A connect whose socket closed while the handshake ran (for example,
-        // when the handshake timer fired under event-loop load) is never
-        // registered on `clients`: undo any device connected stamp or presence
-        // entry already written for it.
-        if (isClosed()) {
-          await abortClosedHandshake();
-          return;
-        }
-        // A credential that ended while the handshake ran is refused here: the close listener only reaches
-        // connections already registered, and this one is about to be.
-        if (appSession && !getAppCredentialStore().isLive(appSession.credential)) {
-          markHandshakeFailure("app-credential-refused", { reason: "unknown-credential" });
-          sendHandshakeErrorResponse(ErrorCodes.INVALID_REQUEST, "app credential refused", {
-            details: { code: ConnectErrorDetailCodes.APP_CREDENTIAL_INVALID, reason: "unknown-credential" },
-          });
-          close(1008, "app credential refused");
-          await abortClosedHandshake();
-          return;
-        }
-        // The same for a device whose person's sign-in ended meanwhile. A platform device's own token decides for it, and
-        // for any other connect nothing is awaited from here until it is registered.
-        if (
-          device &&
-          !platformSignIn &&
-          deviceAccessEndedSince(accessMark, {
-            deviceId: device.id,
-            userId: signedInUserId ?? connectedDeviceRecord?.signedInUserId,
-          })
-        ) {
-          markHandshakeFailure("unauthorized", { reason: "sign-in-ended" });
-          sendHandshakeErrorResponse(ErrorCodes.INVALID_REQUEST, SIGN_IN_ENDED_CLOSE_REASON);
-          close(1008, SIGN_IN_ENDED_CLOSE_REASON);
-          if (presenceKey) {
-            upsertPresence(presenceKey, { reason: "disconnect" });
+        const rejectIfEndedSync = (): boolean => {
+          if (isClosed()) {
+            return true;
           }
+          if (appSession && !getAppCredentialStore().isLive(appSession.credential)) {
+            markHandshakeFailure("app-credential-refused", { reason: "unknown-credential" });
+            sendHandshakeErrorResponse(ErrorCodes.INVALID_REQUEST, "app credential refused", {
+              details: { code: ConnectErrorDetailCodes.APP_CREDENTIAL_INVALID, reason: "unknown-credential" },
+            });
+            close(1008, "app credential refused");
+            return true;
+          }
+          if (
+            device &&
+            deviceAccessEndedSince(accessMark, {
+              deviceId: device.id,
+              platformDeviceId: platformSignIn ? platformDeviceRevocationId(platformSignIn.deviceId) : undefined,
+              userId: platformSignIn ? undefined : (signedInUserId ?? connectedDeviceRecord?.signedInUserId),
+            })
+          ) {
+            markHandshakeFailure("unauthorized", { reason: "sign-in-ended" });
+            sendHandshakeErrorResponse(ErrorCodes.INVALID_REQUEST, SIGN_IN_ENDED_CLOSE_REASON);
+            close(1008, SIGN_IN_ENDED_CLOSE_REASON);
+            return true;
+          }
+          return false;
+        };
+        if (isClosed() || (await rejectIfPairingRevokedOrMissing()) || rejectIfEndedSync()) {
+          await abortClosedHandshake();
           return;
         }
         clearHandshakeTimer();
@@ -1643,10 +1757,10 @@ export function attachGatewayWsMessageHandler(params: {
           } catch (err) {
             logGateway.warn(`revoking ${device.id}'s renewal key failed: ${formatForLog(err)}`);
           }
-        }
-        if (isClosed()) {
-          await abortClosedHandshake();
-          return;
+          if (isClosed() || (await rejectIfPairingRevokedOrMissing()) || rejectIfEndedSync()) {
+            await abortClosedHandshake();
+            return;
+          }
         }
         // These mutations belong to the runtime's own lifecycle, not to every
         // client that happens to arrive over loopback. Bind them to the verified
@@ -1759,7 +1873,12 @@ export function attachGatewayWsMessageHandler(params: {
           return;
         }
         setSocketMaxPayload(socket, MAX_PAYLOAD_BYTES);
-        setClient(nextClient);
+        if (!setClient(nextClient)) {
+          platformToken?.end();
+          platformCaller?.end();
+          await abortClosedHandshake();
+          return;
+        }
         platformWrites?.registered();
         setHandshakeState("connected");
 
@@ -1771,6 +1890,9 @@ export function attachGatewayWsMessageHandler(params: {
           stateVersion: snapshot.stateVersion.presence,
         });
 
+        if (isStarRequestOwner(nextClient)) {
+          snapshot.starRequestEligible = true;
+        }
         send({ type: "res", id: frame.id, ok: true, payload: helloOk });
 
         // Registered after hello-ok is on the socket: registering starts calls to the computer at once (its quota read),

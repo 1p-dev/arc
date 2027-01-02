@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { formatDurationCompact } from "../infra/format-time/format-duration.js";
 import { clearNodeProcessStreamObservedLimit } from "../infra/node-process-streams.js";
+import { resolveShownDeviceName } from "../shared/device-name.js";
 import {
   chatOfNodeCall,
   logNodeCallEnded,
@@ -389,11 +391,18 @@ export class NodeRegistry {
       };
     }
     const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 30_000;
+    const computer = resolveShownDeviceName(node) ?? params.nodeId;
+    const waited = formatDurationCompact(timeoutMs) ?? `${timeoutMs}ms`;
     return await new Promise<NodeInvokeResult>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.takePending(requestId, "TIMEOUT")?.resolve({
           ok: false,
-          error: { code: "TIMEOUT", message: "node invoke timed out" },
+          error: {
+            code: "TIMEOUT",
+            message:
+              `${computer} did not answer within ${waited}. ` +
+              `It may be asleep, offline, or busy; check ${computer} before sending again.`,
+          },
         });
       }, timeoutMs);
       const run = waitingShellRunOf(params.command, params.params);

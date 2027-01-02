@@ -9,9 +9,11 @@ import { type ElementBox, type FriendlyErrorHints, toAIFriendlyError } from "./p
 
 /** Only a click Playwright stopped on something in front of it, or off screen, needs the element's box to be told apart. */
 const NEEDS_BOX = /intercepts pointer events|not receiv(?:e|ing) pointer events|outside of the viewport/;
+const NEEDS_PAGE_STATE = /Timeout|waiting for|not visible/;
 const BOX_TIMEOUT_MS = 1000;
 
 type Size = { width: number; height: number };
+type PageState = { viewport: Size | null; tabHidden?: boolean };
 
 type BoxLocator = { boundingBox?: (opts?: { timeout?: number }) => Promise<ElementBox | null> };
 type ViewportPage = {
@@ -19,19 +21,45 @@ type ViewportPage = {
   evaluate?: <T>(fn: () => T) => Promise<T>;
 };
 
-/** The page's viewport: Playwright's own, or the window's when the browser has none emulated (a page attached over CDP). */
-async function viewportOf(page: ViewportPage | undefined): Promise<Size | null> {
-  const emulated = typeof page?.viewportSize === "function" ? page.viewportSize() : null;
-  if (emulated) {
-    return emulated;
+/** The page's viewport and whether its tab is hidden, read once on the error path with a short bound. */
+async function pageStateOf(page: ViewportPage | undefined): Promise<PageState> {
+  let emulated: Size | null = null;
+  try {
+    emulated = typeof page?.viewportSize === "function" ? page.viewportSize() : null;
+  } catch {
+    emulated = null;
   }
   if (typeof page?.evaluate !== "function") {
-    return null;
+    return { viewport: emulated };
   }
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    const evalPromise = page.evaluate(() => ({
+      width: window.innerWidth,
+      height: window.innerHeight,
+      hidden: document.visibilityState === "hidden",
+    }));
+    void evalPromise.catch(() => {});
+    const raw = await Promise.race([
+      evalPromise,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), BOX_TIMEOUT_MS);
+      }),
+    ]);
+    if (!raw || typeof raw !== "object") {
+      return { viewport: emulated };
+    }
+    const r = raw as { width?: unknown; height?: unknown; hidden?: unknown };
+    const measured =
+      typeof r.width === "number" && typeof r.height === "number" ? { width: r.width, height: r.height } : null;
+    const viewport = measured && (measured.height <= 0 || !emulated) ? measured : emulated;
+    return { viewport, ...(r.hidden === true ? { tabHidden: true } : {}) };
   } catch {
-    return null;
+    return { viewport: emulated };
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -43,15 +71,23 @@ export async function friendlyError(
 ): Promise<Error> {
   const message = err instanceof Error ? err.message : String(err);
   const hints: FriendlyErrorHints = {};
-  if (NEEDS_BOX.test(message)) {
-    try {
-      if (typeof locator?.boundingBox === "function") {
-        hints.box = await locator.boundingBox({ timeout: BOX_TIMEOUT_MS });
-      }
-    } catch {
-      // The element went, or the page did: nobody looked, and the answer stays careful.
+  const needsBox = NEEDS_BOX.test(message);
+  const readBox =
+    needsBox && typeof locator?.boundingBox === "function"
+      ? Promise.resolve()
+          .then(() => locator.boundingBox!({ timeout: BOX_TIMEOUT_MS }))
+          .catch(() => undefined)
+      : Promise.resolve(undefined);
+  const readState = needsBox || NEEDS_PAGE_STATE.test(message) ? pageStateOf(page) : Promise.resolve(undefined);
+  const [box, state] = await Promise.all([readBox, readState]);
+  if (box !== undefined) {
+    hints.box = box;
+  }
+  if (state) {
+    hints.viewport = state.viewport;
+    if (state.tabHidden) {
+      hints.tabHidden = true;
     }
-    hints.viewport = await viewportOf(page);
   }
   return toAIFriendlyError(err, label, hints);
 }

@@ -283,6 +283,14 @@ else
     fi
 fi
 
+if is_real_dir "$VAULT_STATE_DIR"; then
+    for pairing_state_dir in devices nodes; do
+        if is_real_dir "$VAULT_STATE_DIR/$pairing_state_dir" && ! reclaim_gateway_files "$VAULT_STATE_DIR/$pairing_state_dir" -xdev \( -type d -o -links 1 \); then
+            log "WARNING: could not reclaim ownership under $VAULT_STATE_DIR/$pairing_state_dir."
+        fi
+    done
+fi
+
 # The V8 compile cache used to live on the state volume (the Dockerfile set
 # NODE_COMPILE_CACHE there until d55a67a69). Reading it back cost about nine
 # seconds of every boot, so the var is gone and this removes what it left, once.

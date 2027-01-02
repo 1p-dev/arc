@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -326,8 +327,37 @@ function collectExtensionFiles(extensionId: string): string[] {
   return files;
 }
 
-function collectExtensionImports(text: string): string[] {
-  return [...text.matchAll(/["']([^"']*extensions\/[^"']+\.(?:[cm]?[jt]sx?))["']/g)].map((match) => match[1] ?? "");
+const EXTENSION_PRIVATE_SRC_SPECIFIER_RE = /extensions\/[^/]+\/src\//;
+
+function collectCodeStrings(text: string, fileName = "sample.ts"): string[] {
+  const strings: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isStringLiteralLike(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
+    ) {
+      strings.push(node.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, false));
+  return strings;
+}
+
+function collectExtensionStrings(text: string, fileName = "sample.ts"): string[] {
+  return text.includes("extensions/") || text.includes("extensions\\")
+    ? collectCodeStrings(text, fileName).map((value) => normalizePath(value))
+    : [];
+}
+
+function collectCorePrivateExtensionSrcImports(text: string, fileName = "sample.ts"): string[] {
+  return collectExtensionStrings(text, fileName).filter((value) => EXTENSION_PRIVATE_SRC_SPECIFIER_RE.test(value));
+}
+
+function collectExtensionImports(text: string, fileName = "sample.ts"): string[] {
+  return collectExtensionStrings(text, fileName).filter((value) => /extensions\/.+\.(?:[cm]?[jt]sx?)$/u.test(value));
 }
 
 function collectImportSpecifiers(text: string): string[] {
@@ -411,7 +441,46 @@ describe("channel import guardrails", () => {
   it("keeps core production files off extension private src imports", () => {
     for (const file of collectCoreSourceFiles()) {
       const text = readSource(file);
-      expect(text, `${file} should not import extensions/*/src`).not.toMatch(/["'][^"']*extensions\/[^/"']+\/src\//);
+      expect(collectCorePrivateExtensionSrcImports(text, file), `${file} should not import extensions/*/src`).toEqual(
+        [],
+      );
+    }
+  });
+
+  it("ignores extension private src paths inside comments", () => {
+    const sample = [
+      "/**",
+      " * Reads the plugin's key helper documented in `extensions/cliproxy/src/management-api.ts`.",
+      " */",
+      '// import { readKey } from "../../extensions/cliproxy/src/management-api.js";',
+      '/* export * from "../../extensions/cliproxy/src/management-api.js"; */',
+      '/* const mod = require("../../extensions/cliproxy/src/management-api.js"); */',
+      '// const load = () => import("../../extensions/cliproxy/src/management-api.js");',
+      'const ok = `${/* "extensions/cliproxy/src/management-api.ts" */ "safe"}`;',
+    ].join("\n");
+    expect(collectCorePrivateExtensionSrcImports(sample)).toEqual([]);
+    expect(collectExtensionImports(sample)).toEqual([]);
+  });
+
+  it("flags extension private src paths in imports, loaders, URLs, and plain strings", () => {
+    const target = "../../extensions/cliproxy/src/management-api.js";
+    const samples = [
+      `import { readKey } from "${target}";`,
+      `import "${target}";`,
+      `export { readKey } from "${target}";`,
+      `export * from "${target}";`,
+      `const mod = require("${target}");`,
+      `const resolved = require.resolve("${target}");`,
+      `const req = createRequire(import.meta.url); req("${target}");`,
+      `const url = new URL("${target}", import.meta.url);`,
+      `const load = () => import("${target}");`,
+      `const loadTpl = () => import(\`${target}\`);`,
+      `export type Mgmt = import("${target}").ManagementApi;`,
+      `const re = /["']/; export const docPath = "${target}";`,
+    ];
+    for (const sample of samples) {
+      expect(collectCorePrivateExtensionSrcImports(sample), sample).toEqual([target]);
+      expect(collectExtensionImports(sample), sample).toEqual([target]);
     }
   });
 
@@ -424,13 +493,13 @@ describe("channel import guardrails", () => {
 
   it("keeps core extension imports limited to approved public surfaces", () => {
     for (const file of collectCoreSourceFiles()) {
-      expectOnlyApprovedExtensionSeams(file, collectExtensionImports(readSource(file)));
+      expectOnlyApprovedExtensionSeams(file, collectExtensionImports(readSource(file), file));
     }
   });
 
   it("keeps extension-to-extension imports limited to approved public surfaces", () => {
     for (const file of collectExtensionSourceFiles()) {
-      expectOnlyApprovedExtensionSeams(file, collectExtensionImports(readSource(file)));
+      expectOnlyApprovedExtensionSeams(file, collectExtensionImports(readSource(file), file));
     }
   });
 

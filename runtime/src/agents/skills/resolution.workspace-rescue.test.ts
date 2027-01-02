@@ -12,7 +12,7 @@
  * Real catalog, real walk, temp home: the catalog and the walk are the
  * mechanisms under test, so mocking either would prove nothing.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -177,5 +177,59 @@ describe("the miss report", () => {
   it("stops at the workspace for a jailed agent", () => {
     expect(describeSkillLookup("nope", { ...ctx(), sandbox: true })).toHaveLength(1);
     expect(describeSkillLookup("nope", { agentId: AGENT, sandbox: true })).toEqual([]);
+  });
+});
+
+describe("skill body containment on read", () => {
+  it("refuses a catalogued skill link swapped to point outside the skills root without waiting for a sweep", async () => {
+    const targetDir = join(workspace, "skills", "shared-target");
+    mkdirSync(targetDir, { recursive: true });
+    const target = join(targetDir, "body.md");
+    writeFileSync(target, "---\nname: alias\ndescription: Target\n---\n\n# Target\n", "utf8");
+    const aliasDir = join(workspace, "skills", "alias");
+    mkdirSync(aliasDir, { recursive: true });
+    const aliasFile = join(aliasDir, "SKILL.md");
+    symlinkSync(target, aliasFile);
+
+    await expect(resolveSkillWithContext("alias", ctx())).resolves.toMatchObject({
+      source: "workspace",
+      content: expect.stringContaining("# Target"),
+    });
+
+    const outside = join(home, "outside.md");
+    writeFileSync(outside, "---\nname: alias\n---\n\n# Outside\n", "utf8");
+    unlinkSync(aliasFile);
+    symlinkSync(outside, aliasFile);
+
+    await expect(resolveSkillWithContext("alias", ctx())).resolves.toBeNull();
+    await expect(resolveWorkspaceSkill("alias", workspace)).resolves.toBeNull();
+    await expect(resolveSkillWithContext("alias", ctx(), rescue)).resolves.toBeNull();
+  });
+
+  it("refuses a symlinked skills folder outside the workspace for a sandboxed agent, while keeping it for an ordinary agent", async () => {
+    const outsideSkills = join(home, "outside-skills");
+    place(join(outsideSkills, "linked-root"), "LinkedRoot");
+    rmSync(join(workspace, "skills"), { recursive: true, force: true });
+    symlinkSync(outsideSkills, join(workspace, "skills"), "dir");
+
+    await expect(resolveWorkspaceSkill("linked-root", workspace)).resolves.toBeNull();
+    await expect(resolveSkillWithContext("linked-root", { ...ctx(), sandbox: true })).resolves.toBeNull();
+    await expect(resolveSkillWithContext("linked-root", ctx())).resolves.toMatchObject({
+      source: "workspace",
+      content: expect.stringContaining("# LinkedRoot"),
+    });
+  });
+
+  it("still loads an owner-linked skill in custom-skills", async () => {
+    const externalDir = join(home, "owner-skills", "linked");
+    const externalFile = place(externalDir, "OwnerLinked");
+    const customDir = join(resolvePlayerOneCustomSkillsDir(), "linked");
+    mkdirSync(customDir, { recursive: true });
+    symlinkSync(externalFile, join(customDir, "SKILL.md"));
+
+    await expect(resolveSkillWithContext("linked", ctx())).resolves.toMatchObject({
+      source: "custom",
+      content: expect.stringContaining("# OwnerLinked"),
+    });
   });
 });

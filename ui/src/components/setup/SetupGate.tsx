@@ -1,3 +1,4 @@
+import { forgetTypingWhenSignedOut } from "@/lib/forget-typing";
 import { useEffect, useState, type ReactNode } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { isConfigured, loadConfig, saveConfig } from "@/gateway/settings";
@@ -58,6 +59,12 @@ export function SetupGate({ children }: { children: ReactNode }) {
     if (status === "connected") setAppMounted(true);
   }, [status]);
 
+  // The person's own sign-out in this window; the browser's other windows hear of it (lib/forget-typing.ts).
+  const configured = isConfigured();
+  useEffect(() => {
+    if (!configured) forgetTypingWhenSignedOut();
+  }, [configured]);
+
   // Pairing required -- a web client re-logs in (no manual pairing step).
   if (status === "pairing-required") {
     return <PairingRequiredFallback />;
@@ -65,7 +72,7 @@ export function SetupGate({ children }: { children: ReactNode }) {
 
   // Not configured (initial setup, or after logout/credential clear) -- show
   // the login form regardless of whether the app was previously mounted.
-  if (!isConfigured()) {
+  if (!configured) {
     return <LoginForm initialError={status === "error" ? error : null} />;
   }
 

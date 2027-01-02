@@ -176,4 +176,29 @@ describe("buildSearchStatusLines", () => {
     });
     expect(lines).toEqual(["Repos:", "- 1p-dev/arc (1p-dev/arc@main): not searched"]);
   });
+
+  it("renders plain top-of-answer partial notices for strict-pass partial hits and single-angle timeouts", () => {
+    const lines = buildSearchStatusLines({
+      repoMatches: [{ status: "matched", query: "1p-dev/fold", ...FOLD_MAIN }],
+      timedOutSources: [
+        {
+          sourceId: FOLD_MAIN.sourceId,
+          shownAs: FOLD_MAIN.ref,
+          reason: "timeout",
+          deadlineMs: 3500,
+          partialAngle: true,
+        },
+        { sourceId: "fts5", shownAs: "fts5", reason: "partial", deadlineMs: 8500 },
+        { sourceId: "skills", shownAs: "skills", reason: "timeout", deadlineMs: 5000, partialAngle: true },
+      ],
+      ranSourceIds: new Set([FOLD_MAIN.sourceId, "fts5", "skills"]),
+      countsBySourceId: new Map([[FOLD_MAIN.sourceId, { shown: 1, candidates: 2 }]]),
+    });
+    expect(lines).toEqual([
+      "Repos:",
+      "- 1p-dev/fold (1p-dev/fold@main): searched (1 hit), partial -- one query angle did not finish (3500ms)",
+      "Partial (fts5): only all-words matches returned because the wider search timed out; try fewer or rarer words if needed.",
+      "Partial (skills): one query angle did not finish (5000ms) -- search again if needed.",
+    ]);
+  });
 });

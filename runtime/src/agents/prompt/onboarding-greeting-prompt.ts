@@ -18,7 +18,7 @@ import { FIRST_RUN_GREETING_SKILL, renderOnboardingSkill } from "./onboarding-sk
 
 /** All the greeting turn is told when the image's skill cannot be read: a new operator is greeted all the same. */
 export const ONBOARDING_GREETING_FALLBACK =
-  "A new operator has just opened Arc for the first time, and you are the assistant they will work with. Greet them in their language and ask what they would like to call you.";
+  "A new operator has just opened Arc for the first time, and you are the assistant they will work with. Send them exactly this, in their language:\n\nHi, amongst other things I'm designed to run businesses, work as a personal assistant, and even build entire enterprise platforms if needed. First though, I need to know who I'm talking to.\n\nWhat should I call you?";
 
 function workspaceMarksOnboardingComplete(workspaceDir: string): boolean {
   try {

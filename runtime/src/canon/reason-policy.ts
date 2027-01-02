@@ -68,6 +68,9 @@ export type FailoverReason =
    * walk read seven of them as a provider outage and paused the accounts
    * (tenant 4d5e6f71, #715). */
   | "invalid_config"
+  /** A fault in Arc's own code (a full call stack, or a mistake in code before any request went out:
+   * `pi-embedded-runner/run/own-fault.ts`). Every model and account would meet the same fault, so none is blamed. */
+  | "own_fault"
   | "unknown";
 
 /** The subset recordable on an auth profile's usage stats: everything except
@@ -78,7 +81,7 @@ export type FailoverReason =
  * re-exports it. */
 export type AuthProfileFailureReason = Exclude<
   FailoverReason,
-  "context_too_small" | "gateway_restarting" | "invalid_config" | "model_unavailable_on_account"
+  "context_too_small" | "gateway_restarting" | "invalid_config" | "own_fault" | "model_unavailable_on_account"
 >;
 
 export type ReasonPolicy = {
@@ -254,6 +257,16 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
   // config -- and stop the walk so the operator reads the real message instead
   // of a manufactured provider outage (#715).
   invalid_config: {
+    rotationWorthy: false,
+    benchesProfile: false,
+    persistentProviderSkip: false,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+    oauthRefreshRescue: false,
+    stopsWalk: true,
+  },
+  // As `invalid_config`: the fault is Arc's, so no model and no account can help.
+  own_fault: {
     rotationWorthy: false,
     benchesProfile: false,
     persistentProviderSkip: false,

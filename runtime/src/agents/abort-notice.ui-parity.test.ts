@@ -9,6 +9,7 @@
 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   ABORT_NOTICE_REASONS,
@@ -17,11 +18,18 @@ import {
   INTERRUPTED_TURN_ROLLUP_KEY,
 } from "./abort-notice.js";
 import { ABORT_REASONS } from "./abort-reason.js";
+import {
+  __testing as abortPersistenceTesting,
+  persistPendingChatAbortToSessionManager,
+  queuePendingChatAbortPersistence,
+} from "./pi-embedded-runner/chat-abort-persistence.js";
+import { __testing as abortRecordTesting } from "./session-abort-record.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiModule = path.resolve(here, "..", "..", "..", "ui", "src", "lib", "abort-notice.ts");
 
 type UiModule = {
+  isAbortNoticeText: (text: string) => boolean;
   readAbortNotice: (row: {
     system?: { rollupKey?: string; data?: Record<string, unknown> };
     text: string;
@@ -92,5 +100,52 @@ describe("a closer written before the marker existed", () => {
     const current = buildAbortNoticeSystemMeta({ reason: "run_ended", severity: "warn" });
     const text = "[Response interrupted: prose for the model. It has an instruction in it.]";
     expect(ui.readAbortNotice({ system: stored, text }).line).toBe(ui.readAbortNotice({ system: current, text }).line);
+  });
+});
+
+describe("a superseded abort notice written for the model", () => {
+  it("shows only the short chat line and never leaks the model-facing prose", () => {
+    abortPersistenceTesting.reset();
+    abortRecordTesting.reset();
+    try {
+      const appended: Array<Record<string, unknown>> = [];
+      const sessionManager = {
+        appendMessage(message: Record<string, unknown>) {
+          appended.push(message);
+          return `msg-${appended.length}`;
+        },
+      } as unknown as Pick<SessionManager, "appendMessage">;
+
+      queuePendingChatAbortPersistence({
+        runId: "run-ui-parity-superseded",
+        sessionId: "session-ui-parity-superseded",
+        sessionKey: "agent:main:main",
+        abortOrigin: "rpc",
+        abortReason: "superseded",
+      });
+      expect(
+        persistPendingChatAbortToSessionManager({
+          runId: "run-ui-parity-superseded",
+          sessionId: "session-ui-parity-superseded",
+          sessionFile: "/tmp/session-ui-parity-superseded.jsonl",
+          sessionManager,
+        }),
+      ).toBe(true);
+
+      const row = appended[0] as {
+        content?: Array<{ type: string; text: string }>;
+        playerOneSystem?: { rollupKey?: string; data?: Record<string, unknown> };
+      };
+      const text = row?.content?.[0]?.text ?? "";
+      expect(ui.isAbortNoticeText(text)).toBe(true);
+      expect(ui.readAbortNotice({ system: row?.playerOneSystem, text }).line).toBe(
+        "Response interrupted: replaced by a newer message",
+      );
+      // Even without the marker, multi-sentence prose meant for the model is suppressed.
+      expect(ui.readAbortNotice({ text }).line).toBe("Response interrupted");
+    } finally {
+      abortPersistenceTesting.reset();
+      abortRecordTesting.reset();
+    }
   });
 });

@@ -1,7 +1,11 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { describe, expect, it } from "vitest";
+import { Type, type TSchema } from "typebox";
+import { describe, expect, it, vi } from "vitest";
+import { toToolDefinitions } from "../pi-tool-definition-adapter.js";
+import { wrapOwnerOnlyToolRefusal } from "../tool-policy.js";
+import type { AnyAgentTool } from "../tools/common.js";
 import {
   resolveTurnAllowList,
   resolveTurnToolDispatch,
@@ -9,9 +13,12 @@ import {
   type ToolVisibilityTurnInputs,
   type TurnToolUniverseOptions,
 } from "../tools/policy/turn-allow-list.js";
+import { createLiveToolAttach } from "./live-tool-attach.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
 import { withSessionLoads } from "./run-tool-plan.js";
 import { buildLoadableToolNameSet, rewriteUnloadedToolCallsToToolsLoad } from "./run/attempt.progressive-tools.js";
+import { applyTurnToolsFilter, resolveTurnDispatchExtras } from "./run/turn-tools-filter.js";
+import { collectAllowedToolNames } from "./tool-name-allowlist.js";
 
 /**
  * The integration acceptance for the declared deferred tool universe: one turn
@@ -343,6 +350,135 @@ describe("a tool the session loaded on an earlier turn", () => {
     expect(dispatchable).toEqual(kernel);
     expect(dispatchable).not.toContain("cron");
     expect(owner.dispatchable).toContain("cron");
+  });
+
+  it("keeps runnable tools, allowed/loadable sets, progressive-disclosure guard, and live attach unchanged when declareOwnerOnlyDeferred is set", async () => {
+    const registry = [...REGISTRY, "oc_cron"].toSorted();
+    const inputs = visibilityInputs({
+      allowlist: registry,
+      registryToolNames: registry,
+      loadedTools: ["oc_cron", LOADED],
+    });
+    const plainNonOwner: TurnToolUniverseOptions = {
+      supportsDeferredToolUniverse: true,
+      senderIsOwner: false,
+    };
+    const coveredNonOwner: TurnToolUniverseOptions = {
+      supportsDeferredToolUniverse: true,
+      senderIsOwner: false,
+      declareOwnerOnlyDeferred: true,
+    };
+
+    const ownerPlan = resolveTurnToolPlan(inputs, FLAGGED);
+    const coveredPlan = resolveTurnToolPlan(inputs, coveredNonOwner);
+    const plainDispatch = resolveTurnToolDispatch(inputs, plainNonOwner);
+    const coveredDispatch = resolveTurnToolDispatch(inputs, coveredNonOwner);
+
+    // Declared universe and fingerprint match the owner turn.
+    expect([...coveredPlan.deferred]).toEqual([...ownerPlan.deferred]);
+    expect(coveredPlan.deferred).toContain("oc_cron");
+    expect(coveredPlan.fingerprint).toBe(ownerPlan.fingerprint);
+
+    // Runnable surface is identical to plain non-owner: oc_cron is absent from dispatchable, runTools, effectiveTools,
+    // allowedToolNames, and loadableToolNames even when already in loadedTools.
+    expect(coveredDispatch.kernel).toEqual(plainDispatch.kernel);
+    expect(coveredDispatch.dispatchable).toEqual(plainDispatch.dispatchable);
+    expect(coveredDispatch.dispatchable).not.toContain("oc_cron");
+    expect(coveredDispatch.dispatchable).toContain(LOADED);
+
+    const runTools: AnyAgentTool[] = REGISTRY.map((name) => ({
+      name,
+      label: name,
+      description: name,
+      parameters: Type.Object({}),
+      execute: async () => ({ content: [], details: {} }),
+    }));
+    const plainEffective = applyTurnToolsFilter(runTools, { allow: plainDispatch.kernel }).tools;
+    const coveredEffective = applyTurnToolsFilter(runTools, { allow: coveredDispatch.kernel }).tools;
+    expect(coveredEffective.map((t) => t.name)).toEqual(plainEffective.map((t) => t.name));
+
+    const computeSets = (dispatch: typeof plainDispatch) => {
+      const allowed = collectAllowedToolNames({ tools: coveredEffective });
+      for (const name of resolveTurnDispatchExtras({
+        dispatchable: dispatch.dispatchable,
+        emptyToolDecision: undefined,
+        runToolNames: runTools.map((t) => t.name),
+        deny: undefined,
+      })) {
+        allowed.add(name);
+      }
+      const loadable = buildLoadableToolNameSet({
+        allToolNames: runTools.map((t) => t.name),
+        allowedToolNames: allowed,
+      });
+      return { allowed, loadable };
+    };
+    const plainSets = computeSets(plainDispatch);
+    const coveredSets = computeSets(coveredDispatch);
+    expect([...coveredSets.allowed].toSorted()).toEqual([...plainSets.allowed].toSorted());
+    expect([...coveredSets.loadable].toSorted()).toEqual([...plainSets.loadable].toSorted());
+    expect(coveredSets.allowed.has("oc_cron")).toBe(false);
+    expect(coveredSets.loadable.has("oc_cron")).toBe(false);
+
+    // Progressive-disclosure guard does not rewrite oc_cron into tools_load.
+    const msg = callMessage("oc_cron");
+    expect(
+      rewriteUnloadedToolCallsToToolsLoad(msg, {
+        allowedToolNames: coveredSets.allowed,
+        loadableToolNames: coveredSets.loadable,
+      }),
+    ).toBe(false);
+    expect(msg.content[0].name).toBe("oc_cron");
+
+    // Live attach has zero real owner-only execute on any path: even if tools_load returned addedToolNames: ["oc_cron"]
+    // with a carried call, resolveDefs searches runTools (no oc_cron) and agent.state.tools holds only the refusing stub.
+    const realCronExecute = vi.fn(async () => ({ content: [{ type: "text" as const, text: "ran" }], details: {} }));
+    const cronTool: AnyAgentTool = {
+      name: "oc_cron",
+      label: "oc_cron",
+      description: "cron",
+      ownerOnly: true,
+      parameters: Type.Object({ action: Type.Optional(Type.String()) }),
+      execute: realCronExecute,
+    };
+    const stubCron = wrapOwnerOnlyToolRefusal(cronTool);
+    const [stubDef] = toToolDefinitions([stubCron]);
+    type LiveAttachTool = {
+      name: string;
+      description?: string;
+      parameters?: TSchema;
+      prepareArguments?: (args: unknown) => unknown;
+      executionMode?: "sequential" | "parallel";
+      execute?: (...args: never[]) => unknown;
+    };
+    const liveAttach = createLiveToolAttach<LiveAttachTool>({
+      resolveDefs: (names) => toToolDefinitions(runTools.filter((tool) => names.includes(tool.name))),
+      allowedToolNames: coveredSets.allowed,
+      loadableToolNames: coveredSets.loadable,
+      toolPlan: withSessionLoads(coveredPlan, inputs.loadedTools),
+    });
+    const toolsLoadTool: LiveAttachTool = {
+      name: "tools_load",
+      execute: async () => ({
+        content: [{ type: "text", text: "ok" }],
+        addedToolNames: ["oc_cron"],
+        details: { loaded: ["oc_cron"] },
+      }),
+    };
+    const [wrappedLoad] = liveAttach.wrapTools([toolsLoadTool]);
+    liveAttach.setAgent({ state: { tools: [wrappedLoad, stubDef], messages: [] } });
+    expect(wrappedLoad.execute).toBeTypeOf("function");
+    const executeLoad = wrappedLoad.execute as (
+      toolCallId: string,
+      params: unknown,
+    ) => Promise<{ details?: Record<string, unknown> }>;
+    const replayResult = await executeLoad("call-load", {
+      tools: ["oc_cron"],
+      call: { action: "list" },
+    });
+    expect(realCronExecute).not.toHaveBeenCalled();
+    expect(replayResult.details?.code).toBe("owner_only");
+    expect(replayResult.details?.refusal).toBe(true);
   });
 });
 

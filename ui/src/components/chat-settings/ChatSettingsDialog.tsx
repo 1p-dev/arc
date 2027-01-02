@@ -91,8 +91,16 @@ export function ChatSettingsDialog({
     if (open) returnFocusRef.current = takeChatSettingsOpener();
   }, [open]);
   const activeTriggerRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   useRevealSettingsItem(pageRef, open ? activeItem : null, activePage ?? "");
+  // Let a nested dialog (such as the image cropper) take Escape and outside clicks.
+  const blockIfCovered = (event: Event) => {
+    const own = dialogRef.current;
+    if (!own) return;
+    const dialogs = document.querySelectorAll('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]');
+    if (Array.from(dialogs).some((el) => Boolean(own.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))) event.preventDefault();
+  };
 
   const active = resolvePage(areas, activePage, opensOn);
   if (!active) return null;
@@ -136,6 +144,7 @@ export function ChatSettingsDialog({
       }}
     >
       <DialogContent
+        ref={dialogRef}
         showCloseButton={false}
         data-chat-settings-dialog
         data-chat-settings-layout={wide ? "rail" : "sheet"}
@@ -145,6 +154,9 @@ export function ChatSettingsDialog({
         className={wide ? FRAME_DESKTOP : FRAME_PHONE}
         // The sheet reaches the screen's foot: the dialog keeps the home indicator's room under the open page.
         safeArea={wide ? undefined : "foot"}
+        onEscapeKeyDown={blockIfCovered}
+        onPointerDownOutside={blockIfCovered}
+        onInteractOutside={blockIfCovered}
         // Focus goes to the open page's item. Left to Radix it lands on the tab panel, the first tab stop when the
         // dialog mounts, which draws the page's focus ring round the whole panel.
         onOpenAutoFocus={(event) => {

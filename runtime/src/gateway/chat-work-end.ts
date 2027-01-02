@@ -83,6 +83,9 @@ export async function endWorkOfRemovedAgent(
   }
   await endWorkOfGoneChats(ended, "agent-removed");
   await endSeatKeysOfAgent(agentId, "agent-not-local");
+  await import("../vault/runtime.js")
+    .then((m) => m.getOpenVaultServiceForMasking?.()?.invalidateAgentSessions(agentId))
+    .catch((error) => log.warn(`evt=chat-work-end-vault-failed agent=${agentId} error=${String(error)}`));
   return ended;
 }
 

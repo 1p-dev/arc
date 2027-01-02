@@ -391,4 +391,52 @@ describe("the jailed-chat web upload placement at the agent door", () => {
 
     expect(placement.place).not.toHaveBeenCalled();
   });
+
+  it("finishes upload placement before acknowledging accepted and registers the abort controller in the same turn", async () => {
+    let releasePlacement!: (placed: string) => void;
+    placement.place.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releasePlacement = resolve;
+        }),
+    );
+    let finishRun!: () => void;
+    commandSpy.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          finishRun = () => resolve(undefined);
+        }),
+    );
+    const context = createContext();
+    const respond = vi.fn();
+    const handlerPromise = agentHandlers.agent({
+      params: {
+        message: `Here is the plan\n\n${MANIFEST}`,
+        sessionKey: SESSION,
+        idempotencyKey: "upload-accept-order-1",
+      },
+      client: OPERATOR as never,
+      respond,
+      context,
+      req: { type: "req", id: "req-upload-order", method: "agent" },
+      isWebchatConnect: () => true,
+    });
+
+    await vi.waitFor(() => {
+      expect(placement.place).toHaveBeenCalledTimes(1);
+    });
+    expect(respond).not.toHaveBeenCalled();
+
+    releasePlacement(`Here is the plan\n\n${MANIFEST}`);
+    await handlerPromise;
+
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect(respond.mock.calls[0]?.[1]).toMatchObject({ runId: "upload-accept-order-1", status: "accepted" });
+    expect(context.chatAbortControllers.has("upload-accept-order-1")).toBe(true);
+
+    finishRun();
+    await vi.waitFor(() => {
+      expect(context.chatAbortControllers.has("upload-accept-order-1")).toBe(false);
+    });
+  });
 });

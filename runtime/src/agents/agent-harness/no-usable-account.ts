@@ -3,8 +3,8 @@
  * and the change that lets the start through. It names no account. A sandboxed or outside caller is told what was read and
  * to ask the operator, never how an account stands or which setting to change.
  *
- * Each way `harnessListServes` leaves an account out has its own step here. An account that no step helps (a key that
- * bills, on its harness's own maker's models) is never offered as the way through.
+ * Each way `harnessListServes` leaves an account out has its own step here. An account that no step helps is never offered
+ * as the way through.
  */
 
 import { AGENT_USE_SWITCH_LABEL } from "../../canon/agent-use.js";
@@ -21,7 +21,7 @@ import {
 } from "../../gateway/harness-pool/list.js";
 import { noPoolSetFix, startAccountSourceWords } from "../../gateway/harness-pool/no-account-text.js";
 import { KEPT_FOR_PICK_START } from "../../gateway/harness-pool/only-when-picked-text.js";
-import { harnessListServes, keepsFamilyOffBill } from "../../gateway/harness-pool/plan-account.js";
+import { harnessListServes } from "../../gateway/harness-pool/plan-account.js";
 import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
 import { agentsMayUseAccount } from "../auth-profiles/agent-use.js";
 import {
@@ -93,7 +93,7 @@ const inOneSentence = (parts: readonly string[]): string => new Intl.ListFormat(
 
 /** The steps that let `entry` serve; undefined when none would. */
 function stepsFor(entry: HarnessListedAccount, params: NoUsableAccountParams): Step[] | undefined {
-  const { harness, provider, store, cfg, now } = params;
+  const { provider, store, cfg, now } = params;
   const id = entry.profileId;
   const cred = store.profiles[id];
   // A sign-in held on a computer runs only its own harness there: no step makes it serve another.
@@ -104,9 +104,6 @@ function stepsFor(entry: HarnessListedAccount, params: NoUsableAccountParams): S
     return undefined;
   }
   if (cred?.type === "api_key" && !isVirtualAccountCredential(cred) && keyNeverUsedReason(cred.provider)) {
-    return undefined;
-  }
-  if (entry.canBill && keepsFamilyOffBill(harness, provider, params.familyHarnessesOf)) {
     return undefined;
   }
   const steps: Step[] = [];
@@ -137,10 +134,6 @@ function stepsFor(entry: HarnessListedAccount, params: NoUsableAccountParams): S
     steps.push({ why: "is signed out", fix: "connect it again" });
   }
   if (usableListedAccounts([entry], provider, store, [id]).length === 0) {
-    // It waits for a yes in the list it is stored in, which Chat doesn't give.
-    if (entry.needsOk && !entry.yesIsChatPlace && !entry.yesElsewhere) {
-      return undefined;
-    }
     if (planQuestionOpen(store, id)) {
       steps.push(PLAN_QUESTION);
     } else if (isPlaceStepOpen(store, id)) {
@@ -175,20 +168,16 @@ function stepsSentence(steps: readonly Step[]): string {
 }
 
 /** What to do when no account read is one a step would help. */
-function otherAccountFix(params: NoUsableAccountParams, onlyBilling: boolean): string {
+function otherAccountFix(params: NoUsableAccountParams): string {
   const { harness, provider, from } = params;
   const keyUnused = keyNeverUsedReason(provider);
   if (keyUnused) {
     return `${keyUnused}. Choose another model.`;
   }
-  const label = providerConsumerLabel(provider);
-  const bills = onlyBilling
-    ? `${harnessDisplayName(harness)} runs ${label} models only on a sign-in or a plan, never on a key that bills. `
-    : "";
   if ("listOf" in from) {
-    return `${bills}${noPoolSetFix({ ownHarness: from.listOf, harness, forAgent: params.forAgent })}`;
+    return noPoolSetFix({ ownHarness: from.listOf, harness, forAgent: params.forAgent });
   }
-  return `${bills}Add ${onlyBilling ? "a sign-in" : `an account for ${label} models`} to the pool (Admin, Accounts & Pools), or choose another pool or model.`;
+  return `Add an account for ${providerConsumerLabel(provider)} models to the pool (Admin, Accounts & Pools), or choose another pool or model.`;
 }
 
 /** Why, and what to change. */
@@ -222,8 +211,7 @@ function whyAndFix(params: NoUsableAccountParams): string {
   const list = forAgent ? ofProvider.filter((entry) => agentsMayUseAccount(store, entry.profileId)) : ofProvider;
   if (
     chatOff &&
-    harnessListServes({ harness, provider, list, store, cfg, now, familyHarnessesOf, ...(named ? { named } : {}) }) !==
-      "none"
+    harnessListServes({ harness, provider, list, store, cfg, now, ...(named ? { named } : {}) }) !== "none"
   ) {
     return chatOn;
   }
@@ -236,11 +224,7 @@ function whyAndFix(params: NoUsableAccountParams): string {
     .map((entry) => stepsFor(entry, params))
     .filter((steps) => steps !== undefined)
     .toSorted((a, b) => a.length - b.length || Number(onlyKeptForPick(b)) - Number(onlyKeptForPick(a)));
-  const onlyBilling =
-    ofProvider.length > 0 &&
-    ofProvider.every((entry) => entry.canBill) &&
-    keepsFamilyOffBill(harness, provider, familyHarnessesOf);
-  return `${chatOn} ${easiest ? stepsSentence(easiest) : otherAccountFix(params, onlyBilling)}`.trim();
+  return `${chatOn} ${easiest ? stepsSentence(easiest) : otherAccountFix(params)}`.trim();
 }
 
 /** The whole refusal of a start for want of an account. */

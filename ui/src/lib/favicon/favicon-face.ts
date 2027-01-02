@@ -1,5 +1,6 @@
 import { getAgentAvatarFallback, getAgentAvatarUrl, getAgentInitial } from "@/lib/agentAvatar";
 import { APP_ICON_BACKGROUND, APP_ICON_FOREGROUND } from "@/lib/generate-icon";
+import { resolveInitialsDisplay } from "@/lib/initials-avatar";
 import {
   getInitialsColors,
   getProjectAvatarImageUrl,
@@ -46,8 +47,17 @@ export function faviconFace(subject: FaviconSubject): FaviconFace {
   }
 
   const { project } = subject;
-  const badge = initials(getProjectInitials(project.name), project.id);
   const avatar = project.avatar;
+  const resolvedInitials = resolveInitialsDisplay({
+    value: avatar.kind === "initials" ? avatar.value : undefined,
+    seed: project.id,
+    fallbackText: getProjectInitials(project.name),
+  });
+  const badge: FaviconInitials = {
+    text: resolvedInitials.text,
+    fill: resolvedInitials.fill,
+    ink: resolvedInitials.ink,
+  };
   if (avatar.kind === "image") {
     const url = getProjectAvatarImageUrl({ id: project.id, avatar });
     return { lead: url ? { kind: "picture", urls: [url] } : null, initials: badge };

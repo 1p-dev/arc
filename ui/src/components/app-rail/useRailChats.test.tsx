@@ -64,7 +64,7 @@ describe("the chats on the rail", () => {
   it("come from the chat list's read of one chat, with the picture", async () => {
     const world = stand({ [FAIR]: row(FAIR, { ...icon("lucide:brain"), unreadAgentCount: 2 }) });
     const rail = await world.mount();
-    expect(rail.chats()).toEqual([{ sessionKey: FAIR, title: "Summer fair plans", agentId: "marlow", picture: { kind: "icon-ref", value: "lucide:brain" }, unread: 2, needsYou: false }]);
+    expect(rail.chats()).toEqual([{ sessionKey: FAIR, title: "Summer fair plans", agentId: "marlow", avatarKind: "icon", avatarValue: "lucide:brain", picture: { kind: "icon-ref", value: "lucide:brain" }, unread: 2, needsYou: false }]);
     expect(world.reads()).toEqual([`sidebar.chats.get ${FAIR}`]);
   });
 
@@ -98,10 +98,19 @@ describe("the chats on the rail", () => {
     expect(rail.chats()[0].picture).toEqual({ kind: "icon-ref", value: "lucide:brain" });
   });
 
-  it("keep a hidden chat, which the list's read has no answer for, and drop one in the Trash", async () => {
-    const world = stand({}, { [FAIR]: row(FAIR, { isArchived: true, unreadAgentCount: 1 }), [TIDES]: row(TIDES, { trashed: true }) });
+  it("keep a hidden chat with its picture from session_index.get, and drop one in the Trash", async () => {
+    const world = stand({}, { [FAIR]: row(FAIR, { isArchived: true, unreadAgentCount: 1, ...icon("lucide:brain") }), [TIDES]: row(TIDES, { trashed: true }) });
     const rail = await world.mount([FAIR, TIDES]);
-    expect(rail.chats()).toEqual([expect.objectContaining({ sessionKey: FAIR, title: "Summer fair plans", picture: { kind: "letters" }, unread: 1 })]);
+    expect(rail.chats()).toEqual([
+      expect.objectContaining({
+        sessionKey: FAIR,
+        title: "Summer fair plans",
+        avatarKind: "icon",
+        avatarValue: "lucide:brain",
+        picture: { kind: "icon-ref", value: "lucide:brain" },
+        unread: 1,
+      }),
+    ]);
     world.every[FAIR] = row(FAIR, { deletedAt: "2026-12-24T10:00:00.000Z" });
     await changed("delete");
     expect(rail.chats()).toEqual([]);

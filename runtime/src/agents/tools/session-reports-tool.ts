@@ -45,8 +45,8 @@ type SessionReport = {
   createdAt: string;
 };
 
-function sanitizeReport(report: SessionReport): { report: SessionReport; changed: boolean } {
-  const redacted = redactSensitiveText(report.report);
+function sanitizeReport(report: SessionReport, hideKeys: boolean): { report: SessionReport; changed: boolean } {
+  const redacted = hideKeys ? redactSensitiveText(report.report) : report.report;
   const truncated = redacted.length > SESSION_REPORT_TEXT_MAX_CHARS;
   return {
     report: {
@@ -157,7 +157,7 @@ export function createSessionReportsTool(opts?: {
         params: { sessionKey: visibleSession.key },
       });
       const rawReports = Array.isArray(result?.reports) ? result.reports : [];
-      const sanitized = rawReports.map(sanitizeReport);
+      const sanitized = rawReports.map((report) => sanitizeReport(report, opts?.sandboxed === true || outsideTurn));
       // A public chat's report is an account of strangers' words: fenced after
       // the cut, so the cap measures what is sent (audit item A3).
       const publicChat = access.publicChat ? publicChatMarker(visibleSession.key) : undefined;

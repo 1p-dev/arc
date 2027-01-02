@@ -301,4 +301,22 @@ describe("device bootstrap tokens", () => {
       reason: "bootstrap_token_invalid",
     });
   });
+
+  it("persists and returns signInMethod when issued with one, and drops invalid stored values", async () => {
+    const baseDir = await createTempDir();
+    const issued = await issueDeviceBootstrapToken({ baseDir, signInMethod: "extension-page" });
+
+    await expect(verifyBootstrapToken(baseDir, issued.token)).resolves.toEqual({
+      ok: true,
+      signInMethod: "extension-page",
+    });
+
+    const invalid = await issueDeviceBootstrapToken({ baseDir });
+    const bootstrapPath = resolveBootstrapPath(baseDir);
+    const parsed = JSON.parse(await fs.readFile(bootstrapPath, "utf8")) as Record<string, Record<string, unknown>>;
+    parsed[invalid.token].signInMethod = "not-a-method";
+    await fs.writeFile(bootstrapPath, JSON.stringify(parsed, null, 2), "utf8");
+
+    await expect(verifyBootstrapToken(baseDir, invalid.token)).resolves.toEqual({ ok: true });
+  });
 });

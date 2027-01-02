@@ -11,7 +11,7 @@ import { noAnswerCard, type NoAnswerCard } from "./card";
 const ANOTHER = { kind: "pick-model", label: "Choose another model" } as const;
 
 /** Failures with a card of their own: the conversation, or Arc itself, is what stopped the turn. */
-const OWN_CARD = new Set(["format", "invalid_config", "gateway_restarting", "context_too_small"]);
+const OWN_CARD = new Set(["format", "invalid_config", "gateway_restarting", "own_fault", "context_too_small"]);
 
 /** Whether no account could answer. The Player One AI allowance keeps its card with its two ways on (`links`). */
 export function isNoAnswerFailure(failure: TerminalModelFailurePresentation): boolean {
@@ -20,10 +20,23 @@ export function isNoAnswerFailure(failure: TerminalModelFailurePresentation): bo
   );
 }
 
+export function isCalmFreeTrialFailure(f: TerminalModelFailurePresentation | null): boolean {
+  if (!f) return false;
+  if (isNoAnswerFailure(f) && f.noAnswer?.cause?.reason === "trial_busy") return true;
+  if (!f.links?.length) return false;
+  return f.attempts.some(
+    (a) =>
+      a.code === "player_one_plan_used_up" &&
+      (a.provider === "player-one-trial" ||
+        (a.provider === "player-one-provider" && a.model === "player-one-ai")),
+  );
+}
+
 /** The runtime's titles for a turn that asked no model. Its reason alone doesn't tell these from an empty pool. */
 const NOTHING_ASKED: Readonly<Record<string, string>> = {
   "No model provider is connected": "nothing_connected",
   "No model is selected": "all_only_when_picked",
+  "Every chat account is off in Arc": "all_off_in_arc",
 };
 
 export function olderNoAnswerCard(

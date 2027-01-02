@@ -23,6 +23,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PlayerOnePlanEvent } from "../../plugin-sdk/player-one-plans.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { dropSentEvents, queuePlanEvent, sendPendingPlanEventsWithSent } from "./player-one-plan-events.js";
+import { noteOwnAccountOutcome } from "./player-one-plan-news.js";
 import { isRoutableOwnChatAccount } from "./player-one-plans-own-chat.js";
 import {
   heldPlayerOnePlanProfileIds,
@@ -118,6 +119,7 @@ export async function removePlayerOnePlansForOwnAccount(
     // Recorded with the event kept before the source is asked, so a crash or a hung source loses neither.
     const kept = queuePlanEvent(previous?.pendingEvents ?? [], event);
     writePlayerOnePlanMarker({ ...base, pendingEvents: kept }, d);
+    noteOwnAccountOutcome("trial-ended", d);
     d.emitCatalogChanged("player-one-plans.own-account");
     return { status: "removed" as const, planIds, kept };
   });

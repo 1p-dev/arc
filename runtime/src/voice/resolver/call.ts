@@ -1,5 +1,6 @@
+import { connectionProviderName } from "../../agents/providers/provider-access-message.js";
 import type { ProviderAccessUse } from "../../agents/providers/provider-access.js";
-import { turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
+import { LISTED_KIND_PAGES, turnedOffRefusal } from "../../agents/routing/kind-resolver.js";
 import type { SpeechSocket } from "../../catalog/catalogue-format.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { AgentVoiceConfig } from "../config.js";
@@ -192,7 +193,8 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
   if (turnedOff) {
     return refuse({
       code: "voice_provider_turned_off",
-      message: turnedOffRefusal("live-voice", turnedOff),
+      message: `${connectionProviderName(turnedOff)} is turned off for live calls. It can be turned back on under "Turned off" in Admin → ${LISTED_KIND_PAGES["live-voice"]}.`,
+      agentMessage: turnedOffRefusal("live-voice", turnedOff),
       provider: turnedOff,
     });
   }
@@ -286,7 +288,8 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
   if (!listen.model) {
     const refusal = {
       code: "voice_no_listening_model",
-      message: `The model catalogue has no ${stt} live transcription model. Choose another speech-to-text provider for this agent with the voice tool (set_voice), then try again.`,
+      message: `Arc has no ${connectionProviderName(stt)} model that can listen on a live call. Ask the agent to choose another voice provider.`,
+      agentMessage: `The model catalogue has no ${stt} live transcription model. Choose another speech-to-text provider for this agent with the voice tool (set_voice), then try again.`,
       provider: stt,
     };
     return { ...route, answer: answerOf(steps, refusal), refusal };
@@ -295,7 +298,8 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
   if (!speech.model && !realtime) {
     const refusal = {
       code: "voice_no_speaking_model",
-      message: speech.unfit
+      message: `Arc has no ${connectionProviderName(tts)} model that can speak on a live call. Ask the agent to choose another voice provider.`,
+      agentMessage: speech.unfit
         ? `No ${tts} speech model in the model catalogue can speak on a live call. Choose another speech provider for this agent with the voice tool (set_voice), then try again.`
         : `The model catalogue has no ${tts} speech model. Set one for this agent with the voice tool (set_voice), then try again.`,
       provider: tts,

@@ -188,6 +188,9 @@ export function filterMessagesForClient<T>(messages: readonly T[], client: Visib
 
 /** Whether a live broadcast event carries an owner-only entry that must not be sent to non-owner clients. */
 export function isCardOnlyBroadcastEvent(event: string, payload: unknown): boolean {
+  if (event === "permission.request.changed") {
+    return true;
+  }
   const rec = asRecord(payload);
   if (!rec) {
     return false;

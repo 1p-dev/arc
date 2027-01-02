@@ -197,7 +197,8 @@ export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): G
       const dictationId = readTrimmedString(params?.dictationId);
       const audioBase64 = typeof params?.audioBase64 === "string" ? params.audioBase64 : "";
       const mimeType = readTrimmedString(params?.mimeType);
-      if (!connId || !dictationId || !audioBase64) {
+      const resetBuffer = params?.resetBuffer === true;
+      if (!connId || !dictationId || (!audioBase64 && !resetBuffer)) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Provide dictationId and audioBase64."));
         return;
       }
@@ -213,7 +214,7 @@ export function createVoiceDictationHandlers(deps: DictationManagerDeps = {}): G
         return;
       }
       try {
-        await pushDictationAudio({ connId, dictationId, audio, mimeType }, deps);
+        await pushDictationAudio({ connId, dictationId, audio, mimeType, resetBuffer }, deps);
         respond(true, { ok: true });
       } catch (error) {
         respond(

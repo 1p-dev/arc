@@ -194,9 +194,16 @@ export function readCatalogueCache(dir: string, trust: TrustContext): CacheRead 
     } catch {
       // verifyCatalogue reports the unparseable index.
     }
-    const verified = verifyCatalogue({ ...trust, indexBytes, signature, files, origin: "cache" });
+    const signed = signature !== undefined && verifyCatalogueIndexSignature(indexBytes, signature, trust.publicKey);
+    const verified = verifyCatalogue({
+      ...trust,
+      indexBytes,
+      signature,
+      files,
+      origin: signed ? "cache" : "bundled",
+    });
     return verified.ok
-      ? { ok: true, snapshot: verified.value, signature }
+      ? { ok: true, snapshot: verified.value, signature: signed ? signature : undefined }
       : { ok: false, missing: false, errors: verified.errors };
   } catch (err) {
     return { ok: false, missing: false, errors: [err instanceof Error ? err.message : String(err)] };

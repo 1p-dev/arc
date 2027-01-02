@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { clearGatewaySessionInputRuntime, setGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
+import { __testing as turnChainTesting, recordTeamChatPairSend } from "../../sessions/team-chat-turn-chain.js";
 import { buildTeamChatInboundSystemContext, TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { __testing } from "../team-chat/runtime.js";
@@ -42,6 +43,7 @@ let stores = 0;
 /** A team-chat store with no thread in it, so each send is the first to its target. */
 function freshStore() {
   closeTeamChatThreadStore();
+  turnChainTesting.reset();
   stores += 1;
   setTeamChatDbPathForTests(path.join(tempDir, `team-chat-${stores}.db`));
 }
@@ -74,6 +76,7 @@ afterEach(() => {
   closeTeamChatThreadStore();
   setTeamChatDbPathForTests(null);
   __testing.setAgentProjectScopeResolver();
+  turnChainTesting.reset();
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
@@ -159,13 +162,19 @@ describe("a send through teammate_send", () => {
     }
   });
 
-  it("spends the causal chain as teammate does: the limit refuses it with no hop left", async () => {
-    const atLimit = { ...options, teamChatChain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS } };
+  it("spends the pair limit as teammate does: the limit refuses it with no hop left", async () => {
+    for (let i = 0; i < TEAM_CHAT_MAX_CAUSAL_HOPS; i++) {
+      recordTeamChatPairSend("agent:main:main", TARGET);
+    }
     const args = { sessionKey: TARGET, message: "One more" };
-    const viaTeammate = await createTeammateTool(atLimit).execute("call-1", { action: "send", ...args });
-    const viaSendOnly = await createTeammateSendTool(atLimit).execute("call-1", args);
+    const viaTeammate = await createTeammateTool(options).execute("call-1", { action: "send", ...args });
+    const viaSendOnly = await createTeammateSendTool(options).execute("call-1", args);
 
-    expect(viaTeammate.details).toMatchObject({ status: "error", hopsRemaining: 0 });
+    expect(viaTeammate.details).toMatchObject({
+      status: "error",
+      hopsRemaining: 0,
+      error: expect.stringMatching(/loop limit.*30 minutes/i),
+    });
     expect(viaSendOnly.details).toEqual(viaTeammate.details);
     expect(deliverSessionInput).not.toHaveBeenCalled();
   });

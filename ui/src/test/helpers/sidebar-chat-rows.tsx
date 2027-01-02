@@ -63,6 +63,7 @@ export interface ChatRowsHarnessProps {
   projectOrganisation?: boolean;
   /** Sidekick's panel. */
   oneLine?: boolean;
+  canChangePicture?: boolean;
   draggable?: boolean;
   openSession?: ChatRowContext["openSession"];
   onMenuAction?: ChatRowContext["onMenuAction"];
@@ -78,6 +79,7 @@ export function ChatRowsHarness({
   pinnedKeys = [],
   projectOrganisation = false,
   oneLine,
+  canChangePicture,
   draggable = false,
   openSession = vi.fn(),
   onMenuAction,
@@ -112,6 +114,7 @@ export function ChatRowsHarness({
   ];
   const ctx: ChatRowContext = {
     oneLine,
+    canChangePicture,
     activeKey,
     activeKeyLookup: running,
     liveCallKeys: new Set(),

@@ -409,6 +409,7 @@ export function PoolAdvancedSection({
                     <SelectItem value="spread">Spread (balance across accounts)</SelectItem>
                     <SelectItem value="fill">Fill (use order first)</SelectItem>
                     <SelectItem value="reserve">Reserve (uses install reserved account)</SelectItem>
+                    <SelectItem value="soonest-refill">Soonest refill first</SelectItem>
                   </SelectContent>
                 </Select>
                 {placementValue === "fill" ? (
@@ -421,6 +422,12 @@ export function PoolAdvancedSection({
                   <p className="text-xs text-muted-foreground">
                     Keeps the install-wide reserved account for managers; acts as spread if none is
                     set or it is outside this pool.
+                  </p>
+                ) : null}
+                {placementValue === "soonest-refill" ? (
+                  <p className="text-xs text-muted-foreground">
+                    Set per pool: new work goes to the account whose weekly or monthly window
+                    refills soonest, skipping accounts at or near their 5-hour limit.
                   </p>
                 ) : null}
               </div>

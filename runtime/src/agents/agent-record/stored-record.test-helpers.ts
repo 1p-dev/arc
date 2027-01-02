@@ -21,6 +21,7 @@ import { listAgentOwnMcpServers, putAgentOwnMcpServer } from "../harness-mcp-own
 import { harnessAgentHomes } from "../harnesses/agent-homes.js";
 import { persistPreloadSkills } from "../registry/preload-skills.js";
 import { getAgentTitle, setAgentTitle } from "../registry/title.js";
+import { readAgentPool, writeAgentPool } from "../routing/pools-store.js";
 import { getAgentOwner, setAgentOwner } from "../sandbox/ownership.js";
 import { countPendingSandboxSuggestions } from "../sandbox/suggestions/store.js";
 import { getAgentTags, setAgentTags } from "../tags/store.js";
@@ -88,6 +89,7 @@ export async function seedStoredRecord(agentId: string): Promise<void> {
     approval: "none",
   });
   setAgentTags(agentId, ["research"]);
+  writeAgentPool(agentId, "studio");
   getOrchestrationDb()
     .prepare("INSERT OR REPLACE INTO applied_updates (filename, type, agentId, appliedAt) VALUES (?, ?, ?, ?)")
     .run("0001-example.md", "note", agentId, "2026-11-11T00:00:00.000Z");
@@ -145,6 +147,7 @@ export function storedRecordLeftovers(agentId: string): string[] {
     ["sandbox_suggestions", countPendingSandboxSuggestions(agentId) > 0],
     ["exec_approvals", execApprovalsName(agentId)],
     ["team_memberships", listTeamMemberAgentIds().includes(teamAgentKey(agentId) ?? agentId)],
+    ["account_pool", readAgentPool(agentId) !== undefined],
     ["card", fs.existsSync(agentProfilePath(agentId))],
   ];
   return places.filter(([, named]) => named).map(([place]) => place);

@@ -47,7 +47,7 @@ The platform's value is that everything lives in one place — your context, mem
 
   Frame it as a recommendation the user can override, not a refusal. Example wording: *"This is a sizeable, multi-part change. A dedicated coding tool like Claude Code or Codex will usually do this better than me working in chat — want me to hand it to one, or shall I take it on here?"*
 
-  **When the user has said they are away or offline** ("I'm going out", "I'll be offline all day"), do not ask: nobody is there to answer, so the work would wait for hours, which is why `work-router`'s job rule starts a job for them without asking. Pick the default yourself: a harness agent already here, run on this machine; with none, stay inline, since setting one up needs their sign-in and changes config they have not seen. Say which you chose and why in a line they will see when they are back, and carry on.
+  **When the user has said they are away or offline** ("I'm going out", "I'll be offline all day"), do not ask: nobody is there to answer, so the work would wait for hours, which is why `work-router`'s job rule starts a job for them without asking. Pick the default yourself: a harness agent already here, run on this machine; with none, stay inline, since setting one up can need an account from them and changes config they have not seen. Say which you chose and why in a line they will see when they are back, and carry on.
 
 **Unsure which tier?** If a task looks bounded but you discover mid-way it's sprawling (more files, design calls, cross-cutting), stop and re-classify upward — surface the harness option then. Cheap to escalate, expensive to deliver a half-built mess from the wrong tool.
 
@@ -100,7 +100,7 @@ This is the opposite of Step 3. A harness (Claude Code, Codex, Kimi Code, OpenCo
 
 **So do not pass a model when you start one.** The session takes the harness agent's own default model when its settings name one, else its routing profile's first model its harness's list can serve (`config-routing`, "Routing profiles" and "Coding-harness model selection"): the agent's own profile, else its harness's built-in one, which is
 - an **operator rule** on `scope=harness:<name>` first;
-- else the **catalogue's recommended coding model** for the harness's provider, for subscription-billed harnesses (Claude Code, Codex), translated to the harness's own id (a bare Codex model id plus a separate high-reasoning option, or Claude `opus`);
+- else the **catalogue's recommended coding model** for the harness's provider, translated to the harness's own id (a bare Codex model id plus a separate high-reasoning option, or Claude `opus`);
 - if the harness rejects the id, it falls back to its own default.
 
 To run a harness on another family's models (Claude Code on a GPT or OpenRouter model), give its agent a routing profile with them and put an account of that provider in the harness's list (`acp-router`, "Its model").

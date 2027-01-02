@@ -161,8 +161,8 @@ vi.mock("../../agents/model-catalog.runtime.js", () => ({
     })),
     {
       provider: "anthropic",
-      id: "claude-sonnet-5-5",
-      name: "Claude Sonnet 5.5",
+      id: "claude-sonnet-5-6",
+      name: "Claude Sonnet 5.6",
       contextWindow: 200_000,
       input: ["text"],
     },
@@ -525,14 +525,14 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
       },
     });
     writeRoutingTable({
-      default: { models: ["anthropic/claude-sonnet-5-5", "openai-codex/gpt-6-sol"] },
+      default: { models: ["anthropic/claude-sonnet-5-6", "openai-codex/gpt-6-sol"] },
     });
     writeAccountPool({
       id: "default",
       name: "Default",
       isDefault: true,
       accountOrder: ["anthropic:via:cliproxy:a1", "openai-codex:via:cliproxy:a6"],
-      strategy: { kind: "auto", models: ["anthropic/claude-sonnet-5-5", "openai-codex/gpt-6-sol"] },
+      strategy: { kind: "auto", models: ["anthropic/claude-sonnet-5-6", "openai-codex/gpt-6-sol"] },
     });
     writeMigratedProfiles({
       "cliproxy:a1": "anthropic:via:cliproxy:a1",
@@ -665,7 +665,7 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
     expect(defaultRoute.primary?.provider).toBe("cliproxy");
     expect(defaultRoute.dropped).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ ref: "anthropic/claude-sonnet-5-5", reason: "provider_not_connected" }),
+        expect.objectContaining({ ref: "anthropic/claude-sonnet-5-6", reason: "provider_not_connected" }),
         expect.objectContaining({ ref: "openai-codex/gpt-6-sol", reason: "provider_not_connected" }),
       ]),
     );

@@ -2,6 +2,7 @@ import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOp
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
+import { FailoverError } from "../agents/failover-error.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { accountPlanMetadata } from "../canon/account-plan.js";
 import { OPENAI_CODEX_REGISTRY_PROVIDER } from "../catalog/register-curated-providers.js";
@@ -143,6 +144,33 @@ describe("raw protocol model resolution", () => {
     expect(mocks.getApiKeyForModel).toHaveBeenCalledWith(
       expect.objectContaining({ routableFor: "chat", apiKeyOnly: true }),
     );
+  });
+
+  it("tells its caller when the only account that could serve is used only when picked, and of no other failure", async () => {
+    const callable = model("openai", "gpt-test");
+    mocks.getAll.mockReturnValue([callable]);
+    mocks.find.mockImplementation((provider: string, id: string) =>
+      provider === "openai" && id === "gpt-test" ? callable : null,
+    );
+    const { listProtocolProxyModels, resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+    const onKeptForPick = vi.fn();
+
+    mocks.getApiKeyForModel.mockRejectedValue(new Error("no key"));
+    await expect(listProtocolProxyModels(undefined, { harness: false }, { onKeptForPick })).resolves.toEqual([]);
+    await expect(resolveProtocolProxyModel({ requested: "openai/gpt-test", onKeptForPick })).resolves.toBeUndefined();
+    expect(onKeptForPick).not.toHaveBeenCalled();
+
+    mocks.getApiKeyForModel.mockRejectedValue(
+      new FailoverError("only when picked", {
+        reason: "no_usable_account",
+        code: "only_when_picked",
+        provider: "openai",
+      }),
+    );
+    await expect(listProtocolProxyModels(undefined, { harness: false }, { onKeptForPick })).resolves.toEqual([]);
+    expect(onKeptForPick).toHaveBeenCalledTimes(1);
+    await expect(resolveProtocolProxyModel({ requested: "openai/gpt-test", onKeptForPick })).resolves.toBeUndefined();
+    expect(onKeptForPick).toHaveBeenCalledTimes(2);
   });
 
   it("excludes ambient credential markers and the loopback test harness", async () => {

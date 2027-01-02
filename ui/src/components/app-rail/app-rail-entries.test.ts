@@ -2,7 +2,7 @@ import { AppWindow } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import { inboxBadgeOf } from "@/components/inbox-unified/inbox-badge";
 import { MAIN_NAV, filterNavTree } from "@/components/nav/nav-tree";
-import { appRailGroups, appRailListedEntry, appRailLitKey, type AppRailInput } from "./app-rail-entries";
+import { appRailGroups, appRailLitKey, appRailProjectEntry, type AppRailInput } from "./app-rail-entries";
 import type { AppRailEntry } from "./app-rail-types";
 
 const project = (id: string, name: string) => ({ id, name, avatar: { kind: "initials" as const } });
@@ -19,7 +19,6 @@ function groups(over: Partial<AppRailInput> = {}) {
     ownPages: [],
     pathname: "/",
     chatsTo: "/",
-    searchTo: "/search",
     projects: { current: HARBOUR, pinned: [HARBOUR, ORCHARD] },
     unreadChats: null,
     inboxBadge: null,
@@ -29,76 +28,52 @@ function groups(over: Partial<AppRailInput> = {}) {
 }
 
 const names = (entries: AppRailEntry[]) => entries.map((entry) => entry.name);
-const every = (over?: Partial<AppRailInput>) => Object.values(groups(over)).flat() as AppRailEntry[];
+const every = (over?: Partial<AppRailInput>) => [...groups(over).top, ...groups(over).bottom];
 const named = (name: string, over?: Partial<AppRailInput>) => every(over).find((entry) => entry.name === name);
 
-describe("the rail's groups", () => {
-  it("are the pages, then the projects and own pages, then the foot", () => {
+describe("the rail's two zones", () => {
+  it("puts Chats, Inbox, projects and own pages in top, and Dashboard and Trash in bottom, without Search, All or Manage", () => {
     const ownPages = [{ key: "page-tides", label: "Tide Tables", icon: AppWindow, to: "/pages/tides" }];
-    const { top, middle, bottom } = groups({ ownPages, trashCount: 2 });
-    expect(names(top)).toEqual(["Chats", "Inbox", "Dashboard", "Manage", "Search"]);
-    expect(names(middle)).toEqual(["All", "Harbour Works", "Orchard", "Tide Tables"]);
-    expect(names(bottom)).toEqual(["Trash"]);
+    const { top, bottom } = groups({ ownPages, trashCount: 2 });
+    expect(names(top)).toEqual(["Chats", "Inbox", "Harbour Works", "Orchard", "Tide Tables"]);
+    expect(names(bottom)).toEqual(["Dashboard", "Trash"]);
   });
 
-  it("have no All and no projects while projects are switched off, and no Trash while it is empty", () => {
-    const { top, middle, bottom } = groups({ nav: nav(false), projects: null });
-    expect(names(top)).toEqual(["Chats", "Inbox", "Dashboard", "Manage", "Search"]);
-    expect(middle).toEqual([]);
-    expect(names(bottom)).toEqual([]);
-  });
-
-  it("take an entry's pages from the menu, less those the install hides", () => {
-    expect(named("Dashboard")?.section?.own?.name).toBe("Dashboard");
-    expect(named("Dashboard")?.section?.pages.map((page) => page.name)).toEqual(["Flows", "Jobs", "Scheduled", "Active Agents"]);
-    expect(named("Manage")?.to).toBeUndefined();
-    expect(named("Manage")?.section?.own).toBeUndefined();
-    expect(named("Manage")?.section?.pages.map((page) => page.name)).toContain("Project");
-    expect(named("Manage", { nav: nav(true, false) })?.section?.pages.map((page) => page.name)).not.toContain("Project");
+  it("has no projects while projects are switched off, and no Trash while it is empty", () => {
+    const { top, bottom } = groups({ nav: nav(false), projects: null });
+    expect(names(top)).toEqual(["Chats", "Inbox"]);
+    expect(names(bottom)).toEqual(["Dashboard"]);
   });
 });
 
 describe("the project the person is in", () => {
-  it("keeps its place and is only marked when it is pinned", () => {
-    const inFirst = groups().middle;
-    const inSecond = groups({ projects: { current: ORCHARD, pinned: [HARBOUR, ORCHARD] } }).middle;
+  it("marks a pinned project when selected and never injects an unpinned passing entry", () => {
+    const inFirst = groups().top;
+    const inSecond = groups({ projects: { current: ORCHARD, pinned: [HARBOUR, ORCHARD] } }).top;
     expect(names(inSecond)).toEqual(names(inFirst));
     expect(inFirst.filter((entry) => entry.here).map((entry) => entry.name)).toEqual(["Harbour Works"]);
     expect(inSecond.filter((entry) => entry.here).map((entry) => entry.name)).toEqual(["Orchard"]);
-  });
 
-  it("stands directly after All when it is not pinned", () => {
-    expect(names(groups({ projects: { current: QUAY, pinned: [HARBOUR, ORCHARD] } }).middle)).toEqual(["All", "Quay Side", "Harbour Works", "Orchard"]);
-  });
-
-  it("is All when every project is chosen", () => {
-    const middle = groups({ projects: { current: null, pinned: [HARBOUR] } }).middle;
-    expect(middle.filter((entry) => entry.here).map((entry) => entry.name)).toEqual(["All"]);
+    const unpinned = groups({ projects: { current: QUAY, pinned: [HARBOUR, ORCHARD] } }).top;
+    expect(names(unpinned)).toEqual(["Chats", "Inbox", "Harbour Works", "Orchard"]);
+    expect(unpinned.filter((entry) => entry.here)).toEqual([]);
   });
 });
 
 describe("the page the person is on", () => {
   it.each([
-    ["/", "Chats"],
-    ["/chat/agent/main/aa/0f6d", "Chats"],
-    ["/new-chat", "Chats"],
-    ["/inbox", "Inbox"],
-    ["/inbox/entry-1", "Inbox"],
-    ["/dashboard", "Dashboard"],
-    ["/jobs/job-1", "Dashboard"],
-    ["/search", "Search"],
-    ["/agents", "Manage"],
-    ["/trash", "Trash"],
-    ["/pages/tides", "Tide Tables"],
-  ])("%s fills %s alone", (pathname, name) => {
+    ["/", ["Chats"]],
+    ["/chat/agent/main/aa/0f6d", ["Chats"]],
+    ["/new-chat", ["Chats"]],
+    ["/inbox", ["Inbox"]],
+    ["/inbox/entry-1", ["Inbox"]],
+    ["/dashboard", ["Dashboard"]],
+    ["/jobs/job-1", []],
+    ["/trash", ["Trash"]],
+    ["/pages/tides", ["Tide Tables"]],
+  ])("%s marks %j", (pathname, expected) => {
     const ownPages = [{ key: "page-tides", label: "Tide Tables", icon: AppWindow, to: "/pages/tides" }];
-    expect(every({ pathname, ownPages, trashCount: 1 }).filter((entry) => entry.current).map((entry) => entry.name)).toEqual([name]);
-  });
-
-  it("is marked among the entry's pages, and the entry's own page is not when it is another", () => {
-    const section = named("Dashboard", { pathname: "/jobs/job-1" })?.section;
-    expect(section?.own?.current).toBe(false);
-    expect(section?.pages.filter((page) => page.current).map((page) => page.name)).toEqual(["Jobs"]);
+    expect(every({ pathname, ownPages, trashCount: 1 }).filter((entry) => entry.current).map((entry) => entry.name)).toEqual(expected);
   });
 });
 
@@ -109,10 +84,10 @@ describe("a chat and an agent on the rail", () => {
   ];
   const agents = [{ id: "marlow", name: "Marlow" }, { id: "wren" }];
 
-  it("stand after everything else until the saved order gives them a place, and are round", () => {
-    const { middle } = groups({ chats, agents });
-    expect(names(middle).slice(-4)).toEqual(["Summer fair plans", "Tide tables", "Marlow", "wren"]);
-    for (const entry of middle.slice(-4)) expect(entry.look).toMatchObject({ kind: "picture", shape: "round" });
+  it("stand at the end of top until the saved order gives them a place, and are round", () => {
+    const { top } = groups({ chats, agents });
+    expect(names(top).slice(-4)).toEqual(["Summer fair plans", "Tide tables", "Marlow", "wren"]);
+    for (const entry of top.slice(-4)) expect(entry.look).toMatchObject({ kind: "picture", shape: "round" });
   });
 
   it("show the chat's own count and whether it needs the person", () => {
@@ -128,27 +103,7 @@ describe("a chat and an agent on the rail", () => {
   });
 });
 
-describe("the drawer's list beside the rail", () => {
-  const listed = (pathname: string, what: Parameters<typeof appRailListedEntry>[1]) =>
-    appRailListedEntry({ nav: nav(true), pathname, activeFlowRuns: 0 }, what)?.ref ?? "the chat list";
-
-  it("follows the page the person is on until they press an entry", () => {
-    expect(listed("/jobs", null)).toBe("dashboard");
-    expect(listed("/agents", null)).toBe("manage");
-    expect(listed("/inbox", null)).toBe("the chat list");
-    expect(listed("/jobs", "chats")).toBe("the chat list");
-    expect(listed("/inbox", "manage")).toBe("manage");
-  });
-});
-
 describe("the counts", () => {
-  it("of running flows stands beside Flows and not on Dashboard", () => {
-    const dashboard = named("Dashboard", { activeFlowRuns: 2 });
-    expect(dashboard?.count).toBeUndefined();
-    expect(dashboard?.section?.pages.filter((page) => page.count)).toMatchObject([{ name: "Flows", count: { value: 2, words: "2 running" } }]);
-    expect(named("Dashboard", { activeFlowRuns: 0 })?.section?.pages.some((page) => page.count)).toBe(false);
-  });
-
   const unreadChats = { all: 9, byProject: { "p-harbour": 1, "p-orchard": 4 } };
 
   it("on Chats are the project's, and everybody's under All", () => {
@@ -157,14 +112,8 @@ describe("the counts", () => {
     expect(named("Chats", { unreadChats, projects: null })?.count?.value).toBe(9);
   });
 
-  it("on All and the projects are each their own, and none where there is nothing unread", () => {
-    expect(named("All", { unreadChats })?.count?.value).toBe(9);
+  it("on the projects are each their own, and none while unknown", () => {
     expect(named("Orchard", { unreadChats })?.count?.value).toBe(4);
-    expect(named("Quay Side", { unreadChats, projects: { current: QUAY, pinned: [] } })?.count?.value).toBe(0);
-  });
-
-  it("are not drawn while unknown", () => {
-    expect(named("All")?.count).toBeUndefined();
     expect(named("Orchard")?.count).toBeUndefined();
     expect(named("Chats")?.count?.value).toBe(0);
   });
@@ -195,38 +144,67 @@ describe("appRailLitKey", () => {
     { sessionKey: "agent:marlow:aa:fair-1", title: "Summer fair plans", picture: { kind: "letters" as const }, unread: 1, needsYou: false },
   ];
 
-  it.each([
-    ["/", null, "builtin:chats"],
-    ["/chat/wren", HARBOUR, "builtin:chats"],
-    ["/chat/agent/marlow/aa/fair-1", null, "chat:agent:marlow:aa:fair-1"],
-    ["/dashboard", null, "builtin:all"],
-    ["/jobs/job-1", HARBOUR, "project:p-harbour"],
-    ["/agents", null, "builtin:all"],
-    ["/manage/teams", HARBOUR, "project:p-harbour"],
-    ["/inbox", HARBOUR, "builtin:inbox"],
-    ["/search", HARBOUR, "builtin:search"],
-    ["/trash", HARBOUR, "builtin:trash"],
-    ["/pages/tides", HARBOUR, "page:tides"],
-  ])("picks %s -> %s", (pathname, currentProject, expected) => {
-    const built = groups({
-      pathname,
-      ownPages,
-      chats,
-      trashCount: 1,
-      projects: { current: currentProject, pinned: [HARBOUR, ORCHARD] },
-    });
-    expect(appRailLitKey(built)).toBe(expected);
+  it("uses one set of lit rules (including DASHBOARD_LIGHTS_PROJECT) across routes", () => {
+    const cases: Array<[string, typeof HARBOUR | null, string]> = [
+      ["/", null, "builtin:chats"],
+      ["/chat/wren", HARBOUR, "builtin:chats"],
+      ["/chat/agent/marlow/aa/fair-1", null, "chat:agent:marlow:aa:fair-1"],
+      ["/dashboard", null, "builtin:dashboard"],
+      ["/dashboard", HARBOUR, "builtin:dashboard"],
+      ["/jobs/job-1", HARBOUR, "builtin:project"],
+      ["/agents", null, "builtin:project"],
+      ["/manage/teams", HARBOUR, "builtin:project"],
+      ["/inbox", HARBOUR, "builtin:inbox"],
+      ["/trash", HARBOUR, "builtin:trash"],
+      ["/pages/tides", HARBOUR, "page:tides"],
+    ];
+    for (const [pathname, currentProject, expected] of cases) {
+      const built = groups({
+        pathname,
+        ownPages,
+        chats,
+        trashCount: 1,
+        projects: { current: currentProject, pinned: [HARBOUR, ORCHARD] },
+      });
+      const projectEntry = appRailProjectEntry({ projects: { current: currentProject, pinned: [HARBOUR, ORCHARD] }, unreadChats: null });
+      expect(appRailLitKey(built, { project: projectEntry }), pathname).toBe(expected);
+    }
   });
 
-  it("prefers the clicked project on a chat when preferProject is true, and respects drawer listed sections", () => {
+  it("lights only the open panel's icon while a panel or sheet is open", () => {
     const built = groups({
       pathname: "/chat/agent/marlow/aa/fair-1",
       chats,
       projects: { current: HARBOUR, pinned: [HARBOUR, ORCHARD] },
     });
-    expect(appRailLitKey(built, { preferProject: true })).toBe("project:p-harbour");
-    expect(appRailLitKey(built, { listed: "manage" })).toBe("builtin:manage");
-    expect(appRailLitKey(built, { listed: "chats", preferProject: true })).toBe("project:p-harbour");
-    expect(appRailLitKey(built, { listed: "chats", preferProject: false })).toBe("chat:agent:marlow:aa:fair-1");
+    const projectEntry = appRailProjectEntry({ projects: { current: HARBOUR, pinned: [HARBOUR, ORCHARD] }, unreadChats: null });
+    expect(appRailLitKey(built, { project: projectEntry, activePanel: "projects" })).toBe("builtin:project");
+    expect(appRailLitKey(built, { project: projectEntry, activePanel: "settings" })).toBe("builtin:settings");
+    expect(appRailLitKey(built, { project: projectEntry, activePanel: "account" })).toBe("builtin:account");
+  });
+
+  it("builds the project entry for a project, All projects, or null when projects are off", () => {
+    const inProject = appRailProjectEntry({
+      projects: { current: QUAY, pinned: [HARBOUR] },
+      unreadChats: { all: 9, byProject: { "p-quay": 3, "p-harbour": 1 } },
+    });
+    expect(inProject).toMatchObject({ kind: "builtin", ref: "project", name: "Quay Side", here: true, count: { value: 3 } });
+
+    const underAll = appRailProjectEntry({
+      projects: { current: null, pinned: [HARBOUR] },
+      unreadChats: { all: 9, byProject: { "p-harbour": 1 } },
+    });
+    expect(underAll).toMatchObject({
+      kind: "builtin",
+      ref: "project",
+      name: "All projects",
+      here: true,
+      count: { value: 9 },
+      look: { kind: "picture", iconTone: "text" },
+    });
+
+    expect(appRailProjectEntry({ projects: null, unreadChats: null })).toBeNull();
+    // With projects off, Dashboard still lights Dashboard itself.
+    expect(appRailLitKey(groups({ pathname: "/dashboard", projects: null }))).toBe("builtin:dashboard");
   });
 });

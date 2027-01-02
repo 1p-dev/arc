@@ -51,6 +51,12 @@ const GOOGLE_WORKSPACE_CONSUMER = "google-workspace";
 const GOOGLE_WORKSPACE_PURPOSE = "prepare isolated Google Workspace CLI state";
 const MAX_COMMAND_REFS = 32;
 const DEFAULT_GATEWAY_PORT = 18789;
+// Local `player-one-vault` commands keep their session open until the command
+// settles, so a step that waits or runs again later must not expire under the
+// 5-minute/15-minute defaults. Bounded to the broker contract ceilings so a
+// crashed gateway never leaves a session or binding open without an end.
+export const COMMAND_EXEC_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+export const COMMAND_EXEC_ABSOLUTE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 
 const SAFE_ALIAS = /^[A-Z][A-Z0-9_]{1,127}$/u;
 const DENIED_ALIASES = new Set([
@@ -300,6 +306,7 @@ async function resolveVaultCommandUseBindings(params: {
   itemIds: readonly string[];
   service: Awaited<ReturnType<typeof getVaultService>>;
   requestContext: ReturnType<typeof createVaultAgentContext>;
+  timeouts?: { idleTimeoutMs?: number; absoluteTimeoutMs?: number };
 }): Promise<VaultUseBinding[]> {
   const bindings: VaultUseBinding[] = [];
   const denied: DeniedVaultCommandRef[] = [];
@@ -319,6 +326,7 @@ async function resolveVaultCommandUseBindings(params: {
     const result = await params.service.requestUse(params.requestContext, {
       itemId,
       policy: { protocol: "command" },
+      ...params.timeouts,
     });
     bindings.push(result.binding);
   }
@@ -343,7 +351,15 @@ export async function prepareVaultExecReferenceUse(
     consumer: COMMAND_CONSUMER,
     purpose: COMMAND_PURPOSE,
   });
-  const bindings = await resolveVaultCommandUseBindings({ itemIds, service, requestContext });
+  const bindings = await resolveVaultCommandUseBindings({
+    itemIds,
+    service,
+    requestContext,
+    timeouts: {
+      idleTimeoutMs: COMMAND_EXEC_IDLE_TIMEOUT_MS,
+      absoluteTimeoutMs: COMMAND_EXEC_ABSOLUTE_TIMEOUT_MS,
+    },
+  });
 
   const broker = dependencies.broker ?? getVaultBrokerControl();
   const openedUses: Array<{

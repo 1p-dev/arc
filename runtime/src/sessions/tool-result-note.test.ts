@@ -23,6 +23,7 @@ import {
   TOOL_SUCCESS_AFTER_FAILURE_HINT,
 } from "../agents/memory/turn-failures.js";
 import { sanitizeSessionHistory } from "../agents/pi-embedded-runner/google.js";
+import { installToolResultContextGuard } from "../agents/pi-embedded-runner/tool-result-context-guard.js";
 import { installSessionToolResultGuard } from "../agents/session-tool-result-guard.js";
 import { resetFailureLoop } from "../agents/tools/policy/failure-loop-tracker.js";
 import type { CardBuildDeps } from "../ui-cards/build.js";
@@ -205,6 +206,39 @@ describe("the first success after a failure", () => {
     callAndResult("call_next", "read", { path: "a.txt" }, { isError: false, content: [{ type: "text", text: "ok" }] });
     expect(readToolResultNote(persistedResult("call_show"))).toBe(TOOL_SUCCESS_AFTER_FAILURE_HINT);
     expect(persistedResult("call_next")).not.toHaveProperty(TOOL_RESULT_NOTE_FIELD);
+  });
+});
+
+describe("the run that made a noted result", () => {
+  /** The messages of the run's next request, from the objects it holds itself. */
+  async function nextRequest(messages: Array<Record<string, unknown>>): Promise<Array<Record<string, unknown>>> {
+    const agent: { transformContext?: (messages: AgentMessage[], signal: AbortSignal) => unknown } = {};
+    installToolResultContextGuard({ agent: agent as never, contextWindowTokens: 200_000 });
+    const sent = await agent.transformContext!(messages as unknown as AgentMessage[], new AbortController().signal);
+    return sent as Array<Record<string, unknown>>;
+  }
+
+  it("sends the result as every later turn replays it, so the cached prompt still matches", async () => {
+    const failed = callAndResult(
+      "call_exec",
+      "exec",
+      { command: "cat /srv/locked.conf" },
+      { isError: true, content: [{ type: "text", text: "EACCES: permission denied" }] },
+    );
+    const [sent] = await nextRequest([failed]);
+    const replayed = (await modelView()).find((message) => message.role === "toolResult");
+    expect(sent?.content).toEqual(replayed?.content);
+    expect(sent?.content).toEqual([
+      { type: "text", text: TOOL_FAILURE_INLINE_HINT.trimEnd() },
+      { type: "text", text: "EACCES: permission denied" },
+    ]);
+    expect(sent).not.toHaveProperty(TOOL_RESULT_NOTE_FIELD);
+  });
+
+  it("sends a result with no note as the tool returned it", async () => {
+    const plain = showCard();
+    const [sent] = await nextRequest([plain]);
+    expect(sent?.content).toEqual([{ type: "text", text: SHOW_RESULT_TEXT }]);
   });
 });
 

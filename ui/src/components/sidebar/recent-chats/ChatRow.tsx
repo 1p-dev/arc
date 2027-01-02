@@ -1,4 +1,4 @@
-import { CheckSquare, Loader2, MoreHorizontal, Users, X } from "lucide-react";
+import { CheckSquare, Loader2, MoreHorizontal, MoreVertical, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, MutableRefObject, PointerEvent as ReactPointerEvent, ReactElement, ReactNode, RefObject } from "react";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { sessionTitle } from "@/components/session-helpers";
@@ -7,6 +7,7 @@ import { isEngramSession } from "@/lib/agent-detail-policy";
 import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
+import { COARSE_ROW_DOTS_HEIGHT } from "@/components/sidebar/drawer-rows";
 import { ChatRowBody } from "./ChatRowBody";
 import { chatRowContent } from "./chat-picture";
 import { HarnessBadge, HiddenHelpersBadge, SidebarChatSelectButton } from "./row-parts";
@@ -29,6 +30,8 @@ import { startsSelectionByClick } from "./useChatSelectionGestures";
 export interface ChatRowContext {
   /** One line a chat, as Sidekick's panel lists them: there every row would name the same agent. */
   oneLine?: boolean;
+  /** False on a runtime that does not advertise `chat.avatar.initials`: "Change picture" is omitted. */
+  canChangePicture?: boolean;
   /** Lower-cased key of the chat currently open, or null. */
   activeKey: string | null;
   /** Lower-cased key of the open chat's root lead when that root's row is in
@@ -234,13 +237,17 @@ export function chatRowRenameClassName(oneLine?: boolean): string {
 }
 
 /**
- * The hover dots at the row's right end, as they were before the restyle; the
- * square right end it had against the row's old full-bleed edge now follows
- * the row's 9px corner. An element, not a component: Radix's trigger clones it
- * and needs its ref on the button itself. Keyboard focus rings the dots'
- * circle (SIDEBAR_ROW_DOTS_FOCUS); a row's menu gives focus back here.
+ * The row's menu dots at its right end. On a pointer with hover they sit hidden
+ * over a fade strip until hovered or focused; on a coarse (touch) pointer,
+ * two-line rows show upright dots (`MoreVertical`) at the end of line two inside
+ * a 44x44px target anchored to the row's bottom-right so it stays clear of the
+ * neighbouring rows while leaving the rest of the row to open the chat.
+ * An element, not a component: Radix's trigger clones it and needs its ref on
+ * the button itself. Keyboard focus rings the dots' circle (SIDEBAR_ROW_DOTS_FOCUS);
+ * a row's menu gives focus back here.
  */
-export function chatRowActionsTrigger(title: string, isActive: boolean): ReactElement {
+export function chatRowActionsTrigger(title: string, isActive: boolean, oneLine = false): ReactElement {
+  const phone = !oneLine;
   return (
     <button
       data-sidebar-chat-action
@@ -248,9 +255,12 @@ export function chatRowActionsTrigger(title: string, isActive: boolean): ReactEl
       type="button"
       aria-label={`${title} chat actions`}
       onClick={(e) => e.stopPropagation()}
-      className={`absolute right-0 top-px bottom-px flex items-center rounded-r-[8px] pl-5 pr-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity ${SIDEBAR_ROW_DOTS_FOCUS} bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-card [&[data-state=open]>span]:bg-card" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-card [&[data-state=open]>span]:bg-card"}`}
+      className={`absolute right-0 top-px bottom-px flex items-center rounded-r-[8px] pl-5 pr-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity ${SIDEBAR_ROW_DOTS_FOCUS} bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-card [&[data-state=open]>span]:bg-card" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-card [&[data-state=open]>span]:bg-card"}${phone ? ` [@media(pointer:coarse)]:top-auto ${COARSE_ROW_DOTS_HEIGHT} [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:items-end [@media(pointer:coarse)]:justify-end [@media(pointer:coarse)]:bg-none [@media(pointer:coarse)]:pb-[7px] [@media(pointer:coarse)]:pl-0 [@media(pointer:coarse)]:pr-[3px] [@media(pointer:coarse)]:opacity-100` : ""}`}
     >
-      <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
+      <span className="rounded-full p-0.5">
+        <MoreHorizontal aria-hidden="true" className={`w-3.5 h-3.5${phone ? " [@media(pointer:coarse)]:hidden" : ""}`} />
+        {phone ? <MoreVertical aria-hidden="true" className="hidden h-4 w-4 [@media(pointer:coarse)]:block" strokeWidth={1.75} /> : null}
+      </span>
     </button>
   );
 }
@@ -314,7 +324,7 @@ export function renderChatRow(
             ...(projectOrganisation ? [folderActionFor(s)] : []),
             projectActionFor(s, isRunning),
           ],
-          { includePin: projectOrganisation, includePicture: !ctx.oneLine },
+          { includePin: projectOrganisation, includePicture: !ctx.oneLine && ctx.canChangePicture !== false },
         );
     const menuItems = chatRowMenuItems({
       actions,
@@ -443,7 +453,7 @@ export function renderChatRow(
             align="end"
             arrow
             contentClassName="w-52"
-            trigger={chatRowActionsTrigger(title, isActive)}
+            trigger={chatRowActionsTrigger(title, isActive, ctx.oneLine)}
           />
         ) : null}
       </div>

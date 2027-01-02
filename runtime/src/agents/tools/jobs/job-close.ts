@@ -6,6 +6,7 @@ import {
   readJobPlanProgress,
 } from "../../../jobs/model/plan-progress.js";
 import { clearOperatorAttention } from "../../../jobs/model/safety.js";
+import { withdrawJobInboxEntrySafely } from "../../../jobs/orchestrator/job-inbox-entry.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
 import { listRuns, updateRun } from "../../../jobs/store/runs.js";
@@ -135,6 +136,7 @@ export function createJobCloseTool() {
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
       emitJobUpdated(jobId, { field: "status", status: "completed" });
+      await withdrawJobInboxEntrySafely(jobId, "job_closed");
 
       // Mark any planned/pending runs as done so they don't clutter the board
       for (const run of runs) {

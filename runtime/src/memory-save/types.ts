@@ -22,6 +22,8 @@ export type SaveSystem = {
   outside: boolean;
   /** Its skill and tools, in one line. Said here and nowhere else. */
   how: string;
+  /** For a repository's engram: its `owner/repo`, and the branch a note is pushed to, as the save steps word it. */
+  repository?: { name: string; pushTo: string };
 };
 
 /** Why the caller may save to a location; the first that applies orders it. */

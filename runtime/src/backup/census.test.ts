@@ -471,6 +471,11 @@ describe("the most specific census entry decides", () => {
     }
   });
 
+  it("leaves outstanding run-notice URL files behind", () => {
+    expect(ownerOf(["state"], "run-notices")?.owner).toBe("leave");
+    expect(ownerOf(["state"], "run-notices/whk_abc.url")?.owner).toBe("leave");
+  });
+
   it("splits the scheduler's folder between the task packer, the instance and nothing", () => {
     expect(ownerOf(["cfg"], "cron/jobs.json")).toMatchObject({ owner: "packer", packer: "scheduledTask" });
     expect(ownerOf(["cfg"], "cron/runs/abc.jsonl")?.owner).toBe("instance");
@@ -549,6 +554,14 @@ describe("the most specific census entry decides", () => {
     expect(ownerOf(["state"], "a2a/shared-avatars")?.owner).toBe("keepTarget");
     // The walk looks inside the store, so each file's own entry decides.
     expect(censusHasEntriesBelow([{ root: "state", path: "a2a/shared-avatars" }])).toBe(true);
+  });
+
+  it("gives a chat's own picture store to the chat packer, never to the instance part", () => {
+    expect(ownerOf(["state"], "chat-pictures")).toMatchObject({ owner: "packer", packer: "chat" });
+    expect(ownerOf(["state"], `chat-pictures/${"a".repeat(48)}.webp`)).toMatchObject({
+      owner: "packer",
+      packer: "chat",
+    });
   });
 });
 

@@ -12,11 +12,13 @@ import {
   isPathWithinWorkspace,
   requireWorkspaceAccess,
   requireWorkspaceFileAccess,
+  resolveWorkspaceCallerProjectId,
   type WorkspaceCallerContext,
 } from "../workspaces/access.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { parseAppTabSource, resolveAppTabSource, type AppTabDeps } from "./app-source.js";
 import type { PanelRefusal } from "./state.js";
+import { parseTodoTabSource } from "./todo-source.js";
 import {
   PANEL_TAB_KINDS,
   type PanelAppSource,
@@ -249,6 +251,8 @@ export function parsePanelSource(kind: PanelTabKind, raw: Record<string, unknown
       }
       return { ok: true, source: { uiId } };
     }
+    case "todo":
+      return parseTodoTabSource(raw);
     case "team": {
       const teamId = boundedString(raw.teamId, MAX_ID);
       if (!teamId || !new RegExp(TEAM_ID_PATTERN).test(teamId)) {
@@ -522,12 +526,19 @@ export async function resolvePanelSource(
     case "forge":
     case "provider-approval":
     case "card":
-      // A card's owner is checked by the service, which knows the chat (card-owner.ts).
+    case "todo":
+      // Whether a card or a list is this chat's is checked by the service, which knows the chat (card-owner.ts, todo-source.ts).
       return { ok: true, source };
     case "team":
       return resolveTeamTab((source as { teamId: string }).teamId, opener);
-    case "app":
-      return resolveAppTabSource(source as PanelAppSource, deps);
+    case "app": {
+      if (opener.actor !== "agent") {
+        return resolveAppTabSource(source as PanelAppSource, deps);
+      }
+      const chatProjectId =
+        deps.chatProjectId === undefined ? resolveWorkspaceCallerProjectId(opener.workspace) : deps.chatProjectId;
+      return resolveAppTabSource(source as PanelAppSource, { ...deps, chatProjectId });
+    }
     case "page": {
       const { pageId } = source as PanelPageSource;
       const pages = deps.listPages ? await deps.listPages() : readAppPages();

@@ -29,6 +29,10 @@ export type ChatKickoffState = {
     hidden?: boolean;
     /** Skills the new chat starts with, pinned by the runtime before the first turn. */
     skills?: string[];
+    /** Starter chat id from Things to try; marked used once the first send is accepted. */
+    starterId?: string;
+    /** Icon reference (`lucide:<name>`) applied to the new chat once accepted. */
+    picture?: string;
   };
 };
 
@@ -44,6 +48,10 @@ export interface ChatKickoffOptions {
    * transcript shows nothing of it.
    */
   skills?: string[];
+  /** Starter chat id from Things to try; marked used once the first send is accepted. */
+  starterId?: string;
+  /** Icon reference (`lucide:<name>`) applied to the new chat once accepted. */
+  picture?: string;
 }
 
 /**
@@ -105,6 +113,8 @@ export function navigateToChatKickoff(
       text: prompt,
       ...(options.hidden ? { hidden: true } : {}),
       ...(options.skills?.length ? { skills: [...options.skills] } : {}),
+      ...(options.starterId ? { starterId: options.starterId } : {}),
+      ...(options.picture ? { picture: options.picture } : {}),
     },
   };
   navigate(path, { state });

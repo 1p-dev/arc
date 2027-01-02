@@ -441,13 +441,39 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
         recordStaticNamesIfEmpty(el);
       }
     };
-    const scanExisting = (): void => {
-      try {
-        const nodes = doc.querySelectorAll("input, textarea, [contenteditable]");
-        const cap = Math.min(nodes.length, 500);
-        for (let i = 0; i < cap; i += 1) {
+    const observedRoots = new WeakSet<Node>();
+    let observer: MutationObserver | null = null;
+    const obs = { subtree: true, attributes: true, attributeFilter: ["type", "autocomplete"], attributeOldValue: true };
+    const scanRoots = (roots: readonly (Document | ShadowRoot)[], sel: string, rem: number): void => {
+      for (const root of roots) {
+        if (observer && !observedRoots.has(root)) {
+          observedRoots.add(root);
+          try {
+            observer.observe(root, obs);
+          } catch {}
+        }
+        const nodes = rem > 0 && typeof root.querySelectorAll === "function" ? root.querySelectorAll(sel) : [];
+        for (let i = 0; i < nodes.length && rem > 0; i += 1, rem -= 1) {
           rememberIfSecret(nodes[i]);
         }
+      }
+    };
+    const shadows = (p: readonly (EventTarget | undefined)[]) =>
+      p.filter((n): n is ShadowRoot => !!n && typeof n === "object" && (n as Node).nodeType === 11 && "host" in n);
+    const scanExisting = (): void => {
+      try {
+        const queue: Array<Document | ShadowRoot> = [doc];
+        for (let q = 0, seen = 0; q < queue.length && seen < 6000; q += 1) {
+          const w = typeof doc.createTreeWalker === "function" ? doc.createTreeWalker(queue[q], 1) : null;
+          for (let r = 0, cur = w?.nextNode(); cur && r < 2000 && seen < 6000; cur = w?.nextNode(), r += 1, seen += 1) {
+            const sr = (cur as Element).shadowRoot;
+            if (sr && queue.length <= 128) {
+              queue.push(sr);
+            }
+          }
+        }
+        scanRoots(queue.slice(1), "input, textarea, [contenteditable]", 500);
+        scanRoots([doc], "input, textarea, [contenteditable]", 500);
       } catch {
         // never let exceptions escape to the page
       }
@@ -455,14 +481,13 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
 
     if (doc.readyState === "loading") {
       doc.addEventListener("DOMContentLoaded", scanExisting, { once: true });
-    } else {
-      scanExisting();
     }
 
     if (typeof doc.addEventListener === "function") {
       const onElementEvent = (event: Event) => {
         try {
           const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+          scanRoots(shadows(path), "", 0);
           const target = (path[0] ?? event.target) as Element | null;
           if (target && target.nodeType === 1) {
             rememberIfSecret(target);
@@ -475,28 +500,19 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
       doc.addEventListener("change", onElementEvent, { capture: true, passive: true });
       doc.addEventListener("focusin", onElementEvent, { capture: true, passive: true });
       doc.addEventListener("focusout", onElementEvent, { capture: true, passive: true });
-      doc.addEventListener(
-        "click",
-        () => {
-          try {
-            state.snapshotTrackedSecrets?.();
-            if (typeof doc.querySelectorAll === "function") {
-              const pws = doc.querySelectorAll('input[type="password"]');
-              const cap = Math.min(pws.length, 50);
-              for (let i = 0; i < cap; i += 1) {
-                rememberIfSecret(pws[i]);
-              }
-            }
-          } catch {
-            // never let exceptions escape to the page
-          }
-        },
-        { capture: true, passive: true },
-      );
+      const onPress = (event: Event) => {
+        try {
+          state.snapshotTrackedSecrets?.();
+          const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+          scanRoots([...shadows(path), doc], 'input[type="password"]', 50);
+        } catch {}
+      };
+      doc.addEventListener("pointerdown", onPress, { capture: true, passive: true });
+      doc.addEventListener("click", onPress, { capture: true, passive: true });
     }
 
     if (typeof MutationObserver === "function") {
-      const observer = new MutationObserver((records) => {
+      observer = new MutationObserver((records) => {
         try {
           for (let i = 0; i < records.length; i += 1) {
             const record = records[i];
@@ -531,19 +547,17 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
           // never let exceptions escape to the page
         }
       });
-      observer.observe(doc, {
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["type", "autocomplete"],
-        attributeOldValue: true,
-      });
+      scanRoots([doc], "", 0);
+    }
+    if (doc.readyState !== "loading") {
+      scanExisting();
     }
   } catch {
     // never let exceptions escape to the page
   }
 }
 
-export type MarkSecretFieldInPageInput = string[] | { tokens: string[]; pin?: boolean };
+export type MarkSecretFieldInPageInput = string[] | { tokens: string[]; pin?: boolean; force?: boolean };
 
 /**
  * Fill-time mark run inside the page on the target element right before and after
@@ -560,6 +574,7 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, input
     }
     const tokens = Array.isArray(input) ? input : input.tokens;
     const pin = !Array.isArray(input) && input.pin === true;
+    const force = !Array.isArray(input) && input.force === true;
     const view = element.ownerDocument?.defaultView ?? null;
     const host = view ?? globalThis;
     const stateKey = Symbol.for("__arcSecretFieldsState__");
@@ -792,6 +807,7 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, input
       }
     }
     let isSecret =
+      force ||
       state.secrets.has(element) ||
       (tag === "input" && type === "password") ||
       (autocomplete !== "" && autocomplete.split(/\s+/).some((token) => tokens.includes(token))) ||

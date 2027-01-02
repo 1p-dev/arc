@@ -81,11 +81,15 @@ function mainChatLastTurn(origin: MessageOrigin): void {
   );
 }
 
-async function saveJobMadeBy(origin: MessageOrigin | undefined): Promise<void> {
+async function saveJobMadeBy(
+  origin: MessageOrigin | undefined,
+  opts?: { ownerAuthorityWithheld?: true },
+): Promise<void> {
   const job = mkJob(JOB_ID, {
     createdBySession: MAIN,
     operatorSession: MAIN,
     ...(origin ? { origin } : {}),
+    ...(opts?.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
     runs: [RUN_ID],
   });
   await saveJob(job);
@@ -217,9 +221,28 @@ describe("a job's notice in the operator's main chat", () => {
       const params = await deliver();
 
       expect(params.inputProvenance?.origin).toBe("operator");
+      expect(params.inputProvenance?.ownerAuthorityWithheld).toBeUndefined();
       const turn = readTurnOrigin({ sessionKey: MAIN, inputProvenance: params.inputProvenance });
       expect(turn.origin).toBe("operator");
+      expect(turn.ownerAuthorityWithheld).toBeUndefined();
       expect(turnIsInside(turn)).toBe(true);
+    });
+
+    it(`${site}: an operator job created with ownerAuthorityWithheld preserves withholding on the notice`, async () => {
+      mainChatLastTurn("operator");
+      await saveJobMadeBy("operator", { ownerAuthorityWithheld: true });
+
+      const params = await deliver();
+
+      expect(params.inputProvenance).toMatchObject({
+        kind: "internal_system",
+        sourceTool: "job-notice",
+        origin: "operator",
+        ownerAuthorityWithheld: true,
+      });
+      const turn = readTurnOrigin({ sessionKey: MAIN, inputProvenance: params.inputProvenance });
+      expect(turn.origin).toBe("operator");
+      expect(turn.ownerAuthorityWithheld).toBe(true);
     });
   }
 });

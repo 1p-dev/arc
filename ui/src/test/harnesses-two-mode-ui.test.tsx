@@ -632,6 +632,94 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(quotaHoldSets()).toEqual([]);
   });
 
+  it("shows Pool unavailable and no accounts on the harness page when harnesses.pool.get sets poolUnreadable", async () => {
+    const base = state.gateway.request.getMockImplementation()!;
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get" && params?.harness === "claude") {
+        return {
+          ok: true,
+          payload: {
+            ...ENDPOINT_VIEW,
+            storedSettings: { state: "ok" },
+            poolId: undefined,
+            poolName: undefined,
+            poolUnreadable: true,
+            readyAccounts: [],
+            list: [],
+          },
+        };
+      }
+      return base(method, params);
+    });
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    const unavailable = await waitFor(() => {
+      const el = container.querySelector("[data-harness-pool-unavailable-value]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(unavailable.textContent).toBe("Pool unavailable");
+    expect(container.querySelector("[data-harness-pool-select]")).toBeNull();
+    expect(container.querySelector("[data-harness-preview-account]")).toBeNull();
+    expect(container.querySelector("[data-harness-manage-pool-link]")?.getAttribute("href")).toBe("/admin/accounts");
+    expect(container.querySelector("[data-harness-ready-accounts]")?.textContent).toBe("Pool unavailable");
+    expect(container.textContent).not.toContain("Default Pool");
+  });
+
+  it("prefers the pool-store unavailable notice and words when both storeUnavailable and poolUnreadable are set", async () => {
+    const base = state.gateway.request.getMockImplementation()!;
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get" && params?.harness === "claude") {
+        return {
+          ok: true,
+          payload: {
+            ...ENDPOINT_VIEW,
+            storedSettings: { state: "ok" },
+            poolId: undefined,
+            poolName: undefined,
+            poolUnreadable: true,
+            readyAccounts: [],
+            list: [],
+          },
+        };
+      }
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [],
+            storeUnavailable: true,
+          },
+        };
+      }
+      return base(method, params);
+    });
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    const unavailableNotice = await waitFor(() => {
+      const el = container.querySelector("[data-harness-pools-unavailable]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(unavailableNotice.textContent).toContain("The account pools couldn\u2019t be read");
+    expect(container.querySelector("[data-harness-pool-unavailable-value]")?.textContent).toBe("Pool not loaded");
+    expect(container.querySelector("[data-harness-pool-select]")).toBeNull();
+    expect(container.querySelector("[data-harness-ready-accounts] h3")?.textContent).toBe("Account pools unavailable");
+    expect(container.querySelector("[data-harness-ready-accounts]")?.textContent).toContain("Account pools couldn\u2019t be read");
+    expect(container.querySelector("[data-harness-manage-pool-link]")?.getAttribute("href")).toBe("/admin/accounts");
+    expect(container.querySelector("[data-harness-dangling-pool]")).toBeNull();
+    expect(container.textContent).not.toContain("Default Pool");
+  });
+
   it("shows no quota hold on an endpoint-routed harness", async () => {
     render(
       <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>

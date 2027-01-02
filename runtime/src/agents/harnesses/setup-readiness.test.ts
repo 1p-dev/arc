@@ -7,10 +7,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { HARNESS_IDS, HARNESSES, type HarnessId } from "../../canon/harnesses/index.js";
+import { clearPluginManifestRegistryCache } from "../../plugins/manifest-registry.js";
+import { clearActiveProviderManifestsCacheForTests } from "../../plugins/providers.js";
+import { captureEnv } from "../../test-utils/env.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
 import { createHarnessCliInstaller } from "./cli-install.js";
-import { harnessSetupOptions } from "./setup-options.js";
+import { harnessSetupOptions, providerHasSignIn } from "./setup-options.js";
+import { readArcAccountFacts } from "./setup-readiness-read.js";
 import {
   type ArcAccountFacts,
   decideHarnessReadiness,
@@ -18,6 +23,7 @@ import {
   type ReadinessAddable,
   type ReadinessListed,
 } from "./setup-readiness.js";
+import { reportHarnessSetup } from "./setup-report.js";
 
 function row(harness: HarnessId, extra: Partial<AgentHarnessRow> = {}): AgentHarnessRow {
   return {
@@ -80,31 +86,70 @@ describe("a harness agent, which runs through Arc", () => {
     expect(result.checks.find((check) => check.id === "account")?.says).toContain("anthropic/claude-opus-5-5");
   });
 
-  it("asks the operator for a sign-in of the harness's family on Accounts when no account can serve it", () => {
-    const result = decide("claude", { arc: arc({ route: "no-account", provider: "anthropic" }) });
+  it("asks the operator for a sign-in or API key when this install offers a sign-in", () => {
+    const result = decide("claude", {
+      arc: arc({ route: "no-account", provider: "anthropic" }),
+      providerHasSignIn: () => true,
+    });
     expect(result.ready).toBe(false);
     expect(result.nextStep?.by).toBe("operator");
     expect(result.nextStep?.step).toContain("(/admin/accounts)");
     expect(result.nextStep?.step).toMatch(/sign-in/);
   });
 
-  it("never offers a key that bills for its own family's models, which would start nothing after the yes", () => {
+  it("asks for an API key and never a sign-in when this install has no sign-in for the provider", () => {
+    const result = decide("claude", {
+      arc: arc({ route: "no-account", provider: "anthropic" }),
+      providerHasSignIn: () => false,
+    });
+    expect(result.ready).toBe(false);
+    expect(result.nextStep?.by).toBe("operator");
+    expect(result.nextStep?.step).toContain("(/admin/accounts)");
+    expect(result.nextStep?.step).toContain("Claude API key");
+    expect(result.nextStep?.step).not.toMatch(/sign-in/i);
+  });
+
+  it("tells the operator to switch Chat on for a connected key of the harness's own provider", () => {
     const result = decide("claude", {
       arc: arc({ route: "no-account", provider: "anthropic", addable: [key("anthropic:key", "anthropic")] }),
     });
     expect(result.nextStep?.by).toBe("operator");
-    expect(result.nextStep?.step).not.toContain("anthropic:key");
+    expect(result.nextStep?.step).toBe(
+      "Switch Chat on for anthropic:key (Pay per use) in its Used for panel, on [Accounts](/admin/accounts) (a key that is on joins by itself). If Chat is already on, it was taken out of the list: harness_pools add anthropic:key for claude.",
+    );
   });
 
   it("puts another provider's key in its list itself, through a card the operator approves", () => {
     const result = decide("codex", {
-      agent: { row: row("codex", { model: "openai/gpt-6" }) },
-      arc: arc({ route: "no-account", provider: "openai", addable: [key("openai:key", "openai")] }),
+      agent: { row: row("codex", { model: "anthropic/claude-opus-5-5" }) },
+      arc: arc({ route: "no-account", provider: "anthropic", addable: [key("anthropic:key", "anthropic")] }),
     });
     expect(result.nextStep).toMatchObject({ by: "agent" });
-    expect(result.nextStep?.step).toMatch(/^harness_pools add openai:key for codex/);
+    expect(result.nextStep?.step).toMatch(/^harness_pools add anthropic:key for codex/);
     expect(result.nextStep?.step).toContain("a card the operator approves");
   });
+
+  it.each([
+    ["codex" as const, "openai-codex", "openai", "openai:key", "OpenAI API key"],
+    ["kimi" as const, "kimi", "moonshot", "moonshot:key", "Kimi API key"],
+  ])(
+    "%s: names the maker's API key when nothing is connected and gives the switch-on step when that key is off",
+    (harness, ownProvider, fallbackProvider, keyId, keyLabel) => {
+      const empty = decide(harness, {
+        arc: arc({ route: "no-account", provider: ownProvider }),
+      });
+      expect(empty.nextStep?.by).toBe("operator");
+      expect(empty.nextStep?.step).toContain("(/admin/accounts)");
+      expect(empty.nextStep?.step).toContain(keyLabel);
+
+      const keyOff = decide(harness, {
+        arc: arc({ route: "no-account", provider: ownProvider, addable: [key(keyId, fallbackProvider)] }),
+      });
+      expect(keyOff.nextStep?.by).toBe("operator");
+      expect(keyOff.nextStep?.step).toContain(`Switch Chat on for ${keyId}`);
+      expect(keyOff.nextStep?.step).toContain(`harness_pools add ${keyId} for ${harness}`);
+    },
+  );
 
   it("adds a plan account that is connected but not in the list before one that bills", () => {
     const result = decide("opencode", {
@@ -247,7 +292,7 @@ describe("a harness agent, which runs through Arc", () => {
     expect(result.checks.find((check) => check.id === "agent")?.says).toContain("the routing profile gpt-coding");
   });
 
-  it("offers a key that bills as the fix for a harness with no sign-in of its own, on the operator's card", () => {
+  it("tells the operator to switch Chat on for a billing key of a harness with no sign-in of its own", () => {
     const result = decide("copilot", {
       agent: { row: row("copilot") },
       arc: {
@@ -265,13 +310,39 @@ describe("a harness agent, which runs through Arc", () => {
         ],
       },
     });
-    expect(result.nextStep?.step).toContain("harness_pools add github-copilot:default for copilot");
-    expect(result.nextStep?.step).toContain("card the operator approves");
+    expect(result.nextStep?.by).toBe("operator");
+    expect(result.nextStep?.step).toBe(
+      "Switch Chat on for github-copilot:default (Plan, can cost extra) in its Used for panel, on [Accounts](/admin/accounts) (a key that is on joins by itself). If Chat is already on, it was taken out of the list: harness_pools add github-copilot:default for copilot.",
+    );
   });
 
   it("says the accounts could not be read, rather than guess", () => {
     const result = decide("claude", { arc: { unreadable: "store locked" } });
     expect(failing(result)?.says).toContain("store locked");
+  });
+
+  it("treats poolUnreadable from harnesses.pool.get as unreadable in readArcAccountFacts so harness_setup never says add an account", async () => {
+    const arcFacts = await readArcAccountFacts(HARNESSES.claude, row("claude"), {
+      config: () => ({}),
+      allowed: () => true,
+      agentRow: () => row("claude"),
+      agentRows: () => [row("claude")],
+      routingAccount: async () => "no-account",
+      servedModels: async () => ({ provider: "anthropic", served: [] }),
+      poolView: async () => ({
+        storedSettings: { state: "ok" },
+        poolUnreadable: true,
+        list: [],
+        addable: [],
+      }),
+    });
+    expect(arcFacts).toEqual({ unreadable: "pool_unreadable" });
+    const readiness = decide("claude", { arc: arcFacts });
+    expect(readiness.ready).toBe(false);
+    expect(failing(readiness)?.id).toBe("account");
+    expect(failing(readiness)?.says).toContain("could not be read");
+    expect(readiness.nextStep?.step).not.toMatch(/Add /u);
+    expect(readiness.nextStep?.step).not.toContain("Accounts");
   });
 });
 
@@ -416,11 +487,76 @@ describe("the ways a harness runs", () => {
     },
   );
 
-  it("says a Claude key bills and never starts Claude Code, and a sign-in runs on its subscription", () => {
-    const says = harnessSetupOptions(HARNESSES.claude).find((option) => option.recommended)?.says ?? "";
-    expect(says).toMatch(/sign-in .* subscription/);
-    expect(says).toMatch(/key bills per use and never starts Claude Code/);
+  it("says a Claude key bills and joins while Chat is on for it, and names a sign-in only where this install has one", () => {
+    const withSignIn =
+      harnessSetupOptions(HARNESSES.claude, { providerHasSignIn: () => true }).find((option) => option.recommended)
+        ?.says ?? "";
+    expect(withSignIn).toMatch(/sign-in .* subscription/);
+    expect(withSignIn).toMatch(/key bills per use and joins it by itself while Chat is on/);
+
+    const withoutSignIn =
+      harnessSetupOptions(HARNESSES.claude, { providerHasSignIn: () => false }).find((option) => option.recommended)
+        ?.says ?? "";
+    expect(withoutSignIn).toMatch(/Claude API key bills per use, and joins it by itself while Chat is on for it\.$/);
+    expect(withoutSignIn).not.toMatch(/sign-in|subscription|approves it on a card/i);
   });
+
+  it("detects from manifests whether anthropic sign-in is installed on this install", async () => {
+    const envSnapshot = captureEnv(["PLAYER_ONE_BUNDLED_PLUGINS_DIR"]);
+    const bundledDir = fs.mkdtempSync(path.join(os.tmpdir(), "setup-readiness-no-claude-addon-"));
+    try {
+      const anthropicDir = path.join(bundledDir, "anthropic");
+      fs.mkdirSync(anthropicDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(anthropicDir, "1p.plugin.json"),
+        JSON.stringify({ id: "anthropic", providers: ["anthropic"], configSchema: { type: "object" } }),
+      );
+      fs.writeFileSync(path.join(anthropicDir, "index.ts"), "export default {};\n");
+      process.env.PLAYER_ONE_BUNDLED_PLUGINS_DIR = bundledDir;
+      clearPluginManifestRegistryCache();
+      clearActiveProviderManifestsCacheForTests();
+
+      expect(providerHasSignIn("anthropic", {})).toBe(false);
+
+      const cli = createHarnessCliInstaller({
+        find: () => null,
+        npm: async () => ({ code: 0, timedOut: false }),
+        prefix: () => path.join(bundledDir, "tools"),
+        now: () => 0,
+      });
+      const noAccount = await reportHarnessSetup({
+        harness: HARNESSES.claude,
+        deps: {
+          cli,
+          readiness: {
+            config: () => ({}),
+            allowed: () => true,
+            agentRow: () => row("claude"),
+            agentRows: () => [row("claude")],
+            routingAccount: async () => "no-account",
+            servedModels: async () => ({ provider: "anthropic", served: [] }),
+            poolView: async () => ({ list: [], addable: [] }),
+          },
+        },
+      });
+      expect(noAccount.ready).toBe(false);
+      expect(noAccount.nextStep).toContain("Claude API key");
+      expect(noAccount.nextStep).not.toMatch(/sign-in/i);
+      expect(noAccount.options.map((o) => o.says).join(" ")).not.toMatch(/sign-in|subscription/i);
+    } finally {
+      envSnapshot.restore();
+      clearPluginManifestRegistryCache();
+      clearActiveProviderManifestsCacheForTests();
+      fs.rmSync(bundledDir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "reports anthropic sign-in present when the add-on is enabled",
+    () => {
+      expect(providerHasSignIn("anthropic", {})).toBe(true);
+    },
+  );
 
   it("offers another provider's models through a routing profile where the harness's wire reaches them", () => {
     const other = harnessSetupOptions(HARNESSES.claude).find((option) => !option.recommended)?.says ?? "";
@@ -435,6 +571,18 @@ describe("the ways a harness runs", () => {
     expect(options[0]?.says).toMatch(/^On the person's own Google sign-in, on one paired computer/u);
     expect(options[0]?.says).toContain("never goes through Arc's endpoint");
     expect(options[0]?.says).not.toMatch(/Vault|list \(Admin/u);
+  });
+
+  it("says Codex and Kimi Code also accept their maker's API key while Chat is on for it", () => {
+    const codex = harnessSetupOptions(HARNESSES.codex).find((option) => option.recommended)?.says ?? "";
+    expect(codex).toMatch(
+      /ChatGPT accounts join it by themselves.*Its maker's OpenAI API key bills per use and joins it by itself while Chat is on for it\./,
+    );
+
+    const kimi = harnessSetupOptions(HARNESSES.kimi).find((option) => option.recommended)?.says ?? "";
+    expect(kimi).toMatch(
+      /Kimi Code accounts join it by themselves.*Its maker's Kimi API key bills per use and joins it by itself while Chat is on for it\./,
+    );
   });
 
   it("says OpenCode's list starts empty and runs on any account", () => {

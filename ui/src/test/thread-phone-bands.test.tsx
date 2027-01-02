@@ -254,14 +254,14 @@ describe("the corner controls on the desktop", () => {
     expect(controls.parentElement?.className).toContain("absolute top-2.5 left-4");
   });
 
-  it("stand at the page's inset with the chat list hidden or not: the sidebar icon stands on the app rail", async () => {
+  it("move clear of the sidebar icon while the chat list is hidden, and stand at the page's inset while it shows", async () => {
     surface.mobile = false;
     try {
-      for (const hidden of ["1", "0"]) {
+      for (const [hidden, left] of [["1", "left-[50px]"], ["0", "left-4"]] as const) {
         localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, hidden);
         renderThread(MESSAGES, { sidebar: true });
         const controls = (await screen.findByTestId("corner-controls")).parentElement!;
-        expect(controls.className, `hidden ${hidden}`).toContain("absolute top-2.5 left-4");
+        expect(controls.className, `hidden ${hidden}`).toContain(`absolute top-2.5 ${left}`);
         cleanup();
       }
     } finally {

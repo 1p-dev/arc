@@ -5,11 +5,9 @@
  * the phone panel cannot drift apart.
  *
  * The mock's tones map onto the shell's: its page is `--background`, its
- * surface `--popover`, its hairline `--input`, its hover the Hover tone and its
- * active row the Active tone (`--sidebar-primary`, B23). In the dark theme the
- * Hover token sits on the popover's own lightness, so hover there takes the
- * Active tone and the current row one step past it, as the mock's dark values
- * do.
+ * surface `--popover`, its hairline `--input`, its hover `--accent` and its
+ * active row the Active tone (`--sidebar-primary` in light, `--row-current` in
+ * dark so it stays a clear step above the hovered row).
  *
  * The mock's own tones that the shell has no token for are written here as the
  * mock writes them, light then dark: its neutral chip (`--chip`), its greens
@@ -21,12 +19,11 @@
  */
 
 /** A list row's hover and keyboard-focus fill. */
-export const ROW_HOVER =
-  "hover:bg-accent focus-visible:bg-accent dark:hover:bg-sidebar-primary dark:focus-visible:bg-sidebar-primary";
+export const ROW_HOVER = "hover:bg-accent focus-visible:bg-accent";
 
 /** The current row (the model in use, the provider showing). */
 export const ROW_CURRENT =
-  "bg-sidebar-primary dark:bg-[color:color-mix(in_srgb,hsl(var(--foreground))_10%,hsl(var(--popover)))]";
+  "bg-sidebar-primary hover:bg-sidebar-primary focus-visible:bg-sidebar-primary row-current-surface";
 
 /** Mock `.row`: 32px, 9px corners, 14px text. */
 export const ROW_BASE =
@@ -140,3 +137,13 @@ export const NARROW_ROOM_SR_ONLY = "[@container_model-picker-room_(width<200px)]
 
 /** The dot before the effort word in a narrow room: gone. */
 export const NARROW_ROOM_HIDDEN = "[@container_model-picker-room_(width<200px)]:hidden";
+
+/**
+ * Billing words under the name, in the room of a phone (242px at 440px wide, so under 250px): a second line of 11px on
+ * 13px lines, left-aligned, with no dot before it. `run` is the text run, `part` the billing part, `dot` its dot.
+ */
+export const STACKED_BILLING = {
+  run: "[@container_model-picker-room_(width<250px)]:text-left [@container_model-picker-room_(width<250px)]:leading-[13px]",
+  part: "[@container_model-picker-room_(width<250px)]:block [@container_model-picker-room_(width<250px)]:text-[11px]",
+  dot: "[@container_model-picker-room_(width<250px)]:hidden",
+};

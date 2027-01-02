@@ -11,6 +11,7 @@ import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status
 import { resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { scrubHarnessArgsFor } from "../../agents/tool-result-mask/harness-secrets.js";
 import type { AnyAgentTool } from "../../agents/tools/common.js";
+import { storedOwnerMarkCounts } from "../../agents/tools/policy/inside-session.js";
 import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../../agents/tools/policy/teammate-tools.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
@@ -21,7 +22,6 @@ import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { type TurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
-import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { readSessionTarget } from "../../sessions/session-target.js";
 import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
@@ -249,7 +249,7 @@ function buildSessionAgentToolsInner(
         })
       ) {
         ordinaryTrustedAgent = true;
-        sessionHasOwnerAuthority = !isA2aSessionKeyShape(sessionKey) && entry?.ownerAuthority === true;
+        sessionHasOwnerAuthority = storedOwnerMarkCounts(sessionKey, entry);
       }
     }
     if (!ordinaryTrustedAgent) {

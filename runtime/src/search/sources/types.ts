@@ -122,7 +122,7 @@ export type SearchSource = {
   /** Why this source cannot be searched in this session at all. The plan
    *  lists it as not searched and never asks it. */
   unavailable?: string;
-  search(query: SourceQuery, limit: number): Promise<UnifiedResult[]>;
+  search(query: SourceQuery, limit: number, report?: { markPartial: () => void }): Promise<UnifiedResult[]>;
 };
 
 /** Who is searching, and what the policy has already decided for this call. */
@@ -163,8 +163,10 @@ export type PlannedSource = { source: SearchSource; limit: number };
 export type TimedOutSource = {
   sourceId: string;
   shownAs: string;
-  reason: "timeout" | "backpressure";
+  reason: "timeout" | "backpressure" | "partial";
   deadlineMs: number;
+  /** True when another query angle of this source still answered. */
+  partialAngle?: boolean;
 };
 
 /** One query angle's results and failures, in the order the sources ran. */

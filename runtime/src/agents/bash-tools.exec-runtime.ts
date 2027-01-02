@@ -460,9 +460,8 @@ export function registerExecCompletionCallback(opts: {
       // is still owed when its command comes back.
       const summary =
         (output
-          ? `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason}) :: ${output}`
-          : `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason})`) +
-        `\n${EXEC_COMPLETION_OWN_WORK_NOTE}`;
+          ? `Exec ${outcome.status} (${session.id}, ${exitLabel}${reason}) :: ${output}`
+          : `Exec ${outcome.status} (${session.id}, ${exitLabel}${reason})`) + `\n${EXEC_COMPLETION_OWN_WORK_NOTE}`;
       // Through the ledger, which charges one attempt on disk before the
       // delivery is attempted: a crash between the two has already paid for it
       // and the record cannot replay for ever. Over budget, the send defers
@@ -480,7 +479,7 @@ export function registerExecCompletionCallback(opts: {
           text: summary,
           ...(session.origin ? { origin: session.origin } : {}),
           severity: outcome.status === "completed" ? "info" : "warn",
-          summaryLine: `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason})`,
+          summaryLine: `Exec ${outcome.status} (${session.id}, ${exitLabel}${reason})`,
           rollupKey: `exec:${session.id}`,
           modelContextLimit: 1,
           data: {
@@ -808,6 +807,7 @@ export async function runExecProcess(opts: {
   /** Optional admission envelope override for unit tests (null: unknown host size). */
   scopeEnvelope?: ExecScopeAdmissionEnvelope | null;
   onUpdate?: (partialResult: AgentToolResult<ExecToolDetails>) => void;
+  onCancel?: () => void;
 }): Promise<ExecProcessHandle> {
   if (opts.outputFile && opts.usePty) {
     throw new Error("outputFile cannot be used with pty: a terminal mixes stderr into stdout.");
@@ -1099,6 +1099,7 @@ export async function runExecProcess(opts: {
     onStdout: onSupervisorStdout,
     ...(onSupervisorStdoutBytes ? { onStdoutBytes: onSupervisorStdoutBytes } : {}),
     onStderr: onSupervisorStderr,
+    ...(opts.onCancel ? { onCancel: opts.onCancel } : {}),
   });
 
   const spawnUnwrapped = async (mode: "child" | "pty"): Promise<ManagedRun> => {

@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   },
   gateway: {
     request: vi.fn(),
+    onStatus: () => () => {},
   },
   session: {
     forkSession: vi.fn(),

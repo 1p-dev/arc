@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 let wasKey = false;
+let watchers = 0;
 const onKey = () => { wasKey = true; };
 const onPointer = () => { wasKey = false; };
 
@@ -13,13 +14,19 @@ export const lastInputWasKey = () => wasKey;
  */
 export function useWatchLastInput(): void {
   useEffect(() => {
-    document.addEventListener("keydown", onKey, true);
-    document.addEventListener("pointerdown", onPointer, true);
-    document.addEventListener("pointermove", onPointer, { capture: true, passive: true });
+    if (watchers === 0) {
+      document.addEventListener("keydown", onKey, true);
+      document.addEventListener("pointerdown", onPointer, true);
+      document.addEventListener("pointermove", onPointer, { capture: true, passive: true });
+    }
+    watchers += 1;
     return () => {
-      document.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("pointerdown", onPointer, true);
-      document.removeEventListener("pointermove", onPointer, true);
+      watchers -= 1;
+      if (watchers === 0) {
+        document.removeEventListener("keydown", onKey, true);
+        document.removeEventListener("pointerdown", onPointer, true);
+        document.removeEventListener("pointermove", onPointer, true);
+      }
     };
   }, []);
 }

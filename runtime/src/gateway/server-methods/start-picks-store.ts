@@ -155,7 +155,7 @@ export async function storeStartPicks(params: {
   cfg: PlayerOneConfig;
   sessionKey: string;
   picks: StartPicks;
-  newSessionMessageOrigin?: "api";
+  newSessionMessageOrigin?: "api" | "operator";
   autoAnswered?: boolean;
   modelMustApply?: boolean;
   loadGatewayModelCatalog?: () => Promise<ModelCatalogEntry[]>;

@@ -15,10 +15,12 @@ import { isOperatorDeviceEntry } from "../../infra/sidekick-session-lines.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { redactRunNoticeUrlInText } from "../../run-notice/redact.js";
 import { extractKeywords, isQueryStopWordToken } from "../../search/query-expansion.js";
+import { externalDirectChatOf } from "../../sessions/external-direct-chat.js";
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
 import {
   isFailedRestartResumeMessage,
   isNonSandboxedAccountFailoverEntry,
+  isOutsideTurnHiddenSystemEntry,
 } from "../../sessions/owner-failure-redaction.js";
 import { isCardOnlySystemEntry } from "../../sessions/system-entry-reader.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
@@ -50,6 +52,7 @@ import {
   type CompactionSummarizationInstructions,
   SAFETY_MARGIN,
   isOversizedForSummary,
+  projectMessagesForCompaction,
   resolveContextWindowTokens,
   summarizeInStagesV2,
   warnIfCompactionArtifactExceedsSoftTarget,
@@ -63,8 +66,10 @@ import {
   annotateIncomingTeamChatMessagesForModel,
   type RemoteSpeakerLookup,
 } from "../pi-embedded-runner/team-chat-model-context.js";
+import { isOutsideOwnerViewTurn } from "../prompt/operator-section.js";
 import { signInDestinationRefusal } from "../providers/sign-in-destination.js";
 import { isVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
+import { sessionSandboxedOrUnknown } from "../sandbox/runtime-status.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import {
   canonicalizeAssistantContent,
@@ -217,13 +222,14 @@ type MarkedCompactionSourceResult =
  * - Cards for the person alone (`isCardOnlySystemEntry`): the agent never read
  *   them, so its summary must not tell it.
  */
-function isExcludedFromCompactionSummary(message: AgentMessage): boolean {
+function isExcludedFromCompactionSummary(message: AgentMessage, omitOutside = false): boolean {
   return (
     isRedeliveredContextMessage(message) ||
     isOperatorDeviceEntry(message) ||
     isCardOnlySystemEntry(message) ||
     isPlanUsageNoticeMessage(message) ||
-    isNonSandboxedAccountFailoverEntry(message)
+    isNonSandboxedAccountFailoverEntry(message) ||
+    (omitOutside && isOutsideTurnHiddenSystemEntry(message))
   );
 }
 
@@ -236,21 +242,21 @@ function isExcludedFromCompactionSummary(message: AgentMessage): boolean {
  * pinned-files copy and an operator-device entry are the same: excluded from
  * the summary while their entry ids remain in the covered range.
  */
-function messageFromDiscardedEntry(entry: SessionEntry): AgentMessage | undefined {
+function messageFromDiscardedEntry(entry: SessionEntry, omitOutside = false): AgentMessage | undefined {
   if (entry.type === "compaction") {
     return undefined;
   }
   const message = sessionEntryToContextMessages(entry)[0];
-  if (!message || isExcludedFromCompactionSummary(message) || isFailedRestartResumeMessage(message)) {
+  if (!message || isExcludedFromCompactionSummary(message, omitOutside) || isFailedRestartResumeMessage(message)) {
     return undefined;
   }
   return message;
 }
 
 /** The messages the summariser reads: everything except redelivered context, operator-device, and failed restart-resume entries. */
-function withoutExcludedCompactionMessages(messages: readonly AgentMessage[]): AgentMessage[] {
+function withoutExcludedCompactionMessages(messages: readonly AgentMessage[], omitOutside = false): AgentMessage[] {
   return messages.filter(
-    (message) => !isExcludedFromCompactionSummary(message) && !isFailedRestartResumeMessage(message),
+    (message) => !isExcludedFromCompactionSummary(message, omitOutside) && !isFailedRestartResumeMessage(message),
   );
 }
 
@@ -340,7 +346,9 @@ function buildMarkedCompactionSource(params: {
   preparation: CompactionPreparation;
   branchEntries: readonly SessionEntry[];
   operationId: string;
+  omitOutside?: boolean;
 }): MarkedCompactionSourceResult {
+  const omitOutside = params.omitOutside === true;
   const boundaryStart = resolveCompactionBranchBoundaryStart(params.branchEntries);
   const firstKeptEntryIndex = params.branchEntries.findIndex(
     (entry, index) => index >= boundaryStart && entry.id === params.preparation.firstKeptEntryId,
@@ -356,6 +364,7 @@ function buildMarkedCompactionSource(params: {
   try {
     retainedTrailMessages = withoutExcludedCompactionMessages(
       params.branchEntries.slice(firstKeptEntryIndex).flatMap((entry) => sessionEntryToContextMessages(entry)),
+      omitOutside,
     );
   } catch {
     return { ok: false, reason: "preparation_entry_identity_mismatch" };
@@ -374,7 +383,7 @@ function buildMarkedCompactionSource(params: {
   try {
     for (const entry of discardedEntries) {
       pendingMarkerEntries.push(entry);
-      const projectedMessage = messageFromDiscardedEntry(entry);
+      const projectedMessage = messageFromDiscardedEntry(entry, omitOutside);
       if (!projectedMessage) {
         continue;
       }
@@ -395,22 +404,24 @@ function buildMarkedCompactionSource(params: {
     sources.at(-1)?.markerEntries.push(...pendingMarkerEntries);
   }
 
-  const historyMessages = withoutExcludedCompactionMessages(params.preparation.messagesToSummarize);
+  const historyMessages = withoutExcludedCompactionMessages(params.preparation.messagesToSummarize, omitOutside);
   const expectedMessages = [
     ...historyMessages,
-    ...withoutExcludedCompactionMessages(params.preparation.turnPrefixMessages),
+    ...withoutExcludedCompactionMessages(params.preparation.turnPrefixMessages, omitOutside),
   ];
   if (sources.length !== expectedMessages.length) {
     return { ok: false, reason: "preparation_entry_count_mismatch" };
   }
 
+  const projectedMessages = projectMessagesForCompaction(expectedMessages);
   const markedMessages: AgentMessage[] = [];
   const originalMessageByMarkedMessage = new Map<AgentMessage, AgentMessage>();
   try {
     for (let index = 0; index < sources.length; index += 1) {
       const source = sources[index];
       const expectedMessage = expectedMessages[index];
-      if (!source || !expectedMessage) {
+      const projectedMessage = projectedMessages[index];
+      if (!source || !expectedMessage || !projectedMessage) {
         return { ok: false, reason: "preparation_entry_count_mismatch" };
       }
       const sourceMessageContent =
@@ -431,17 +442,16 @@ function buildMarkedCompactionSource(params: {
       // failed; at boundaries the same thread carries ~70). Assistant and
       // toolResult messages are one agent lane: a marker between a tool call
       // and its result buys nothing a turn-level citation does not.
-      const lane = source.projectedMessage.role === "user" ? "user" : "agent";
-      const previousLane =
-        index === 0 ? undefined : sources[index - 1]?.projectedMessage.role === "user" ? "user" : "agent";
+      const lane = projectedMessage.role === "user" ? "user" : "agent";
+      const previousLane = index === 0 ? undefined : projectedMessages[index - 1]?.role === "user" ? "user" : "agent";
       const startsBoundary = lane !== previousLane;
       // The FINAL unit is always marked even mid-lane: checkpoint citations are
       // ranges, and without a citable last id no range can span to the end of
       // the covered prefix -- the acceptance's span check caught exactly that.
       const isFinalUnit = index === sources.length - 1;
       if (!startsBoundary && !isFinalUnit) {
-        markedMessages.push(expectedMessage);
-        originalMessageByMarkedMessage.set(expectedMessage, expectedMessage);
+        markedMessages.push(projectedMessage);
+        originalMessageByMarkedMessage.set(projectedMessage, expectedMessage);
         continue;
       }
       const markerBlock = source.markerEntries
@@ -454,7 +464,7 @@ function buildMarkedCompactionSource(params: {
           }),
         )
         .join("\n");
-      const markedMessage = prefixCompactionMarkerToMessage(expectedMessage, markerBlock);
+      const markedMessage = prefixCompactionMarkerToMessage(projectedMessage, markerBlock);
       markedMessages.push(markedMessage);
       originalMessageByMarkedMessage.set(markedMessage, expectedMessage);
     }
@@ -494,7 +504,10 @@ function buildRetainedTrailContinuityHint(
     convertToLlm(
       stripToolResultDetails(
         canonicalizeAssistantContent(
-          annotateIncomingTeamChatMessagesForModel([...retainedTrailMessages], resolveSpeaker),
+          annotateIncomingTeamChatMessagesForModel(
+            projectMessagesForCompaction([...retainedTrailMessages]),
+            resolveSpeaker,
+          ),
         ),
       ),
     ),
@@ -1389,10 +1402,21 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
           `operationId=${runtime.activeOperationId}`,
       );
     }
-    const hasRealSummarizable = withoutExcludedCompactionMessages(preparation.messagesToSummarize).some(
+    const omitOutside = Boolean(
+      runtime?.sessionKey &&
+      isOutsideOwnerViewTurn({
+        cfg: runtime.cfg,
+        sessionKey: runtime.sessionKey,
+        runId: runtime.runId,
+        sandboxed:
+          Boolean(runtime.cfg && externalDirectChatOf(runtime.sessionKey)) &&
+          sessionSandboxedOrUnknown({ cfg: runtime.cfg, sessionKey: runtime.sessionKey }),
+      }),
+    );
+    const hasRealSummarizable = withoutExcludedCompactionMessages(preparation.messagesToSummarize, omitOutside).some(
       (message, index, messages) => isRealConversationMessage(message, messages, index),
     );
-    const hasRealTurnPrefix = withoutExcludedCompactionMessages(preparation.turnPrefixMessages).some(
+    const hasRealTurnPrefix = withoutExcludedCompactionMessages(preparation.turnPrefixMessages, omitOutside).some(
       (message, index, messages) => isRealConversationMessage(message, messages, index),
     );
     if (!hasRealSummarizable && !hasRealTurnPrefix) {
@@ -1546,10 +1570,10 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       }
       // Trailing-context, pinned-files, and operator-device entries are not
       // conversation content: the latest ask and identifiers come from what was said.
-      const originalMessages = withoutExcludedCompactionMessages([
-        ...preparation.messagesToSummarize,
-        ...preparation.turnPrefixMessages,
-      ]);
+      const originalMessages = withoutExcludedCompactionMessages(
+        [...preparation.messagesToSummarize, ...preparation.turnPrefixMessages],
+        omitOutside,
+      );
       const qualityGuardEnabled = runtime?.qualityGuardEnabled ?? false;
       // Nothing from here to the provider call yields, so each synchronous step
       // is charged to one name the event-loop monitor can report (#776).
@@ -1571,11 +1595,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
           )
         : [];
       const markedSource = prepareSource(() =>
-        buildMarkedCompactionSource({
-          preparation,
-          branchEntries: event.branchEntries,
-          operationId,
-        }),
+        buildMarkedCompactionSource({ preparation, branchEntries: event.branchEntries, operationId, omitOutside }),
       );
       if (!markedSource.ok) {
         log.warn(

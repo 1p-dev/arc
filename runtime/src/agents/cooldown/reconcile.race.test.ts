@@ -252,4 +252,63 @@ describe("clearProfileUsageAndRateLimitCooldowns lock-time guards", () => {
     expect(store.usageStats?.[PROFILE_ID]?.usageCooldownStartedAt).toBeUndefined();
     expect(store.usageStats?.[PROFILE_ID]?.modelCooldowns).toBeUndefined();
   });
+
+  it("never wipes upstream modelCooldowns on a cpa-key-billing balance reading", async () => {
+    const planProfile = "player-one-provider:plan-pro";
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [planProfile]: {
+          type: "api_key",
+          provider: "player-one-provider",
+          key: "p1-key-fixture", // secret-scan-ok: inert fixture
+        },
+      },
+      usageStats: {
+        [planProfile]: {
+          usageCooldownUntil: COOLDOWN,
+          usageCooldownReason: "plan-limit",
+          modelCooldowns: {
+            "claude-sonnet-5-5": { until: COOLDOWN, reason: "model_cooldown" },
+          },
+          lastFailureAt: NOW - 60_000,
+        },
+      },
+    };
+    usageTesting.setDepsForTest({
+      updateAuthProfileStoreWithLock: async ({ updater }) => (updater(store) ? store : null),
+    });
+    vi.spyOn(storeModule, "loadAuthProfileStoreForRuntime").mockReturnValue(store);
+
+    const snapshot: ProviderUsageSnapshot = {
+      provider: "player-one-provider",
+      displayName: "Player One AI",
+      profileId: planProfile,
+      usageKind: "cpa-key-billing",
+      windows: [{ label: "Plan", usedPercent: 0 }],
+      observedAt: NOW,
+      lastSuccessAt: NOW,
+    };
+
+    // Plan balance recovered: lifts usageCooldownUntil while keeping upstream modelCooldowns intact.
+    const cleared = await reconcileProviderUsageCooldowns({ updatedAt: NOW, providers: [snapshot] }, NOW);
+    expect(cleared).toEqual([planProfile]);
+    expect(store.usageStats?.[planProfile]?.usageCooldownUntil).toBeUndefined();
+    expect(store.usageStats?.[planProfile]?.modelCooldowns).toEqual({
+      "claude-sonnet-5-5": { until: COOLDOWN, reason: "model_cooldown" },
+    });
+
+    // Next read with ONLY upstream modelCooldowns left clears nothing and emits no event.
+    const fired: CooldownEvent[] = [];
+    setCooldownEventSink((event) => fired.push(event));
+    const second = await reconcileProviderUsageCooldowns(
+      { updatedAt: NOW + 1_000, providers: [{ ...snapshot, observedAt: NOW + 1_000, lastSuccessAt: NOW + 1_000 }] },
+      NOW + 1_000,
+    );
+    expect(second).toEqual([]);
+    expect(fired).toEqual([]);
+    expect(store.usageStats?.[planProfile]?.modelCooldowns).toEqual({
+      "claude-sonnet-5-5": { until: COOLDOWN, reason: "model_cooldown" },
+    });
+  });
 });

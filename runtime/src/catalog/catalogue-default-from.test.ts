@@ -24,17 +24,20 @@ function rawFile(provider: string): Record<string, unknown> & { models: Array<Re
 function anthropicWithBlock(block: Record<string, unknown> = {}) {
   const raw = rawFile("anthropic");
   const holder = raw.models.find((row) => row.recommended === true);
-  const supersededTargets = new Set(Object.values((raw.superseded as Record<string, string> | undefined) ?? {}));
   const claimant = raw.models.find(
     (row) =>
-      row !== holder &&
-      row.manualOnly !== true &&
-      row.alias === undefined &&
-      row.minRuntimeVersion === undefined &&
-      !supersededTargets.has(String(row.id)),
+      row !== holder && row.manualOnly !== true && row.alias === undefined && row.minRuntimeVersion === undefined,
   );
   if (!holder || !claimant || typeof holder.alias !== "string") {
     throw new Error("the shipped Anthropic file no longer has a recommended row with an alias and a second row");
+  }
+  const superseded = raw.superseded as Record<string, string> | undefined;
+  if (superseded) {
+    for (const [key, target] of Object.entries(superseded)) {
+      if (target === String(claimant.id)) {
+        delete superseded[key];
+      }
+    }
   }
   claimant.defaultFrom = {
     requires: CAPABILITY,
@@ -476,14 +479,13 @@ describe("the shipped catalogue's defaultFrom blocks", () => {
       }
     }
     expect(missing).toEqual([]);
-    // And there are blocks to check: the 5.6 rows' and Fable 5.2's at least.
+    // And there is at least one block to check (Fable 5.2's).
     expect(rawFile("anthropic").models.filter((model) => model.defaultFrom !== undefined).length).toBeGreaterThan(0);
   });
 });
 
-// The shipped 5.6 rows move Anthropic's default only in a build that also starts a coding harness on it once its
-// connection is known to offer it. A 4.0.76 build names only the chat half (`default-model-fallback`) and must keep
-// Opus 5.5 and Sonnet 5.5 as the default and the tiers when this catalogue is published to it (Arc lead, 22 Dec 2026).
+// Both Anthropic 5.6 rows now lead directly without `defaultFrom` blocks (Opus 5.6 since rev 248, Sonnet 5.6 since
+// rev 250).
 describe("the shipped Anthropic 5.6 rows", () => {
   const shipped = (capabilities: string[]) => {
     const result = readProviderFile(rawFile("anthropic"), {
@@ -502,47 +504,21 @@ describe("the shipped Anthropic 5.6 rows", () => {
     };
   };
 
-  // One name per change the 5.6 default needs, each added by its own PR in the same change as its code.
-  const ALL = [
-    "default-model-fallback",
-    "harness-default-evidence",
-    "claude-code-picker-unnamed",
-    "default-model-fallback-unpicked",
-    "default-model-fallback-direct-calls",
-  ];
-
-  it("asks, on Sonnet 5.6, for exactly the capabilities of every change the 5.6 default needs", () => {
+  it("carries no defaultFrom block on Opus 5.6 or Sonnet 5.6", () => {
     const blocks = rawFile("anthropic").models.filter(
       (model) => model.defaultFrom !== undefined && model.id !== "claude-fable-5-2",
     );
-    expect(blocks.map((model) => String(model.id)).toSorted()).toEqual(["claude-sonnet-5-6"]);
-    for (const model of blocks) {
-      expect((model.defaultFrom as { requires: unknown }).requires, String(model.id)).toEqual(ALL);
-    }
+    expect(blocks).toEqual([]);
   });
 
-  it("keeps Sonnet 5.5 as the sonnet tier in a build that lacks any one of them, while Opus 5.6 leads directly", () => {
-    for (const missing of ALL) {
-      expect(shipped(ALL.filter((name) => name !== missing)), `without ${missing}`).toEqual({
+  it("leads directly with Opus 5.6 and Sonnet 5.6 regardless of build capabilities", () => {
+    for (const capabilities of [[], ["default-model-fallback"], [...RUNTIME_CATALOGUE_CAPABILITIES]]) {
+      expect(shipped(capabilities), JSON.stringify(capabilities)).toEqual({
         recommended: "claude-opus-5-6",
         opus: "claude-opus-5-6",
-        sonnet: "claude-sonnet-5-5",
+        sonnet: "claude-sonnet-5-6",
       });
     }
-    // A 4.0.76 build names only the chat fallback.
-    expect(shipped(["default-model-fallback"])).toEqual({
-      recommended: "claude-opus-5-6",
-      opus: "claude-opus-5-6",
-      sonnet: "claude-sonnet-5-5",
-    });
-  });
-
-  it("moves Sonnet to 5.6 in a build that names them all", () => {
-    expect(shipped(ALL)).toEqual({
-      recommended: "claude-opus-5-6",
-      opus: "claude-opus-5-6",
-      sonnet: "claude-sonnet-5-6",
-    });
   });
 });
 

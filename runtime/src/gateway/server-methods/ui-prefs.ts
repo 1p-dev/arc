@@ -1,10 +1,11 @@
 import { APP_PAGES_PREFS_KEY } from "../../apps/pages.js";
 import { APP_PLACEMENTS_PREFS_KEY } from "../../apps/placements.js";
-import { APP_RAIL_PREFS_KEY } from "../../apps/rail.js";
+import { APP_RAIL_LEGACY_PREFS_KEY, APP_RAIL_PREFS_KEY } from "../../apps/rail.js";
 import { APP_SITE_WIDE_PREFS_KEY } from "../../apps/site-wide-confirm.js";
 import { patchUiPrefs, readUiPrefs } from "../../ui-prefs/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // Durable bucket for UI-owned display preferences that belong to the person, not
@@ -20,6 +21,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 const RESERVED_UI_PREFS_KEYS: ReadonlySet<string> = new Set([
   APP_PLACEMENTS_PREFS_KEY,
   APP_PAGES_PREFS_KEY,
+  APP_RAIL_LEGACY_PREFS_KEY,
   APP_RAIL_PREFS_KEY,
   APP_SITE_WIDE_PREFS_KEY,
 ]);
@@ -44,7 +46,17 @@ export const uiPrefsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
     }
   },
-  "ui.prefs.set": ({ params, respond }) => {
+  "ui.prefs.set": ({ params, respond, client }) => {
+    if (client && !isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may change UI preferences.", {
+          details: { code: "owner_only" },
+        }),
+      );
+      return;
+    }
     const patch = params.prefs;
     if (!isPlainObject(patch)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "ui.prefs.set requires a prefs object"));

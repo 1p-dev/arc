@@ -719,6 +719,10 @@ describe("multi-sign-in selection within a harness in pool order", () => {
           [refA]: machineCred(NODE_A, { home: "home-a" }),
           [refB]: machineCred(NODE_B, { home: "home-b" }),
         },
+        agentUse: {
+          [refA]: { allowed: true, by: "operator", at: "2026-12-01T00:00:00.000Z" },
+          [refB]: { allowed: true, by: "operator", at: "2026-12-01T00:00:00.000Z" },
+        },
         usageStats: { [refA]: until(20), [refB]: until(45) },
         accountPlace: { "anthropic:work": "routable" },
       };
@@ -738,14 +742,14 @@ describe("multi-sign-in selection within a harness in pool order", () => {
       });
       return await resolveSessionStartTarget({ agentId: "planner", cfg, store: resting() });
     };
-    const onArc = await own("antigravity/gemini-3-pro[harness=antigravity]", "anthropic/claude-sonnet-5-5");
+    const onArc = await own("antigravity/gemini-3-pro[harness=antigravity]", "anthropic/claude-sonnet-5-6");
     expect(onArc).toMatchObject({
       kind: "none",
       passedOverHarnessNote: expect.stringMatching(/^This chat runs on Arc.*wait until the sign-in is free again\.$/),
     });
     const onClaude = await own(
       "antigravity/gemini-3-pro[harness=antigravity]",
-      "anthropic/claude-sonnet-5-5[harness=claude]",
+      "anthropic/claude-sonnet-5-6[harness=claude]",
     );
     expect(onClaude).toMatchObject({
       kind: "target",
@@ -757,6 +761,23 @@ describe("multi-sign-in selection within a harness in pool order", () => {
         ),
       },
     });
+    const redactedOnClaude = await resolveSessionStartTarget({
+      agentId: "planner",
+      cfg,
+      store: resting(),
+      forAgent: true,
+      redactSignInLocations: true,
+    });
+    expect(redactedOnClaude).toMatchObject({
+      kind: "target",
+      target: {
+        harness: "claude",
+        passedOverHarnessNote: expect.stringMatching(/^The new chat runs on Claude Code: /),
+      },
+    });
+    if (redactedOnClaude.kind === "target") {
+      expect(redactedOnClaude.target.passedOverHarnessNote).not.toMatch(/Sonnet|and stays there|wait until/i);
+    }
 
     // On Arc the line names the model only when no other rule can serve the chat's turns instead.
     setProvidersDbPathForTests(path.join(scratch, "state", "providers.db"));
@@ -764,22 +785,22 @@ describe("multi-sign-in selection within a harness in pool order", () => {
       upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
       saveAuthProfileStore(resting());
       _routerInternals.primedCatalogForTests = {
-        known: new Set(["anthropic/claude-sonnet-5-5"]),
+        known: new Set(["anthropic/claude-sonnet-5-6"]),
         capabilities: new Map(),
         contextWindows: new Map(),
         inputs: new Map(),
-        firstModelByProvider: new Map([["anthropic", "claude-sonnet-5-5"]]),
+        firstModelByProvider: new Map([["anthropic", "claude-sonnet-5-6"]]),
         signature: "past-limit-fixture",
       };
       const ownRule = {
         id: "agent-planner",
         when: [{ provider: "agent", value: "planner" }],
-        use: { models: ["antigravity/gemini-3-pro[harness=antigravity]", "anthropic/claude-sonnet-5-5"] },
+        use: { models: ["antigravity/gemini-3-pro[harness=antigravity]", "anthropic/claude-sonnet-5-6"] },
       };
       const onVoice = {
         id: "on-voice",
         when: [{ provider: "surface", value: "voice" }],
-        use: { models: ["anthropic/claude-sonnet-5-5"] },
+        use: { models: ["anthropic/claude-sonnet-5-6"] },
       };
       const lineWith = async (rules: Array<typeof ownRule>) => {
         writeRoutingTable({ rules });
@@ -790,6 +811,23 @@ describe("multi-sign-in selection within a harness in pool order", () => {
       expect(await lineWith([ownRule])).toMatch(/^This chat runs on Arc with .*Sonnet.*, and stays there: /);
       expect(await lineWith([ownRule, onVoice])).toMatch(/^This chat runs on Arc with .*Sonnet.*, and stays there: /);
       expect(await lineWith([onVoice, ownRule])).toMatch(/^This chat runs on Arc: /);
+
+      writeRoutingTable({ rules: [ownRule] });
+      flushRouterCaches();
+      const redactedOnArc = await resolveSessionStartTarget({
+        agentId: "planner",
+        cfg,
+        store: resting(),
+        forAgent: true,
+        redactSignInLocations: true,
+      });
+      expect(redactedOnArc).toMatchObject({
+        kind: "none",
+        passedOverHarnessNote: expect.stringMatching(/^The new chat runs on Arc: /),
+      });
+      if (redactedOnArc.kind === "none") {
+        expect(redactedOnArc.passedOverHarnessNote).not.toMatch(/Sonnet|and stays there|wait until/i);
+      }
     } finally {
       _routerInternals.primedCatalogForTests = null;
       setProvidersDbPathForTests(null);

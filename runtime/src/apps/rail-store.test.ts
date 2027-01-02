@@ -17,8 +17,21 @@ import { readUiPrefs, updateUiPref } from "../ui-prefs/store.js";
 import { tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
 import { onAppsChanged } from "./events.js";
 import { EMPTY_APP_PLACEMENTS, updateAppPlacements } from "./placements.js";
-import { APP_RAIL_UNREADABLE_EVT, createAppsRail, type RailChangeOptions } from "./rail-store.js";
-import { APP_RAIL_PREFS_KEY, RAIL_PICKS_MAX, railShows, type RailEntryId, type RailOp } from "./rail.js";
+import {
+  APP_RAIL_UNREADABLE_EVT,
+  createAppsRail,
+  setProjectPinnedWithRail,
+  type RailChangeOptions,
+} from "./rail-store.js";
+import {
+  APP_RAIL_LEGACY_PREFS_KEY,
+  APP_RAIL_PREFS_KEY,
+  RAIL_PICKS_MAX,
+  railShows,
+  type RailEntryId,
+  type RailOp,
+  type RailZone,
+} from "./rail.js";
 import { createAppsService, type AppsService } from "./service.js";
 
 const CHAT = "agent:main:dashboard:aaaa";
@@ -63,11 +76,12 @@ afterEach(() => {
 });
 
 const by = (addedBy: RailChangeOptions["addedBy"] = "person"): RailChangeOptions => ({ addedBy, pages: service });
-const change = (op: RailOp, entry: RailEntryId, before?: RailEntryId, options = by()) =>
-  rail.change({ op, entry, ...(before ? { before } : {}) }, options);
+const change = (op: RailOp, entry: RailEntryId, before?: RailEntryId, options = by(), zone?: RailZone) =>
+  rail.change({ op, entry, ...(zone ? { zone } : {}), ...(before ? { before } : {}) }, options);
 const chat = (ref: string): RailEntryId => ({ kind: "chat", ref });
 const builtin = (ref: string): RailEntryId => ({ kind: "builtin", ref });
 const order = () => rail.full().map((entry) => entry.ref);
+const zonedOrder = () => rail.full().map((entry) => `${entry.zone}:${entry.ref}`);
 const onMenu = async () => (await service.listPages()).find((page) => page.id === "sales")?.onMenu;
 
 describe("the rail store", () => {
@@ -80,13 +94,12 @@ describe("the rail store", () => {
     const newlyMade = createProject({ name: "Orchard" }).id;
     expect(listPinnedProjectIds()).toEqual([oldPinned]);
     expect(rail.read()).toEqual([]);
-    expect(order()).toEqual(["chats", "inbox", "dashboard", "manage", "all"]);
+    expect(zonedOrder()).toEqual(["top:chats", "top:inbox", "bottom:dashboard"]);
     expect(order()).not.toContain(oldPinned);
     expect(order()).not.toContain(newlyMade);
     expect(order()).not.toContain("arc-live");
-    expect(order()).not.toContain("search");
 
-    // Restoring a backup of an Arc with pinned projects and no apps.rail row puts nothing on the ribbon.
+    // Restoring a backup of an Arc with pinned projects and no rail row puts nothing on the ribbon.
     restoreProjectsBackupState({
       schemaVersion: 1,
       projects: [
@@ -116,8 +129,9 @@ describe("the rail store", () => {
     });
     expect(listPinnedProjectIds()).toContain("55555555-5555-4555-8555-555555555555");
     expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toBeUndefined();
     expect(rail.read()).toEqual([]);
-    expect(order()).toEqual(["chats", "inbox", "dashboard", "manage", "all"]);
+    expect(zonedOrder()).toEqual(["top:chats", "top:inbox", "bottom:dashboard"]);
   });
 
   it("lets a project pinned before the ribbon came and a default menu page be added to the ribbon", async () => {
@@ -131,24 +145,90 @@ describe("the rail store", () => {
     expect(await change("add", { kind: "project", ref: oldPinned })).toMatchObject({ ok: true });
     expect(await change("add", { kind: "page", ref: "arc-live" })).toMatchObject({ ok: true });
     expect(listPinnedProjectIds()).toEqual([oldPinned]);
-    expect(order()).toEqual(["chats", "inbox", "dashboard", "manage", "all", oldPinned, "arc-live"]);
+    expect(zonedOrder()).toEqual(["top:chats", "top:inbox", `top:${oldPinned}`, "top:arc-live", "bottom:dashboard"]);
   });
 
-  it("answers no entries and leaves an unreadable value untouched without overwriting it", async () => {
+  it("adds a project and a page directly into the bottom zone via zone or before, keeping pins and menu in sync", async () => {
+    const projZone = createProject({ name: "Bottom Zone Project" }).id;
+    const projBefore = createProject({ name: "Bottom Before Project" }).id;
+    await service.createPage({ id: "ops", title: "Ops", onMenu: false });
+
+    // Project with zone: "bottom" -> first place of bottom (above Dashboard).
+    expect(await change("add", { kind: "project", ref: projZone }, undefined, by(), "bottom")).toMatchObject({
+      ok: true,
+    });
+    // Project with before: settings -> last place of bottom (below Dashboard).
+    expect(await change("add", { kind: "project", ref: projBefore }, builtin("settings"))).toMatchObject({ ok: true });
+    // Page with zone: "bottom" -> first place of bottom (above projZone).
+    expect(await change("add", { kind: "page", ref: "sales" }, undefined, by(), "bottom")).toMatchObject({ ok: true });
+    // Page with before: dashboard -> right above Dashboard.
+    expect(await change("add", { kind: "page", ref: "ops" }, builtin("dashboard"))).toMatchObject({ ok: true });
+
+    expect(zonedOrder()).toEqual([
+      "top:chats",
+      "top:inbox",
+      "bottom:sales",
+      `bottom:${projZone}`,
+      "bottom:ops",
+      "bottom:dashboard",
+      `bottom:${projBefore}`,
+    ]);
+    expect(listPinnedProjectIds().toSorted()).toEqual([projZone, projBefore].toSorted());
+    expect(await onMenu()).toBe(true);
+    expect((await service.listPages()).find((page) => page.id === "ops")?.onMenu).toBe(true);
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toBeUndefined();
+  });
+
+  it("answers no entries and refuses every write on each kind of unreadable row without falling back or overwriting", async () => {
     const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const checked = createAppsRail({ log });
     expect(checked.read()).toEqual([]);
     const projectId = createProject({ name: "Harbour" }).id;
-    for (const value of ["broken", 7, { v: 9 }, { v: 1, entries: { a: 1 } }]) {
+    const validLegacy = {
+      v: 2,
+      entries: [
+        { kind: "builtin", ref: "chats", addedBy: "system" },
+        { kind: "builtin", ref: "inbox", addedBy: "system" },
+        { kind: "builtin", ref: "dashboard", addedBy: "system" },
+        { kind: "chat", ref: CHAT, addedBy: "person" },
+      ],
+    };
+
+    // 1. New key unreadable while legacy key is valid: does NOT fall back to legacy, shows default, refuses writes.
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => validLegacy);
+    for (const value of [
+      "broken",
+      7,
+      { v: 1, entries: [] },
+      { v: 2, entries: [] },
+      { v: 9 },
+      { v: 3, entries: "no" },
+    ]) {
       updateUiPref(APP_RAIL_PREFS_KEY, () => value);
-      expect(checked.read()).toEqual([]);
-      expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toEqual(value);
+      expect(checked.read(), `zones:${JSON.stringify(value)}`).toEqual([]);
+      expect(checked.full().map((e) => `${e.zone}:${e.ref}`)).toEqual(["top:chats", "top:inbox", "bottom:dashboard"]);
       expect(await checked.change({ op: "add", entry: { kind: "project", ref: projectId } }, by())).toMatchObject({
         ok: false,
         code: "not_allowed",
       });
       expect(listPinnedProjectIds()).toEqual([]);
       expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toEqual(value);
+      expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(validLegacy);
+    }
+
+    // 2. New key absent and legacy key unreadable: same behavior, writes neither key.
+    updateUiPref(APP_RAIL_PREFS_KEY, () => null);
+    for (const value of ["broken", 7, { v: 3, entries: [] }, { v: 9 }, { v: 1, entries: { a: 1 } }]) {
+      updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => value);
+      expect(checked.read(), `legacy:${JSON.stringify(value)}`).toEqual([]);
+      expect(checked.full().map((e) => `${e.zone}:${e.ref}`)).toEqual(["top:chats", "top:inbox", "bottom:dashboard"]);
+      expect(await checked.change({ op: "add", entry: { kind: "project", ref: projectId } }, by())).toMatchObject({
+        ok: false,
+        code: "not_allowed",
+      });
+      expect(listPinnedProjectIds()).toEqual([]);
+      expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
+      expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(value);
     }
     expect(log.warn).toHaveBeenCalledWith({ evt: APP_RAIL_UNREADABLE_EVT, cause: expect.any(String) });
   });
@@ -160,41 +240,42 @@ describe("the rail store", () => {
     expect(log.warn).toHaveBeenCalledWith({ evt: APP_RAIL_UNREADABLE_EVT, cause: expect.any(String) });
   });
 
-  it("keeps a ribbon that was emptied empty after reload and across devices, including a stored empty v2 row", async () => {
+  it("keeps a ribbon that was emptied empty after reload and across devices, including a stored empty v3 row", async () => {
     const oldPinned = createProject({ name: "Old Pin" }).id;
     setProjectPinned(oldPinned, true);
     const added = createProject({ name: "Added" }).id;
     expect(await change("add", { kind: "project", ref: added })).toMatchObject({ ok: true });
     expect(await change("remove", { kind: "project", ref: added })).toMatchObject({ ok: true });
     expect(await change("remove", builtin("dashboard"))).toMatchObject({ ok: true });
-    expect(await change("remove", builtin("all"))).toMatchObject({ ok: true });
 
-    // A fresh reader (reload / second device) sees the emptied v2 row and never pulls in old pins or defaults.
+    // A fresh reader (reload / second device) sees the emptied v3 row and never pulls in old pins or defaults.
     const reloaded = createAppsRail();
     expect(
       reloaded
         .full()
         .filter((e) => !e.hidden)
-        .map((e) => e.ref),
-    ).toEqual(["chats", "inbox", "manage"]);
+        .map((e) => `${e.zone}:${e.ref}`),
+    ).toEqual(["top:chats", "top:inbox"]);
     expect(reloaded.read().some((e) => e.ref === oldPinned)).toBe(false);
 
-    // A stored empty v2 row is not treated as new or legacy v1.
-    updateUiPref(APP_RAIL_PREFS_KEY, () => ({ v: 2, entries: [] }));
+    // A stored empty v3 row is not treated as legacy v1.
+    updateUiPref(APP_RAIL_PREFS_KEY, () => ({ v: 3, entries: [] }));
     expect(reloaded.read()).toEqual([]);
-    expect(reloaded.full().map((e) => e.ref)).toEqual(["chats", "inbox", "dashboard", "manage", "all"]);
-    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toEqual({ v: 2, entries: [] });
+    expect(reloaded.full().map((e) => `${e.zone}:${e.ref}`)).toEqual(["top:chats", "top:inbox", "bottom:dashboard"]);
+    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toEqual({ v: 3, entries: [] });
   });
 
-  it("keeps both of two changes made at once, a page's slower one included", async () => {
+  it("keeps concurrent changes made at once across both zones, a page's slower one included", async () => {
     const results = await Promise.all([
-      change("add", { kind: "page", ref: "sales" }),
-      change("add", chat(CHAT), undefined, by("agent:main")),
-      change("add", chat(OTHER_CHAT)),
-      change("add", builtin("search")),
+      change("add", { kind: "page", ref: "sales" }, undefined, by(), "bottom"),
+      change("add", chat(CHAT), undefined, by("agent:main"), "top"),
+      change("add", chat(OTHER_CHAT), builtin("settings")),
+      change("move", builtin("inbox"), builtin("dashboard")),
     ]);
     expect(results.every((result) => result.ok)).toBe(true);
-    expect(order()).toEqual(expect.arrayContaining(["search", "sales", CHAT, OTHER_CHAT]));
+    expect(zonedOrder()).toEqual(
+      expect.arrayContaining(["top:chats", `top:${CHAT}`, "bottom:sales", "bottom:inbox", `bottom:${OTHER_CHAT}`]),
+    );
     expect(rail.read().find((entry) => entry.ref === CHAT)?.addedBy).toBe("agent:main");
   });
 
@@ -211,24 +292,122 @@ describe("the rail store", () => {
 
   it("pins a project it adds and unpins one it removes without reviving removed entries", async () => {
     const project: RailEntryId = { kind: "project", ref: createProject({ name: "Harbour" }).id };
-    expect(await change("add", project, builtin("all"))).toMatchObject({ ok: true });
+    expect(await change("add", project, builtin("chats"))).toMatchObject({ ok: true });
     expect(listPinnedProjectIds()).toEqual([project.ref]);
-    expect(order().slice(4)).toEqual([project.ref, "all"]);
+    expect(zonedOrder()).toEqual([`top:${project.ref}`, "top:chats", "top:inbox", "bottom:dashboard"]);
 
     expect(await change("remove", project)).toMatchObject({ ok: true });
     expect(listPinnedProjectIds()).toEqual([]);
     expect(order()).not.toContain(project.ref);
 
-    // Pinning via low-level store without an explicit ribbon/UI action does not auto-add to a v2 ribbon.
+    // Pinning via low-level store without an explicit ribbon/UI action does not auto-add to a v3 ribbon.
     setProjectPinned(project.ref, true);
     expect(order()).not.toContain(project.ref);
     expect(await change("add", project)).toMatchObject({ ok: true });
-    expect(order().at(-1)).toBe(project.ref);
+    expect(zonedOrder()).toEqual(["top:chats", "top:inbox", `top:${project.ref}`, "bottom:dashboard"]);
   });
 
-  it("completes a legacy v1 saved order in memory without writing on read, then stores v2 on the next explicit write", async () => {
-    const pinnedAfterEdit = createProject({ name: "After Edit" }).id;
-    setProjectPinned(pinnedAfterEdit, true);
+  it("converts a well-filled v2 row on read without writing, drops retired built-ins, and leaves apps.rail byte-for-byte identical after ten changes", async () => {
+    const projA = createProject({ name: "Alpha" }).id;
+    const projB = createProject({ name: "Beta" }).id;
+    await service.createPage({ id: "ops", title: "Ops", onMenu: false });
+    const unknownTop = { kind: "folder", ref: "work-folder", addedBy: "person", label: "Work" };
+    const v2Row = {
+      v: 2,
+      entries: [
+        { kind: "builtin", ref: "chats", addedBy: "system" },
+        { kind: "builtin", ref: "inbox", addedBy: "system" },
+        { kind: "builtin", ref: "dashboard", hidden: true, addedBy: "person" },
+        { kind: "builtin", ref: "manage", addedBy: "system" },
+        { kind: "builtin", ref: "search", hidden: true, addedBy: "person" },
+        { kind: "builtin", ref: "all", addedBy: "system" },
+        { kind: "project", ref: projA, addedBy: "person" },
+        unknownTop,
+        { kind: "page", ref: "sales", addedBy: "agent:helper" },
+        { kind: "chat", ref: CHAT, addedBy: "person" },
+      ],
+    };
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => v2Row);
+    const legacyBytesBefore = JSON.stringify(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]);
+
+    // Reading converts in memory without writing apps.rail.zones or touching apps.rail.
+    const read = rail.read();
+    expect(read.map((e) => `${e.zone}:${e.ref}`)).toEqual([
+      "top:chats",
+      "top:inbox",
+      `top:${projA}`,
+      "top:sales",
+      `top:${CHAT}`,
+      "bottom:dashboard",
+    ]);
+    expect(read.find((e) => e.ref === "dashboard")?.hidden).toBe(true);
+    expect(read.find((e) => e.ref === "sales")?.addedBy).toBe("agent:helper");
+    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
+    expect(JSON.stringify(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY])).toBe(legacyBytesBefore);
+
+    // Ten real changes write only apps.rail.zones; apps.rail stays byte-for-byte identical.
+    expect(await change("add", { kind: "project", ref: projB }, undefined, by(), "bottom")).toMatchObject({ ok: true });
+    expect(await change("add", { kind: "page", ref: "ops" }, builtin("settings"))).toMatchObject({ ok: true });
+    expect(await change("add", chat(OTHER_CHAT))).toMatchObject({ ok: true });
+    expect(await change("move", builtin("inbox"), builtin("chats"))).toMatchObject({ ok: true });
+    expect(await change("move", chat(CHAT), undefined, by(), "bottom")).toMatchObject({ ok: true });
+    expect(await change("add", builtin("dashboard"), undefined, by(), "bottom")).toMatchObject({ ok: true });
+    expect(await change("move", builtin("dashboard"), builtin("inbox"))).toMatchObject({ ok: true });
+    expect(await change("remove", builtin("dashboard"))).toMatchObject({ ok: true });
+    expect(await change("move", { kind: "page", ref: "sales" }, builtin("settings"))).toMatchObject({ ok: true });
+    expect(await change("remove", chat(OTHER_CHAT))).toMatchObject({ ok: true });
+
+    expect(JSON.stringify(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY])).toBe(legacyBytesBefore);
+    const saved = readUiPrefs()[APP_RAIL_PREFS_KEY] as { v: number; entries: unknown[] };
+    expect(saved.v).toBe(3);
+    expect(saved.entries).toContainEqual({ ...unknownTop, zone: "top" });
+    expect(JSON.stringify(saved)).not.toContain('"manage"');
+    expect(JSON.stringify(saved)).not.toContain('"search"');
+    expect(JSON.stringify(saved)).not.toContain('"all"');
+  });
+
+  it("uses apps.rail.zones alone once both rows exist, whatever apps.rail holds", async () => {
+    const legacyProject = createProject({ name: "Legacy Only" }).id;
+    const zonesProject = createProject({ name: "Zones Only" }).id;
+    const legacyRow = {
+      v: 2,
+      entries: [
+        { kind: "builtin", ref: "chats", addedBy: "system" },
+        { kind: "builtin", ref: "inbox", addedBy: "system" },
+        { kind: "builtin", ref: "dashboard", addedBy: "system" },
+        { kind: "project", ref: legacyProject, addedBy: "person" },
+      ],
+    };
+    const zonesRow = {
+      v: 3,
+      entries: [
+        { kind: "builtin", ref: "inbox", zone: "top", addedBy: "system" },
+        { kind: "builtin", ref: "chats", zone: "top", addedBy: "system" },
+        { kind: "project", ref: zonesProject, zone: "bottom", addedBy: "person" },
+        { kind: "builtin", ref: "dashboard", zone: "bottom", addedBy: "system" },
+      ],
+    };
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => legacyRow);
+    updateUiPref(APP_RAIL_PREFS_KEY, () => zonesRow);
+
+    expect(zonedOrder()).toEqual(["top:inbox", "top:chats", `bottom:${zonesProject}`, "bottom:dashboard"]);
+    expect(order()).not.toContain(legacyProject);
+
+    expect(await change("add", chat(CHAT), undefined, by(), "bottom")).toMatchObject({ ok: true });
+    expect(zonedOrder()).toEqual([
+      "top:inbox",
+      "top:chats",
+      `bottom:${CHAT}`,
+      `bottom:${zonesProject}`,
+      "bottom:dashboard",
+    ]);
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(legacyRow);
+  });
+
+  it("converts a legacy v1 row on first write by pinning a project, by a page change, and by a move, never writing apps.rail", async () => {
+    const pinnedBefore = createProject({ name: "Pinned Before" }).id;
+    const pinnedNew = createProject({ name: "Pinned New" }).id;
+    setProjectPinned(pinnedBefore, true);
     const v1Row = {
       v: 1,
       entries: [
@@ -239,27 +418,51 @@ describe("the rail store", () => {
         { kind: "builtin", ref: "all", addedBy: "person" },
       ],
     };
-    updateUiPref(APP_RAIL_PREFS_KEY, () => v1Row);
-    const read = rail.read();
-    expect(read.map((e) => e.ref)).toEqual(["chats", "inbox", "dashboard", "manage", "search", "all", pinnedAfterEdit]);
-    expect(read.find((e) => e.ref === "search")?.hidden).toBe(true);
-    // Reading never writes: v1 stays stored until the next explicit change.
-    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toEqual(v1Row);
 
-    expect(await change("remove", builtin("manage"))).toMatchObject({ ok: false, code: "not_allowed" });
-    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toEqual(v1Row);
+    // 1. By move first.
+    updateUiPref(APP_RAIL_PREFS_KEY, () => null);
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => v1Row);
+    expect(rail.read().map((e) => `${e.zone}:${e.ref}`)).toEqual([
+      "top:chats",
+      "top:inbox",
+      `top:${pinnedBefore}`,
+      "bottom:dashboard",
+    ]);
+    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v1Row);
 
-    expect(await change("move", builtin("manage"), builtin("dashboard"))).toMatchObject({ ok: true });
-    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toMatchObject({ v: 2 });
-    expect(order()).toEqual(["chats", "inbox", "manage", "dashboard", "search", "all", pinnedAfterEdit]);
+    expect(await change("move", builtin("inbox"), builtin("chats"))).toMatchObject({ ok: true });
+    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toMatchObject({ v: 3 });
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v1Row);
+    expect(zonedOrder()).toEqual(["top:inbox", "top:chats", `top:${pinnedBefore}`, "bottom:dashboard"]);
 
-    // Once upgraded to v2, later unrequested store pins do not appear on their own.
-    const laterStorePin = createProject({ name: "Later Store" }).id;
-    setProjectPinned(laterStorePin, true);
-    expect(order()).not.toContain(laterStorePin);
+    // 2. By pinning a project first (via setProjectPinnedWithRail).
+    updateUiPref(APP_RAIL_PREFS_KEY, () => null);
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => v1Row);
+    expect(
+      setProjectPinnedWithRail(pinnedNew, true, { addedBy: "person", zone: "bottom", db: getPlayerOneDb() }),
+    ).toMatchObject({ ok: true, pinChanged: true, railChanged: true });
+    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toMatchObject({ v: 3 });
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v1Row);
+    expect(zonedOrder()).toEqual([
+      "top:chats",
+      "top:inbox",
+      `top:${pinnedBefore}`,
+      `bottom:${pinnedNew}`,
+      "bottom:dashboard",
+    ]);
+
+    // 3. By a page change first (via service.updatePage onMenu: true).
+    setProjectPinned(pinnedNew, false);
+    updateUiPref(APP_RAIL_PREFS_KEY, () => null);
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => v1Row);
+    expect(await service.updatePage({ id: "sales", onMenu: true })).toMatchObject({ ok: true });
+    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toMatchObject({ v: 3 });
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v1Row);
+    expect(zonedOrder()).toEqual(["top:chats", "top:inbox", `top:${pinnedBefore}`, "top:sales", "bottom:dashboard"]);
   });
 
-  it("keeps person and system entries (including a project and arc-live) in order and Search hidden when completing a v1 ribbon", async () => {
+  it("keeps person and system entries (including a project and arc-live) in order and Dashboard hidden when completing a v1 ribbon", async () => {
     updateUiPref("apps.placements", () => null);
     updateUiPref("apps.pages", () => null);
     const personProject = createProject({ name: "Person Project" }).id;
@@ -272,7 +475,7 @@ describe("the rail store", () => {
       entries: [
         { kind: "builtin", ref: "chats", addedBy: "system" },
         { kind: "builtin", ref: "inbox", addedBy: "system" },
-        { kind: "builtin", ref: "dashboard", addedBy: "system" },
+        { kind: "builtin", ref: "dashboard", hidden: true, addedBy: "person" },
         { kind: "builtin", ref: "search", hidden: true, addedBy: "person" },
         { kind: "builtin", ref: "all", addedBy: "system" },
         { kind: "project", ref: personProject, addedBy: "person" },
@@ -281,64 +484,68 @@ describe("the rail store", () => {
         { kind: "chat", ref: CHAT, addedBy: "person" },
       ],
     };
-    updateUiPref(APP_RAIL_PREFS_KEY, () => v1Row);
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => v1Row);
 
     const entries = rail.read();
     // Read never mutates storage.
-    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toEqual(v1Row);
-    expect(entries.filter((e) => !e.hidden).map((e) => e.ref)).toEqual([
-      "chats",
-      "inbox",
-      "dashboard",
-      "manage",
-      "all",
-      personProject,
-      systemProject,
-      "arc-live",
-      CHAT,
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v1Row);
+    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
+    expect(entries.filter((e) => !e.hidden).map((e) => `${e.zone}:${e.ref}`)).toEqual([
+      "top:chats",
+      "top:inbox",
+      `top:${personProject}`,
+      `top:${systemProject}`,
+      "top:arc-live",
+      `top:${CHAT}`,
     ]);
-    expect(entries.find((e) => e.ref === "search")?.hidden).toBe(true);
-    expect(railShows(rail.full(), builtin("search"))).toBe(false);
+    expect(entries.find((e) => e.ref === "dashboard")).toMatchObject({ zone: "bottom", hidden: true });
+    expect(railShows(rail.full(), builtin("dashboard"))).toBe(false);
     expect(entries.find((e) => e.ref === personProject)?.addedBy).toBe("person");
     expect(entries.find((e) => e.ref === systemProject)?.addedBy).toBe("system");
     expect(entries.find((e) => e.ref === "arc-live")?.addedBy).toBe("system");
     expect(entries.find((e) => e.ref === CHAT)?.addedBy).toBe("person");
 
-    // First explicit write upgrades to v2 and keeps every entry in order with Search hidden.
-    expect(await change("move", builtin("dashboard"), builtin("inbox"))).toMatchObject({ ok: true });
-    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toMatchObject({ v: 2 });
+    // First explicit write writes apps.rail.zones (v: 3) and leaves apps.rail untouched.
+    expect(await change("move", builtin("inbox"), builtin("chats"))).toMatchObject({ ok: true });
+    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toMatchObject({ v: 3 });
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v1Row);
     const reloaded = createAppsRail();
     expect(
       reloaded
         .full()
         .filter((e) => !e.hidden)
-        .map((e) => e.ref),
-    ).toEqual(["chats", "dashboard", "inbox", "manage", "all", personProject, systemProject, "arc-live", CHAT]);
-    expect(railShows(reloaded.full(), builtin("search"))).toBe(false);
+        .map((e) => `${e.zone}:${e.ref}`),
+    ).toEqual([
+      "top:inbox",
+      "top:chats",
+      `top:${personProject}`,
+      `top:${systemProject}`,
+      "top:arc-live",
+      `top:${CHAT}`,
+    ]);
+    expect(railShows(reloaded.full(), builtin("dashboard"))).toBe(false);
   });
 
-  it("shows stored v2 projects and pages while they exist regardless of is_pinned or onMenu", async () => {
+  it("shows stored v3 projects and pages while they exist regardless of is_pinned or onMenu", async () => {
     const projectId = createProject({ name: "Restored Project" }).id;
     expect(listPinnedProjectIds()).toEqual([]);
     // sales page exists with onMenu: false from beforeEach.
     updateUiPref(APP_RAIL_PREFS_KEY, () => ({
-      v: 2,
+      v: 3,
       entries: [
-        { kind: "builtin", ref: "chats", addedBy: "system" },
-        { kind: "builtin", ref: "inbox", addedBy: "system" },
-        { kind: "builtin", ref: "dashboard", addedBy: "system" },
-        { kind: "builtin", ref: "manage", addedBy: "system" },
-        { kind: "builtin", ref: "all", addedBy: "system" },
-        { kind: "project", ref: projectId, addedBy: "person" },
-        { kind: "page", ref: "sales", addedBy: "person" },
+        { kind: "builtin", ref: "inbox", zone: "top", addedBy: "system" },
+        { kind: "builtin", ref: "chats", zone: "top", addedBy: "system" },
+        { kind: "project", ref: projectId, zone: "top", addedBy: "person" },
+        { kind: "page", ref: "sales", zone: "bottom", addedBy: "person" },
+        { kind: "builtin", ref: "dashboard", zone: "bottom", addedBy: "system" },
       ],
     }));
 
-    expect(order()).toEqual(["chats", "inbox", "dashboard", "manage", "all", projectId, "sales"]);
+    expect(zonedOrder()).toEqual(["top:inbox", "top:chats", `top:${projectId}`, "bottom:sales", "bottom:dashboard"]);
 
-    // Deleting the project or page hides it on read.
+    // Deleting the project hides it on read.
     deleteProject(projectId);
-    expect(order()).toEqual(["chats", "inbox", "dashboard", "manage", "all", "sales"]);
+    expect(zonedOrder()).toEqual(["top:inbox", "top:chats", "bottom:sales", "bottom:dashboard"]);
   });
 
   it("hides a chat in Trash on read without dropping it on unrelated writes, so untrash brings it back", async () => {
@@ -362,7 +569,7 @@ describe("the rail store", () => {
     expect(rail.read().map((e) => e.ref)).not.toContain(CHAT);
     expect(rail.read().map((e) => e.ref)).toContain(OTHER_CHAT);
 
-    // An unrelated write (moving a built-in) must NOT drop the trashed chat from stored apps.rail.
+    // An unrelated write (moving a built-in) must NOT drop the trashed chat from stored apps.rail.zones.
     expect(await change("move", builtin("dashboard"), builtin("inbox"))).toMatchObject({ ok: true });
     expect(JSON.stringify(readUiPrefs()[APP_RAIL_PREFS_KEY])).toContain(CHAT);
 
@@ -371,28 +578,176 @@ describe("the rail store", () => {
     expect(rail.read().map((e) => e.ref)).toContain(CHAT);
   });
 
-  it("preserves unknown entry kinds on write while filtering them out on read", async () => {
-    const unknownEntry = { kind: "folder", ref: "work-folder", addedBy: "person", label: "Work" };
-    updateUiPref(APP_RAIL_PREFS_KEY, () => ({
+  it("gives an unknown entry after Manage/Search/All in a v2 row the top zone and keeps it across later writes", async () => {
+    const afterAllUnknown = { kind: "builtin", ref: "future-tool", addedBy: "person" };
+    const afterChatUnknown = { kind: "folder", ref: "work-folder", addedBy: "person", label: "Work" };
+    const v2Row = {
       v: 2,
       entries: [
         { kind: "builtin", ref: "chats", addedBy: "system" },
         { kind: "builtin", ref: "inbox", addedBy: "system" },
         { kind: "builtin", ref: "dashboard", addedBy: "system" },
         { kind: "builtin", ref: "manage", addedBy: "system" },
+        { kind: "builtin", ref: "search", hidden: true, addedBy: "person" },
         { kind: "builtin", ref: "all", addedBy: "system" },
-        unknownEntry,
+        afterAllUnknown,
         { kind: "chat", ref: CHAT, addedBy: "person" },
+        afterChatUnknown,
+      ],
+    };
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => v2Row);
+
+    // Filtered out for showing.
+    expect(rail.read().map((e) => `${e.zone}:${e.ref}`)).toEqual([
+      "top:chats",
+      "top:inbox",
+      `top:${CHAT}`,
+      "bottom:dashboard",
+    ]);
+
+    // Write 1 converts to v3: both unknown entries land in top (never anchored to Dashboard in bottom).
+    expect(await change("add", chat(OTHER_CHAT))).toMatchObject({ ok: true });
+    const afterFirst = readUiPrefs()[APP_RAIL_PREFS_KEY] as {
+      v: number;
+      entries: Array<{ ref: string; zone: string }>;
+    };
+    expect(afterFirst.entries).toContainEqual({ ...afterAllUnknown, zone: "top" });
+    expect(afterFirst.entries).toContainEqual({ ...afterChatUnknown, zone: "top" });
+    expect(afterFirst.entries.map((e) => `${e.zone}:${e.ref}`)).toEqual([
+      "top:chats",
+      "top:inbox",
+      "top:future-tool",
+      `top:${CHAT}`,
+      "top:work-folder",
+      `top:${OTHER_CHAT}`,
+      "bottom:dashboard",
+    ]);
+
+    // Write 2 moves CHAT to bottom and Dashboard to top: both unknown entries stay in top with no drift.
+    expect(await change("move", chat(CHAT), undefined, by(), "bottom")).toMatchObject({ ok: true });
+    expect(await change("move", builtin("dashboard"), undefined, by(), "top")).toMatchObject({ ok: true });
+    const afterSecond = readUiPrefs()[APP_RAIL_PREFS_KEY] as {
+      v: number;
+      entries: Array<{ ref: string; zone: string }>;
+    };
+    expect(afterSecond.entries).toContainEqual({ ...afterAllUnknown, zone: "top" });
+    expect(afterSecond.entries).toContainEqual({ ...afterChatUnknown, zone: "top" });
+    expect(afterSecond.entries.map((e) => `${e.zone}:${e.ref}`)).toEqual([
+      "top:chats",
+      "top:inbox",
+      "top:future-tool",
+      "top:work-folder",
+      `top:${OTHER_CHAT}`,
+      "top:dashboard",
+      `bottom:${CHAT}`,
+    ]);
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v2Row);
+  });
+
+  it("keeps a known entry with an unknown future zone as its default zone and keeps it as an anchor across two writes", async () => {
+    const projectId = createProject({ name: "Future Zone Project" }).id;
+    const afterFutureProject = { kind: "folder", ref: "pinned-neighbor", zone: "top", addedBy: "person" };
+    updateUiPref(APP_RAIL_PREFS_KEY, () => ({
+      v: 3,
+      entries: [
+        { kind: "builtin", ref: "inbox", zone: "top", addedBy: "system" },
+        { kind: "builtin", ref: "chats", zone: "top", addedBy: "system" },
+        { kind: "project", ref: projectId, zone: "pinned", addedBy: "person" },
+        afterFutureProject,
+        { kind: "builtin", ref: "dashboard", zone: "pinned", addedBy: "system" },
       ],
     }));
 
-    // Filtered out for showing.
-    expect(rail.read().map((e) => e.ref)).toEqual(["chats", "inbox", "dashboard", "manage", "all", CHAT]);
+    expect(zonedOrder()).toEqual(["top:inbox", "top:chats", `top:${projectId}`, "bottom:dashboard"]);
 
-    // Preserved verbatim on an unrelated write.
-    expect(await change("add", chat(OTHER_CHAT))).toMatchObject({ ok: true });
-    const stored = readUiPrefs()[APP_RAIL_PREFS_KEY] as { v: number; entries: unknown[] };
-    expect(stored.entries).toContainEqual(unknownEntry);
+    // Write 1: project and dashboard survive in their default zones and the unknown neighbor stays after the project.
+    expect(await change("add", chat(CHAT))).toMatchObject({ ok: true });
+    const afterFirst = readUiPrefs()[APP_RAIL_PREFS_KEY] as {
+      v: number;
+      entries: Array<{ ref: string; zone: string }>;
+    };
+    expect(afterFirst.entries.map((e) => `${e.zone}:${e.ref}`)).toEqual([
+      "top:inbox",
+      "top:chats",
+      `top:${projectId}`,
+      "top:pinned-neighbor",
+      `top:${CHAT}`,
+      "bottom:dashboard",
+    ]);
+
+    // Write 2: stays put with zero drift.
+    expect(await change("add", chat(OTHER_CHAT), undefined, by(), "bottom")).toMatchObject({ ok: true });
+    const afterSecond = readUiPrefs()[APP_RAIL_PREFS_KEY] as {
+      v: number;
+      entries: Array<{ ref: string; zone: string }>;
+    };
+    expect(afterSecond.entries.map((e) => `${e.zone}:${e.ref}`)).toEqual([
+      "top:inbox",
+      "top:chats",
+      `top:${projectId}`,
+      "top:pinned-neighbor",
+      `top:${CHAT}`,
+      `bottom:${OTHER_CHAT}`,
+      "bottom:dashboard",
+    ]);
+  });
+
+  it("keeps a v3 unknown entry standing first in the bottom zone at the start of bottom across two writes", async () => {
+    const unknownFirstBottom = { kind: "folder", ref: "bottom-first", zone: "bottom", addedBy: "person" };
+    updateUiPref(APP_RAIL_PREFS_KEY, () => ({
+      v: 3,
+      entries: [
+        { kind: "builtin", ref: "inbox", zone: "top", addedBy: "system" },
+        { kind: "builtin", ref: "chats", zone: "top", addedBy: "system" },
+        unknownFirstBottom,
+        { kind: "builtin", ref: "dashboard", zone: "bottom", addedBy: "system" },
+      ],
+    }));
+
+    // Write 1 (unrelated top write): unknownFirstBottom stays before Dashboard, not pushed to end of bottom.
+    expect(await change("add", chat(CHAT))).toMatchObject({ ok: true });
+    const afterFirst = readUiPrefs()[APP_RAIL_PREFS_KEY] as {
+      v: number;
+      entries: Array<{ ref: string; zone: string }>;
+    };
+    expect(afterFirst.entries.map((e) => `${e.zone}:${e.ref}`)).toEqual([
+      "top:inbox",
+      "top:chats",
+      `top:${CHAT}`,
+      "bottom:bottom-first",
+      "bottom:dashboard",
+    ]);
+
+    // Write 2 (adding at end of bottom before settings): unknownFirstBottom still stays first in bottom.
+    expect(await change("add", chat(OTHER_CHAT), builtin("settings"))).toMatchObject({ ok: true });
+    const afterSecond = readUiPrefs()[APP_RAIL_PREFS_KEY] as {
+      v: number;
+      entries: Array<{ ref: string; zone: string }>;
+    };
+    expect(afterSecond.entries.map((e) => `${e.zone}:${e.ref}`)).toEqual([
+      "top:inbox",
+      "top:chats",
+      `top:${CHAT}`,
+      "bottom:bottom-first",
+      "bottom:dashboard",
+      `bottom:${OTHER_CHAT}`,
+    ]);
+  });
+
+  it("restores Dashboard to the bottom zone when re-added without zone or before, and keeps it there on a second write", async () => {
+    const projectId = createProject({ name: "Bottom Proj" }).id;
+    expect(await change("add", { kind: "project", ref: projectId }, undefined, by(), "bottom")).toMatchObject({
+      ok: true,
+    });
+    expect(await change("remove", builtin("dashboard"))).toMatchObject({ ok: true });
+
+    // Write 1: re-add Dashboard with neither zone nor before -> lands at first place of bottom.
+    expect(await change("add", builtin("dashboard"))).toMatchObject({ ok: true });
+    expect(zonedOrder()).toEqual(["top:chats", "top:inbox", "bottom:dashboard", `bottom:${projectId}`]);
+
+    // Write 2: unrelated write leaves Dashboard in bottom with no drift.
+    expect(await change("add", chat(CHAT))).toMatchObject({ ok: true });
+    expect(zonedOrder()).toEqual(["top:chats", "top:inbox", `top:${CHAT}`, "bottom:dashboard", `bottom:${projectId}`]);
   });
 
   it("writes nothing when apps.pages or apps.placements do not parse, so no page is dropped", async () => {
@@ -414,8 +769,9 @@ describe("the rail store", () => {
     ] as const) {
       updateUiPref("apps.pages", () => null);
       updateUiPref("apps.placements", () => null);
+      updateUiPref(APP_RAIL_PREFS_KEY, () => null);
       updateUiPref(key, () => corrupt);
-      updateUiPref(APP_RAIL_PREFS_KEY, () => v1Row);
+      updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => v1Row);
 
       expect(
         await change("move", builtin("dashboard"), builtin("inbox")),
@@ -424,7 +780,8 @@ describe("the rail store", () => {
         ok: false,
         code: "not_allowed",
       });
-      expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toEqual(v1Row);
+      expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
+      expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v1Row);
       expect(readUiPrefs()[key]).toEqual(corrupt);
     }
   });
@@ -449,7 +806,7 @@ describe("the rail store", () => {
       db.exec("DROP TRIGGER IF EXISTS fail_rail_insert");
     }
 
-    // Also leaves apps.pages onMenu unchanged when apps.rail is unreadable (both via rail.change and service.updatePage).
+    // Also leaves apps.pages onMenu unchanged when apps.rail.zones is unreadable (both via rail.change and service.updatePage).
     updateUiPref(APP_RAIL_PREFS_KEY, () => "broken");
     expect(await change("add", { kind: "page", ref: "sales" })).toMatchObject({ ok: false, code: "not_allowed" });
     expect(await service.updatePage({ id: "sales", onMenu: true })).toMatchObject({ ok: false, code: "not_allowed" });
@@ -457,8 +814,8 @@ describe("the rail store", () => {
     expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBe("broken");
   });
 
-  it("does not add an off-ribbon page when apps.pages.update leaves onMenu unchanged, and keeps the old slot on apps.place replaces", async () => {
-    // Restore default placements (arc-live has onMenu: true, absent apps.rail).
+  it("does not add an off-ribbon page when apps.pages.update leaves onMenu unchanged, and keeps the old slot and zone on apps.place replaces", async () => {
+    // Restore default placements (arc-live has onMenu: true, absent rail rows).
     updateUiPref("apps.placements", () => null);
     updateUiPref("apps.pages", () => null);
     expect(order()).not.toContain("arc-live");
@@ -468,14 +825,15 @@ describe("the rail store", () => {
     });
     expect(order()).not.toContain("arc-live");
 
-    // Replacing a placed page app keeps the replaced page's slot on the ribbon.
+    // Replacing a placed page app keeps the replaced page's slot and zone on the ribbon (including bottom zone).
     writeAppFolder(fixture.arc, "alpha", { title: "Alpha", places: ["page"] });
     writeAppFolder(fixture.arc, "alpha-v2", { title: "Alpha V2", places: ["page"] });
     writeAppFolder(fixture.arc, "beta", { title: "Beta", places: ["page"] });
     updateAppPlacements(() => ({ ok: true, placements: EMPTY_APP_PLACEMENTS }));
     expect(await service.place({ ref: { source: "arc", name: "alpha" }, place: "page" })).toMatchObject({ ok: true });
     expect(await service.place({ ref: { source: "arc", name: "beta" }, place: "page" })).toMatchObject({ ok: true });
-    expect(order()).toEqual(["chats", "inbox", "dashboard", "manage", "all", "alpha", "beta"]);
+    expect(await change("move", { kind: "page", ref: "alpha" }, builtin("dashboard"))).toMatchObject({ ok: true });
+    expect(zonedOrder()).toEqual(["top:chats", "top:inbox", "top:beta", "bottom:alpha", "bottom:dashboard"]);
 
     expect(
       await service.place({
@@ -484,7 +842,7 @@ describe("the rail store", () => {
         replaces: { source: "arc", name: "alpha" },
       }),
     ).toMatchObject({ ok: true });
-    expect(order()).toEqual(["chats", "inbox", "dashboard", "manage", "all", "alpha-v2", "beta"]);
+    expect(zonedOrder()).toEqual(["top:chats", "top:inbox", "top:beta", "bottom:alpha-v2", "bottom:dashboard"]);
   });
 
   it("sets a page on the menu and off it, and syncs explicit page actions from the apps service", async () => {
@@ -526,20 +884,20 @@ describe("the rail store", () => {
       );
     }
     updateUiPref(APP_RAIL_PREFS_KEY, () => ({
-      v: 2,
+      v: 3,
       entries: [
-        { kind: "builtin", ref: "chats", addedBy: "system" },
-        { kind: "builtin", ref: "inbox", addedBy: "system" },
-        { kind: "builtin", ref: "dashboard", addedBy: "system" },
-        { kind: "builtin", ref: "manage", addedBy: "system" },
-        { kind: "builtin", ref: "all", addedBy: "system" },
-        ...trashedKeys.map((ref) => ({ kind: "chat", ref, addedBy: "person" })),
-        ...deadKeys.map((ref) => ({ kind: "chat", ref, addedBy: "person" })),
+        { kind: "builtin", ref: "inbox", zone: "top", addedBy: "system" },
+        { kind: "builtin", ref: "chats", zone: "top", addedBy: "system" },
+        ...trashedKeys.map((ref) => ({ kind: "chat", ref, zone: "top", addedBy: "person" })),
+        ...deadKeys.map((ref) => ({ kind: "chat", ref, zone: "bottom", addedBy: "person" })),
+        { kind: "builtin", ref: "dashboard", zone: "bottom", addedBy: "system" },
       ],
     }));
 
     expect(await change("add", chat(CHAT))).toMatchObject({ ok: true });
-    expect(await change("add", { kind: "agent", ref: "writer" })).toMatchObject({ ok: true });
+    expect(await change("add", { kind: "agent", ref: "writer" }, undefined, by(), "bottom")).toMatchObject({
+      ok: true,
+    });
     expect(rail.read().map((entry) => entry.ref)).toContain(CHAT);
     expect(rail.read().map((entry) => entry.ref)).toContain("writer");
     const stored = readUiPrefs()[APP_RAIL_PREFS_KEY] as { v: number; entries: Array<{ ref: string }> };
@@ -587,7 +945,7 @@ describe("the rail store", () => {
     expect(storedJson).toContain("maybe-agent");
     expect(storedJson).toContain('"ops"');
 
-    // If an agent or chat becomes present again later, it shows again without having been lost.
+    // If an agent becomes present again later, it shows again without having been lost.
     registerProjectEntityPresenceCheck("agent", () => true);
     expect(rail.read().map((entry) => entry.ref)).toContain("vanished");
 
@@ -602,13 +960,15 @@ describe("the rail store", () => {
         { kind: "page", ref: "sales", addedBy: "person" },
       ],
     };
+    updateUiPref(APP_RAIL_PREFS_KEY, () => null);
     updateUiPref("apps.pages", () => partlyCorruptPages);
-    updateUiPref(APP_RAIL_PREFS_KEY, () => v1Row);
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => v1Row);
     expect(await service.createPage({ id: "ops2", title: "Ops 2", onMenu: true })).toMatchObject({
       ok: false,
       code: "not_allowed",
     });
-    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toEqual(v1Row);
+    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v1Row);
     expect(readUiPrefs()["apps.pages"]).toEqual(partlyCorruptPages);
   });
 
@@ -648,7 +1008,7 @@ describe("the rail store", () => {
     const projA = createProject({ name: "Proj A" }).id;
     const projB = createProject({ name: "Proj B" }).id;
     setProjectPinned(projA, true);
-    updateUiPref(APP_RAIL_PREFS_KEY, () => ({
+    const v1Proj = {
       v: 1,
       entries: [
         { kind: "builtin", ref: "chats", addedBy: "system" },
@@ -657,7 +1017,9 @@ describe("the rail store", () => {
         { kind: "builtin", ref: "all", addedBy: "system" },
         { kind: "project", ref: projA, addedBy: "person" },
       ],
-    }));
+    };
+    updateUiPref(APP_RAIL_PREFS_KEY, () => null);
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => v1Proj);
     expect(
       await rail.change(
         { op: "add", entry: { kind: "project", ref: projB }, before: { kind: "project", ref: projA } },
@@ -666,24 +1028,22 @@ describe("the rail store", () => {
     ).toMatchObject({ ok: true });
     const afterProj = readUiPrefs()[APP_RAIL_PREFS_KEY] as {
       v: number;
-      entries: Array<{ ref: string; addedBy: string }>;
+      entries: Array<{ ref: string; zone: string; addedBy: string }>;
     };
-    expect(afterProj.v).toBe(2);
-    expect(afterProj.entries.map((entry) => entry.ref)).toEqual([
-      "chats",
-      "inbox",
-      "dashboard",
-      "manage",
-      "search",
-      "all",
-      projB,
-      projA,
+    expect(afterProj.v).toBe(3);
+    expect(afterProj.entries.map((entry) => `${entry.zone}:${entry.ref}`)).toEqual([
+      "top:chats",
+      "top:inbox",
+      `top:${projB}`,
+      `top:${projA}`,
+      "bottom:dashboard",
     ]);
     expect(afterProj.entries.find((entry) => entry.ref === projB)?.addedBy).toBe("agent:helper");
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v1Proj);
 
     // 2. Page add with before + agent addedBy on a v1 row.
     await service.createPage({ id: "other", title: "Other", onMenu: true });
-    updateUiPref(APP_RAIL_PREFS_KEY, () => ({
+    const v1Page = {
       v: 1,
       entries: [
         { kind: "builtin", ref: "chats", addedBy: "system" },
@@ -692,7 +1052,9 @@ describe("the rail store", () => {
         { kind: "builtin", ref: "all", addedBy: "system" },
         { kind: "page", ref: "other", addedBy: "person" },
       ],
-    }));
+    };
+    updateUiPref(APP_RAIL_PREFS_KEY, () => null);
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => v1Page);
     expect(
       await rail.change(
         { op: "add", entry: { kind: "page", ref: "sales" }, before: { kind: "page", ref: "other" } },
@@ -701,14 +1063,15 @@ describe("the rail store", () => {
     ).toMatchObject({ ok: true });
     const afterPage = readUiPrefs()[APP_RAIL_PREFS_KEY] as {
       v: number;
-      entries: Array<{ ref: string; addedBy: string }>;
+      entries: Array<{ ref: string; zone: string; addedBy: string }>;
     };
-    expect(afterPage.v).toBe(2);
+    expect(afterPage.v).toBe(3);
     const salesIdx = afterPage.entries.findIndex((entry) => entry.ref === "sales");
     const otherIdx = afterPage.entries.findIndex((entry) => entry.ref === "other");
     expect(salesIdx).toBeGreaterThan(-1);
     expect(salesIdx).toBe(otherIdx - 1);
     expect(afterPage.entries[salesIdx]?.addedBy).toBe("agent:helper");
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v1Page);
 
     // 3. apps.place with replaces keeps the replaced page's slot and addedBy on the first write to a v1 row.
     writeAppFolder(fixture.arc, "alpha", { title: "Alpha", places: ["page"] });
@@ -724,7 +1087,7 @@ describe("the rail store", () => {
         ],
       },
     }));
-    updateUiPref(APP_RAIL_PREFS_KEY, () => ({
+    const v1Replace = {
       v: 1,
       entries: [
         { kind: "builtin", ref: "chats", addedBy: "system" },
@@ -734,7 +1097,9 @@ describe("the rail store", () => {
         { kind: "page", ref: "alpha", addedBy: "person" },
         { kind: "page", ref: "beta", addedBy: "person" },
       ],
-    }));
+    };
+    updateUiPref(APP_RAIL_PREFS_KEY, () => null);
+    updateUiPref(APP_RAIL_LEGACY_PREFS_KEY, () => v1Replace);
     expect(
       await service.place({
         ref: { source: "arc", name: "alpha-v2" },
@@ -745,26 +1110,25 @@ describe("the rail store", () => {
     ).toMatchObject({ ok: true });
     const afterReplace = readUiPrefs()[APP_RAIL_PREFS_KEY] as {
       v: number;
-      entries: Array<{ ref: string; addedBy: string }>;
+      entries: Array<{ ref: string; zone: string; addedBy: string }>;
     };
-    expect(afterReplace.v).toBe(2);
+    expect(afterReplace.v).toBe(3);
     const v2Idx = afterReplace.entries.findIndex((entry) => entry.ref === "alpha-v2");
     const betaIdx = afterReplace.entries.findIndex((entry) => entry.ref === "beta");
     expect(v2Idx).toBeGreaterThan(-1);
     expect(v2Idx).toBe(betaIdx - 1);
     expect(afterReplace.entries[v2Idx]?.addedBy).toBe("agent:helper");
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toEqual(v1Replace);
   });
 
   it("refuses unplace without overwriting unreadable apps.pages or apps.placements", async () => {
     const railRow = {
-      v: 2,
+      v: 3,
       entries: [
-        { kind: "builtin", ref: "chats", addedBy: "system" },
-        { kind: "builtin", ref: "inbox", addedBy: "system" },
-        { kind: "builtin", ref: "dashboard", addedBy: "system" },
-        { kind: "builtin", ref: "manage", addedBy: "system" },
-        { kind: "builtin", ref: "all", addedBy: "system" },
-        { kind: "page", ref: "sales", addedBy: "person" },
+        { kind: "builtin", ref: "inbox", zone: "top", addedBy: "system" },
+        { kind: "builtin", ref: "chats", zone: "top", addedBy: "system" },
+        { kind: "page", ref: "sales", zone: "top", addedBy: "person" },
+        { kind: "builtin", ref: "dashboard", zone: "bottom", addedBy: "system" },
       ],
     };
     for (const [key, corrupt] of [
@@ -803,6 +1167,7 @@ describe("the rail store", () => {
     }
     expect(await change("remove", builtin("inbox"))).toMatchObject({ ok: false, code: "not_allowed" });
     expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toBeUndefined();
     expect(events).toBe(0);
   });
 
@@ -811,20 +1176,25 @@ describe("the rail store", () => {
     const stop = onUiPrefsUpdated((event) => announced.push(...Object.keys(event.prefs)));
     try {
       await change("add", chat(CHAT));
-      await change("move", builtin("chats"));
+      await change("move", builtin("inbox"));
       await change("add", { kind: "page", ref: "sales" });
     } finally {
       stop();
     }
     expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeDefined();
+    expect(readUiPrefs()[APP_RAIL_LEGACY_PREFS_KEY]).toBeUndefined();
     expect(events).toBeGreaterThanOrEqual(3);
     expect(announced).not.toContain(APP_RAIL_PREFS_KEY);
+    expect(announced).not.toContain(APP_RAIL_LEGACY_PREFS_KEY);
   });
 
-  it("tells every open window about a change", async () => {
+  it("tells every open window about a change, including a move across zones at the same index", async () => {
     await change("move", builtin("chats"));
     expect(events).toBe(1);
     await change("move", builtin("chats"));
     expect(events).toBe(1);
+    // Moving chats (last in top) to bottom keeps its array index (1) while changing zone -> still emits.
+    await change("move", builtin("chats"), undefined, by(), "bottom");
+    expect(events).toBe(2);
   });
 });

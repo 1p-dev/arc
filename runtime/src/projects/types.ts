@@ -42,6 +42,12 @@ export const PROJECT_LOCAL_ICON_NAMES = [
   "flask",
   "monitor",
   "phone",
+  "mail",
+  "globe",
+  "search",
+  "repeat",
+  "folder",
+  "calculator",
 ] as const;
 
 export const PROJECT_AVATAR_KINDS = ["default", "icon", "initials", "image"] as const;
@@ -49,7 +55,7 @@ export const PROJECT_AVATAR_KINDS = ["default", "icon", "initials", "image"] as 
 export type ProjectLocalIconName = (typeof PROJECT_LOCAL_ICON_NAMES)[number];
 export type ProjectAvatar =
   | { kind: "default" }
-  | { kind: "initials" }
+  | { kind: "initials"; value?: string }
   | { kind: "icon"; value: string }
   | { kind: "image"; value: string };
 
@@ -200,6 +206,7 @@ export type ProjectsChangedEvent = {
   entityType?: ProjectEntityType;
   entityId?: string;
   projectIds?: string[];
+  removedProjectIds?: string[];
   skillName?: string;
   skillLibrary?: "skills" | "skill-data";
   /** `parent_set`: the new parent (null for top level) and the one it replaced. */

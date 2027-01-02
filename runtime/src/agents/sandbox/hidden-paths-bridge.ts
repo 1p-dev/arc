@@ -1,5 +1,10 @@
 import path from "node:path";
-import { SandboxPathEscapeError, type SandboxFsBridge, type SandboxResolvedPath } from "./fs-bridge.js";
+import {
+  SandboxPathEscapeError,
+  type SandboxFsBridge,
+  type SandboxListPrune,
+  type SandboxResolvedPath,
+} from "./fs-bridge.js";
 
 /**
  * A sandbox fs bridge on which the paths `isHidden` names do not exist.
@@ -58,6 +63,7 @@ import { SandboxPathEscapeError, type SandboxFsBridge, type SandboxResolvedPath 
 export function hidePathsFromFsBridge(
   bridge: SandboxFsBridge,
   isHidden: (resolved: SandboxResolvedPath) => boolean,
+  pruneForList?: (listedBase: SandboxResolvedPath) => SandboxListPrune | undefined,
 ): SandboxFsBridge {
   /**
    * Where `params` leads once links are followed: `"same"` when that is where
@@ -192,9 +198,16 @@ export function hidePathsFromFsBridge(
     wrapped.listFiles = async (params) => {
       const dir = { filePath: params.dir ?? ".", cwd: params.cwd, signal: params.signal };
       const base = listedDirectory(bridge, dir);
+      if (isHidden(base)) {
+        return [];
+      }
       if (params.noFollow && bridge.readsWithoutFollowing) {
         // Resolved by an outer guard already: listed as given, judged as named.
-        const files = await bridge.listFiles!(params);
+        const prune = mergeListPrune(params.prune, pruneForList?.(base));
+        if (prune?.skipDirs?.includes("")) {
+          return [];
+        }
+        const files = await bridge.listFiles!(prune ? { ...params, prune } : params);
         return files.filter((rel) => !isHidden(joinResolved(base, rel)));
       }
       const canonicalBase = await canonicalOf(dir, base);
@@ -202,10 +215,21 @@ export function hidePathsFromFsBridge(
         // The walk would run somewhere this guard cannot place: list nothing.
         return [];
       }
-      const judgedDir = canonicalBase === "same" ? base.containerPath : canonicalBase.containerPath;
-      const files = await bridge.listFiles!(
-        bridge.readsWithoutFollowing && judgedDir ? { ...params, dir: judgedDir, noFollow: true } : params,
+      if (typeof canonicalBase === "object" && isHidden(canonicalBase)) {
+        return [];
+      }
+      const prune = mergeListPrune(
+        params.prune,
+        pruneForList?.(base),
+        typeof canonicalBase === "object" ? pruneForList?.(canonicalBase) : undefined,
       );
+      if (prune?.skipDirs?.includes("")) {
+        return [];
+      }
+      const judgedDir = canonicalBase === "same" ? base.containerPath : canonicalBase.containerPath;
+      const nextParams =
+        bridge.readsWithoutFollowing && judgedDir ? { ...params, dir: judgedDir, noFollow: true } : params;
+      const files = await bridge.listFiles!(prune ? { ...nextParams, prune } : nextParams);
       return files.filter(
         (rel) =>
           !isHidden(joinResolved(base, rel)) &&
@@ -229,6 +253,34 @@ function listedDirectory(bridge: SandboxFsBridge, params: { filePath: string; cw
   } catch {
     return { relativePath: "", containerPath: "" };
   }
+}
+
+function mergeListPrune(...prunes: Array<SandboxListPrune | undefined>): SandboxListPrune | undefined {
+  const skipDirs: string[] = [];
+  const keepOnlyChildIn: Array<{ dir: string; keepChild?: string }> = [];
+  const keepOnlyChildAt: Array<{ segments: readonly string[]; keepChild?: string }> = [];
+  for (const prune of prunes) {
+    if (!prune) {
+      continue;
+    }
+    if (prune.skipDirs) {
+      skipDirs.push(...prune.skipDirs);
+    }
+    if (prune.keepOnlyChildIn) {
+      keepOnlyChildIn.push(...prune.keepOnlyChildIn);
+    }
+    if (prune.keepOnlyChildAt) {
+      keepOnlyChildAt.push(...prune.keepOnlyChildAt);
+    }
+  }
+  if (skipDirs.length === 0 && keepOnlyChildIn.length === 0 && keepOnlyChildAt.length === 0) {
+    return undefined;
+  }
+  return {
+    ...(skipDirs.length > 0 ? { skipDirs } : {}),
+    ...(keepOnlyChildIn.length > 0 ? { keepOnlyChildIn } : {}),
+    ...(keepOnlyChildAt.length > 0 ? { keepOnlyChildAt } : {}),
+  };
 }
 
 function joinResolved(base: SandboxResolvedPath, rel: string): SandboxResolvedPath {

@@ -23,6 +23,7 @@ import {
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
 import { COPY_SHARED_FILE, COPY_SPECIAL_FILE, CopyRefusedError } from "../../workspaces/pinned-copy.js";
+import { getJob, saveJob } from "../store/jobs.js";
 import {
   backfillRunSessionKeys,
   buildCoordinatorContext,
@@ -502,5 +503,65 @@ describe("ensureJobWorkspaceSelection", () => {
     expect(result.workspaces).toHaveLength(1);
     // Nothing changed, so the job was not re-saved: updatedAt is untouched.
     expect(j.updatedAt).toBe(T);
+  });
+
+  it("preserves concurrent orchestrator updates when backfilling missing workspaces", async () => {
+    const id = "job-backfill-preserves-orchestrator";
+    await saveJob(job({ id, workspaces: [], orchestrator: { needsResume: true, resumeAttempts: 2 } }));
+
+    // Take a stale snapshot, then let a concurrent pass claim the last resume attempt.
+    const stale = (await getJob(id))!;
+    const fresh = (await getJob(id))!;
+    fresh.orchestrator = {
+      ...fresh.orchestrator,
+      resumeAttempts: 3,
+      lastResumedAt: "2026-08-01T00:05:00.000Z",
+    };
+    await saveJob(fresh);
+
+    const result = await ensureJobWorkspaceSelection(stale);
+    expect(result.workspaces).toHaveLength(1);
+
+    const stored = await getJob(id);
+    expect(stored?.workspaces).toEqual(result.workspaces);
+    expect(stored?.orchestrator?.resumeAttempts).toBe(3);
+    expect(stored?.orchestrator?.lastResumedAt).toBe("2026-08-01T00:05:00.000Z");
+  });
+
+  it("does not overwrite workspaces or orchestrator state when another pass already populated workspaces", async () => {
+    const id = "job-backfill-already-populated";
+    await saveJob(job({ id, workspaces: [], orchestrator: { needsResume: true, resumeAttempts: 2 } }));
+
+    const stale = (await getJob(id))!;
+    const customUri = nodePath.join(tmpDir, "custom-workspace");
+    const fresh = (await getJob(id))!;
+    fresh.workspaces = [{ provider: "local", uri: customUri }];
+    fresh.orchestrator = {
+      ...fresh.orchestrator,
+      resumeAttempts: 3,
+      lastResumedAt: "2026-08-01T00:06:00.000Z",
+    };
+    await saveJob(fresh);
+
+    await ensureJobWorkspaceSelection(stale);
+
+    const stored = await getJob(id);
+    expect(stored?.workspaces).toEqual([{ provider: "local", uri: customUri }]);
+    expect(stored?.orchestrator?.resumeAttempts).toBe(3);
+    expect(stored?.orchestrator?.lastResumedAt).toBe("2026-08-01T00:06:00.000Z");
+    expect(stale.workspaces).toEqual([{ provider: "local", uri: customUri }]);
+  });
+
+  it("does not resurrect or fail on a job deleted before workspace backfill persists", async () => {
+    const id = "job-backfill-deleted";
+    await saveJob(job({ id, workspaces: [] }));
+
+    const stale = (await getJob(id))!;
+    const db = getOrchestrationDb();
+    db.prepare("DELETE FROM jobs WHERE id = ?").run(id);
+    db.prepare("INSERT OR REPLACE INTO job_tombstones (jobId, deletedAt) VALUES (?, ?)").run(id, T);
+
+    await expect(ensureJobWorkspaceSelection(stale)).resolves.toBeDefined();
+    expect(await getJob(id)).toBeNull();
   });
 });

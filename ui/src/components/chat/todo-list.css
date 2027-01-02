@@ -49,6 +49,16 @@
   margin: 2px 0 0;
   color: var(--uc-muted-fg);
 }
+.ui-card .todo-head-end {
+  display: flex;
+  align-items: flex-start;
+  flex: none;
+  gap: 8px;
+}
+/* A chat whose lists stay where they are has no icon, and the title takes the whole line */
+.ui-card .todo-head-end:empty {
+  display: none;
+}
 .ui-card .todo-spinner {
   display: grid;
   place-items: center;

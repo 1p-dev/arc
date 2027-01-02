@@ -23,6 +23,7 @@ import {
 } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { loadModelCatalog } from "../agents/model-catalog.runtime.js";
+import { recordAccountModelList, resetAccountModelListsForTests } from "../agents/providers/router-account-lists.js";
 import { closeProvidersStore, setProvidersDbPathForTests } from "../agents/providers/store.js";
 import { writeAccountPool } from "../agents/routing/pools-store.js";
 import { flushRouterCaches, nearestOfferedModel, primeRouterCatalog } from "../agents/routing/router.js";
@@ -99,7 +100,13 @@ function slashModel(
     model = KIMI,
     cfg = CFG,
     ...options
-  }: { model?: string; cfg?: PlayerOneConfig; surface?: string; accountChat?: AccountChat } = {},
+  }: {
+    model?: string;
+    cfg?: PlayerOneConfig;
+    surface?: string;
+    senderIsOwner?: boolean;
+    accountChat?: AccountChat;
+  } = {},
 ) {
   return handleDirectiveOnly({
     cfg,
@@ -144,6 +151,7 @@ beforeEach(() => {
 afterEach(() => {
   setProviderExtensionInstalledStateResolver(undefined);
   clearModelAccountRefusals();
+  resetAccountModelListsForTests();
   closeRoutingStore();
   closeProvidersStore();
   closePlayerOneDb();
@@ -249,6 +257,48 @@ describe("a model the chat's account pool can't run", () => {
     });
 
     expect(state.provider).toBe("anthropic");
+  });
+});
+
+describe("a model on an account that doesn't offer it, from /model", () => {
+  const OTHER = "kimi:other";
+  const withOther = (place: "routable" | "not_routable") => {
+    saveAccounts({
+      profiles: {
+        "anthropic:work": { type: "api_key", provider: "anthropic", key: "k-a" }, // secret-scan-ok: inert fixture
+        "kimi:code": { type: "api_key", provider: "kimi", key: "k-k" }, // secret-scan-ok: inert fixture
+        [OTHER]: { type: "api_key", provider: "kimi", key: "k-o" }, // secret-scan-ok: inert fixture
+      },
+      accountPlace: { "anthropic:work": "routable", "kimi:code": "routable", [OTHER]: place },
+    });
+    pool("default", "Default Pool", ["anthropic:work", "kimi:code", OTHER]);
+    flushRouterCaches();
+  };
+  const pick = (entry: SessionEntry) =>
+    slashModel(entry, {
+      model: `${KIMI}@kimi:code`,
+      senderIsOwner: true,
+      accountChat: { forOwner: true, sessionKey: KEY },
+    });
+
+  beforeEach(() => recordAccountModelList("kimi", "kimi:code", { models: [], fetchedAt: 1 }));
+
+  it("is refused with the account's reason when the only other account is only when picked", async () => {
+    withOther("not_routable");
+    const entry = chat();
+    const reply = await pick(entry);
+
+    expect(reply?.text).toContain("doesn't offer this model. Pick another model");
+    expect(reply?.text).not.toContain("Model set to");
+    expect(entry).toMatchObject({ providerOverride: "anthropic", modelOverride: "claude-opus-5-6" });
+  });
+
+  it("is written when another account that is on for Chat may answer", async () => {
+    withOther("routable");
+    const entry = chat();
+    await pick(entry);
+
+    expect(entry).toMatchObject({ providerOverride: "kimi", modelOverride: "kimi-for-coding" });
   });
 });
 

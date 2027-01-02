@@ -650,8 +650,16 @@ describe("session.message websocket events", () => {
       const ws = await harness.openWs();
       try {
         await connectOk(ws, { scopes: ["operator.read"] });
+        // A field this runtime does not know is refused in words the web UI reads, to go on without it on an older one.
+        const refused = await rpcReq(ws, "sessions.messages.subscribe", { key: "agent:main:main", notAField: true });
+        expect(refused.error).toMatchObject({
+          code: "INVALID_REQUEST",
+          message: expect.stringContaining("unexpected property 'notAField'"),
+        });
+        // As the window of one card or to-do list subscribes: it gets the chat's messages like any other.
         const subscribeRes = await rpcReq(ws, "sessions.messages.subscribe", {
           key: "agent:main:main",
+          itemWindow: true,
         });
         expect(subscribeRes.ok).toBe(true);
         expect(subscribeRes.payload?.subscribed).toBe(true);

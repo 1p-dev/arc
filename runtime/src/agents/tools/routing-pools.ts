@@ -82,7 +82,7 @@ import {
   formatPoolAccountsUnreadableMessage,
   listAccountsLeftUnpooled,
 } from "../routing/pool-accounts-left.js";
-import { isRoutingStorePoolsLost } from "../routing/pool-fence-seen.js";
+import { isRoutingStoreAvailable, isRoutingStorePoolsLost } from "../routing/pool-fence-seen.js";
 import {
   filterOutMachineProfiles,
   generateUniquePoolId,
@@ -122,6 +122,7 @@ import {
   readAgentPoolStrict,
   resolvePoolAllowedHarnessesPolicy,
 } from "../routing/pools-store.js";
+import { formatProjectPoolMissingMessage, projectPoolIdAfter } from "../routing/project-pool-assign.js";
 import { keylessProviderServesChat, resolveProviderConnectivity } from "../routing/router.js";
 import { payingPoolIdOf } from "../routing/session-pool-rule.js";
 import { openRoutingStoreHandle } from "../routing/store.js";
@@ -2274,7 +2275,6 @@ export async function runRoutingPoolAction(
     }
 
     let nextDefaultPoolId: string | null | undefined;
-    let defaultPoolSummary: Pick<AccountPool, "id" | "name" | "isDefault"> | undefined;
     if ("poolId" in params && params.poolId !== undefined) {
       if (params.poolId === null || params.poolId === "") {
         nextDefaultPoolId = null;
@@ -2292,14 +2292,12 @@ export async function runRoutingPoolAction(
           return err("not_found", `Account pool "${normalized}" does not exist. Use action='pools' to list pools.`);
         }
         nextDefaultPoolId = resolved.id;
-        defaultPoolSummary = resolved;
       }
     }
 
     let nextAllowedPools: string[] | null | undefined;
     const allowedPoolNames: Record<string, string> = {};
     const allowedPoolPayers: Record<string, string> = {};
-    let firstAllowedPoolSummary: Pick<AccountPool, "id" | "name" | "isDefault"> | undefined;
     if ("allowedPools" in params && params.allowedPools !== undefined) {
       if (params.allowedPools === null) {
         nextAllowedPools = null;
@@ -2323,9 +2321,6 @@ export async function runRoutingPoolAction(
           }
           allowedPoolNames[resolved.id] = resolved.name;
           allowedPoolPayers[resolved.id] = describePoolPayer(resolved);
-          if (!firstAllowedPoolSummary) {
-            firstAllowedPoolSummary = resolved;
-          }
         }
         nextAllowedPools = normalizedList.length > 0 ? normalizedList : null;
       }
@@ -2336,13 +2331,27 @@ export async function runRoutingPoolAction(
     }
 
     const previousAllowedPools = effectiveAllowedPoolsForProject(targetProject);
-    const primaryPool = defaultPoolSummary ??
-      firstAllowedPoolSummary ??
-      resolvePoolSummary(DEFAULT_ACCOUNT_POOL_ID, readPool) ?? {
-        id: DEFAULT_ACCOUNT_POOL_ID,
-        name: DEFAULT_ACCOUNT_POOL_NAME,
-        isDefault: true,
-      };
+    // The card names the pool that pays after the change. One that isn't on this Arc gets no card: a pool made later
+    // with its id would pay without any card having named it.
+    const payingPoolId = projectPoolIdAfter(targetProject, {
+      defaultPoolId: nextDefaultPoolId,
+      allowedPools: nextAllowedPools,
+    });
+    const primaryPool = resolvePoolSummary(payingPoolId, readPool);
+    if (!primaryPool) {
+      // A store that can't be read finds no pool either: that says nothing about whether this one is here.
+      if (!deps.readPool && !isRoutingStoreAvailable()) {
+        return err(
+          "unavailable",
+          "This Arc's account pools can't be read right now, so nothing was asked or changed. Try again later.",
+        );
+      }
+      return err(
+        "project_pool_missing",
+        formatProjectPoolMissingMessage(targetProject.name ?? targetProject.id, payingPoolId),
+        { projectId: targetProject.id, missingPoolId: payingPoolId },
+      );
+    }
     const payerSummary = describePoolPayer(primaryPool);
     const reason =
       typeof params.reason === "string" && params.reason.trim()

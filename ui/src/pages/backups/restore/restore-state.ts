@@ -660,19 +660,25 @@ export function restoreReducer(state: RestoreState, action: RestoreAction): Rest
             checklist: status.checklist.map((item) => (item.kind === "goLive" ? { ...item, done: true } : item)),
           }
         : status;
+      const backFromGoLiveRestart = state.goLive.restarting && state.connectionLost;
       return withPhase({
         ...state,
         server: nextServer,
         source: status.source ?? state.source,
         importId: status.importId,
         connectionLost: status.phase === "done" ? false : state.connectionLost,
+        goLive: backFromGoLiveRestart ? { ...state.goLive, restarting: false } : state.goLive,
         unlock: encryptedPull ? { status: "needed", error: null } : unlock,
       });
     }
     case "server/lost":
       return withPhase({ ...state, connectionLost: true });
     case "server/back":
-      return withPhase({ ...state, connectionLost: false });
+      return withPhase({
+        ...state,
+        connectionLost: false,
+        goLive: state.goLive.restarting ? { ...state.goLive, restarting: false } : state.goLive,
+      });
     case "pull/checking":
       return withPhase({
         ...state,

@@ -1,4 +1,4 @@
-import { resolveBindingPath, VAULT_PATH_PATTERN } from "../canon/a2ui-chat-catalogue.mjs";
+import { INPUT_COMPONENT_NAMES, resolveBindingPath, VAULT_PATH_PATTERN } from "../canon/a2ui-chat-catalogue.mjs";
 import type { CardSpec } from "./types.js";
 
 /**
@@ -32,6 +32,8 @@ export type DeclaredField = {
    * person kept, each once, so the door takes a list of distinct strings only.
    */
   files?: true;
+  /** True when the component allows several picks (`variant: "multipleSelection"`). */
+  multiple?: true;
 };
 
 /**
@@ -166,6 +168,9 @@ export function collectDeclaredFields(spec: CardSpec, data: Record<string, unkno
         if (component.component === "ChoicePicker" && component.displayStyle === "files") {
           existing.files = true;
         }
+        if (component.variant === "multipleSelection") {
+          existing.multiple = true;
+        }
       }
       fields.set(key, existing);
     }
@@ -185,6 +190,274 @@ export function formAllowsSkip(spec: CardSpec): boolean {
   return (spec.components ?? []).some(
     (component) => isPlainObject(component) && component.component === "FormFlow" && component.allowSkip === true,
   );
+}
+
+function readActionName(actionProp: unknown): string | undefined {
+  if (!isPlainObject(actionProp)) {
+    return undefined;
+  }
+  const event = isPlainObject(actionProp.event) ? actionProp.event : actionProp;
+  return typeof event.name === "string" && event.name.trim() ? event.name.trim() : undefined;
+}
+
+/** Whether a FormFlow whose submit action is `action` offers a skip. */
+export function formActionAllowsSkip(spec: Pick<CardSpec, "components">, action: string): boolean {
+  return (spec.components ?? []).some(
+    (component) =>
+      isPlainObject(component) &&
+      component.component === "FormFlow" &&
+      component.allowSkip === true &&
+      readActionName(component.action) === action,
+  );
+}
+
+const INTERACTIVE_INPUT_COMPONENTS: ReadonlySet<string> = new Set<string>([...INPUT_COMPONENT_NAMES, "Segmented"]);
+
+/**
+ * True when an open card holds any form, secret field, interactive input
+ * (required or optional), interactive ChoiceCards/CardStack, or (for `action`)
+ * a non-Button final action or a Button requiring `notes`. Such cards carry
+ * user-entered values that a plain Inbox choice button cannot submit.
+ */
+export function cardHasInteractiveInputs(
+  spec: Pick<CardSpec, "components">,
+  data: Record<string, unknown>,
+  action?: string,
+): boolean {
+  for (const component of spec.components ?? []) {
+    if (!isPlainObject(component)) {
+      continue;
+    }
+    const kind = typeof component.component === "string" ? component.component : "";
+    if (kind === "FormFlow" || kind === "VaultField") {
+      return true;
+    }
+    for (const value of Object.values(component)) {
+      const path = readBinding(value);
+      if (path && VAULT_PATH_PATTERN.test(path)) {
+        return true;
+      }
+    }
+    if (kind === "ChoicePicker" && component.displayStyle === "files") {
+      if ((optionValues(component.options ?? component.items, data)?.length ?? 0) > 0) {
+        return true;
+      }
+    } else if (kind === "SortableList") {
+      if (component.readOnly !== true) {
+        return true;
+      }
+    } else if (INTERACTIVE_INPUT_COMPONENTS.has(kind)) {
+      return true;
+    } else if (kind === "ChoiceCards") {
+      if (component.readOnly !== true) {
+        return true;
+      }
+    } else if (kind === "CardStack") {
+      if (
+        component.action !== undefined ||
+        (component.choose !== undefined && component.choose !== false) ||
+        component.back !== undefined ||
+        component.value !== undefined
+      ) {
+        return true;
+      }
+    }
+    if (action !== undefined && readActionName(component.action) === action) {
+      if (kind !== "Button") {
+        return true;
+      }
+      if (typeof component.notes === "string" && component.notes.trim().length > 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export type RequiredField = {
+  /** Press key without leading slash (e.g. `answers/name` or `__vault/api_key`). */
+  key: string;
+  component: string;
+  /** Public label from the card spec (never user input or secret material). */
+  label: string;
+  vault: boolean;
+  minSelections?: number;
+  files?: boolean;
+  hasOfferedFiles?: boolean;
+};
+
+/**
+ * Input components inside a FormFlow whose `required: true` blocks submit in the UI.
+ * `Slider` is omitted because it always defaults to `min` in the UI and sends
+ * nothing when unseeded and untouched (`Slider.tsx`).
+ */
+const REQUIRED_NON_VAULT_COMPONENTS: ReadonlySet<string> = new Set([
+  "TextField",
+  "DateTimeInput",
+  "CheckBox",
+  "ConfirmField",
+  "KeyValueField",
+]);
+
+function directChildIds(component: Record<string, unknown>): string[] {
+  const ids: string[] = [];
+  if (typeof component.child === "string" && component.child) {
+    ids.push(component.child);
+  }
+  if (Array.isArray(component.children)) {
+    for (const item of component.children) {
+      if (typeof item === "string" && item) {
+        ids.push(item);
+      }
+    }
+  } else if (isPlainObject(component.children) && typeof component.children.componentId === "string") {
+    ids.push(component.children.componentId);
+  }
+  if (Array.isArray(component.tabs)) {
+    for (const tab of component.tabs) {
+      if (isPlainObject(tab) && typeof tab.child === "string" && tab.child) {
+        ids.push(tab.child);
+      }
+    }
+  }
+  if (isPlainObject(component.detail) && typeof component.detail.componentId === "string") {
+    ids.push(component.detail.componentId);
+  }
+  if (isPlainObject(component.back) && typeof component.back.componentId === "string") {
+    ids.push(component.back.componentId);
+  }
+  return ids;
+}
+
+function collectDescendants(byId: ReadonlyMap<string, Record<string, unknown>>, startId: string): Set<string> {
+  const visited = new Set<string>();
+  const stack: Array<{ id: string; depth: number }> = [{ id: startId, depth: 0 }];
+  while (stack.length > 0) {
+    const next = stack.pop();
+    if (!next || next.depth > 20 || visited.has(next.id)) {
+      continue;
+    }
+    visited.add(next.id);
+    const comp = byId.get(next.id);
+    if (!comp) {
+      continue;
+    }
+    for (const childId of directChildIds(comp)) {
+      if (!visited.has(childId)) {
+        stack.push({ id: childId, depth: next.depth + 1 });
+      }
+    }
+  }
+  visited.delete(startId);
+  return visited;
+}
+
+/**
+ * Required fields that must be satisfied when `action` submits a `FormFlow`.
+ * Only `FormFlow` binds `required: true` to a submit action (`useFormField`);
+ * non-`FormFlow` final actions (such as `email-draft`'s `revise` or any
+ * cancel/decline button) are never blocked here.
+ */
+export function collectRequiredFieldsForAction(
+  spec: Pick<CardSpec, "components">,
+  data: Record<string, unknown>,
+  action: string,
+): RequiredField[] {
+  const components = (spec.components ?? []).filter(isPlainObject);
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const component of components) {
+    if (typeof component.id === "string" && component.id) {
+      byId.set(component.id, component);
+    }
+  }
+
+  const matchingFormMembers = new Set<string>();
+  for (const component of components) {
+    if (component.component !== "FormFlow" || typeof component.id !== "string" || !component.id) {
+      continue;
+    }
+    if (readActionName(component.action) !== action) {
+      continue;
+    }
+    for (const id of collectDescendants(byId, component.id)) {
+      matchingFormMembers.add(id);
+    }
+  }
+  if (matchingFormMembers.size === 0) {
+    return [];
+  }
+
+  const seenKeys = new Set<string>();
+  const required: RequiredField[] = [];
+  for (const component of components) {
+    const compId = typeof component.id === "string" ? component.id : "";
+    if (!compId || !matchingFormMembers.has(compId)) {
+      continue;
+    }
+    const kind = typeof component.component === "string" ? component.component : "";
+    if (kind === "VaultField") {
+      if (component.required !== true) {
+        continue;
+      }
+      const path = readBinding(component.value);
+      if (!path || !VAULT_PATH_PATTERN.test(path)) {
+        continue;
+      }
+      const key = pathKey(path);
+      if (!key || seenKeys.has(key)) {
+        continue;
+      }
+      seenKeys.add(key);
+      const label = typeof component.label === "string" && component.label.trim() ? component.label.trim() : key;
+      required.push({ key, component: kind, label, vault: true });
+      continue;
+    }
+    if (kind === "ChoicePicker") {
+      const minNum =
+        typeof component.min === "number" && Number.isFinite(component.min) ? Math.floor(component.min) : 0;
+      const minSelections = Math.max(component.required === true ? 1 : 0, minNum);
+      if (minSelections < 1) {
+        continue;
+      }
+      const path = readBinding(component.value);
+      if (!path || VAULT_PATH_PATTERN.test(path)) {
+        continue;
+      }
+      const key = pathKey(path);
+      if (!key || seenKeys.has(key)) {
+        continue;
+      }
+      seenKeys.add(key);
+      const files = component.displayStyle === "files";
+      const hasOfferedFiles = files
+        ? (optionValues(component.options ?? component.items, data)?.length ?? 0) > 0
+        : false;
+      const label = typeof component.label === "string" && component.label.trim() ? component.label.trim() : key;
+      required.push({
+        key,
+        component: kind,
+        label,
+        vault: false,
+        minSelections,
+        ...(files ? { files: true, hasOfferedFiles } : {}),
+      });
+      continue;
+    }
+    if (REQUIRED_NON_VAULT_COMPONENTS.has(kind) && component.required === true) {
+      const path = readBinding(component.value);
+      if (!path || VAULT_PATH_PATTERN.test(path)) {
+        continue;
+      }
+      const key = pathKey(path);
+      if (!key || seenKeys.has(key)) {
+        continue;
+      }
+      seenKeys.add(key);
+      const label = typeof component.label === "string" && component.label.trim() ? component.label.trim() : key;
+      required.push({ key, component: kind, label, vault: false });
+    }
+  }
+  return required;
 }
 
 function walkActions(value: unknown, into: Set<string>, depth: number): void {

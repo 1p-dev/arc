@@ -30,7 +30,7 @@
  * A request whose key is not a harness's (an ordinary completions key) gets the inactive pool: no preference, no
  * answer of its own, the endpoint as it was. A harness's key is held to its harness's list whatever goes wrong: a list
  * that cannot be read is its family's plan accounts alone, and a pool that cannot be opened at all offers no account,
- * since a key that bills reaches a harness only with the operator's yes.
+ * since a key that bills reaches a harness only while it is on for chat, or with the operator's yes.
  *
  * Past 300 lines on purpose (code-shape): what the pin reads lives in its siblings (`conversation.ts`, `place.ts`,
  * `session-pin.ts`, `sticky.ts`), and what is left is one request's state that every callback below shares.
@@ -49,6 +49,7 @@ import { storedProfileCanBillEitherWay } from "../../agents/auth-profiles/routab
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { switchedOffRouterOf } from "../../agents/providers/switched-off.js";
 import { isAccountPoolListUnreadable, UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { accountPoolListUnread, CHAT_PAYER_UNREAD } from "../../canon/account-pools-unreadable.js";
 import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
@@ -61,7 +62,6 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessSessionModelsOfKey } from "../../seat-keys/harness-session-registry.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
-import { switchedOffRouterOf } from "../protocol-proxy-provider-off.js";
 import { POOL_CHAT_OFF_NOTICE, type PoolLimit } from "./answer.js";
 import { resolveApiKeyPolicy } from "./api-key-policy.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
@@ -385,6 +385,8 @@ export function openHarnessPool(params: {
           poolId: policy.pool.poolId,
           routableFor: "chat",
           turnContext,
+          // The walk leaves these out, or refuses the key naming the router when there is no other.
+          keepSwitchedOffRouters: true,
         });
         const chatWouldHelp = keptOut.some(
           (id) =>
@@ -649,6 +651,7 @@ export function openHarnessPool(params: {
       }).filter(
         (plan) =>
           accounts.some((account) => account.profileId === plan) &&
+          switchedOffRouterOf(store, plan) === undefined &&
           !accountAtLimit(store, plan, params.modelId) &&
           !isAccountResting(plan, params.modelId) &&
           virtualProfileServesModel(store, plan, params.modelId),
@@ -930,7 +933,7 @@ export function openHarnessPool(params: {
         ...(waits && sticky ? { restrictTo: sticky } : {}),
         ...(holdTo ? { holdTo, holdWith } : {}),
         probeStatedRest: false,
-        // Its list is the whole pool, in the order the operator set: a key that bills is in it only with their yes.
+        // Its list is the whole pool, in the order the operator set: a key that bills is in it only while it is on, or with their yes.
         ...(listed ? { listed } : {}),
         ...(boundPoolId ? { poolId: boundPoolId } : {}),
         turnContext,

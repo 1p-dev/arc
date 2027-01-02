@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { appendAttachmentManifestToText } from "../sessions/chat-attachment-manifest-codec.js";
 import {
   extractContentFromMessage,
   extractTextFromMessage,
   extractThinkingFromMessage,
   isCommandMessage,
+  isInternalSystemMessage,
   sanitizeRenderableText,
 } from "./tui-formatters.js";
 
@@ -162,6 +164,133 @@ example
 
     expect(text).toBe("Hello world");
   });
+
+  it("returns empty string for runtime system entries stored as user rows while keeping pasted text and flows", () => {
+    const storedSystem = {
+      role: "user",
+      content: "[system] [Active surfaces: web chat]",
+      playerOneSystem: { type: "agent-turn-context", severity: "info" },
+    };
+    const legacySystem = {
+      role: "user",
+      content: "[system] Model fell back.",
+      openclawSystem: { type: "model-fallback", severity: "warn" },
+    };
+    const historyWireSystem = {
+      role: "user",
+      content: "[system] The operator attached an audio recording. Use `summarise_file`.",
+      __playerOne: {
+        kind: "system",
+        system: { type: "audio-transcript-ready", severity: "info", data: { path: "attachments/transcripts/a.txt" } },
+      },
+    };
+    const internalProvenance = {
+      role: "user",
+      content: "[[oc:tools-loaded]] loaded",
+      provenance: { kind: "internal_system" },
+    };
+    const flowMessage = {
+      role: "user",
+      content: "Daily digest ready.",
+      provenance: {
+        kind: "internal_system",
+        sourceChannel: "flow",
+        flow: { name: "Daily digest", runId: "flow-run-1" },
+      },
+    };
+    const pastedSystemText = {
+      role: "user",
+      content: "[system] Model fell back.",
+    };
+    const commandMessage = {
+      role: "user",
+      command: true,
+      content: "model set to gpt-5.4",
+      playerOneSystem: { type: "system-notice", severity: "info" },
+    };
+
+    for (const row of [storedSystem, legacySystem, historyWireSystem, internalProvenance]) {
+      expect(isInternalSystemMessage(row)).toBe(true);
+      expect(extractTextFromMessage(row)).toBe("");
+    }
+    expect(isInternalSystemMessage(flowMessage)).toBe(false);
+    expect(extractTextFromMessage(flowMessage)).toBe("Daily digest ready.");
+    expect(isInternalSystemMessage(pastedSystemText)).toBe(false);
+    expect(extractTextFromMessage(pastedSystemText)).toBe("[system] Model fell back.");
+    expect(extractTextFromMessage(commandMessage)).toBe("model set to gpt-5.4");
+  });
+
+  it("strips valid <chat-attachments> manifests in history while falling back to Attached file and keeping literal prose", () => {
+    const reportRef = {
+      workspaceId: "ws-main",
+      path: "uploads/report.pdf",
+      fileName: "report.pdf",
+      mimeType: "application/pdf",
+      size: 2048,
+    };
+    const chartRef = {
+      workspaceId: "ws-main",
+      path: "media/generated/chart.png",
+      fileName: "chart.png",
+      mimeType: "image/png",
+      size: 4096,
+    };
+
+    expect(
+      extractTextFromMessage({
+        role: "user",
+        content: appendAttachmentManifestToText("Please review the attached PDF.", [reportRef]),
+      }),
+    ).toBe("Please review the attached PDF.");
+
+    expect(
+      extractTextFromMessage({
+        role: "user",
+        content: appendAttachmentManifestToText("", [reportRef]),
+      }),
+    ).toBe("Attached file");
+
+    expect(
+      extractTextFromMessage({
+        role: "user",
+        content: `Conversation info (untrusted metadata):\n\`\`\`json\n{"message_id":"abc123"}\n\`\`\`\n\n${appendAttachmentManifestToText("", [reportRef])}`,
+      }),
+    ).toBe("Attached file");
+
+    expect(
+      extractTextFromMessage({
+        role: "assistant",
+        content: [
+          { type: "text", text: "Here is the chart." },
+          { type: "text", text: appendAttachmentManifestToText("", [chartRef]) },
+        ],
+      }),
+    ).toBe("Here is the chart.");
+
+    expect(
+      extractTextFromMessage(
+        {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "drawing" },
+            { type: "text", text: appendAttachmentManifestToText("", [chartRef]) },
+          ],
+        },
+        { includeThinking: true },
+      ),
+    ).toBe("[thinking]\ndrawing\n\nAttached file");
+
+    // Literal prose mentioning `<chat-attachments>` without a valid manifest stays verbatim,
+    // even when accompanied by a real trailing manifest.
+    const literalProse = "Why did <chat-attachments> appear in the transcript?";
+    expect(extractTextFromMessage({ role: "user", content: literalProse })).toBe(literalProse);
+    expect(
+      extractTextFromMessage({
+        role: "user",
+        content: appendAttachmentManifestToText(literalProse, [reportRef]),
+      }),
+    ).toBe(literalProse);
+  });
 });
 
 describe("extractThinkingFromMessage", () => {
@@ -200,6 +329,34 @@ describe("extractContentFromMessage", () => {
     });
 
     expect(text).toContain("HTTP 429");
+  });
+
+  it("strips valid <chat-attachments> manifests for live messages and falls back to Attached file", () => {
+    const chartRef = {
+      workspaceId: "ws-main",
+      path: "media/generated/chart.png",
+      fileName: "chart.png",
+      mimeType: "image/png",
+      size: 4096,
+    };
+    expect(
+      extractContentFromMessage({
+        role: "assistant",
+        content: appendAttachmentManifestToText("Chart ready.", [chartRef]),
+      }),
+    ).toBe("Chart ready.");
+    expect(
+      extractContentFromMessage({
+        role: "assistant",
+        content: [{ type: "text", text: appendAttachmentManifestToText("", [chartRef]) }],
+      }),
+    ).toBe("Attached file");
+    expect(
+      extractContentFromMessage({
+        role: "assistant",
+        content: "The <chat-attachments>demo</chat-attachments> block is plain text.",
+      }),
+    ).toBe("The <chat-attachments>demo</chat-attachments> block is plain text.");
   });
 });
 

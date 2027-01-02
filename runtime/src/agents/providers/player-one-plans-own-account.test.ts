@@ -11,6 +11,7 @@ import {
   PLAYER_ONE_PROVIDER_ID,
   PLAYER_ONE_TRIAL_PROVIDER_ID,
 } from "../../canon/player-one-plans.js";
+import { afterChatUseMayHaveStarted } from "../../gateway/player-one-plans-own-account.js";
 import type { PlayerOnePlanCheck, PlayerOnePlanEvent, PlayerOnePlanSource } from "../../plugin-sdk/player-one-plans.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
@@ -25,6 +26,7 @@ import {
   setRoutingDbPathForTests,
   writeRoutingTable,
 } from "../routing/store.js";
+import { expectOwnAccount, isOnFreeTrialOnly, noteTrialGoesOn, tellOwnAccountNews } from "./player-one-plan-news.js";
 import { removePlayerOnePlansForOwnAccount } from "./player-one-plans-own-account.js";
 import { hasRoutableOwnChatAccount, isOwnChatAccount, isRoutableOwnChatAccount } from "./player-one-plans-own-chat.js";
 import { readPlayerOnePlanMarker, runPlayerOnePlanCheck, type PlayerOnePlanDeps } from "./player-one-plans.js";
@@ -141,6 +143,96 @@ describe("own account connected: Player One AI removed", () => {
     authStore.profiles[profileId] = account;
     return removePlayerOnePlansForOwnAccount(profileId, deps);
   };
+
+  describe("the chat the account was connected from", () => {
+    const CHAT = "agent:main:aa:onboarding";
+    const told = async (chat = CHAT) => {
+      const tell = vi.fn(async (_outcome: string) => true);
+      await tellOwnAccountNews(chat, tell, deps);
+      return tell.mock.calls.map(([outcome]) => outcome);
+    };
+
+    it("hears once that the trial ended, also when it asks only after a reload, and never of a second account", async () => {
+      await withPlans();
+      expect(isOnFreeTrialOnly(deps)).toBe(true);
+      await expectOwnAccount(CHAT, deps);
+      await connect("anthropic:default", keyAccount("anthropic"));
+      expect(isOnFreeTrialOnly(deps)).toBe(false);
+      // The next plan check writes the marker anew and keeps the note.
+      await runPlayerOnePlanCheck({ trigger: "claim" }, deps);
+      expect(await told("agent:main:aa:another")).toEqual([]);
+      expect(await told()).toEqual(["trial-ended"]);
+      expect(await told()).toEqual([]);
+      await expectOwnAccount(CHAT, deps);
+      await connect("openai:default", keyAccount("openai"));
+      expect(await told()).toEqual([]);
+    });
+
+    it("hears nothing when the window was closed without an account, or an account was added elsewhere", async () => {
+      await withPlans();
+      await expectOwnAccount(CHAT, deps);
+      expect(await told()).toEqual([]);
+      rows.clear();
+      await withPlans();
+      await connect("anthropic:default", keyAccount("anthropic"));
+      expect(await told()).toEqual([]);
+    });
+
+    it("hears that the trial goes on beside an account Arc doesn't use for chat by itself", async () => {
+      await withPlans();
+      await expectOwnAccount(CHAT, deps);
+      await noteTrialGoesOn(deps);
+      expect(await told()).toEqual(["trial-goes-on"]);
+    });
+
+    it("doesn't say that the trial goes on once it has ended", async () => {
+      await withPlans();
+      await expectOwnAccount(CHAT, deps);
+      await connect("anthropic:default", keyAccount("anthropic"));
+      await noteTrialGoesOn(deps);
+      expect(await told()).toEqual(["trial-ended"]);
+    });
+
+    it("hears it also when the page asks the moment the connect is answered", async () => {
+      await withPlans();
+      await expectOwnAccount(CHAT, deps);
+      const hook = {
+        remove: async () => await removePlayerOnePlansForOwnAccount("openai:default", deps),
+        append: async () => ({ ok: true }),
+        resolveSessionKey: () => "agent:main:main",
+        noteTrialGoesOn: () => noteTrialGoesOn(deps),
+      };
+      // Connected, but not routable for chat by itself: nothing is stored that serves chat.
+      afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: false }, hook);
+      expect(await told()).toEqual(["trial-goes-on"]);
+    });
+
+    it("keeps the note when the message could not be sent", async () => {
+      await withPlans();
+      await expectOwnAccount(CHAT, deps);
+      await connect("anthropic:default", keyAccount("anthropic"));
+      const fails = async () => {
+        throw new Error("queue closed");
+      };
+      await expect(tellOwnAccountNews(CHAT, fails, deps)).rejects.toThrow("queue closed");
+      await tellOwnAccountNews(CHAT, async () => false, deps);
+      expect(await told()).toEqual(["trial-ended"]);
+    });
+
+    it("writes nothing on an Arc without a trial", async () => {
+      await expectOwnAccount(CHAT, deps);
+      await connect("anthropic:default", keyAccount("anthropic"));
+      expect(rows.size).toBe(0);
+      expect(isOnFreeTrialOnly(deps)).toBe(false);
+      expect(
+        isOnFreeTrialOnly({
+          loadAuthProfileStore: () => {
+            throw new Error("unreadable");
+          },
+        }),
+      ).toBe(false);
+    });
+  });
 
   it("removes every plan account and its key, records the removal and tells the platform the plan ids", async () => {
     await withPlans();

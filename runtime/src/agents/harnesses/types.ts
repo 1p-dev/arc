@@ -84,8 +84,11 @@ export type HarnessBehaviour = {
  */
 export type HarnessSignInComputer = { name: string; nodeId: string; home?: string };
 
-/** A rest at the provider's limit: the sign-in runs nothing until `until`. */
-export type HarnessSignInRest = { until: number; reason: string };
+/**
+ * A rest at the provider's limit: the sign-in runs nothing until `until`. `untilIfUnread` is set when only the turn's
+ * own text said so: the quota is read on the computer first, and that is how long it rests when it can't be read.
+ */
+export type HarnessSignInRest = { until: number; reason: string; untilIfUnread?: number };
 
 /**
  * What changes the account Arc keeps for a sign-in held on a computer: a failure of the sign-in itself, a turn that

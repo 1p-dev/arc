@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { Copy, Loader2, Monitor, Puzzle, Smartphone } from "lucide-react";
 import { LoginLogo, PLAYER_ONE_SURFACE, useTenantLogo } from "@/components/setup/LoginLogo";
@@ -9,7 +9,15 @@ import { getPlayerOneAuthUrl, loadConfig, resolveGatewayUrl, saveConfig, session
 import { loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
 import { copyText } from "@/lib/copy-text";
 import {
+  SIDEKICK_SIGN_IN_ACK_TIMEOUT_MS,
+  SIDEKICK_SIGN_IN_CODE,
+  SIDEKICK_SIGN_IN_HERE,
+  SIDEKICK_SIGN_IN_PROTOCOL_VERSION,
+  SIDEKICK_SIGN_IN_READY,
+  SIDEKICK_SIGN_IN_TAKEN,
+  SIDEKICK_SIGN_IN_WAIT_MS,
   buildDeviceRedirect,
+  canUseInPageSignInWindow,
   extensionIdFromRedirect,
   navigateToRedirect,
   pageOrigin,
@@ -17,7 +25,9 @@ import {
   isPhonePlatform,
   parseAppRedirect,
   platformLabel,
+  readInPageExtensionMessage,
   showsCodeToPerson,
+  usesInPageExtensionSignIn,
   type DeviceConnectParse,
 } from "@/lib/device-connect";
 import { currentReturnTo, navigateTopLevel, preparePlatformSignIn, usesPlatformSignIn } from "@/lib/platform-sign-in";
@@ -80,12 +90,95 @@ export default function ConnectDevice() {
   // the race keeps its gateway connection while its session token is dropped).
   const [signIn, setSignIn] = useState<{ username: string; password: string } | null>(null);
 
+  const returnedCode = search.get("code");
+  const returnedError = search.get("error");
+  const activeRequest = !returnedCode && !returnedError && !shownCode ? parsed.request : undefined;
+  const inPageEligible = Boolean(activeRequest && usesInPageExtensionSignIn(activeRequest, ownOrigin));
+  const requestState = activeRequest?.state ?? "";
+  const inPageRequestKey = inPageEligible && activeRequest ? `${activeRequest.state}|${activeRequest.redirectUri}` : "";
+
+  const [seededInPageKey, setSeededInPageKey] = useState(inPageRequestKey);
+  const [extensionPresent, setExtensionPresent] = useState(false);
+  const [waitingForExtension, setWaitingForExtension] = useState(inPageEligible);
+  const [inPageOutcome, setInPageOutcome] = useState<"completed" | "timed_out" | "cancelled" | null>(null);
+  const extensionPresentRef = useRef(false);
+  const awaitingTakenRef = useRef(false);
+  const ackTimerRef = useRef<number | null>(null);
+
+  if (seededInPageKey !== inPageRequestKey) {
+    setSeededInPageKey(inPageRequestKey);
+    setExtensionPresent(false);
+    setWaitingForExtension(inPageEligible);
+    setInPageOutcome(null);
+  }
+
+  useEffect(() => {
+    extensionPresentRef.current = false;
+    awaitingTakenRef.current = false;
+    if (ackTimerRef.current !== null) {
+      window.clearTimeout(ackTimerRef.current);
+      ackTimerRef.current = null;
+    }
+    if (!inPageEligible || !requestState) {
+      setWaitingForExtension(false);
+      return;
+    }
+    setWaitingForExtension(true);
+    let waitTimer: number | null = window.setTimeout(() => {
+      waitTimer = null;
+      setWaitingForExtension(false);
+    }, SIDEKICK_SIGN_IN_WAIT_MS);
+
+    const onMessage = (event: MessageEvent) => {
+      const message = readInPageExtensionMessage(event, requestState, window);
+      if (!message) return;
+      if (message.type === SIDEKICK_SIGN_IN_HERE) {
+        extensionPresentRef.current = true;
+        setExtensionPresent(true);
+        setWaitingForExtension(false);
+        if (waitTimer !== null) {
+          window.clearTimeout(waitTimer);
+          waitTimer = null;
+        }
+        return;
+      }
+      if (message.type === SIDEKICK_SIGN_IN_TAKEN) {
+        if (!awaitingTakenRef.current) return;
+        awaitingTakenRef.current = false;
+        if (ackTimerRef.current !== null) {
+          window.clearTimeout(ackTimerRef.current);
+          ackTimerRef.current = null;
+        }
+        setBusy(null);
+        setInPageOutcome("completed");
+      }
+    };
+
+    window.addEventListener("message", onMessage);
+    if (canUseInPageSignInWindow(window)) {
+      window.postMessage(
+        { type: SIDEKICK_SIGN_IN_READY, v: SIDEKICK_SIGN_IN_PROTOCOL_VERSION, state: requestState },
+        window.location.origin,
+      );
+    }
+
+    return () => {
+      window.removeEventListener("message", onMessage);
+      if (waitTimer !== null) {
+        window.clearTimeout(waitTimer);
+      }
+      if (ackTimerRef.current !== null) {
+        window.clearTimeout(ackTimerRef.current);
+        ackTimerRef.current = null;
+      }
+      awaitingTakenRef.current = false;
+    };
+  }, [inPageEligible, requestState, inPageRequestKey]);
+
   // The browser is back from its own approval: the extension that opened this
   // tab reads the code from the address bar and closes the tab, so all this
   // page owes the person is a line saying they may close it themselves. It is
   // shown before anything is parsed, because a return carries no request.
-  const returnedCode = search.get("code");
-  const returnedError = search.get("error");
   if (returnedCode || returnedError) {
     return (
       <ConsentCard title={returnedCode ? "Sidekick is signing in" : "This sign in was not finished"}>
@@ -93,6 +186,33 @@ export default function ConnectDevice() {
           {returnedCode
             ? "You can close this tab. If Sidekick does not come back, open its panel and sign in again. Never send anyone the address of this page."
             : "Nothing was granted. Open the Sidekick panel and sign in again when you are ready."}
+        </p>
+      </ConsentCard>
+    );
+  }
+
+  if (inPageOutcome === "completed") {
+    return (
+      <ConsentCard title="Sidekick is signing in">
+        <p className="text-sm text-muted-foreground">Sidekick is signing in. You can close this tab.</p>
+      </ConsentCard>
+    );
+  }
+
+  if (inPageOutcome === "timed_out") {
+    return (
+      <ConsentCard title="This sign in was not finished">
+        <p className="text-sm text-muted-foreground">This sign-in did not finish. Start again from Sidekick.</p>
+      </ConsentCard>
+    );
+  }
+
+  if (inPageOutcome === "cancelled") {
+    return (
+      <ConsentCard title="This sign in was not finished">
+        <p className="text-sm text-muted-foreground">
+          This sign in was not finished. Nothing was granted. Open the Sidekick panel and sign in again when you are
+          ready.
         </p>
       </ConsentCard>
     );
@@ -152,7 +272,32 @@ export default function ConnectDevice() {
     setSignIn({ username: "", password: "" });
   }
 
+  function deliverCodeInPage(code: string): void {
+    if (!code || !canUseInPageSignInWindow(window)) {
+      awaitingTakenRef.current = false;
+      setBusy(null);
+      setInPageOutcome("timed_out");
+      return;
+    }
+    awaitingTakenRef.current = true;
+    if (ackTimerRef.current !== null) {
+      window.clearTimeout(ackTimerRef.current);
+    }
+    ackTimerRef.current = window.setTimeout(() => {
+      ackTimerRef.current = null;
+      if (!awaitingTakenRef.current) return;
+      awaitingTakenRef.current = false;
+      setBusy(null);
+      setInPageOutcome("timed_out");
+    }, SIDEKICK_SIGN_IN_ACK_TIMEOUT_MS);
+    window.postMessage(
+      { type: SIDEKICK_SIGN_IN_CODE, v: SIDEKICK_SIGN_IN_PROTOCOL_VERSION, state, code },
+      window.location.origin,
+    );
+  }
+
   async function approve() {
+    if (waitingForExtension) return;
     setBusy("approve");
     setError(null);
     try {
@@ -167,6 +312,7 @@ export default function ConnectDevice() {
         setBusy(null);
         return;
       }
+      const useInPage = inPageEligible && extensionPresentRef.current;
       const api = createPlayerOneAuthApi(getPlayerOneAuthUrl(), () => config.sidecarToken);
       const { code } = await api.createDeviceCode({
         state,
@@ -174,7 +320,12 @@ export default function ConnectDevice() {
         redirectUri,
         deviceName,
         platform,
+        ...(useInPage ? { takenInPage: true } : {}),
       });
+      if (useInPage) {
+        deliverCodeInPage(code);
+        return;
+      }
       if (showsCode) {
         setShownCode(code);
         setBusy(null);
@@ -199,7 +350,7 @@ export default function ConnectDevice() {
    */
   async function signInAndApprove(event: FormEvent) {
     event.preventDefault();
-    if (!signIn) return;
+    if (!signIn || waitingForExtension) return;
     setBusy("approve");
     setError(null);
     try {
@@ -225,6 +376,17 @@ export default function ConnectDevice() {
   }
 
   function cancel() {
+    if (inPageEligible && extensionPresentRef.current) {
+      setError(null);
+      if (canUseInPageSignInWindow(window)) {
+        window.postMessage(
+          { type: SIDEKICK_SIGN_IN_CODE, v: SIDEKICK_SIGN_IN_PROTOCOL_VERSION, state, error: "access_denied" },
+          window.location.origin,
+        );
+      }
+      setInPageOutcome("cancelled");
+      return;
+    }
     setBusy("cancel");
     setError(null);
     if (!leaveTo({ error: "access_denied", state })) {
@@ -255,10 +417,12 @@ export default function ConnectDevice() {
       ) : (
         <p className="text-sm text-muted-foreground">
           {isExtension
-            ? "This lets agents on this instance reach this browser, under the access you choose in Sidekick. Approve only if you just started this in Sidekick yourself. If someone sent you here, choose Cancel. Never send anyone the address of this page."
+            ? extensionPresent
+              ? "This lets agents on this instance reach this browser, under the access you choose in Sidekick. Approve only if you just started this in Sidekick yourself. If someone sent you here, choose Cancel."
+              : "This lets agents on this instance reach this browser, under the access you choose in Sidekick. Approve only if you just started this in Sidekick yourself. If someone sent you here, choose Cancel. Never send anyone the address of this page."
             : isPhoneApp
-              ? "This signs the Sidekick app on this phone in to this instance as you, so you can chat with your agents there."
-              : "This lets agents on this instance reach this computer, under the mode you choose in Sidekick."}
+              ? "This signs the Sidekick app on this phone in to this instance as you, so you can chat with your agents there. Approve only if you just started this in Sidekick yourself. If someone sent you here, choose Cancel. Never send anyone the address of this page."
+              : "This lets agents on this instance reach this computer, under the mode you choose in Sidekick. Approve only if you just started this in Sidekick yourself. If someone sent you here, choose Cancel. Never send anyone the address of this page."}
         </p>
       )}
       <div className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-sm text-foreground">
@@ -315,9 +479,11 @@ export default function ConnectDevice() {
             />
           </div>
           <div className="flex gap-3">
-            <Button type="submit" className="flex-1" disabled={busy !== null}>
-              {busy === "approve" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-              Sign in and approve
+            <Button type="submit" className="flex-1" disabled={busy !== null || waitingForExtension}>
+              {busy === "approve" || waitingForExtension ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : null}
+              {waitingForExtension ? "Checking for Sidekick…" : "Sign in and approve"}
             </Button>
             <Button type="button" variant="outline" className="flex-1" onClick={cancel} disabled={busy !== null}>
               Cancel
@@ -326,9 +492,11 @@ export default function ConnectDevice() {
         </form>
       ) : (
         <div className="flex gap-3">
-          <Button className="flex-1" onClick={() => void approve()} disabled={busy !== null}>
-            {busy === "approve" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-            Approve
+          <Button className="flex-1" onClick={() => void approve()} disabled={busy !== null || waitingForExtension}>
+            {busy === "approve" || waitingForExtension ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : null}
+            {waitingForExtension ? "Checking for Sidekick…" : "Approve"}
           </Button>
           <Button variant="outline" className="flex-1" onClick={cancel} disabled={busy !== null}>
             Cancel

@@ -44,6 +44,11 @@ import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { harnessComputerDeps } from "../harness-computer-deps.js";
 import type { NodeRegistry, NodeSession } from "../node-registry.js";
 import {
+  bindMachineQuotaSpentRead,
+  type MachineQuotaSpent,
+  type MachineQuotaSpentTarget,
+} from "./machine-quota-spent.js";
+import {
   MACHINE_QUOTA_ERROR_BACKOFF_MS,
   MACHINE_QUOTA_ON_DEMAND_FLOOR_MS,
   MACHINE_QUOTA_POLL_INTERVAL_MS,
@@ -83,7 +88,11 @@ type GatewayMonitorState = {
   deps: MachineQuotaRunnerDeps;
   timer: ReturnType<typeof setInterval>;
   unsubscribeLimitListener: () => void;
+  unbindSpentRead: () => void;
 };
+
+/** At or under this much left (%), a quota is used up: the CLI's own figure is rounded. */
+const QUOTA_SPENT_PERCENT = 1;
 
 let monitorState: GatewayMonitorState | undefined;
 const inFlight = new Map<string, Promise<MachineQuotaCacheEntry>>();
@@ -577,6 +586,48 @@ export function notifyMachineQuotaLimitError(params: {
   }
 }
 
+/**
+ * Whether the sign-in's quota is used up now, for a limit only a turn's text told of. Reads it on that computer, within
+ * the 60 s floor: when throttled, a cached read that already shows spent still answers `spent`, while one with quota
+ * left answers `unread` so mid-turn exhaustion keeps the short rest instead of dropping it; a failed read or an older
+ * figure kept for display is `unread`. The group is the one the harness's own models use.
+ */
+export async function machineQuotaSpent(
+  target: MachineQuotaSpentTarget,
+  deps?: MachineQuotaRunnerDeps,
+): Promise<MachineQuotaSpent> {
+  const provider = target.provider.trim().toLowerCase();
+  const harness = HARNESS_IDS.find((id) => ownSignInProviderOf(id)?.trim().toLowerCase() === provider);
+  if (!harness) {
+    return { state: "unread" };
+  }
+  const { throttled, entry } = await refreshMachineQuota({
+    harness,
+    nodeId: target.nodeId,
+    ...(target.home ? { home: target.home } : {}),
+    force: true,
+    ...(deps ? { deps } : {}),
+  });
+  const now = ((deps ?? monitorState?.deps)?.now ?? Date.now)();
+  if (entry.status !== "ok" || entry.readAt === undefined || now - entry.readAt > MACHINE_QUOTA_ON_DEMAND_FLOOR_MS) {
+    return { state: "unread" };
+  }
+  const selectGroup = harnessSignIn(harness)?.quotaGroupForModel;
+  const group = selectGroup ? selectGroup(undefined, entry.groups) : entry.groups[0];
+  if (!group) {
+    return { state: "unread" };
+  }
+  const spent = group.buckets.filter(
+    (bucket) =>
+      bucket.remainingPercent <= QUOTA_SPENT_PERCENT && (bucket.resetAt === undefined || bucket.resetAt > now),
+  );
+  if (spent.length === 0) {
+    return throttled ? { state: "unread" } : { state: "left" };
+  }
+  const resetAt = Math.max(...spent.map((bucket) => bucket.resetAt ?? 0));
+  return { state: "spent", ...(resetAt > 0 ? { resetAt } : {}) };
+}
+
 export function createMachineQuotaRunnerDeps(
   nodeRegistry: Pick<NodeRegistry, "invoke" | "get" | "listConnected"> & Partial<Pick<NodeRegistry, "waitForNode">>,
 ): MachineQuotaRunnerDeps {
@@ -605,7 +656,8 @@ export function startMachineQuotaMonitor(params: {
   const unsubscribeLimitListener = registerMachineQuotaExhaustedListener(({ provider, nodeId, home }) => {
     notifyMachineQuotaLimitError({ provider, nodeId, ...(home ? { home } : {}), deps });
   });
-  monitorState = { deps, timer, unsubscribeLimitListener };
+  const unbindSpentRead = bindMachineQuotaSpentRead(async (target) => await machineQuotaSpent(target));
+  monitorState = { deps, timer, unsubscribeLimitListener, unbindSpentRead };
   // Kick off one non-blocking sweep for already-connected nodes at startup.
   void refreshAllOwnSignInMachineQuotas({ force: false, deps }).catch(() => undefined);
   return () => stopMachineQuotaMonitor();
@@ -615,6 +667,7 @@ export function stopMachineQuotaMonitor(): void {
   if (monitorState) {
     clearInterval(monitorState.timer);
     monitorState.unsubscribeLimitListener();
+    monitorState.unbindSpentRead();
     monitorState = undefined;
   }
 }

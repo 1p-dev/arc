@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   requests: [] as Array<Record<string, unknown>>,
   itemKind: "secret" as string | null,
+  itemProjectId: null as string | null,
   itemThrows: false,
   decide: vi.fn(async (_id: string, _d: string): Promise<Record<string, unknown>> => ({})),
   gatewayRequest: vi.fn(),
@@ -12,12 +13,21 @@ const mocks = vi.hoisted(() => ({
 
 const stableGateway = vi.hoisted(() => ({ request: (...args: unknown[]) => mocks.gatewayRequest(...args) }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => stableGateway }));
+vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [
+    { id: "main", name: "Assistant" },
+    { id: "planner", name: "Planner" },
+  ],
+}));
 vi.mock("@/gateway/vaultApi", () => ({
   createVaultApi: () => ({
     accessRequests: vi.fn(async () => mocks.requests),
     item: vi.fn(async () => {
       if (mocks.itemThrows) throw new Error("item unreadable");
-      return { metadata: { kind: mocks.itemKind } };
+      return {
+        metadata: { kind: mocks.itemKind },
+        ...(mocks.itemProjectId ? { projectId: mocks.itemProjectId } : {}),
+      };
     }),
     decideAccessRequest: mocks.decide,
   }),
@@ -51,6 +61,7 @@ function mount(requestId = "req-a") {
 beforeEach(() => {
   mocks.requests = [];
   mocks.itemKind = "secret";
+  mocks.itemProjectId = null;
   mocks.itemThrows = false;
   mocks.decide.mockReset();
   mocks.decide.mockImplementation(async (id: string, d: string) => ({ ...req({ id }), status: d === "approve" ? "approved" : "denied" }));
@@ -89,6 +100,70 @@ describe("the Inbox's Vault request detail", () => {
     expect(screen.queryByRole("button", { name: /Approve|Deny/ })).toBeNull();
   });
 
+  it("shows plain-language copy, requester display name, and preserves flow copy after approval", async () => {
+    mocks.itemKind = "oauth-bundle";
+    mocks.requests = [
+      req({
+        id: "req-flow-inbox",
+        itemTitle: "Google Workspace (ops@example.com)",
+        requester: { principalType: "agent", principalId: "main" },
+        target: { principalType: "agent", principalId: "flow:ws-1:weekly-digest", projectId: "proj-1" },
+        actions: ["discover", "use"],
+        flowConnection: { flow: "weekly-digest", access: "readwrite" },
+      }),
+    ];
+    // Simulate decideAccessRequest returning an unenriched VaultAccessRequest without flowConnection/itemTitle.
+    mocks.decide.mockResolvedValueOnce({
+      id: "req-flow-inbox",
+      itemId: "item-a",
+      requester: { principalType: "agent", principalId: "main" },
+      target: { principalType: "agent", principalId: "flow:ws-1:weekly-digest", projectId: "proj-1" },
+      effect: "allow",
+      actions: ["discover", "use"],
+      status: "approved",
+      createdAt: NOW - 60_000,
+      expiresAt: NOW + 3_600_000,
+    });
+    const { onOpenVault } = mount("req-flow-inbox");
+    // The flow is named twice: in the sentence, and in the details beside "Access for".
+    expect(await screen.findAllByText("weekly-digest")).toHaveLength(2);
+    expect(screen.getAllByText("Assistant").length).toBeGreaterThan(0);
+    expect(document.querySelector("[data-inbox-vault-flow-note]")?.textContent).toBe(
+      "The flow can use this connected account whenever it runs, including after it is changed. Agents that can change the flow can change what it does with the account. Access stays until you revoke it in Vault.",
+    );
+    expect(document.querySelector("[data-inbox-vault-permissions]")?.textContent).toBe("Can view and change");
+    fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+    await waitFor(() => expect(mocks.decide).toHaveBeenCalledWith("req-flow-inbox", "approve"));
+    await screen.findByText(/can use/);
+    expect(screen.getAllByText(/Google Workspace \(ops@example\.com\)/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: /Review in Vault/ }));
+    expect(onOpenVault).toHaveBeenCalledWith("/admin/vault?request=req-flow-inbox");
+  });
+
+  it("keeps cross-project flow connection requests in the Vault and warns with both projects", async () => {
+    mocks.itemKind = "oauth-bundle";
+    mocks.itemProjectId = "project-source";
+    mocks.requests = [
+      req({
+        id: "req-flow-cross",
+        itemTitle: "Google Workspace (ops@example.com)",
+        itemProjectId: "project-source",
+        requester: { principalType: "agent", principalId: "main", projectId: "project-target" },
+        target: { principalType: "agent", principalId: "flow:ws-1:weekly-digest", projectId: "project-target" },
+        actions: ["discover", "use"],
+        flowConnection: { flow: "weekly-digest", access: "readwrite" },
+      }),
+    ];
+    const { onOpenVault } = mount("req-flow-cross");
+    expect(await screen.findAllByText("weekly-digest")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /Approve|Deny/ })).toBeNull();
+    const warning = document.querySelector("[data-inbox-vault-cross-project]")?.textContent ?? "";
+    expect(warning).toContain("project-source");
+    expect(warning).toContain("project-target");
+    fireEvent.click(screen.getByRole("button", { name: /Review in Vault/ }));
+    expect(onOpenVault).toHaveBeenCalledWith("/admin/vault?request=req-flow-cross");
+  });
+
   it.each(["approved", "denied", "expired"])("a %s request says so and points to the Vault", async (status) => {
     mocks.requests = [req({ status })];
     mount();
@@ -124,6 +199,7 @@ describe("the Inbox's Vault request detail", () => {
     ["another agent", { principalType: "agent", principalId: "someone-else" }],
     ["nobody named", undefined],
   ])("leaves a grant to %s, not the agent that asked, to the Vault", async (_label, target) => {
+    mocks.itemProjectId = "project-source";
     mocks.requests = [req({ target })];
     mount();
     await screen.findByRole("button", { name: /Review in Vault/ });

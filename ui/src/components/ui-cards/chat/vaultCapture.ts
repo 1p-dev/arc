@@ -17,6 +17,7 @@
 import { useCallback, useMemo, useRef } from "react";
 import type { CaptureSecret } from "../components/contract";
 import type { CardRecord } from "../host/cardRecord";
+import { rememberVaultAgain } from "./vault-again";
 
 /** One vault field's ticket, as `ui.cards.get` returns it to the card's owner. */
 export type CardVaultTicket = { name: string; path: string; ticketId: string; ticket: string; expiresAt: number };
@@ -104,6 +105,8 @@ export function useCardVaultCapture(gateway: HttpGateway, record: CardRecord | n
       const tracked: Promise<void> = attempt.then(
         () => undefined,
         (error: unknown) => {
+          const current = recordRef.current;
+          if (current) rememberVaultAgain(current.uiId, current.round, current.revision, [ticket?.name ?? name]);
           failures.current.push(error instanceof Error ? error.message : String(error));
         },
       );
@@ -120,7 +123,9 @@ export function useCardVaultCapture(gateway: HttpGateway, record: CardRecord | n
     }
     const failed = failures.current.splice(0);
     if (failed.length > 0) {
-      // What did stage stays staged: the person fixes the failed field and submits again.
+      // What did stage stays staged on this mount; if the card moves before retry, those fields must also ask again.
+      const current = recordRef.current;
+      if (current && staged.current.size > 0) rememberVaultAgain(current.uiId, current.round, current.revision, [...staged.current.keys()]);
       return { ok: false, message: failed[0] };
     }
     const current = new Set(readVaultTickets(recordRef.current).map((entry) => entry.ticketId));

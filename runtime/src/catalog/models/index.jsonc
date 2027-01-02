@@ -22,7 +22,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 249,
+  "revision": 250,
   "news": null,
   // The news items published before this one, newest first, at most 5, so an instance that jumps a few revisions
   // still shows what it skipped. A revision that clears news moves the published item here unchanged, and the
@@ -219,11 +219,13 @@
     // FrontierMath, SWE-bench Verified, Terminal-Bench 2.0, Aider Polyglot, OSWorld-Verified or OSWorld 2.0 figure.
     // Left out: Terminal-Bench 4.0 (70.6), HLE with tools (64.5) and OSWorld 2.1 (strict 43.5, the card's v2.1 task
     // files of 10 Sep 2026), each another version or condition.
+    // No reference row since Sonnet 5.6 replaced Sonnet 5.5 on Anthropic's own API; other providers still serve it.
+    // Anthropic's list price: $2 base input, $10 output, $0.10 cache hits.
     "claude-sonnet-5.5": {
       "name": "Claude Sonnet 5.5",
       "grades": { "reasoning": 9 },
       "evidence": "maker-reported",
-      "reference": "anthropic/claude-sonnet-5-5",
+      "listPrice": { "input": 2, "output": 10, "cacheRead": 0.1 },
     },
     // Maker-reported agent, from the maker's own published results (read 2026-09-25):
     //   OSWorld-Verified 81.2: OSWorld-Verified, max effort, five runs;

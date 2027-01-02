@@ -108,6 +108,7 @@ export async function askOperatorForAppSiteWide(
       line: appSiteWideCardLine(ask),
       turn,
       ...(ask.agentId ? { agentId: ask.agentId } : {}),
+      operatorOnly: true,
     },
     deps.takeOnCard,
   );

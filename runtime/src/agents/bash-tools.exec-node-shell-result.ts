@@ -205,6 +205,8 @@ export function buildNodeShellResultText(params: {
   sessionId: string;
   /** Reference ids the gateway resolved, whatever the computer echoed back. */
   substitutedRefs: readonly string[];
+  /** Run-notice endpoint ids resolved into `env` for this run. */
+  substitutedRunNoticeRefs?: readonly string[];
   scrubbedMatches: number;
   limits: NodeShellResultLimits;
   warningText?: string;
@@ -263,6 +265,14 @@ export function buildNodeShellResultText(params: {
       } scrubbed from the output`,
     );
   }
+  if (params.substitutedRunNoticeRefs && params.substitutedRunNoticeRefs.length > 0) {
+    const refs = params.substitutedRunNoticeRefs.map((id) => `run_notice:{${id}}`).join(", ");
+    const scrubbedSuffix =
+      params.substitutedRefs.length === 0
+        ? `; ${params.scrubbedMatches} value ${params.scrubbedMatches === 1 ? "occurrence" : "occurrences"} scrubbed from the output`
+        : "";
+    lines.push(`run_notice: substituted ${refs}${scrubbedSuffix}`);
+  }
   if (result.error?.message || result.error?.code) {
     lines.push(`error: ${[result.error.code, result.error.message].filter(Boolean).join(" - ")}`);
   }
@@ -290,6 +300,7 @@ export function buildNodeShellStartedText(params: {
   shell?: { name?: string; version?: string };
   session: NodeShellSession;
   substitutedRefs: readonly string[];
+  substitutedRunNoticeRefs?: readonly string[];
   retainMs: number;
   warningText?: string;
 }): string {
@@ -307,6 +318,11 @@ export function buildNodeShellStartedText(params: {
   lines.push(`shell session: ${describeShellSession(params.session)}`);
   if (params.substitutedRefs.length > 0) {
     lines.push(`vault: substituted ${params.substitutedRefs.map((id) => `vault:{${id}}`).join(", ")}`);
+  }
+  if (params.substitutedRunNoticeRefs && params.substitutedRunNoticeRefs.length > 0) {
+    lines.push(
+      `run_notice: substituted ${params.substitutedRunNoticeRefs.map((id) => `run_notice:{${id}}`).join(", ")}`,
+    );
   }
   return lines.join("\n");
 }

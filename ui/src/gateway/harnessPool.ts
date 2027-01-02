@@ -168,6 +168,8 @@ export type HarnessPoolView = {
   poolId?: string;
   /** Endpoint-routed: assigned Account Pool display name. */
   poolName?: string;
+  /** Endpoint-routed: settings read fine, but looking up the bound pool failed; `poolId` and `poolName` are omitted. */
+  poolUnreadable?: true;
   /** Endpoint-routed: assigned Routing Profile id. */
   routingProfile?: string;
   /** Endpoint-routed: read-only preview of ready/status accounts in the assigned pool. */
@@ -213,8 +215,12 @@ export function harnessSettingsFault(
 }
 
 /** Changes when the harness's saved settings break, are repaired, or name another pool. Null until they are read. */
-export function harnessPoolStateKey(view: Pick<HarnessPoolView, "storedSettings" | "poolId"> | null): string | null {
-  return view ? `${view.storedSettings?.state ?? ""}:${view.poolId ?? ""}` : null;
+export function harnessPoolStateKey(
+  view: Pick<HarnessPoolView, "storedSettings" | "poolId" | "poolUnreadable"> | null,
+): string | null {
+  return view
+    ? `${view.storedSettings?.state ?? ""}:${view.poolUnreadable ? "unreadable" : (view.poolId ?? "")}`
+    : null;
 }
 
 /** A harness name as the runtime accepts it (`harnesses.pool.get`, the `harness:<name>` scope). */

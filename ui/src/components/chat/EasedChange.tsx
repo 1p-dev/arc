@@ -5,12 +5,13 @@
  * here: the thread fades in every new row.
  *
  * `on` names what is drawn. When it changes, or this unmounts, the old drawing fades. With no children nothing is
- * rendered, so a thread row that draws nothing takes no gap.
+ * rendered, so a thread row that draws nothing takes no gap. With `staysPut` an unmount is only its row being drawn
+ * again, and nothing fades.
  */
 import { Component, createRef, type ReactNode } from "react";
 import { captureLeaving, LEAVE_MS, type Leaving } from "@/lib/leaving-ghost";
 
-type EasedChangeProps = { on: string; className?: string; children: ReactNode };
+type EasedChangeProps = { on: string; className?: string; staysPut?: boolean; children: ReactNode };
 
 export class EasedChange extends Component<EasedChangeProps> {
   private readonly box = createRef<HTMLDivElement>();
@@ -29,7 +30,7 @@ export class EasedChange extends Component<EasedChangeProps> {
   }
 
   componentWillUnmount(): void {
-    const box = this.box.current;
+    const box = this.props.staysPut ? null : this.box.current;
     const leaving = box ? captureLeaving(box) : null;
     // After the commit: a chat that closed took its layer with it, and StrictMode's rehearsal of an unmount took nothing.
     if (box && leaving) queueMicrotask(() => { if (!box.isConnected) leaving.fade(0); });

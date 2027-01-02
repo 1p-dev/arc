@@ -76,6 +76,11 @@ export function isStaleElementError(error: unknown): boolean {
   return read instanceof GoalBrowserError && read.kind === "stale";
 }
 
+/** Whether an error is `SIDEKICK_TAKEOVER_REQUIRED`, by its structured code or message. */
+export function isTakeoverRequiredError(error: unknown): boolean {
+  return codeOf(error).code === "SIDEKICK_TAKEOVER_REQUIRED";
+}
+
 /**
  * Whether an error is a Sidekick re-attach stale refusal raised *before* any
  * Playwright action ran (`PageSession.requireRefsFromThisAttachment` in the

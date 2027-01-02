@@ -206,6 +206,44 @@ describe("P4-2 Account Detail modal convergence, paidExtra Allow (D-1204), and r
     });
   });
 
+  it("asks nothing about paid extra usage for a use the person switched off", () => {
+    const usedFor: UsedForAnswer = {
+      profileId: "anthropic:max",
+      stepOpen: false,
+      rows: [
+        {
+          kind: "chat",
+          place: "not_routable",
+          routable: false,
+          phrase: "plan_can_cost_extra",
+          canBill: true,
+          why: "placed_off",
+        },
+      ],
+    };
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:max"
+        title="Claude"
+        accountKind="subscription"
+        uses={usedFor.rows}
+        usedFor={{
+          answer: usedFor,
+          accountName: "Studio Max",
+          biller: "Claude",
+          nameOf: () => undefined,
+          onSwitch: async () => {},
+        }}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("switch", { name: /^Chat:/ })).toBeInTheDocument();
+    expect(dialog.querySelector("[data-paid-extra-hold]")).toBeNull();
+  });
+
   it("shows plain router-side hold note with reset time and confirm action when Clear cooldown returns routerHolds", async () => {
     const retryAt = NOW + 90 * 60_000;
     state.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {

@@ -360,6 +360,16 @@ describe("inbox.read", () => {
     expect(readInbox(caller, "0", { limit: 10_000 }).rows).toHaveLength(7);
   });
 
+  it("keeps a key hidden from the connected program", async () => {
+    const caller = harnessCaller();
+    const key = ["sk", "fixture0006abcdef"].join("-");
+    await agentMessagesHarness("ops", caller, `The vendor key is ${key}.`);
+
+    const [row] = readInbox(caller).rows;
+    expect(row.text).toContain("The vendor key is ");
+    expect(row.text).not.toContain(key);
+  });
+
   it("clips a long message and says it did", async () => {
     const caller = harnessCaller();
     await agentMessagesHarness("ops", caller, "y".repeat(INBOX_READ_LIMITS.textChars * 2));

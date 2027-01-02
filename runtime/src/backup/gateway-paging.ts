@@ -315,7 +315,8 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
     }
   });
 
-  // The preview's entity rows, paged and filtered; the preview itself keeps only the summary.
+  // Paged, filtered preview entity rows; handler enforces `operator.admin` and a
+  // signed-in administrator browser session.
   api.registerGatewayMethod("backup.import.items", async ({ params, respond, client }) => {
     const admin = verifySignedInAdminRestoreCaller({ client });
     if (!admin.ok) {
@@ -356,6 +357,8 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
     }
   });
 
+  // Paged backup and restore audit entries; handler enforces `operator.admin` and a
+  // signed-in administrator browser session.
   api.registerGatewayMethod("backup.audit.list", async ({ params, respond, client }) => {
     const admin = verifySignedInAdminRestoreCaller({ client });
     if (!admin.ok) {

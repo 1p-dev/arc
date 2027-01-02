@@ -65,14 +65,15 @@ export type OwnSignInSetupDeps = {
     machineName: string;
     nodeId: string;
     home: string;
-  }) => Promise<{ signedIn: boolean; email: string | null } | undefined>;
-  /** Records the home's account as the probe saw it, signed in. */
+  }) => Promise<{ signedIn: boolean; email: string | null; readAt: number } | undefined>;
+  /** Records the home's account as the probe saw it, signed in, with when that read began (`readAt`). */
   recordProbed: (params: {
     provider: MachineSignInProvider;
     nodeId: string;
     home: string;
     computerName: string;
     email?: string;
+    readAt: number;
   }) => Promise<MachineSignInCredential | undefined>;
 };
 
@@ -80,8 +81,13 @@ export const DEFAULT_OWN_SIGN_IN_SETUP_DEPS: OwnSignInSetupDeps = {
   machine: (name) => readMachine(name),
   account: (target, harness) => harnessSignIn(harness)?.account(target),
   tell: async ({ harness, ...params }) => await harnessSignIn(harness)?.tell(params),
-  recordProbed: async ({ email, ...params }) =>
-    await recordMachineSignIn({ ...params, now: Date.now(), change: { kind: "probed", ...(email ? { email } : {}) } }),
+  // An answer read before the sign-in was made again is not taken for it, however late setup records it.
+  recordProbed: async ({ email, readAt, ...params }) =>
+    await recordMachineSignIn({
+      ...params,
+      now: Date.now(),
+      change: { kind: "probed", begunAt: readAt, ...(email ? { email } : {}) },
+    }),
 };
 
 /**
@@ -125,6 +131,7 @@ export async function runOwnSignInSetup(params: {
           home,
           computerName: machine.name,
           ...(probed.email ? { email: probed.email } : {}),
+          readAt: probed.readAt,
         });
       }
     } catch {

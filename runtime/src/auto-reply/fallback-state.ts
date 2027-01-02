@@ -41,7 +41,9 @@ function attemptsToTraceSteps(
       (attempt): TraceStep => ({
         ref: formatProviderModelRef(attempt.provider, attempt.model),
         outcome: attempt.dispatched ? "failed" : "skipped",
-        reason: (attempt.reason?.trim() || "unknown") as TraceReason,
+        reason: (attempt.code === "not_used_in_arc"
+          ? "no_usable_account"
+          : attempt.reason?.trim() || "unknown") as TraceReason,
         ...(attempt.until !== undefined ? { until: attempt.until } : {}),
       }),
     ),

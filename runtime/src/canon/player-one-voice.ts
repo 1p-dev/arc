@@ -37,6 +37,8 @@
  * it at boot (`vault/managed-infrastructure-credentials.ts`).
  */
 
+import { hasVaultManagedOidcClientSecret, hasVaultManagedOidcClientSecretFor } from "./platform-oidc-custody-state.js";
+
 /** The provider id: the auth profile's provider, the media provider's id and the vault integration's. */
 export const PLAYER_ONE_VOICE_PROVIDER_ID = "player-one-voice";
 
@@ -156,8 +158,14 @@ export function hasPlayerOneVoiceInstanceOidcEnv(
 ): boolean {
   const issuer = env[PLAYER_ONE_OIDC_ISSUER_ENV_NAME]?.trim();
   const clientId = env[PLAYER_ONE_OIDC_CLIENT_ID_ENV_NAME]?.trim();
-  const clientSecret = env[PLAYER_ONE_OIDC_CLIENT_SECRET_ENV_NAME]?.trim(); // secret-scan-ok: env lookup
-  if (!issuer || !clientId || !clientSecret) {
+  const rawSecret = env[PLAYER_ONE_OIDC_CLIENT_SECRET_ENV_NAME]; // secret-scan-ok: env lookup
+  const secretExplicitlyUnset = rawSecret !== undefined && rawSecret.trim().length === 0;
+  const hasSecret = Boolean(
+    rawSecret?.trim() ||
+    (env === process.env && hasVaultManagedOidcClientSecret()) ||
+    (!secretExplicitlyUnset && hasVaultManagedOidcClientSecretFor(issuer, clientId)),
+  );
+  if (!issuer || !clientId || !hasSecret) {
     return false;
   }
   try {

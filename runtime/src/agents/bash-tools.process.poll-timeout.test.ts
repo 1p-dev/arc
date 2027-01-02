@@ -133,3 +133,26 @@ test("process poll resets retryInMs when output appears and clears on completion
   expect(pollStatus(pollFinished)).toBe("completed");
   expect(retryMs(pollFinished)).toBeUndefined();
 });
+
+test("process poll never treats a missing exit code as code 0 or completed", async () => {
+  const { processTool, session } = createProcessSessionHarness("sess-missing-exit");
+  session.exited = true;
+  session.exitCode = null;
+  session.exitSignal = null;
+
+  const livePoll = await pollSession(processTool, "toolcall-missing-live", "sess-missing-exit");
+  const liveDetails = livePoll.details as { status?: string; exitCode?: number };
+  const liveText = livePoll.content[0]?.type === "text" ? (livePoll.content[0].text ?? "") : "";
+  expect(liveDetails.status).toBe("failed");
+  expect(liveDetails.exitCode).toBeUndefined();
+  expect(liveText).toContain("Process exited without an exit code.");
+  expect(liveText).not.toContain("code 0");
+
+  const finishedPoll = await pollSession(processTool, "toolcall-missing-finished", "sess-missing-exit");
+  const finishedDetails = finishedPoll.details as { status?: string; exitCode?: number };
+  const finishedText = finishedPoll.content[0]?.type === "text" ? (finishedPoll.content[0].text ?? "") : "";
+  expect(finishedDetails.status).toBe("failed");
+  expect(finishedDetails.exitCode).toBeUndefined();
+  expect(finishedText).toContain("Process exited without an exit code.");
+  expect(finishedText).not.toContain("code 0");
+});

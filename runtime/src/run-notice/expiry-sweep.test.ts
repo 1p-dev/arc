@@ -23,10 +23,17 @@ const MINTED = 1_764_000_000_000;
 const EXPIRES = MINTED + 6 * 60 * 60_000;
 const AFTER = EXPIRES + RUN_NOTICE_EXPIRY_SWEEP.graceMs + 1;
 
-function mint(over: { expiresAt?: number; kind?: "session_notice" | "notify"; sessionKey?: string } = {}) {
+function mint(
+  over: {
+    expiresAt?: number;
+    kind?: "session_notice" | "notify";
+    sessionKey?: string;
+    target?: Record<string, unknown>;
+  } = {},
+) {
   return createEndpoint({
     kind: over.kind ?? SESSION_NOTICE_KIND,
-    target: { sessionKey: over.sessionKey ?? SESSION },
+    target: { sessionKey: over.sessionKey ?? SESSION, ...over.target },
     source: "agent",
     owner: "arc-coder",
     creator: "arc-coder",
@@ -223,5 +230,35 @@ describe("telling a session its run-notice URL expired with no result", () => {
       `evt=run-notice-expired-dropped endpoint=${missing.id} session=agent:missing:subagent:1 reason=session_missing`,
     );
     expect(getEndpointById(live.id)).toMatchObject({ revokedReason: "expired", revokedAt: AFTER });
+  });
+
+  it("forwards ownerAuthorityWithheld on expired run-notice deliveries", async () => {
+    const endpoint = mint({
+      target: {
+        originRecorded: true,
+        origin: "operator",
+        ownerAuthorityWithheld: true,
+      },
+    });
+    const h = harness(AFTER, undefined, {
+      narrowOrigin: ({ origin }) => (origin ? { origin } : {}),
+    });
+    expect(await sweepExpiredRunNotices(h.deps)).toEqual({ told: 1, dropped: 0, failed: 0 });
+    expect(h.delivered).toHaveLength(1);
+    expect(h.delivered[0]).toMatchObject({
+      sessionKey: SESSION,
+      idempotencyKey: `run-result-expired:${endpoint.id}`,
+      input: {
+        kind: "system",
+        type: "run-result",
+        origin: "operator",
+        ownerAuthorityWithheld: true,
+        data: {
+          status: "expired",
+          originRecorded: true,
+          ownerAuthorityWithheld: true,
+        },
+      },
+    });
   });
 });

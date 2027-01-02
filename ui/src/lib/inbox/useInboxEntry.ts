@@ -11,7 +11,7 @@ import { useGateway } from "@/gateway/hooks";
 import { useInboxApi, type InboxApi } from "@/gateway/inboxApi";
 import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
 import { isEntrySettled } from "./inbox-entry-thread";
-import { isUpdatedEntry, type InboxRequest } from "./inbox-model";
+import { isInfoEntry, isUpdatedEntry, type InboxRequest } from "./inbox-model";
 import { vaultRequestIdOf } from "./vault-request";
 import { INBOX_REREAD_DELAY_MS } from "./useInboxList";
 import {
@@ -88,11 +88,7 @@ const ENDED_RUNS_KEPT = 50;
 export type InboxEntryParams = {
   entryId: string;
   allProjects: boolean;
-  /**
-   * The server has marked a waiting entry read. It announces that to nobody, so the list has to be read again for the
-   * badge. Not said for a settled entry (information): the badge never counts it, and once read it leaves the list,
-   * which would take its row from under the pointer that just opened it.
-   */
+  /** The server has marked an entry read (waiting or settled notice); the list reads again for the dot, badge and other views. */
   onRead?: (request?: InboxRequest) => void;
 };
 
@@ -216,10 +212,13 @@ export function useInboxEntryFrom(
       vaultRequestIdOf(request as InboxRequest) !== null &&
       !isEntrySettled(request as InboxRequest) &&
       !(typeof request.readAt === "string" && request.readAt);
-    if (keptUnread.current !== key && (unread || edited || vaultWaiting)) {
+    // Pending notices (including legacy action notices with noticeUnread = NULL) also mark read once on open so
+    // show-once notices settle cleanly into History while staying entries stay pending.
+    const pendingNotice = before === null && !isEntrySettled(request as InboxRequest) && isInfoEntry(request as InboxRequest);
+    if (keptUnread.current !== key && (unread || edited || vaultWaiting || pendingNotice)) {
       markedRead.current = key;
       void api.markRead(entryId).then((read) => {
-        if (read.ok && !isEntrySettled(request as InboxRequest)) onReadRef.current?.(request as InboxRequest);
+        if (read.ok) onReadRef.current?.(request as InboxRequest);
       });
     }
     // The server's word on a reply: still being answered after a reload or from another device (its run is tracked
@@ -233,6 +232,7 @@ export function useInboxEntryFrom(
       if (
         hasHeldReplies ||
         conversationState === "not_delivered" ||
+        conversationState === "refused" ||
         conversationState === "replied" ||
         conversationState === "no_reply_yet" ||
         conversationState === "no_reply"

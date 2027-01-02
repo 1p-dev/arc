@@ -12,10 +12,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SessionInputTargetNotFoundError, type DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { startGrantedClaim } from "./grant-start.js";
 import { setLockServiceDepsForTests } from "./service-state.js";
 import {
   breakLock,
   claimLock,
+  giveUpUnstartedLocks,
   leaveLockQueues,
   lockStatus,
   releaseLock,
@@ -188,6 +190,35 @@ describe("a halt leaves the session's queues", () => {
     expect(delivered).toEqual([]);
     expect(await leaveLockQueues("agent:main:b")).toEqual([]);
   });
+
+  it("gives up a grant whose turn has not started, so the session is never granted it again", async () => {
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+    await claimLock(holder("c"), claim(), { queue: true });
+    await releaseLock("agent:main:a", "test-runner");
+
+    expect(await leaveLockQueues("agent:main:b")).toEqual([]);
+    expect(await giveUpUnstartedLocks("agent:main:b")).toEqual(["test-runner"]);
+    expect(await startGrantedClaim("claim-3")).toBe(true);
+    now += 6 * MIN;
+    await runLockTick();
+    await releaseLock("agent:main:c", "test-runner");
+    expect(await lockStatus()).toEqual([]);
+    expect(events()).toEqual([
+      ["agent:main:b", "granted", "interrupt"],
+      ["agent:main:c", "granted", "interrupt"],
+    ]);
+  });
+
+  it("keeps a lock whose turn has started", async () => {
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+    await releaseLock("agent:main:a", "test-runner");
+    expect(await startGrantedClaim("claim-2")).toBe(true);
+
+    expect(await giveUpUnstartedLocks("agent:main:b")).toEqual([]);
+    expect((await lockStatus()).map((e) => [e.sessionKey, e.state])).toEqual([["agent:main:b", "held"]]);
+  });
 });
 
 describe("shared seats", () => {
@@ -285,7 +316,8 @@ describe("time-outs", () => {
     expect((await lockStatus("test-runner"))[0]).toMatchObject({
       sessionKey: "agent:main:b",
       state: "held",
-      expiresAt: now + 20 * MIN,
+      // Its 20 minutes start with its turn (`grant-start.ts`).
+      startBy: now + 5 * MIN,
     });
   });
 
@@ -300,7 +332,7 @@ describe("time-outs", () => {
       [harnessKey, "expired", undefined],
       ["agent:main:b", "granted", "interrupt"],
     ]);
-    expect(lockTimerArmedFor()).toBe(now + 20 * MIN);
+    expect(lockTimerArmedFor()).toBe(now + 5 * MIN);
   });
 
   it("an interrupt claim is told on the interrupt path, joining a running turn", async () => {
@@ -517,6 +549,7 @@ describe("grant wakes: interrupt promptly, never deliver stale grants", () => {
 
     // Expiring c's held claim cancels c's grant notice.
     cancelled.length = 0;
+    expect(await startGrantedClaim("claim-3")).toBe(true);
     now += 10 * MIN;
     await runLockTick();
     expect(cancelled).toEqual([{ sessionKey: "agent:main:c", idempotencyKey: "lock:claim-3:granted" }]);
@@ -536,7 +569,8 @@ describe("grant wakes: interrupt promptly, never deliver stale grants", () => {
     });
     await releaseLock("agent:main:a", "test-runner");
 
-    // Advance past b's 5-minute TTL before the retry fires, without sweeping first.
+    // b's turn starts all the same, and its 5 minutes run out before the retry fires, without sweeping first.
+    expect(await startGrantedClaim("claim-2")).toBe(true);
     now += 6 * MIN;
     setLockServiceDepsForTests({
       now: () => now,

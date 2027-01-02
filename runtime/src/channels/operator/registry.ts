@@ -86,7 +86,11 @@ import { deriveSessionChatType } from "../../sessions/session-key-utils.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
-import { markOperatorEntriesUpdatedForCard, syncOperatorRequestCardIndex } from "./card-lifting.js";
+import {
+  markOperatorEntriesUpdatedForCard,
+  syncOperatorRequestCardIndex,
+  unsupportedInboxBodyCardReason,
+} from "./card-lifting.js";
 import {
   normaliseOperatorOptionsWithEffects,
   normaliseOperatorRecommendation,
@@ -137,7 +141,12 @@ import type {
   OperatorReplyAttachmentRef,
 } from "./inbox-conversation-contract.js";
 import { readRecentInboxThreadLines } from "./inbox-thread.js";
-import { announceQuestionChange, asksForAnswer, quietReminderDelayMs } from "./question.js";
+import {
+  announceQuestionChange,
+  asksForAnswer,
+  isWithdrawnByAskingChatReason,
+  quietReminderDelayMs,
+} from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
   deliverInboxReplyTurn,
@@ -459,6 +468,7 @@ export type OperatorRequest = {
   replyTurnRunId?: string;
   /** When the agent's session first emitted visible assistant output for that reply turn. */
   agentRepliedAt?: string;
+  replyRefusedAt?: string;
   /** Capped list of pointers to the entry's reply turns in the agent's transcript(s). */
   thread?: InboxThreadPointer[];
   /** While a dismissal is inside its Undo window, the ISO timestamp when it becomes final. */
@@ -1469,6 +1479,7 @@ type Row = {
   replyTurnAt?: string | null;
   replyTurnRunId?: string | null;
   agentRepliedAt?: string | null;
+  replyRefusedAt?: string | null;
   thread?: string | null;
   pendingDismissAt?: string | null;
   pendingDismissMeta?: string | null;
@@ -1746,6 +1757,7 @@ function rowToRequest(row: Row, contactNames?: ReadonlyMap<string, string>): Ope
     ...(row.replyTurnAt ? { replyTurnAt: row.replyTurnAt } : {}),
     ...(row.replyTurnRunId ? { replyTurnRunId: row.replyTurnRunId } : {}),
     ...(row.agentRepliedAt ? { agentRepliedAt: row.agentRepliedAt } : {}),
+    ...(row.replyRefusedAt ? { replyRefusedAt: row.replyRefusedAt } : {}),
     ...(parseInboxThreadPointers(row.thread) ? { thread: parseInboxThreadPointers(row.thread) } : {}),
     ...(row.pendingDismissAt ? { dismissUndoUntil: row.pendingDismissAt } : {}),
     ...(row.heldUntil ? { heldUntil: row.heldUntil } : {}),
@@ -1873,6 +1885,8 @@ export type AskOperatorParams = {
    * external channels. See `notifyOpenChat` for the high-level helper.
    */
   action?: OperatorRequestAction;
+  /** Keep question, context, and tagline literal without expanding escaped `\n` or `\t`. */
+  literalText?: boolean;
   /** At most one pending row may exist for this stable notification key. */
   dedupeKey?: string;
   /**
@@ -2006,6 +2020,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   }
   const entryFieldsCheck = validateInboxEntryFields({
     tagline: params.tagline,
+    literalTagline: params.literalText,
     body: params.body,
     priority: params.priority,
     replyTo: params.replyTo ?? operatorRequestSourceChat(params.source),
@@ -2020,8 +2035,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const entryFieldColumns = INBOX_ENTRY_FIELD_SPECS.map((spec) => spec.column);
   const serializedEntryFields = serializeInboxEntryColumns(entryFields);
   const entryFieldValues = entryFieldColumns.map((col) => serializedEntryFields[col]);
-  const question = filedText(params.question);
-  const context = filedText(params.context);
+  const question = params.literalText ? params.question : filedText(params.question);
+  const context = params.literalText ? params.context : filedText(params.context);
   const recommendation = expectReply
     ? normaliseOperatorRecommendation(filedText(params.recommendation), options)
     : undefined;
@@ -2441,14 +2456,70 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
   };
 }
 
+const ACTION_OPEN_SQL = "(status = 'pending' OR (status = 'cancelled' AND cancelReason = 'notice_read'))";
+const STAY_NOTICE_PREFIXES = [
+  "vault-access:",
+  "vault-capability:",
+  "job-alert:",
+  "share-request:",
+  "permission-request:",
+];
+
+function isActionOpenRow(row: { status: string; cancelReason?: string | null }): boolean {
+  return row.status === "pending" || (row.status === "cancelled" && row.cancelReason === "notice_read");
+}
+
+function isShowOnceNoticeRow(row: Pick<Row, "status" | "expectsReply" | "dedupeKey" | "action">): boolean {
+  if (row.status !== "pending" || row.expectsReply !== 0) {
+    return false;
+  }
+  const key = row.dedupeKey ?? "";
+  if (STAY_NOTICE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+    return false;
+  }
+  if (row.action) {
+    try {
+      if ((JSON.parse(row.action) as { kind?: unknown }).kind === "restore_settings") {
+        return false;
+      }
+    } catch {
+      // Malformed action JSON: treat as a show-once notice.
+    }
+  }
+  return true;
+}
+
+function recordNoticeCooldown(db: ReturnType<typeof getDb>, row: Row | undefined, atMs: number): void {
+  const key = row?.dedupeKey;
+  const byKey = key === "system:passthrough-missing-model" || Boolean(key?.startsWith("damaged-chat:"));
+  if (!key || (!byKey && row.source !== '{"kind":"system","installationWide":true}')) {
+    return;
+  }
+  const val = byKey ? String(atMs) : `${atMs}\n${row.question}`;
+  db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(`notice_cooldown:${key}`, val);
+}
+
+/** True while a read, action-opened, or dismissed notice under `dedupeKey` is still within its 24-hour cooldown. */
+export function isOperatorNoticeCoolingDown(dedupeKey: string, text?: string): boolean {
+  const row = getDb().prepare("SELECT value FROM meta WHERE key = ?").get(`notice_cooldown:${dedupeKey}`);
+  const raw = (row as { value?: string } | undefined)?.value ?? "";
+  const nl = raw.indexOf("\n");
+  const atMs = Number(nl < 0 ? raw : raw.slice(0, nl));
+  if (!raw || !Number.isFinite(atMs) || Date.now() - atMs >= 24 * 60 * 60 * 1000) {
+    return false;
+  }
+  return text === undefined || (nl >= 0 && raw.slice(nl + 1) === filedText(text));
+}
+
 /**
  * Mark inbox entries read (default) or unread (`options.unread === true`):
- * - Default (read): clears `noticeUnread` (stamping `readAt` on first read) and
- *   clears `updatedMark`.
+ * - Default (read): clears `noticeUnread` (stamping `readAt` on first read),
+ *   clears `updatedMark`, settles pending show-once notices (`notice_read`) so
+ *   they leave Waiting for History, and announces the change to open browsers.
  * - `unread: true`: sets `noticeUnread = 1` ONLY on primary-operator entries still
- *   in Waiting (pending questions, or unread information entries not yet read or
- *   dismissed), leaving settled History rows and other contacts' entries untouched
- *   and reporting skipped ids in `skipped`.
+ *   in Waiting (pending entries, unread notices, or read show-once notices),
+ *   leaving settled History rows and other contacts' entries untouched and
+ *   reporting skipped ids in `skipped`.
  */
 export function markOperatorNoticesRead(
   requestIds: readonly string[],
@@ -2462,33 +2533,20 @@ export function markOperatorNoticesRead(
   if (options?.unread === true) {
     const nowIso = new Date().toISOString();
     const selectStmt = db.prepare(
-      `SELECT id, status, deadline, heldUntil, noticeUnread, pendingDismissAt,
-              recipientContactId, recipientDisplayName, dedupeKey
+      `SELECT id, status, cancelReason, deadline, heldUntil, noticeUnread, pendingDismissAt,
+              recipientContactId, recipientDisplayName
        FROM operator_requests
        WHERE id = ?`,
     );
     const markUnreadStmt = db.prepare(
-      `UPDATE operator_requests
-       SET noticeUnread = 1
-       WHERE id = ? AND status = 'pending' AND heldUntil IS NULL AND pendingDismissAt IS NULL AND COALESCE(noticeUnread, 0) != 1`,
+      `UPDATE operator_requests SET noticeUnread = 1
+       WHERE id = ? AND ${ACTION_OPEN_SQL}
+         AND heldUntil IS NULL AND pendingDismissAt IS NULL AND COALESCE(noticeUnread, 0) != 1`,
     );
     let marked = 0;
-    let vaultChanged = false;
     const skipped: string[] = [];
     for (const id of ids.slice(0, 200)) {
-      const row = selectStmt.get(...sqlParams(id)) as
-        | {
-            id: string;
-            status: string;
-            deadline: string | null;
-            heldUntil: string | null;
-            noticeUnread: number | null;
-            pendingDismissAt: string | null;
-            recipientContactId: string | null;
-            recipientDisplayName: string | null;
-            dedupeKey: string | null;
-          }
-        | undefined;
+      const row = selectStmt.get(...sqlParams(id)) as Row | undefined;
       if (!row) {
         skipped.push(id);
         continue;
@@ -2498,24 +2556,23 @@ export function markOperatorNoticesRead(
         recipientDisplayName: row.recipientDisplayName ?? undefined,
       });
       // Only primary-operator entries currently visible in Waiting (non-expired, non-held
-      // pending question or still-unread notice) may be marked unread; held entries, settled
-      // History rows, and non-operator entries are skipped.
+      // pending entries, still-unread notices, or read show-once notices) may be marked
+      // unread; held entries, settled History rows, and non-operator entries are skipped.
       const isActivePending = row.status === "pending" && (!row.deadline || row.deadline > nowIso);
+      const isReadShowOnce = row.status === "cancelled" && row.cancelReason === "notice_read";
       const stillInWaiting =
-        row.heldUntil == null && row.pendingDismissAt == null && (isActivePending || row.noticeUnread === 1);
+        row.heldUntil == null &&
+        row.pendingDismissAt == null &&
+        (isActivePending || isReadShowOnce || row.noticeUnread === 1);
       if (!recipient.isPrimaryOperator || !stillInWaiting) {
         skipped.push(id);
         continue;
       }
       if (row.noticeUnread !== 1) {
-        const changes = Number(markUnreadStmt.run(...sqlParams(id)).changes);
-        marked += changes;
-        if (changes > 0 && parseVaultRequestFromDedupeKey(row.dedupeKey ?? undefined) !== undefined) {
-          vaultChanged = true;
-        }
+        marked += Number(markUnreadStmt.run(...sqlParams(id)).changes);
       }
     }
-    if (vaultChanged) {
+    if (marked > 0) {
       emitArcChanged({ what: "inbox", reason: "question" });
     }
     return { marked, skipped };
@@ -2523,10 +2580,18 @@ export function markOperatorNoticesRead(
   const readAt = new Date().toISOString();
   const cappedIds = ids.slice(0, 200);
   const heldById = listHeldInboxRepliesByRequestIds(cappedIds);
-  const hasHeldAnswer = (id: string): boolean =>
-    (heldById.get(id) ?? []).some((entry) => entry.kind === "answer" && entry.state === "held");
+  const hasUndeliveredReply = (id: string): boolean => (heldById.get(id)?.length ?? 0) > 0;
   const vaultDedupeSql = "(dedupeKey LIKE 'vault-access:%' OR dedupeKey LIKE 'vault-capability:%')";
   const legacyVaultSql = `(status = 'pending' AND heldUntil IS NULL AND noticeUnread IS NULL AND ${vaultDedupeSql})`;
+  const showOnceStmt = db.prepare(
+    `SELECT status, expectsReply, dedupeKey, action, heldUntil, question, source FROM operator_requests WHERE id = ?`,
+  );
+  const settleNoticeStmt = db.prepare(
+    `UPDATE operator_requests
+     SET status = 'cancelled', cancelledAt = ?, cancelReason = 'notice_read',
+         noticeUnread = 0, readAt = COALESCE(readAt, ?), updatedAt = ?, updatedMark = 0
+     WHERE id = ? AND status = 'pending' AND heldUntil IS NULL`,
+  );
   const statement = db.prepare(
     `UPDATE operator_requests
      SET noticeUnread = CASE WHEN noticeUnread = 1 OR ${legacyVaultSql} THEN 0 ELSE noticeUnread END,
@@ -2534,28 +2599,27 @@ export function markOperatorNoticesRead(
          updatedMark = 0
      WHERE id = ? AND (noticeUnread = 1 OR updatedMark = 1 OR ${legacyVaultSql})`,
   );
-  const statementPreserveAnsweredUnread = db.prepare(
+  const statementPreserveUndeliveredUnread = db.prepare(
     `UPDATE operator_requests
-     SET noticeUnread = CASE WHEN status != 'answered' AND (noticeUnread = 1 OR ${legacyVaultSql}) THEN 0 ELSE noticeUnread END,
+     SET noticeUnread = CASE WHEN status = 'pending' AND (noticeUnread = 1 OR ${legacyVaultSql}) THEN 0 ELSE noticeUnread END,
          readAt = CASE WHEN noticeUnread = 1 OR ${legacyVaultSql} THEN COALESCE(readAt, ?) ELSE readAt END,
          updatedMark = 0
      WHERE id = ? AND (noticeUnread = 1 OR updatedMark = 1 OR ${legacyVaultSql})`,
   );
-  const vaultCheckStmt = db.prepare(
-    `SELECT 1 FROM operator_requests
-     WHERE id = ? AND status = 'pending' AND ${vaultDedupeSql}`,
-  );
   let marked = 0;
-  let vaultChanged = false;
   for (const id of cappedIds) {
-    const stmt = hasHeldAnswer(id) ? statementPreserveAnsweredUnread : statement;
-    const changes = Number(stmt.run(...sqlParams(readAt, id)).changes);
+    const undelivered = hasUndeliveredReply(id);
+    const row = showOnceStmt.get(...sqlParams(id)) as Row | undefined;
+    const changes =
+      !undelivered && row && row.heldUntil == null && isShowOnceNoticeRow(row)
+        ? Number(settleNoticeStmt.run(...sqlParams(readAt, readAt, readAt, id)).changes)
+        : Number((undelivered ? statementPreserveUndeliveredUnread : statement).run(...sqlParams(readAt, id)).changes);
     marked += changes;
-    if (changes > 0 && !vaultChanged && vaultCheckStmt.get(...sqlParams(id))) {
-      vaultChanged = true;
+    if (changes > 0 && !undelivered) {
+      recordNoticeCooldown(db, row, Date.parse(readAt));
     }
   }
-  if (vaultChanged) {
+  if (marked > 0) {
     emitArcChanged({ what: "inbox", reason: "question" });
   }
   return { marked };
@@ -2619,6 +2683,9 @@ async function notifyInAppAction(
     action,
     dedupeKey: params.dedupeKey,
   });
+  if (!deduplicated) {
+    markOperatorNoticesRead([requestId], { unread: true });
+  }
   return { requestId, token, deduplicated };
 }
 
@@ -2626,10 +2693,11 @@ async function notifyInAppAction(
  * Create a one-click "open a chat" notification in the operator's in-app bell.
  *
  * Centralized helper usable from anywhere server-side (migrations, platform
- * events, agents via the `operator_open_chat` tool). The row stays `pending`
- * so it shows in the inbox until the operator clicks it (which opens the chat)
- * or dismisses it. In-app only -- no external channel fan-out -- because the
- * click-action has no meaning on Telegram/email/etc.
+ * events, agents via the `operator_open_chat` tool). The row starts unread and
+ * settles to `notice_read` once read, leaving Waiting for History while its
+ * unused button stays runnable there until opened or dismissed. In-app only --
+ * no external channel fan-out -- because the click-action has no meaning on
+ * Telegram/email/etc.
  *
  * Example:
  *   await notifyOpenChat({
@@ -2755,7 +2823,7 @@ export function claimOperatorRequestAction(params: { requestId: string }): Opera
       `UPDATE operator_requests
      SET actionClaimToken = ?, actionClaimedAt = ?, actionClaimExpiresAt = ?
      WHERE id = ?
-       AND status = 'pending'
+       AND ${ACTION_OPEN_SQL}
        AND (deadline IS NULL OR deadline > ?)
        AND action IS NOT NULL
        AND (
@@ -2783,7 +2851,7 @@ export function claimOperatorRequestAction(params: { requestId: string }): Opera
   if (!existing) {
     return { ok: false, error: "not_found" };
   }
-  if (existing.status !== "pending") {
+  if (!isActionOpenRow(existing)) {
     return { ok: false, error: "not_pending" };
   }
   if (!existing.action) {
@@ -2827,7 +2895,7 @@ export async function finaliseOperatorRequestAction(params: {
   if (row.status === "cancelled" && row.cancelReason === "action_opened" && row.actionClaimToken === claimToken) {
     return { ok: true, idempotent: true };
   }
-  if (row.status !== "pending") {
+  if (!isActionOpenRow(row)) {
     return { ok: false, error: "not_pending" };
   }
   if (row.actionClaimToken !== claimToken) {
@@ -2843,7 +2911,7 @@ export async function finaliseOperatorRequestAction(params: {
       `UPDATE operator_requests
      SET status = 'cancelled', cancelledAt = ?, cancelReason = 'action_opened', noticeUnread = 0
      WHERE id = ?
-       AND status = 'pending'
+       AND ${ACTION_OPEN_SQL}
        AND actionClaimToken = ?
        AND actionClaimExpiresAt > ?`,
     )
@@ -2851,6 +2919,7 @@ export async function finaliseOperatorRequestAction(params: {
   if (changed === 0) {
     return { ok: false, error: "claim_lost" };
   }
+  recordNoticeCooldown(db, row, Date.parse(now));
 
   const opened = rowToRequest(row);
   if (!row.heldUntil) {
@@ -2882,7 +2951,7 @@ export function releaseOperatorRequestAction(params: {
      SET actionClaimToken = NULL,
          actionClaimedAt = NULL,
          actionClaimExpiresAt = NULL
-     WHERE id = ? AND status = 'pending' AND actionClaimToken = ?`,
+     WHERE id = ? AND ${ACTION_OPEN_SQL} AND actionClaimToken = ?`,
     )
     .run(...sqlParams(requestId, claimToken)).changes;
   if (changed > 0) {
@@ -2899,7 +2968,7 @@ export function releaseOperatorRequestAction(params: {
   if (!existing) {
     return { ok: false, error: "not_found" };
   }
-  if (existing.status !== "pending") {
+  if (!isActionOpenRow(existing)) {
     return { ok: false, error: "not_pending" };
   }
   if (existing.actionClaimToken === null) {
@@ -3033,20 +3102,32 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   const matchedCard = existing.optionFromCard?.[params.answer];
   if (matchedCard) {
     const liveCard = getInboxBodyCard(matchedCard.uiId);
-    if (
-      liveCard &&
-      (liveCard.state !== "open" ||
+    if (liveCard) {
+      if (
+        liveCard.state !== "open" ||
         (matchedCard.cardRevision !== undefined && liveCard.revision !== matchedCard.cardRevision) ||
-        !liveCard.finalActions.includes(matchedCard.action))
-    ) {
-      return {
-        ok: false,
-        sourceHandled: false,
-        error: "stale_card",
-        message: "The card backing this choice changed; reload the entry and try again.",
-        revision: existing.revision,
-        request: existing,
-      };
+        !liveCard.finalActions.includes(matchedCard.action)
+      ) {
+        return {
+          ok: false,
+          sourceHandled: false,
+          error: "stale_card",
+          message: "The card backing this choice changed; reload the entry and try again.",
+          revision: existing.revision,
+          request: existing,
+        };
+      }
+      const unsupportedReason = unsupportedInboxBodyCardReason(liveCard);
+      if (unsupportedReason) {
+        return {
+          ok: false,
+          sourceHandled: false,
+          error: "card_requires_form",
+          message: unsupportedReason,
+          revision: existing.revision,
+          request: existing,
+        };
+      }
     }
   }
 
@@ -3304,6 +3385,7 @@ export async function explainOperatorRequest(params: ExplainParams): Promise<Exp
 const INTERNAL_NON_WITHDRAWAL_CANCEL_REASONS: ReadonlySet<string> = new Set([
   "notify_only",
   "info_only",
+  "notice_read",
   "test_send",
   "runtime_tool_probe",
   "action_opened",
@@ -3313,9 +3395,14 @@ export const VAULT_DECISION_CANCEL_REASONS = Object.freeze({
   accessApprove: "access_request_approve",
   accessDeny: "access_request_deny",
   accessExpired: "access_request_expired",
+  accessCancelled: "access_request_cancelled",
+  accessItemDeleted: "access_request_item_deleted",
+  accessGone: "access_request_gone",
   capabilityApprove: "capability_request_approve",
   capabilityDeny: "capability_request_deny",
   capabilityExpired: "capability_request_expired",
+  capabilityCancelled: "capability_request_cancelled",
+  capabilityGone: "capability_request_gone",
 } as const);
 
 export type VaultDecisionCancelReason =
@@ -3376,6 +3463,9 @@ export async function cancelOperatorRequest(params: {
   }
   await settleHeldInboxRepliesForEntry({ requestId: request.id, includeAnswers: true });
   await runCancelAdapters(request, "cancelled");
+  if (isWithdrawnByAskingChatReason(params.reason)) {
+    settleDeliveredMessages(request, "expired");
+  }
   const shouldNotify = params.notifyReplyTarget !== false && !INTERNAL_NON_WITHDRAWAL_CANCEL_REASONS.has(params.reason);
   if (shouldNotify) {
     await tellChatOperatorRequestWithdrawn({
@@ -3591,6 +3681,7 @@ export async function dismissOperatorRequest(params: DismissParams): Promise<Dis
     const current = getOperatorRequest(existing.id) ?? existing;
     return { ok: false, error: `already_${current.status}`, request: current };
   }
+  recordNoticeCooldown(db, row, nowMs);
 
   forgetOperatorReplyTurn(existing.id);
   const updated: OperatorRequest = {
@@ -4015,7 +4106,7 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
   const written = db
     .prepare(
       `UPDATE operator_requests
-       SET replyTurnAt = ?, replyTurnRunId = ?, agentRepliedAt = NULL, thread = ?
+       SET replyTurnAt = ?, replyTurnRunId = ?, agentRepliedAt = NULL, replyRefusedAt = NULL, thread = ?
        WHERE id = ? AND (status = 'pending' OR noticeUnread = 1) AND pendingDismissAt IS NULL`,
     )
     .run(...sqlParams(replyTurnAt, delivered.runId, JSON.stringify(nextThread), existing.id)).changes;
@@ -4034,6 +4125,7 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
     replyTurnAt,
     replyTurnRunId: delivered.runId,
     agentRepliedAt: undefined,
+    replyRefusedAt: undefined,
     thread: nextThread,
   };
   announceQuestionChange(updated);
@@ -4062,18 +4154,38 @@ export async function getOperatorInboxThread(
   if (!id) {
     return { ok: false, error: "missing_identifier" };
   }
-  const request = getOperatorRequest(id);
-  if (!request) {
+  const loaded = getOperatorRequest(id);
+  if (!loaded) {
     return { ok: false, error: "not_found" };
   }
+  let request: OperatorRequest = loaded;
   const messages: InboxThreadMessage[] = [];
   for (const pointer of request.thread ?? []) {
     const turnMessages = await readInboxThreadTurn(pointer);
-    messages.push(...turnMessages);
+    for (const { audioTranscript: _audioTranscript, ...personMessage } of turnMessages) {
+      messages.push(personMessage);
+    }
   }
   const heldReplies = listHeldInboxRepliesForRequest(request.id);
   const hasHeldReply = heldReplies.some((entry) => entry.state === "held");
   const hasWaitingReply = !hasHeldReply && heldReplies.some((entry) => entry.state === "waiting");
+  const m = messages.find((x) => x.runId && x.runId === request.replyTurnRunId && x.role === "agent");
+  const catchUp = Boolean(m?.system && !hasHeldReply && !hasWaitingReply && request.status === "pending");
+  if (catchUp && !request.agentRepliedAt && !request.replyRefusedAt) {
+    const at = m!.at >= (request.replyTurnAt ?? "") ? m!.at : request.replyTurnAt!;
+    const sql = `UPDATE operator_requests SET replyRefusedAt=?
+      WHERE id=? AND replyTurnRunId=? AND status='pending' AND agentRepliedAt IS NULL AND replyRefusedAt IS NULL`;
+    if (
+      Number(
+        getDb()
+          .prepare(sql)
+          .run(...sqlParams(at, id, m!.runId)).changes,
+      ) > 0
+    ) {
+      request = getOperatorRequest(id) ?? request;
+      announceQuestionChange(request);
+    }
+  }
   const conversationState = computeOperatorConversationState(request, Date.now(), {
     hasHeldReply,
     hasWaitingReply,
@@ -4158,7 +4270,7 @@ export async function retryHeldOperatorReply(params: {
     const boundedThread = nextThread.slice(-MAX_INBOX_THREAD_POINTERS);
     db.prepare(
       `UPDATE operator_requests
-       SET replyTurnAt = ?, replyTurnRunId = ?, agentRepliedAt = NULL, thread = ?
+       SET replyTurnAt = ?, replyTurnRunId = ?, agentRepliedAt = NULL, replyRefusedAt = NULL, thread = ?
        WHERE id = ?`,
     ).run(...sqlParams(replyTurnAt, res.runDispatchId, JSON.stringify(boundedThread), existing.id));
     noteOperatorReplyTurnStarted({
@@ -4237,7 +4349,7 @@ export async function discardHeldOperatorReply(params: {
       forgetOperatorReplyTurn(existing.id);
       db.prepare(
         `UPDATE operator_requests
-         SET replyTurnAt = NULL, replyTurnRunId = NULL, thread = ?
+         SET replyTurnAt = NULL, replyTurnRunId = NULL, replyRefusedAt = NULL, thread = ?
          WHERE id = ?`,
       ).run(...sqlParams(nextThread.length > 0 ? JSON.stringify(nextThread) : null, existing.id));
     } else if (nextThread.length !== existingThread.length) {
@@ -4862,7 +4974,7 @@ export function reconcileHeldInboxRepliesOnBoot(): { restoredUnread: number } {
         }
       | undefined;
     if (entry?.status === "answered" && entry.noticeUnread !== 1 && !entry.heldUntil && !entry.pendingDismissAt) {
-      noteOperatorInboxRowHeld({
+      void noteOperatorInboxRowHeld({
         requestId,
         sessionKey: heldAnswer.sessionKey,
         kind: "answer",
@@ -4871,6 +4983,52 @@ export function reconcileHeldInboxRepliesOnBoot(): { restoredUnread: number } {
     }
   }
   return { restoredUnread };
+}
+
+/** Settle leftover held Inbox replies on already-settled entries in the background at boot. */
+export async function settleHeldInboxRepliesOnBoot(signal?: AbortSignal): Promise<number> {
+  const yieldTurn = (): Promise<boolean> =>
+    signal?.aborted
+      ? Promise.resolve(false)
+      : new Promise((resolve) => {
+          const done = (ok: boolean) => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", onAbort);
+            resolve(ok);
+          };
+          const onAbort = () => done(false);
+          const timer = setTimeout(() => done(true), 0);
+          timer.unref?.();
+          signal?.addEventListener("abort", onAbort, { once: true });
+        });
+  if (!(await yieldTurn())) {
+    return 0;
+  }
+  const heldByRequestId = listHeldInboxRepliesByRequestIds();
+  if (heldByRequestId.size === 0) {
+    return 0;
+  }
+  const stillAsks = getDb().prepare(
+    `SELECT 1 FROM operator_requests
+     WHERE id = ?
+       AND (heldUntil IS NOT NULL OR pendingDismissAt IS NOT NULL OR noticeUnread = 1
+            OR (status = 'pending' AND (deadline IS NULL OR deadline > ?)))`,
+  );
+  const nowIso = new Date().toISOString();
+  const started: Promise<number>[] = [];
+  for (const [requestId, rows] of heldByRequestId) {
+    if (
+      rows.some((row) => row.kind === "reply" && row.state === "held") &&
+      !stillAsks.get(...sqlParams(requestId, nowIso))
+    ) {
+      if (!(await yieldTurn())) {
+        break;
+      }
+      started.push(settleHeldInboxRepliesForEntry({ requestId, includeAnswers: false }));
+    }
+  }
+  const results = await Promise.allSettled(started);
+  return results.reduce((sum, res) => sum + (res.status === "fulfilled" ? res.value : 0), 0);
 }
 
 // ---------------------------------------------------------------------------

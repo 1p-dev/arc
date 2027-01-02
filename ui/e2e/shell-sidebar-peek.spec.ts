@@ -109,6 +109,7 @@ test.describe("the sidebar's peek (rulings 15 to 17)", () => {
     const pinnedIcon = await box(page, "[data-sidebar-toggle]");
     const pinnedAside = await box(page, ASIDE);
     expect((await box(page, "[data-app-rail]")).width).toBe(RAIL_PX);
+    expect(pinnedIcon.left).toBe(RAIL_PX + 10);
     expect(pinnedAside.left).toBe(RAIL_PX);
     expect(pinnedAside.top).toBe(0);
     // The page column starts where the pinned sidebar ends.
@@ -271,6 +272,25 @@ test.describe("the sidebar's peek (rulings 15 to 17)", () => {
     await expect(aside).toHaveAttribute("data-sidebar-state", "pinned");
     await expect(menu).toBeVisible();
     await page.keyboard.press("Escape");
+  });
+
+  test("desktop square rail tiles and their frames have 12px corners", async ({ page }) => {
+    const corners = await page.evaluate(() => {
+      const frames = [...document.querySelectorAll('[data-app-rail="desktop"] [data-app-rail-picture][data-app-rail-shape="square"]')];
+      return frames.map((frame) => {
+        const picture = frame.querySelector("[data-entry-picture]");
+        return {
+          kind: picture?.getAttribute("data-entry-picture") ?? null,
+          frameRadius: getComputedStyle(frame).borderRadius,
+          pictureRadius: picture ? getComputedStyle(picture).borderRadius : null,
+        };
+      });
+    });
+    expect(corners.length).toBeGreaterThan(0);
+    for (const tile of corners) {
+      expect(tile.frameRadius, `${tile.kind} frame`).toBe("12px");
+      expect(tile.pictureRadius, `${tile.kind} picture`).toBe("12px");
+    }
   });
 
   test("a finger resting on the icon never peeks (ruling 18)", async ({ browser }) => {

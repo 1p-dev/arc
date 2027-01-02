@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createInstanceTokenSourceFromEnv } from "../gateway/player-one-instance-token.js";
 import {
   createOidcPushRelayTokenFetcher,
   createPushRelayTokenSource,
@@ -174,5 +175,27 @@ describe("the token a relayed send carries", () => {
     expect(await bearer()).toBe("push-token-1");
     expect(await bearer()).toBe("push-token-1");
     expect(server.tokenRequests).toHaveLength(1);
+  });
+
+  it("resolves the OIDC client secret from Vault custody when absent from the environment", async () => {
+    const server = fakeAuthServer();
+    const envWithoutSecret = {
+      PLAYER_ONE_OIDC_ISSUER: ISSUER,
+      PLAYER_ONE_OIDC_CLIENT_ID: CLIENT.clientId,
+    };
+    const bearer = createInstanceTokenSourceFromEnv(PUSH_RELAY_AUDIENCE, envWithoutSecret, {
+      fetchImpl: server.fetchImpl,
+      useVault: true,
+      readClientSecret: async () => CLIENT.clientSecret,
+    });
+    expect(await bearer()).toBe("push-token-1");
+    expect(server.tokenRequests).toEqual([
+      {
+        grant_type: "client_credentials",
+        audience: PUSH_RELAY_AUDIENCE,
+        client_id: CLIENT.clientId,
+        client_secret: CLIENT.clientSecret, // secret-scan-ok: a made-up value for the test
+      },
+    ]);
   });
 });

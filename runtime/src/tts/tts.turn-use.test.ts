@@ -19,6 +19,7 @@ import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import type { TurnUseContext } from "../sessions/turn-use-context.js";
 import { placeKindRows } from "../test-utils/kind-lists.js";
+import { setOpenAIRealtimeTtsTransportForTest } from "./openai-realtime-tts.js";
 import * as tts from "./tts.js";
 
 vi.mock("../agents/pi-api-registry.js", () => ({ completeSimple: vi.fn() }));
@@ -70,11 +71,13 @@ const withFetch = async (run: (fetchMock: ReturnType<typeof vi.fn>) => Promise<v
   const originalFetch = globalThis.fetch;
   const fetchMock = vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(2) }));
   globalThis.fetch = fetchMock as unknown as typeof fetch;
+  setOpenAIRealtimeTtsTransportForTest({ synthesize: vi.fn(async () => Buffer.alloc(2)) });
   const prevPrefs = process.env.PLAYER_ONE_TTS_PREFS;
   process.env.PLAYER_ONE_TTS_PREFS = `/tmp/tts-turn-use-${Date.now()}-${Math.random()}.json`;
   try {
     await run(fetchMock);
   } finally {
+    setOpenAIRealtimeTtsTransportForTest(undefined);
     globalThis.fetch = originalFetch;
     process.env.PLAYER_ONE_TTS_PREFS = prevPrefs;
   }

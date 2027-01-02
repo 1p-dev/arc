@@ -10,6 +10,7 @@ import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { pinnedChoiceNeedsSignIn } from "../../agents/model-auth.js";
 import { formatTerminalModelFailureForUser } from "../../agents/model-fallback-failure.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
+import { poolRefusalCard, refusalCard, withRefusalCard } from "../../agents/no-answer/refusal-card.js";
 import {
   noModelToRunOnFailure,
   poolWithoutChatAccountReason,
@@ -535,8 +536,13 @@ export async function resolveReplyDirectives(params: {
     }
     return { kind: "reply", reply: { text: contact ? CONTACT_FAILURE_TEXT : shown, isError: true } };
   };
+  // The error is for the owner's card alone (`recordContactFailure`): the chat reads the sentence.
   const refuseForPool = (reason: string): ReplyDirectiveResult =>
-    refuse(undefined, reason, poolRefusalMessageForAudience(reason, directTurnOutside));
+    refuse(
+      withRefusalCard(new Error(reason), poolRefusalCard(route ?? {}, reason)),
+      reason,
+      poolRefusalMessageForAudience(reason, directTurnOutside),
+    );
   const directPoolRefusal =
     route?.source === "none" && route.poolRefused ? route.reason : modelState.poolStoreUnavailableRefusal;
   if (directPoolRefusal) {
@@ -548,9 +554,16 @@ export async function resolveReplyDirectives(params: {
   // failure every other turn path gives (the auth arm, naming no provider).
   if (!modelState.model) {
     if (modelState.removedDirectPin) {
+      const removed = formatRemovedPinnedAccountRefusal(modelState.removedDirectPin.record);
       return refuse(
-        undefined,
-        `⚠️ Pinned account was removed. ${formatRemovedPinnedAccountRefusal(modelState.removedDirectPin.record)}`,
+        withRefusalCard(
+          new Error(removed),
+          refusalCard("Pinned account was removed", removed, {
+            reason: "picked_account_removed",
+            removedAt: modelState.removedDirectPin.record.removedAt,
+          }),
+        ),
+        `⚠️ Pinned account was removed. ${removed}`,
       );
     }
     if (modelState.missingExtensionPin) {
@@ -561,7 +574,15 @@ export async function resolveReplyDirectives(params: {
       );
     }
     if (route?.source === "none" && route.removedAccountRefused) {
-      return refuse(undefined, route.reason);
+      return refuse(
+        withRefusalCard(
+          new Error(route.reason),
+          refusalCard("The account in your routing was removed", route.reason, {
+            reason: "route_account_removed",
+          }),
+        ),
+        route.reason,
+      );
     }
     if (modelState.waitingPickAlone) {
       const unlisted = unlistedPickFailure({

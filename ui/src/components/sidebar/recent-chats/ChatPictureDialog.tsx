@@ -1,84 +1,101 @@
 import { useCallback } from "react";
-import { Loader2, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { toast } from "sonner";
-import { EntryPicture } from "@/components/entry-picture/EntryPicture";
-import { PicturePicker, type PickedAvatar, type PicturePickerWords } from "@/components/projects/PicturePicker";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NameAndPictureDialog, type DraftPicture, type PickedAvatar } from "@/components/projects/PicturePicker";
 import { useGateway } from "@/gateway/hooks";
-import { errorMessage } from "@/lib/trash-notifications";
-import type { TaggedSessionRow } from "@/monitors/hooks";
-import { searchProjectAvatarIcons, type ProjectAvatar } from "@/monitors/projects";
+import { patchCachedSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
+import { renameSession, type TaggedSessionRow } from "@/monitors/hooks";
+import { searchProjectAvatarIcons } from "@/monitors/projects";
+import { chatAvatarValue, chatLettersName, chatPicture } from "./chat-picture";
 import { chatImageChoice, setChatPicture, type ChatPictureChoice } from "./chat-picture-save";
 
-const WORDS: PicturePickerWords = {
-  searchLabel: "Search icons",
-  iconsLabel: "Icons",
-  uploadLabel: "Upload chat image",
-  uploadTitle: "Upload an image",
-  lettersTab: "Letters",
-  useLetters: "Use letters",
-  cropTitle: "Adjust image",
-};
+const CHAT_TITLE_MAX_LENGTH = 64;
 
-export interface ChatPictureDialogProps {
+export interface ChatNameAndPictureProps {
   chat: Pick<TaggedSessionRow, "key" | "avatarKind" | "avatarValue">;
-  /** What the chat's letters are taken from. */
-  name: string;
-  onClose: () => void;
-  onSaved: (sessionKey: string) => void;
+  /** The chat's title, shown in the Name field. */
+  title: string;
+  /** The chat's agent name, used when the chat has no title yet (`chatLettersName`). */
+  agentName?: string;
+  frame?: "modal" | "inline";
+  open?: boolean;
+  readOnly?: boolean;
+  onClose?: () => void;
+  onSaved?: (sessionKey: string) => void;
+  returnFocusTo?: (() => HTMLElement | null) | HTMLElement | null;
 }
 
-function pickedOf({ avatarKind, avatarValue }: ChatPictureDialogProps["chat"]): ProjectAvatar {
-  return (avatarKind === "icon" || avatarKind === "image") && avatarValue ? { kind: avatarKind, value: avatarValue } : { kind: "initials" };
+export type ChatPictureDialogProps = Omit<ChatNameAndPictureProps, "frame">;
+
+function pickedChoice(avatar: PickedAvatar): ChatPictureChoice {
+  if (avatar.kind === "icon") return { kind: "icon", value: avatar.value };
+  return avatar.kind === "initials" && avatar.value ? { kind: "initials", value: avatar.value } : { kind: "initials" };
+}
+
+function previewChatPicture(draft: DraftPicture) {
+  if (draft.kind === "pending-image" || draft.kind === "uploaded-image") return { kind: "image" as const, src: draft.previewUrl };
+  return chatPicture({
+    avatarKind: draft.kind === "default" ? "initials" : draft.kind,
+    avatarValue: "value" in draft ? (draft.value ?? null) : null,
+  });
 }
 
 /**
- * "Change picture" on a chat's row: the project's picker in a dialog, since a row's menu has gone by then. Nothing
- * changes on screen before the runtime has saved it, so a refused or failed save leaves the old picture, says why, and
- * leaves the dialog open.
+ * Name and picture for a chat: shared by a chat row's "Change picture", a pinned chat's ribbon menu, and Chat
+ * settings. Renaming uses `renameSession` with the chat title's existing limits; picture saves go through
+ * `sidebar.chats.set_picture`.
  */
-export default function ChatPictureDialog({ chat, name, onClose, onSaved }: ChatPictureDialogProps) {
+export function ChatNameAndPicture({
+  chat,
+  title,
+  agentName,
+  frame = "modal",
+  open = true,
+  readOnly = false,
+  onClose,
+  onSaved,
+  returnFocusTo,
+}: ChatNameAndPictureProps) {
   const gateway = useGateway();
   const { key } = chat;
-  const save = async (choice: () => ChatPictureChoice | Promise<ChatPictureChoice>): Promise<boolean> => {
-    try {
-      await setChatPicture(gateway, key, await choice());
-    } catch (error) {
-      toast.error(errorMessage(error, "The picture could not be changed."));
-      return false;
-    }
-    onSaved(key);
-    return true;
-  };
-  const pick = (avatar: PickedAvatar) =>
-    save(() => (avatar.kind === "icon" ? { kind: "icon", value: avatar.value } : { kind: "initials" }));
   const search = useCallback((query: string) => searchProjectAvatarIcons(gateway, query), [gateway]);
+  const lettersFrom = useCallback((nextTitle: string) => chatLettersName(nextTitle, agentName), [agentName]);
 
   return (
-    <PicturePicker
-      avatar={pickedOf(chat)}
-      words={WORDS}
-      letters={<EntryPicture source={{ kind: "letters" }} name={name} seed={key.toLowerCase()} fallbackIcon={MessageSquare} size={40} shape="round" />}
-      open
-      setOpen={(open) => { if (!open) onClose(); }}
-      onChange={pick}
-      onUpload={(image) => save(() => chatImageChoice(image))}
+    <NameAndPictureDialog
+      frame={frame}
+      open={open}
+      onClose={onClose}
+      name={title}
+      readOnly={readOnly}
+      canRename={!readOnly}
+      renameDisabledNote={readOnly ? "This chat is read-only." : undefined}
+      maxNameLength={CHAT_TITLE_MAX_LENGTH}
+      lettersName={lettersFrom}
+      avatar={chatAvatarValue(chat)}
+      automaticAvatar={{ kind: "initials" }}
+      seed={key.toLowerCase()}
+      shape="round"
+      fallbackIcon={MessageSquare}
+      previewSource={previewChatPicture}
+      cropTitle="Adjust image"
+      onSaveName={async (nextName) => {
+        const ok = await renameSession(gateway, key, nextName);
+        if (!ok) throw new Error("Please try again.");
+        patchCachedSessionIndexEntry(gateway, key, { title: nextName });
+      }}
+      onSaveAvatar={(avatar) => setChatPicture(gateway, key, pickedChoice(avatar))}
+      onUpload={async (image) => setChatPicture(gateway, key, await chatImageChoice(image))}
+      onSaved={() => {
+        toast.success("Saved.");
+        onSaved?.(key);
+      }}
       onSearch={search}
-    >
-      {({ choices, saving, onOpenChange }) => (
-        <Dialog open onOpenChange={onOpenChange}>
-          <DialogContent className="w-[calc(100vw-2rem)] max-w-[27rem] rounded-lg p-4">
-            <DialogHeader className="pr-8 text-left">
-              <DialogTitle className="flex items-center gap-2 text-base">
-                Change picture
-                {saving ? <Loader2 role="status" aria-label="Saving" className="h-4 w-4 animate-spin text-muted-foreground" /> : null}
-              </DialogTitle>
-              <DialogDescription>Find an icon, add an image, or use the letters of its title.</DialogDescription>
-            </DialogHeader>
-            <div className="min-w-0">{choices}</div>
-          </DialogContent>
-        </Dialog>
-      )}
-    </PicturePicker>
+      returnFocusTo={returnFocusTo}
+    />
   );
+}
+
+export default function ChatPictureDialog(props: ChatPictureDialogProps) {
+  return <ChatNameAndPicture {...props} frame="modal" />;
 }

@@ -8,7 +8,7 @@
  * and its lines; only a form, a confirm or a selector gets the frame, which is
  * the card's surface in the chat (a card's root is a Column or a FormFlow and
  * never a Card), aligned with the text. Also owns the answered tag's place in
- * the card's head, and the answer bubble a press leaves
+ * the card's head, the place of the icon that shows the card somewhere else, and the answer bubble a press leaves
  * (chat/UiResponseCard.tsx): the demo's answer chip, one line with a tick,
  * dimmed and marked "changed" once a later answer replaces it. The tiers are
  * in surfaces.css. Loaded eagerly with tokens.css and surfaces.css, because
@@ -106,6 +106,116 @@
 }
 .ui-card.uc-frame[data-tag]:not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head)) {
   padding-top: 48px;
+}
+
+/* The icon that shows the card somewhere else (chat-items/ItemPlaceMenu.tsx), 28px. On the title's line it has the top
+   right corner, and the answered tag stands to its left */
+.ui-card.uc-mount > .uc-place {
+  position: absolute;
+  top: -3px;
+  right: 0;
+  z-index: 1;
+  display: grid;
+}
+.ui-card.uc-frame > .uc-place {
+  top: 15px;
+  right: 18px;
+}
+.ui-card.uc-mount[data-place-icon="line"] > .uc-answered {
+  right: 36px;
+}
+.ui-card.uc-frame[data-place-icon="line"] > .uc-answered {
+  right: 54px;
+}
+.ui-card .uc-place-room {
+  display: inline-block;
+  width: 28px;
+  height: 1px;
+  vertical-align: top;
+}
+.ui-card .uc-answered + .uc-place-room {
+  margin-inline-start: 8px;
+}
+.ui-card.uc-mount[data-tag][data-place-icon="line"] :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head) {
+  padding-inline-end: 148px;
+}
+/* A word longer than "Answered" (up to 24 characters) needs more than that, and only from the line it stands beside: the
+   lines under it take the whole width, as they do in the head. As wide as the tag can be, with the usual gap */
+.ui-card.uc-mount[data-tag][data-tag-long] :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head) {
+  padding-inline-end: 0;
+}
+.ui-card.uc-mount[data-tag-long] :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-title)::before {
+  content: "";
+  float: right;
+  width: 210px;
+  height: 20px;
+  margin-inline-start: 12px;
+}
+.ui-card.uc-mount[data-tag-long][data-place-icon="line"] :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-title)::before {
+  width: 246px;
+}
+@container uic (max-width: 440px) {
+  .ui-card.uc-mount[data-tag-long] :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-title)::before {
+    width: 154px;
+  }
+  .ui-card.uc-mount[data-tag-long][data-place-icon="line"] :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-title)::before {
+    width: 190px;
+  }
+}
+/* A heading held to a number of lines (`maxLines`) is a -webkit-box. Chromium lets the room float in one; an engine that
+   keeps the old box model would draw it as a block above the heading. So all its lines end before the tag */
+.ui-card.uc-mount[data-tag][data-tag-long] [data-ui-cards="surface"] > .uc-column > .uc-text:first-child[data-clamp="true"]::before {
+  content: none;
+}
+.ui-card.uc-mount[data-tag][data-tag-long] [data-ui-cards="surface"] > .uc-column > .uc-text:first-child[data-clamp="true"] {
+  padding-inline-end: 222px;
+}
+.ui-card.uc-mount[data-tag][data-tag-long][data-place-icon="line"] [data-ui-cards="surface"] > .uc-column > .uc-text:first-child[data-clamp="true"] {
+  padding-inline-end: 258px;
+}
+@container uic (max-width: 440px) {
+  .ui-card.uc-mount[data-tag][data-tag-long] [data-ui-cards="surface"] > .uc-column > .uc-text:first-child[data-clamp="true"] {
+    padding-inline-end: 166px;
+  }
+  .ui-card.uc-mount[data-tag][data-tag-long][data-place-icon="line"] [data-ui-cards="surface"] > .uc-column > .uc-text:first-child[data-clamp="true"] {
+    padding-inline-end: 202px;
+  }
+}
+/* A card with no title line and no tag: over its corner on a round surface of its own, so it adds no height. Seen under
+   the pointer, with the focus and while its menu is open; always where nothing can hover. It and its press stay inside a
+   phone's 10px margin, or the chat would scroll sideways */
+.ui-card.uc-mount[data-place-icon="corner"] > .uc-place {
+  --uc-place-reach: 12px;
+  top: -10px;
+  right: -6px;
+  border-radius: 50%;
+  background: var(--uc-surface);
+  box-shadow: var(--uc-sh-raised);
+}
+/* What such a card has to press is never under the icon or its press, which reach 34px in from the card's right edge and
+   26px down from its top. Its first line keeps room at its end; a card that opens with something else to press gives the
+   icon a line of its own; and so does a closed deck, at most 343px wide (CardStack.tsx), on a phone */
+.ui-card.uc-mount[data-place-icon="corner"] [data-ui-cards="surface"] > .uc-column > :is(.uc-row, .uc-text):first-child:has(button, a[href], input, textarea) {
+  padding-inline-end: 40px;
+}
+.ui-card.uc-frame[data-place-icon="corner"] [data-ui-cards="surface"] > .uc-column > :is(.uc-row, .uc-text):first-child:has(button, a[href], input, textarea) {
+  padding-inline-end: 22px;
+}
+.ui-card.uc-mount[data-place-icon="corner"] [data-ui-cards="surface"] > .uc-column:not(:has(> :is(.uc-row, .uc-text, .uc-stack):first-child)):has(button, a[href], input, textarea) {
+  padding-top: 28px;
+}
+.ui-card.uc-frame[data-place-icon="corner"] [data-ui-cards="surface"] > .uc-column:not(:has(> :is(.uc-row, .uc-text, .uc-stack):first-child)):has(button, a[href], input, textarea) {
+  padding-top: 12px;
+}
+@container uic (max-width: 440px) {
+  .ui-card.uc-mount[data-place-icon="corner"] [data-ui-cards="surface"] .uc-stack {
+    padding-top: 28px;
+  }
+}
+@media (hover: hover) {
+  .ui-card.uc-mount[data-place-icon="corner"]:not(:hover) > .uc-place:not(:focus-within):not(:has([data-state="open"])) {
+    opacity: 0;
+  }
 }
 
 /* The bubble: the demo's answer chip, one line with a tick and the user's own tail corner.

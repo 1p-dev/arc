@@ -752,6 +752,8 @@ export const AccountUsedForRowSchema = Type.Object(
     phrase: BillingPhraseSchema,
     /** The phrase can add to a bill: switching it on asks once. */
     canBill: Type.Boolean(),
+    /** Models of the account set to Pay per use start with the use, so switching it on is the operator's. */
+    startsPerUseModels: Type.Optional(Type.Literal(true)),
     /** What the default proposes, while the last step of adding the account is open. */
     proposed: Type.Optional(AccountPlaceSchema),
     /** The use bills and is held off until the last step confirms it. */

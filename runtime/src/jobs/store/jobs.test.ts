@@ -21,6 +21,11 @@ import {
 } from "../../player-one-db/orchestration-store.js";
 import { readJobOriginForSession, readJobScheduledJobsForSession } from "./job-origin.js";
 import {
+  readJobOwnerAuthorityWithheld,
+  readJobOwnerAuthorityWithheldForSessionIfStoreOpen,
+  readJobOwnerAuthorityWithheldIfStoreOpen,
+} from "./job-owner-authority.js";
+import {
   clearJobs,
   countActiveRuns,
   deleteJob,
@@ -783,5 +788,36 @@ describe("the scheduled jobs a job was created in", () => {
     await insertRun(mkRun("r6", "j6", { coordinatorSessionKey: "agent:coord:subagent:job-j6-r6" }));
     getOrchestrationDb().prepare("UPDATE jobs SET scheduledJobs = ? WHERE id = ?").run("[not json", "j6");
     expect(() => readJobScheduledJobsForSession("agent:coord:subagent:job-j6-r6")).toThrow();
+  });
+});
+
+describe("a job's withheld owner authority", () => {
+  it("is saved once, survives later saves without it, and is read by job id and job sessions", async () => {
+    await saveJob(mkJob("j-withheld", { origin: "operator", ownerAuthorityWithheld: true }));
+    await insertRun(mkRun("r-w", "j-withheld", { coordinatorSessionKey: "agent:coord:subagent:job-j-withheld-r" }));
+    getOrchestrationDb()
+      .prepare(
+        `INSERT INTO job_worker_runs (id, jobId, runId, taskId, agentId, workerSessionKey, spawnedAt, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run("ww1", "j-withheld", "r-w", "tw1", "worker", "agent:worker:subagent:job-j-withheld-w", T0, "running");
+
+    // A later save from a snapshot that does not carry the flag never clears it.
+    await saveJob(mkJob("j-withheld", { title: "Renamed", origin: "operator" }));
+    expect((await getJob("j-withheld"))?.ownerAuthorityWithheld).toBe(true);
+    expect(readJobOwnerAuthorityWithheld("j-withheld")).toBe(true);
+    expect(readJobOwnerAuthorityWithheldIfStoreOpen("j-withheld")).toBe(true);
+    expect(readJobOwnerAuthorityWithheldForSessionIfStoreOpen("agent:coord:subagent:job-j-withheld-r")).toBe(true);
+    expect(readJobOwnerAuthorityWithheldForSessionIfStoreOpen("agent:worker:subagent:job-j-withheld-w")).toBe(true);
+  });
+
+  it("is absent and reads false for ordinary jobs and unowned sessions", async () => {
+    await saveJob(mkJob("j-plain", { origin: "operator" }));
+    await insertRun(mkRun("r-p", "j-plain", { coordinatorSessionKey: "agent:coord:subagent:job-j-plain-r" }));
+    expect((await getJob("j-plain"))?.ownerAuthorityWithheld).toBeUndefined();
+    expect(readJobOwnerAuthorityWithheld("j-plain")).toBe(false);
+    expect(readJobOwnerAuthorityWithheldIfStoreOpen("j-plain")).toBe(false);
+    expect(readJobOwnerAuthorityWithheldForSessionIfStoreOpen("agent:coord:subagent:job-j-plain-r")).toBe(false);
+    expect(readJobOwnerAuthorityWithheldForSessionIfStoreOpen("agent:main:subagent:nobody")).toBe(false);
   });
 });

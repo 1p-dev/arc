@@ -59,7 +59,7 @@ describe("todo lists among a reply's segments", () => {
 
   it("draws the unnamed list at once while its call runs, as before", () => {
     expect(segmentsOf([call("u", { action: "edit" })], true)).toEqual([
-      { kind: "todo", key: "todo:u", renderKey: todoCallRenderKey("m", "u", 0), result: undefined, isRunning: true },
+      { kind: "todo", key: "todo:u", renderKey: todoCallRenderKey("m", "u", 0), toolCallId: "u", result: undefined, isRunning: true },
     ]);
   });
 

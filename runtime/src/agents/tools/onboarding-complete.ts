@@ -88,8 +88,10 @@ import { FIRST_RUN_GUIDE_SKILL } from "../../platform/onboarding-constants.js";
 import { isOnlySignUpWelcomeNotes } from "../../platform/sign-up-welcome-section.js";
 import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { loadSkill, unloadSkill } from "../../sessions/session-skill-state.js";
-import { updateUiPrefs } from "../../ui-prefs/store.js";
+import { INITIAL_STARTER_CHATS_PREF, STARTER_CHATS_PREFS_KEY } from "../../ui-prefs/starter-chats.js";
+import { updateUiPref, updateUiPrefs } from "../../ui-prefs/store.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { isOnFreeTrialOnly } from "../providers/player-one-plan-news.js";
 import { WORKSPACE_BOOTSTRAP_FILENAME, removeWorkspaceBootstrapFile } from "../workspace-bootstrap-file.js";
 import { appendToNotes } from "./operator-notes.js";
 import { updateAgentFieldsSafely } from "./site-admin.js";
@@ -547,6 +549,22 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
           });
         }
 
+        // 3b. Enable sidebar starter chats on a fresh main install only.
+        //     Already-running installs never finish BOOTSTRAP.md again, so the
+        //     key stays absent there. Rolled back if the identity write fails.
+        if (finishingFirstRun && agentId === DEFAULT_AGENT_ID) {
+          let priorStarterChats: unknown = undefined;
+          updateUiPref(STARTER_CHATS_PREFS_KEY, (current) => {
+            priorStarterChats = current;
+            return current === undefined ? { ...INITIAL_STARTER_CHATS_PREF, used: [] } : current;
+          });
+          if (priorStarterChats === undefined) {
+            undo.push(async () => {
+              updateUiPref(STARTER_CHATS_PREFS_KEY, () => null);
+            });
+          }
+        }
+
         // 4. Apply display identity LAST -- it's the only cross-store write
         //    to 1p.json and the hardest to undo, so a failure here rolls
         //    back the changes above and reports, leaving nothing applied.
@@ -565,6 +583,7 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
           deleted,
           identityChanged,
           ...(guidePin ? { guidePinned: guidePin !== "failed" } : {}),
+          ...(finishingFirstRun ? { freeTrial: isOnFreeTrialOnly() } : {}),
           ...(operatorFacts && cardFill ? { operatorCard: { set: cardFill.set, kept: cardFill.kept } } : {}),
         });
       } catch (err: any) {

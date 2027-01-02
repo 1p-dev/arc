@@ -66,13 +66,13 @@ describe("the levels a harness turn may send", () => {
   });
 
   it("returns Claude's real effort levels for an uncurated configured anthropic-messages provider so stored effort is kept", async () => {
-    const ref = "1p-provider/claude-sonnet-5-5";
+    const ref = "1p-provider/claude-sonnet-5-6";
     const configuredCfg = {
       models: {
         providers: {
           "1p-provider": {
             api: "anthropic-messages",
-            models: [{ id: "claude-sonnet-5-5" }],
+            models: [{ id: "claude-sonnet-5-6" }],
           },
         },
       },

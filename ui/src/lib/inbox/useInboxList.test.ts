@@ -222,6 +222,37 @@ describe("useInboxList", () => {
     await waitFor(() => expect(result.current.rows.map((x) => x.id).sort()).toEqual(["a", "b"]));
   });
 
+  it("undoes the first of two consecutive dismissals by id even from the render where it was pressed", async () => {
+    const r = rig({ waiting: [entry("a"), entry("b"), entry("c")], others: [], history: [] });
+    const { result } = renderHook(() => useInboxListFrom(r.sources, { scope: P1, now: () => NOW }));
+    await waitFor(() => expect(result.current.rows.length).toBe(3));
+    const rowA = result.current.findRow("a")!.row as Parameters<typeof result.current.dismiss>[0];
+    const rowB = result.current.findRow("b")!.row as Parameters<typeof result.current.dismiss>[0];
+    // Capture undoDismiss before dismissing `a`, matching a toast callback created in that render.
+    const undoFromFirstRender = result.current.undoDismiss;
+
+    r.lists.waiting = [entry("b"), entry("c")];
+    await act(async () => {
+      await result.current.dismiss(rowA);
+    });
+    r.lists.waiting = [entry("c")];
+    await act(async () => {
+      await result.current.dismiss(rowB);
+    });
+    expect(result.current.rows.map((x) => x.id)).toEqual(["c"]);
+
+    // Undo the first dismissal (`a`) via its own id from the earlier render's closure.
+    r.lists.waiting = [entry("a"), entry("c")];
+    await act(async () => {
+      await undoFromFirstRender("a");
+    });
+    expect(r.calls.filter((c) => c.method === "operator.undoDismiss")).toEqual([
+      { method: "operator.undoDismiss", params: { requestId: "a" } },
+    ]);
+    await waitFor(() => expect(result.current.rows.map((x) => x.id).sort()).toEqual(["a", "c"]));
+    expect(result.current.undo?.id).toBe("b");
+  });
+
   it("pages with Load more without duplicates, and reads a full page of a view when it is shown", async () => {
     const r = rig({
       waiting: [entry("a"), entry("b")],

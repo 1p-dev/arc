@@ -717,32 +717,41 @@ export async function readProjectSkillsConfig(projectIdValue: string): Promise<P
   return await readProjectSkillsConfigInternal(projectId);
 }
 
+/**
+ * One library's skills, read together. Every search lists them, and on a busy
+ * gateway each read in a row waits its own turn on the event loop, so read one
+ * after another a few skills could use up the search's whole deadline.
+ */
+async function listProjectSkillLibrary(
+  projectId: string,
+  library: ProjectSkillLibrary,
+  config: ProjectSkillsConfig,
+): Promise<ProjectSkillMetadata[]> {
+  const libraryRoot = resolveProjectSkillLibraryRoot(projectId, library);
+  const libraryStat = await lstatOrNull(libraryRoot);
+  if (!libraryStat) {
+    return [];
+  }
+  if (!libraryStat.isDirectory() || libraryStat.isSymbolicLink()) {
+    throw new Error("invalid_project_skill_library");
+  }
+  const names = (await fs.readdir(libraryRoot, { withFileTypes: true })).map((entry) => {
+    if (!entry.isDirectory() || entry.isSymbolicLink()) {
+      throw new Error("invalid_project_skill_bundle");
+    }
+    return assertProjectSkillName(entry.name);
+  });
+  const listed = await Promise.all(names.map((name) => metadataForExistingRef({ projectId, library, name }, config)));
+  return listed.filter((metadata): metadata is ProjectSkillMetadata => metadata !== null);
+}
+
 export async function listProjectSkills(projectIdValue: string): Promise<ProjectSkillMetadata[]> {
   const projectId = assertProjectId(projectIdValue);
   requireRegisteredProject(projectId);
   const config = await readProjectSkillsConfigInternal(projectId);
-  const result: ProjectSkillMetadata[] = [];
-  for (const library of PROJECT_SKILL_LIBRARIES) {
-    const libraryRoot = resolveProjectSkillLibraryRoot(projectId, library);
-    const libraryStat = await lstatOrNull(libraryRoot);
-    if (!libraryStat) {
-      continue;
-    }
-    if (!libraryStat.isDirectory() || libraryStat.isSymbolicLink()) {
-      throw new Error("invalid_project_skill_library");
-    }
-    const entries = await fs.readdir(libraryRoot, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.isSymbolicLink()) {
-        throw new Error("invalid_project_skill_bundle");
-      }
-      const name = assertProjectSkillName(entry.name);
-      const metadata = await metadataForExistingRef({ projectId, library, name }, config);
-      if (metadata) {
-        result.push(metadata);
-      }
-    }
-  }
+  const result = (
+    await Promise.all(PROJECT_SKILL_LIBRARIES.map((library) => listProjectSkillLibrary(projectId, library, config)))
+  ).flat();
   result.sort((left, right) => left.name.localeCompare(right.name) || left.library.localeCompare(right.library));
   const duplicate = result.find((item, index) => result[index - 1]?.name === item.name);
   if (duplicate) {

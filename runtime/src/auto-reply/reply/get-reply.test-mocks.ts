@@ -8,6 +8,11 @@ export function registerGetReplyCommonMocks(): void {
     resolveSessionAgentId: vi.fn(() => "main"),
     resolveAgentSkillsFilter: vi.fn(() => undefined),
   }));
+  // The wait for a live-list provider's first list reads the provider store; no test of a reply needs it.
+  vi.mock("../../agents/providers/discovery-cache.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../../agents/providers/discovery-cache.js")>()),
+    waitForProviderList: vi.fn(async () => undefined),
+  }));
   vi.mock("../../agents/model-selection.js", () => ({
     resolveModelRefFromString: vi.fn(() => null),
   }));

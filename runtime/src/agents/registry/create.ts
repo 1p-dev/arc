@@ -973,7 +973,11 @@ export function createAgentCreateTool(
                   sandboxUser: sandboxInfo?.user,
                   sandboxUid: sandboxInfo?.uid,
                   admin: !!(sandbox && admin),
-                  ...(plan ? profiledCreationResult(plan, profileNotStored) : {}),
+                  ...(plan
+                    ? profiledCreationResult(plan, profileNotStored)
+                    : profileNotStored.length > 0
+                      ? { notes: profileNotStored }
+                      : {}),
                   ...(harnessPlan ? { harness: harnessPlan.row } : {}),
                   message: harnessPlan
                     ? `Agent '${normalised}' created on ${harnessDisplayName(harnessPlan.row.harness)}, with its home and its AGENTS.md. Open a chat with it, or start it with teammate start naming it.`

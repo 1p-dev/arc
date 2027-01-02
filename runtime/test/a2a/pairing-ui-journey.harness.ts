@@ -23,6 +23,7 @@
 
 import { writeFile } from "node:fs/promises";
 import {
+  markModelNewsSeen,
   startPlayerOneInstancePair,
   waitForProvisionedAgent,
   type PlayerOneInstancePair,
@@ -165,6 +166,7 @@ async function main(): Promise<void> {
   }
 
   await Promise.all([giveLocalProvider(pair.alpha), giveLocalProvider(pair.beta)]);
+  await Promise.all([markModelNewsSeen(pair.alpha), markModelNewsSeen(pair.beta)]);
 
   const descriptor: HarnessDescriptor = { alpha: describe(pair.alpha), beta: describe(pair.beta) };
   await writeFile(descriptorPath, `${JSON.stringify(descriptor, null, 2)}\n`, "utf8");

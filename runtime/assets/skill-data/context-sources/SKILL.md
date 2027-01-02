@@ -27,7 +27,7 @@ Memory Space and Workspace sources are derived from their resource links. Never 
 
 Project access and semantic indexing are separate. A Project default or other standalone Workspace is normally just a working file area and is intentionally created without a Fold binding. Its project policy still controls file access. Memory Spaces are the normal home for durable searchable knowledge and new ones receive their own Fold binding. Attach Fold to a Workspace only when the operator deliberately wants that Workspace's files to become a semantic source.
 
-The operator sees this graph on [Project Knowledge](/project/knowledge). The global project selector supplies the page's project lens.
+The operator sees this graph on [Project Knowledge](/project/knowledge). The selected project is the page's project lens.
 
 Project Knowledge is the canonical editor for project resource connections. The Memories page also exposes explicit global shared-Memory policy.
 

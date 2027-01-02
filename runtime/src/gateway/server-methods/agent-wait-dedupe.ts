@@ -11,6 +11,8 @@ export type AgentWaitTerminalSnapshot = {
   cooldownResetAt?: number;
   /** The code of the error that ended the run (`AgentRunSnapshot.errorCode`). */
   errorCode?: string;
+  /** Structured abort reason when an aborted end ended the run (`AgentRunSnapshot.abortReason`). */
+  abortReason?: string;
   /** True when the failure came from a structured model failure with owner-only detail. */
   ownerFailure?: boolean;
 };
@@ -81,6 +83,7 @@ export function readTerminalSnapshotFromDedupeEntry(entry: DedupeEntry): AgentWa
         failoverReason?: unknown;
         cooldownResetAt?: unknown;
         errorCode?: unknown;
+        abortReason?: unknown;
       }
     | undefined;
   const status = typeof payload?.status === "string" ? payload.status : undefined;
@@ -98,11 +101,16 @@ export function readTerminalSnapshotFromDedupeEntry(entry: DedupeEntry): AgentWa
         : entry.error?.message;
 
   if (status === "ok" || status === "timeout") {
+    const abortReason =
+      status === "timeout" && typeof payload?.abortReason === "string" && payload.abortReason
+        ? payload.abortReason
+        : undefined;
     return {
       status,
       startedAt,
       endedAt,
       error: status === "timeout" ? errorMessage : undefined,
+      ...(abortReason ? { abortReason } : {}),
     };
   }
   if (status === "error" || !entry.ok) {

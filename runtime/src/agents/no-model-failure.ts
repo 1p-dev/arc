@@ -1,18 +1,21 @@
 /**
- * The refusal for a turn with no model to run on: the turn's pool holds no
- * account that can chat, no provider is connected, or every connected account
- * was placed in the not-routable list (routable model lists plan, phase 1).
- * The last is asked where the router is primed: did the route drop a provider
- * as not routable? A chat whose picked account its router doesn't list right now
- * is told that instead (`unlistedPickFailure`).
+ * The refusal for a turn with no model to run on: the saved accounts can't be
+ * read, the turn's pool holds no account that can chat, no provider is
+ * connected, or every connected account was placed in the not-routable list
+ * (routable model lists plan, phase 1). The last is asked where the router is
+ * primed: did the route drop a provider as not routable? A chat whose picked
+ * account its router doesn't list right now is told that instead (`unlistedPickFailure`).
  */
 
 import type { PlayerOneConfig } from "../config/config.js";
+import { everyAccountOffInArc, isRouterConnectionAccount } from "./auth-profiles/account-use-refusal.js";
 import { accountOffMessage } from "./auth-profiles/named-account-off.js";
 import { servedKindsOfStoredProfile } from "./auth-profiles/routability.js";
-import { ensureAuthProfileStore } from "./auth-profiles/store.js";
+import { ensureAuthProfileStore, getAuthStoreLoadError } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import {
+  accountsUnreadableFailure,
+  allOffInArcFailure,
   createModelFallbackFailureError,
   ModelFallbackFailureError,
   noConnectedProviderFailure,
@@ -43,6 +46,33 @@ export function routeIsEmptyBecauseNotRoutable(cfg: PlayerOneConfig | undefined)
   }
 }
 
+/**
+ * Whether the saved accounts hold one that can chat and every one that can is switched off in Arc, wherever its pool.
+ * A router connection has no switch: its copies are the accounts. One on, an account used only when picked included,
+ * or accounts that can't be read, say nothing of this.
+ */
+export function everyChatAccountOffInArc(): boolean {
+  try {
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    const chatAccounts = Object.keys(store.profiles).filter(
+      (id) => servedKindsOfStoredProfile(store, id).includes("chat") && !isRouterConnectionAccount(store, id),
+    );
+    return everyAccountOffInArc(store, chatAccounts);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the saved accounts can't be read now: they then read as empty, which says nothing of what is connected. */
+function accountsUnreadable(): boolean {
+  try {
+    ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    return getAuthStoreLoadError() !== undefined;
+  } catch {
+    return true;
+  }
+}
+
 /** An account from the config (`<provider>:config`), which has no stored sign-in. */
 const CONFIG_ACCOUNT_SUFFIX = ":config";
 
@@ -58,8 +88,14 @@ export function poolWithoutChatAccountReason(route: ResolvedRoute | undefined): 
   return found && `${found.why} ${found.fix}`;
 }
 
-function poolWithoutChatAccount(route: ResolvedRoute | undefined): { why: string; fix: string } | undefined {
+function poolWithoutChatAccount(
+  route: ResolvedRoute | undefined,
+): { why: string; fix: string; unreadable?: true } | undefined {
   if (route?.source !== "none" || !route.poolId || route.poolRefused || route.poolStoreUnavailableFenced) {
+    return undefined;
+  }
+  if (accountsUnreadable()) {
+    // They read as empty, which says nothing of this pool's.
     return undefined;
   }
   try {
@@ -68,7 +104,7 @@ function poolWithoutChatAccount(route: ResolvedRoute | undefined): { why: string
       return undefined;
     }
     if (isAccountPoolListUnreadable(pool.id)) {
-      return noChatAccountInPool(pool);
+      return { ...noChatAccountInPool(pool), unreadable: true };
     }
     const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
     const canChat = (id: string): boolean =>
@@ -86,19 +122,25 @@ function poolWithoutChatAccount(route: ResolvedRoute | undefined): { why: string
 }
 
 function poolWithoutChatAccountFailure(
-  { why, fix }: { why: string; fix: string },
+  { why, fix, unreadable }: { why: string; fix: string; unreadable?: true },
   route: ResolvedRoute | undefined,
+  ownMessage: boolean,
 ): ModelFallbackFailureError {
   const message = `${why} ${fix}`;
   return new ModelFallbackFailureError(message, {
     attempts: [],
     presentation: {
       ...presentTerminalModelFailure({ attempts: [], reason: "no_usable_account" }),
-      noAnswer: nothingToAskCard({
-        reason: "pool_no_chat_account",
-        ...(route?.poolName ? { pool: route.poolName } : {}),
-        ...(route?.poolId ? { poolId: route.poolId } : {}),
-      }),
+      noAnswer: nothingToAskCard(
+        unreadable
+          ? { reason: "pools_unreadable" }
+          : {
+              reason: "pool_no_chat_account",
+              ...(route?.poolName ? { pool: route.poolName } : {}),
+              ...(route?.poolId ? { poolId: route.poolId } : {}),
+            },
+        ownMessage,
+      ),
       title: "No account can answer",
       message,
       action: { label: "Review accounts", path: "/admin/accounts" },
@@ -112,12 +154,20 @@ function poolWithoutChatAccountFailure(
 export function noModelToRunOnFailure(
   cfg: PlayerOneConfig | undefined,
   route?: ResolvedRoute,
+  /** The refused message was the owner's own (`runAnswersOwnersMessage`): the card may ask to send it again. */
+  ownMessage = false,
 ): ModelFallbackFailureError {
+  if (accountsUnreadable()) {
+    return accountsUnreadableFailure();
+  }
   const emptyPool = poolWithoutChatAccount(route);
   if (emptyPool) {
-    return poolWithoutChatAccountFailure(emptyPool, route);
+    return poolWithoutChatAccountFailure(emptyPool, route, ownMessage);
   }
-  return routeIsEmptyBecauseNotRoutable(cfg) ? noRoutableModelFailure() : noConnectedProviderFailure();
+  if (!routeIsEmptyBecauseNotRoutable(cfg)) {
+    return noConnectedProviderFailure(process.env, ownMessage);
+  }
+  return everyChatAccountOffInArc() ? allOffInArcFailure(ownMessage) : noRoutableModelFailure(ownMessage);
 }
 
 /**

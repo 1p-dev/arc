@@ -29,6 +29,7 @@ const gateway = vi.hoisted(() => ({
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => gateway,
   useGatewayStatus: () => ({ status: "connected", error: null }),
+  useFeatures: () => null,
 }));
 
 const events = vi.hoisted(() => ({ handler: undefined as undefined | ((event: { type: string; entityId?: string; payload?: unknown }) => void) }));

@@ -40,7 +40,10 @@ vi.mock("./worker-overload-check.runtime.js", () => ({ checkWorkerOverloadAtRunE
 vi.mock("./harness-done-reap.runtime.js", () => ({ maybeMarkHarnessDoneAtRunEnd: mocks.harnessDoneReap }));
 
 import { CANCELLED_TURN_MESSAGE } from "../process/command-queue.js";
-import { persistGatewaySessionLifecycleEvent } from "./session-lifecycle-state.js";
+import {
+  derivePersistedSessionLifecyclePatch,
+  persistGatewaySessionLifecycleEvent,
+} from "./session-lifecycle-state.js";
 
 const ENTRY = { arcTeam: "team-build", role: "worker" };
 
@@ -302,5 +305,44 @@ describe("a run's end and the session's open waits", () => {
         detail: "every eligible account is cooling until 2026-12-15T19:30:00.000Z",
       }),
     );
+  });
+
+  it("sets status done without cooldownResetAt (waiting with cooldownResetAt) and never tells the lead the worker died on a held outage refusal", async () => {
+    const row = { ...ENTRY, spawnedBy: "agent:lead:main", startedAt: 1_000 };
+    const noResetEvent = {
+      ts: 2_000,
+      runId: "run-held-outage",
+      data: { phase: "error" as const, endedAt: 2_000 },
+    };
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:subagent:w1", entry: row });
+
+    const patchNoReset = derivePersistedSessionLifecyclePatch({
+      entry: row,
+      sessionKey: "agent:main:subagent:w1",
+      event: noResetEvent,
+      heldOutage: true,
+    });
+    expect(patchNoReset.status).toBe("done");
+
+    const patchWithReset = derivePersistedSessionLifecyclePatch({
+      entry: row,
+      sessionKey: "agent:main:subagent:w1",
+      event: {
+        ts: 2_000,
+        runId: "run-held-outage-reset",
+        data: { phase: "error", endedAt: 2_000, cooldownResetAt: 60_000 },
+      },
+      heldOutage: true,
+    });
+    expect(patchWithReset.status).toBe("waiting");
+
+    await persistGatewaySessionLifecycleEvent({
+      sessionKey: "agent:main:subagent:w1",
+      event: noResetEvent,
+      heldOutage: true,
+    });
+
+    expect(mocks.write).not.toHaveBeenCalled();
+    expect(mocks.notice).not.toHaveBeenCalled();
   });
 });

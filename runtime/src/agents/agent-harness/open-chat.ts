@@ -43,7 +43,7 @@ import {
 import { appendSystemEntryMakingTranscript } from "../../gateway/system-entry.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
+import { isAcpSessionKey, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import { chatRowHasStarted } from "../../sessions/chat-started.js";
 import { pickedModelRefusedDetails } from "../../sessions/picked-model-refused.js";
 import { resolveSessionTargetForRowUpdate } from "../../sessions/session-target-start.js";
@@ -358,7 +358,21 @@ export async function openHarnessAgentChat(
     }
     if (existingEntry?.acp) {
       if (storedTarget.status !== "valid" || storedTarget.target.kind !== "harness") {
-        return { kind: "none" };
+        const legacyHarnessNamed =
+          storedTarget.status === "absent" &&
+          isAcpSessionKey(params.sessionKey) &&
+          typeof existingEntry.acp.agent === "string" &&
+          normalizeAgentId(agentId) === normalizeAgentId(existingEntry.acp.agent);
+        if (legacyHarnessNamed) {
+          return { kind: "none" };
+        }
+        return {
+          kind: "refused",
+          message:
+            storedTarget.status === "valid"
+              ? "This chat's recorded run place conflicts with its harness session state; open a new chat."
+              : "This chat has harness session metadata without a recorded run place; open a new chat.",
+        };
       }
       if (
         storedTarget.target.place.kind === "sidekick" &&

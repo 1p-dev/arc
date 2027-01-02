@@ -120,6 +120,7 @@ const CAUSE_LINES: Readonly<Record<string, (c: NoAnswerCause) => string>> = {
   pools_unreadable: () => "Arc can't read its account pools.",
   nothing_connected: () => "Arc needs one to answer you.",
   all_only_when_picked: () => "Arc uses your accounts or their models for chat only when you pick them.",
+  all_off_in_arc: () => "Arc can't answer you until one is switched on.",
   picked_account_removed: (c) => `The account picked for this chat ${removed(c.removedAt)}.`,
   route_account_removed: (c) => `The account your routing names ${removed(c.removedAt)}.`,
 };

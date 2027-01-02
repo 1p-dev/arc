@@ -25,6 +25,7 @@ import {
   type TurnOrigin,
   turnProvenanceStamp,
 } from "../../../sessions/message-origin.js";
+import { turnReadAnotherSender } from "../../../sessions/team-chat-turn-senders.js";
 import { scheduledJobsStamp } from "../../../sessions/turn-scheduled-jobs.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../../../workspaces/files.js";
@@ -108,6 +109,11 @@ function buildJobMetadata(input: { title: string; description: string; slug?: st
   return { slug, title, shortDescription, description, descriptionMissing: !rawDescription };
 }
 
+/**
+ * The chat a new job's questions go to: the teammate's whose message the turn answers, else the chat creating it. A
+ * turn that has read messages from more than one teammate doesn't say which of them asked for the job, so it is the
+ * creating chat's: its agent read them all and can pass a question on.
+ */
 export function resolveJobCreatedBySession(
   callerSessionKey: string | undefined,
   teamChat:
@@ -117,13 +123,15 @@ export function resolveJobCreatedBySession(
         toSessionKey?: string;
       }
     | undefined,
+  runId?: string,
 ): string | undefined {
   const fromSessionKey = teamChat?.fromSessionKey?.trim();
   if (
     callerSessionKey &&
     teamChat?.direction === "incoming" &&
     teamChat.toSessionKey === callerSessionKey &&
-    fromSessionKey
+    fromSessionKey &&
+    !turnReadAnotherSender(runId, fromSessionKey)
   ) {
     return fromSessionKey;
   }
@@ -239,7 +247,8 @@ export function createJobCreateTool(
   callerAgentId?: string,
   callerSessionKey?: string,
   maxSpawnDepth?: number,
-  createdBySessionKey?: string,
+  /** A function is read as the job is created, since a turn goes on reading messages after its tools are built. */
+  createdBySession?: string | (() => string | undefined),
   startCoordinator?: StartJobCoordinator,
   workspaceDir: string = process.cwd(),
   callerContext: WorkspaceCallerContext = {},
@@ -762,8 +771,12 @@ export function createJobCreateTool(
         },
         runs: [],
         createdByAgent: callerAgentId || undefined,
-        createdBySession: createdBySessionKey || callerSessionKey || undefined,
+        createdBySession:
+          (typeof createdBySession === "function" ? createdBySession() : createdBySession) ||
+          callerSessionKey ||
+          undefined,
         origin: originToRecord(creatingTurnOrigin),
+        ...(creatingTurnOrigin.ownerAuthorityWithheld === true ? { ownerAuthorityWithheld: true as const } : {}),
         // And the scheduled jobs it descends from: every later turn of the job carries them (`jobs/store/job-origin.ts`).
         ...scheduledJobsStamp(creatingTurnOrigin),
         plan: undefined,

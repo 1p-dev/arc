@@ -37,6 +37,7 @@ import {
 import {
   migratePlayerOneDb,
   PLAYER_ONE_DB_SCHEMA_VERSION,
+  RELEASE_421_UPDATE_NOTICE_META_KEY,
   RELEASE_UPDATE_NOTICE_META_KEY,
   RIBBON_UPDATE_NOTICE_META_KEY,
 } from "../../player-one-db/schema.js";
@@ -44,6 +45,9 @@ import {
   buildUpdateNoticeEntry,
   postUpdateNoticeOnce,
   raiseUpdateNoticeEntry,
+  RELEASE_421_UPDATE_NOTICE_DEDUPE_KEY,
+  RELEASE_421_UPDATE_NOTICE_ENTRY,
+  RELEASE_421_UPDATE_NOTICE_INTRODUCED_IN,
   RIBBON_UPDATE_NOTICE_DEDUPE_KEY,
   RIBBON_UPDATE_NOTICE_ENTRY,
   startUpdateNotice,
@@ -372,6 +376,8 @@ describe("owner Inbox update notice", () => {
     "Pages you had in the menu aren't on the bar yet. Press + to add them, or a project, a chat or an agent.",
     "",
     "Prefer one column? Turn on Compact Sidebar under [Admin > User](/admin/user).",
+    "",
+    "Voice: what you dictate is now sent by itself after a short pause. You can switch this off under Voice options, Auto send.",
   ].join("\n");
 
   it("posts the ribbon notice once on an existing install that already has the release notice mark", async () => {
@@ -634,12 +640,291 @@ describe("owner Inbox update notice", () => {
     });
   });
 
-  it("links only to routes defined in the web UI", () => {
-    const links = Array.from(RIBBON_UPDATE_NOTICE_ENTRY.context.matchAll(/\[[^\]]+\]\(([^)]+)\)/g), (m) => m[1]);
-    expect(links).toEqual(["/admin/user"]);
+  it("posts the 4.2.1 notice once on an install upgraded from 4.2.0", async () => {
+    const ownerCardId = seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RELEASE_421_UPDATE_NOTICE_META_KEY]);
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+    expect(RELEASE_421_UPDATE_NOTICE_INTRODUCED_IN).toBe("4.2.1");
+    expect(RELEASE_421_UPDATE_NOTICE_ENTRY.question.trim().length).toBeGreaterThan(0);
+    expect(RELEASE_421_UPDATE_NOTICE_ENTRY.context.trim().length).toBeGreaterThan(0);
+    browserConnected = true;
 
+    expect(await postUpdateNoticeOnce({ version: "4.2.1", raise: raiseUpdateNoticeEntry })).toBe(true);
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeDefined();
+
+    expect(phoneNotified).toEqual([]);
+    expect(telegramSends).toEqual([]);
+    expect(webUiAlerts).toHaveLength(1);
+
+    const mine = queryInboxView({ view: "waiting", recipient: "mine" });
+    expect(mine.requests).toHaveLength(1);
+    const entry = mine.requests[0];
+    expect(entry).toMatchObject({
+      question: RELEASE_421_UPDATE_NOTICE_ENTRY.question,
+      context: RELEASE_421_UPDATE_NOTICE_ENTRY.context,
+      expectReply: false,
+      unread: true,
+      status: "pending",
+      inboxKind: "notice",
+      recipientContactId: ownerCardId,
+      source: { kind: "system", id: "arc-update", label: "Arc", installationWide: true },
+    });
+    expect(entry?.tags).toContain("recipient:operator");
+    expect(entry?.tags).toContain("kind:notice");
+    expect(entry?.tags).toContain("scope:installation");
+    expect(entry?.tags).not.toContain("recipient:other");
+    expect(entry?.tags).not.toContain("channel:push");
+
+    expect(queryInboxView({ view: "waiting", recipient: "mine", projectId: "project-1" }).requests).toHaveLength(1);
+    expect(queryInboxView({ view: "waiting", recipient: "others" }).requests).toHaveLength(0);
+    expect(
+      queryInboxView({ view: "waiting", recipient: "mine", projectId: "pretend-1", includePretend: true }).requests,
+    ).toHaveLength(0);
+
+    // Second start posts nothing, including after restart and after dismissal.
+    closePlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.2.1", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(1);
+
+    if (!entry) {
+      throw new Error("expected 4.2.1 notice entry");
+    }
+    markOperatorNoticesRead([entry.id]);
+    await cancelOperatorRequest({
+      requestId: entry.id,
+      reason: "cancelled_by_operator",
+      notifyReplyTarget: false,
+    });
+    closePlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.2.1", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(0);
+    expect(queryInboxView({ view: "history", recipient: "mine" }).requests).toHaveLength(1);
+  });
+
+  it("never posts the 4.2.1 notice on a brand-new install, including after a restart", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    getPlayerOneDb();
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeDefined();
+
+    expect(await postUpdateNoticeOnce({ version: "4.2.1", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(0);
+
+    closePlayerOneDb();
+    getPlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.2.1", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(0);
+  });
+
+  it("posts both the ribbon notice and the 4.2.1 notice once each when an install skips 4.2.0", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RIBBON_UPDATE_NOTICE_META_KEY, RELEASE_421_UPDATE_NOTICE_META_KEY]);
+
+    const raisedKeys: string[] = [];
+    const raisedQuestions: string[] = [];
+    const posted = await postUpdateNoticeOnce({
+      version: "4.2.1",
+      raise: async (entry, dedupeKey) => {
+        raisedKeys.push(dedupeKey);
+        raisedQuestions.push(entry.question);
+        await raiseUpdateNoticeEntry(entry, dedupeKey);
+      },
+    });
+    expect(posted).toBe(true);
+    expect(raisedKeys).toEqual([RIBBON_UPDATE_NOTICE_DEDUPE_KEY, RELEASE_421_UPDATE_NOTICE_DEDUPE_KEY]);
+    expect(raisedQuestions).toEqual([RIBBON_UPDATE_NOTICE_ENTRY.question, RELEASE_421_UPDATE_NOTICE_ENTRY.question]);
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeDefined();
+
+    const orderedInDb = getOrchestrationDb()
+      .prepare("SELECT dedupeKey, question FROM operator_requests ORDER BY rowid ASC")
+      .all() as Array<{ dedupeKey: string; question: string }>;
+    expect(orderedInDb).toEqual([
+      { dedupeKey: RIBBON_UPDATE_NOTICE_DEDUPE_KEY, question: RIBBON_UPDATE_NOTICE_ENTRY.question },
+      { dedupeKey: RELEASE_421_UPDATE_NOTICE_DEDUPE_KEY, question: RELEASE_421_UPDATE_NOTICE_ENTRY.question },
+    ]);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(2);
+    expect(phoneNotified).toEqual([]);
+
+    // A second start posts nothing.
+    closePlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.2.1", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(2);
+  });
+
+  it("gates the 4.2.1 notice by introducedIn and reads the running version from the runtime environment", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RELEASE_421_UPDATE_NOTICE_META_KEY]);
+
+    // Older release stamps (both explicit and from PLAYER_ONE_VERSION) never post or mark the 4.2.1 notice.
+    expect(await postUpdateNoticeOnce({ version: "4.1.4", raise: raiseUpdateNoticeEntry })).toBe(false);
+    vi.stubEnv("PLAYER_ONE_VERSION", "4.2.0");
+    expect(await postUpdateNoticeOnce({ raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(0);
+
+    // Updating to 4.2.1 (read via resolveRuntimeServiceVersion from PLAYER_ONE_VERSION) triggers it once.
+    vi.stubEnv("PLAYER_ONE_VERSION", "4.2.1");
+    expect(await postUpdateNoticeOnce({ raise: raiseUpdateNoticeEntry })).toBe(true);
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(1);
+    vi.unstubAllEnvs();
+
+    // Release tags, prereleases, newer releases, and unstamped/dev builds satisfy introducedIn 4.2.1.
+    for (const candidate of [
+      "v4.2.1",
+      "4.2.1-beta.1",
+      "4.2.2",
+      "4.2.3",
+      "",
+      "unknown",
+      "0.0.0",
+      "0.0.0-dev.202612290800+7c5d43f",
+      "4.2.0-dev.202612290800.7c5d43f",
+    ]) {
+      seedInstallMissingKeys([RELEASE_421_UPDATE_NOTICE_META_KEY]);
+      const raised: string[] = [];
+      expect(
+        await postUpdateNoticeOnce({
+          version: candidate,
+          raise: (_entry, dedupeKey) => {
+            raised.push(dedupeKey);
+            return Promise.resolve();
+          },
+        }),
+      ).toBe(true);
+      expect(raised).toEqual([RELEASE_421_UPDATE_NOTICE_DEDUPE_KEY]);
+    }
+  });
+
+  it("posts only the ribbon notice on a 4.2.0 boot, leaving the 4.2.1 mark unset so 4.2.1 posts later", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RIBBON_UPDATE_NOTICE_META_KEY, RELEASE_421_UPDATE_NOTICE_META_KEY]);
+
+    const raisedOn420: string[] = [];
+    expect(
+      await postUpdateNoticeOnce({
+        version: "4.2.0",
+        raise: async (entry, dedupeKey) => {
+          raisedOn420.push(dedupeKey);
+          await raiseUpdateNoticeEntry(entry, dedupeKey);
+        },
+      }),
+    ).toBe(true);
+    expect(raisedOn420).toEqual([RIBBON_UPDATE_NOTICE_DEDUPE_KEY]);
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(1);
+
+    // Updating later to 4.2.1 posts only the 4.2.1 notice once, without re-posting the ribbon notice.
+    closePlayerOneDb();
+    const raisedOn421: string[] = [];
+    expect(
+      await postUpdateNoticeOnce({
+        version: "4.2.1",
+        raise: async (entry, dedupeKey) => {
+          raisedOn421.push(dedupeKey);
+          await raiseUpdateNoticeEntry(entry, dedupeKey);
+        },
+      }),
+    ).toBe(true);
+    expect(raisedOn421).toEqual([RELEASE_421_UPDATE_NOTICE_DEDUPE_KEY]);
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(2);
+    expect(phoneNotified).toEqual([]);
+
+    closePlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.2.1", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(2);
+  });
+
+  it("retries a failed 4.2.1 notice on the next boot without re-posting notices that already succeeded", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RIBBON_UPDATE_NOTICE_META_KEY, RELEASE_421_UPDATE_NOTICE_META_KEY]);
+
+    const errors: unknown[] = [];
+    let resolveError: (() => void) | undefined;
+    const errorSeen = new Promise<void>((resolve) => {
+      resolveError = resolve;
+    });
+    const stop = startUpdateNotice({
+      delayMs: 0,
+      deps: {
+        version: "4.2.1",
+        raise: async (entry, dedupeKey) => {
+          if (dedupeKey === RELEASE_421_UPDATE_NOTICE_DEDUPE_KEY) {
+            throw new Error("4.2.1 notice failed");
+          }
+          await raiseUpdateNoticeEntry(entry, dedupeKey);
+        },
+      },
+      onError: (err) => {
+        errors.push(err);
+        resolveError?.();
+      },
+    });
+    await errorSeen;
+    stop();
+
+    expect(errors).toHaveLength(1);
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+    const afterFirst = queryInboxView({ view: "waiting", recipient: "mine" }).requests;
+    expect(afterFirst).toHaveLength(1);
+    expect(afterFirst[0]?.question).toBe(RIBBON_UPDATE_NOTICE_ENTRY.question);
+
+    // Next boot retries only the 4.2.1 notice and does not re-post the ribbon notice.
+    closePlayerOneDb();
+    const retriedKeys: string[] = [];
+    expect(
+      await postUpdateNoticeOnce({
+        version: "4.2.1",
+        raise: async (entry, dedupeKey) => {
+          retriedKeys.push(dedupeKey);
+          await raiseUpdateNoticeEntry(entry, dedupeKey);
+        },
+      }),
+    ).toBe(true);
+    expect(retriedKeys).toEqual([RELEASE_421_UPDATE_NOTICE_DEDUPE_KEY]);
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(2);
+    expect(phoneNotified).toEqual([]);
+  });
+
+  it("deduplicates the 4.2.1 notice across a restart between posting and marking and stays silent after rollback", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RELEASE_421_UPDATE_NOTICE_META_KEY]);
+
+    await raiseUpdateNoticeEntry(RELEASE_421_UPDATE_NOTICE_ENTRY, RELEASE_421_UPDATE_NOTICE_DEDUPE_KEY);
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+
+    closePlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.2.1", raise: raiseUpdateNoticeEntry })).toBe(true);
+    expect(readMeta(RELEASE_421_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(1);
+
+    // Rollback keeps schema_version unchanged and leaves unknown meta keys intact; upgrading again posts nothing.
+    expect(readMeta("schema_version")).toBe(String(PLAYER_ONE_DB_SCHEMA_VERSION));
+    closePlayerOneDb();
+    migratePlayerOneDb(getPlayerOneDb());
+    expect(await postUpdateNoticeOnce({ version: "4.2.1", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(1);
+    expect(phoneNotified).toEqual([]);
+  });
+
+  it("links only to routes defined in the web UI", () => {
+    const ribbonLinks = Array.from(RIBBON_UPDATE_NOTICE_ENTRY.context.matchAll(/\[[^\]]+\]\(([^)]+)\)/g), (m) => m[1]);
+    expect(ribbonLinks).toEqual(["/admin/user"]);
+
+    const release421Links = Array.from(
+      RELEASE_421_UPDATE_NOTICE_ENTRY.context.matchAll(/\[[^\]]+\]\(([^)]+)\)/g),
+      (m) => m[1],
+    );
     const appTsx = fs.readFileSync(path.resolve(import.meta.dirname, "../../../../ui/src/App.tsx"), "utf8");
-    for (const target of links) {
+    for (const target of [...ribbonLinks, ...release421Links]) {
       expect(appTsx).toContain(`<Route path="${target}"`);
     }
   });

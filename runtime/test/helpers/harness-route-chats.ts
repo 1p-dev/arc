@@ -41,7 +41,7 @@ import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../src/player-o
 import { insertSeatKeyRow } from "../../src/seat-keys/store.js";
 import { createSessionTarget } from "../../src/sessions/session-target.js";
 
-export const CLAUDE = "claude-sonnet-5-5";
+export const CLAUDE = "claude-sonnet-5-6";
 export const CLAUDE_ACCOUNT = "anthropic:a1";
 export const OTHER_ACCOUNT = "openai:oa1";
 const POOL = "studio";

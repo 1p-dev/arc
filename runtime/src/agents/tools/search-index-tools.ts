@@ -28,6 +28,19 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
+const SEARCH_TIMEOUT_RE = /^search_indexer_(?:http_504|timeout):|"search_timeout"/;
+const PARTIAL_SEARCH_NOTICE =
+  "Partial results: only results with all the words were found because the wider search ran out of time; fewer or rarer words help.";
+
+function formatSearchQueryError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const name = error instanceof Error ? error.name : undefined;
+  if (name === "TimeoutError" || name === "GateTimeoutError" || SEARCH_TIMEOUT_RE.test(message)) {
+    return "Search timed out before finishing — this does not mean nothing matched. Try fewer or rarer words, drop common words, or adjust the filter (for example a narrower time range or an unfiltered search).";
+  }
+  return message;
+}
+
 // ---------------------------------------------------------------------------
 // search_query — full-text search across all indexed content
 // ---------------------------------------------------------------------------
@@ -130,21 +143,23 @@ export function createSearchQueryTool(agentId: string, options: SearchQueryToolO
                 ? { workspaceIds: [...allowedWorkspaceIds] }
                 : {}),
           },
-          { admitWithinMs: 8_000 },
+          { admitWithinMs: 8_000, acceptPartial: true },
         );
         const scopedHits = projectScope
           ? filterSearchHitsForProject(result.hits, projectScope)
           : filterUnprojectedWorkspaceHits(result.hits, allowedWorkspaceIds);
         const hits = admitChatHits(scopedHits, chatReader).map(agentFacingIndexHit);
+        const untrusted = hits.some((hit) => typeof hit.untrusted_text === "string") ? UNTRUSTED_CHAT_NOTICE : "";
+        const notice = [untrusted, result.partial ? PARTIAL_SEARCH_NOTICE : ""].filter(Boolean).join(" ");
         return ok({
           hits,
-          ...(hits.some((hit) => typeof hit.untrusted_text === "string") ? { notice: UNTRUSTED_CHAT_NOTICE } : {}),
+          ...(notice ? { notice } : {}),
           query: result.query,
           processingTimeMs: result.processingTimeMs,
           estimatedTotalHits: hits.length,
         });
       } catch (error) {
-        return err("search_query_failed", (error as Error).message);
+        return err("search_query_failed", formatSearchQueryError(error));
       }
     },
   };

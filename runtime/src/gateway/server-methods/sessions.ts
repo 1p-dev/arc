@@ -14,6 +14,7 @@ import {
 import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
 import { deleteJailedChatUploads } from "../../agents/sandbox/chat-upload-cleanup.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
+import { dropParkedGiveUpRowsForSession } from "../../agents/session-input/store.js";
 import { getSubagentRunByChildSessionKey, purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
 import { listTestHarnessRequests, readTestHarnessRequest } from "../../agents/test-harness/captures.js";
 import { appIsTheOperator } from "../../apps/permissions/index.js";
@@ -40,7 +41,8 @@ import { shownChatFastMode } from "../../config/sessions/chat-fast-mode.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { getResourceMonitorSnapshot, isResourceSnapshotStale } from "../../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { getQueueSize } from "../../process/command-queue.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { getQueueSize, isLaneHeld } from "../../process/command-queue.js";
 import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
 import { getProject, getSessionProjectIds, listProjects } from "../../projects/store.js";
 import {
@@ -163,7 +165,7 @@ import { decodeSessionsListCursor } from "../sessions-list-paging.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "../sessions-resolve.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
-import { isOwnerOperatorCaller } from "./agent-config-writer.js";
+import { isInternalGatewayRuntimeCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { chatHandlers } from "./chat.js";
 import {
   duplicateMessageIdErrorShape,
@@ -1116,6 +1118,16 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     respond(true, result, undefined);
   },
   "sessions.title.set": async ({ params, respond, client, context }) => {
+    if (client && !isOwnerOperatorCaller(client) && !isInternalGatewayRuntimeCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "Only an owner connection may change a session title.", {
+          details: { code: "owner_only" },
+        }),
+      );
+      return;
+    }
     const p = params && typeof params === "object" ? params : {};
     const sessionKey = requireSessionKey(p.sessionKey, respond, "sessionKey");
     if (!sessionKey) {
@@ -1196,7 +1208,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
     const { canonicalKey } = loadSessionEntry(key);
     if (connId) {
-      context.subscribeSessionMessageEvents(connId, canonicalKey);
+      context.subscribeSessionMessageEvents(connId, canonicalKey, { itemWindow: params.itemWindow === true });
       prioritizeSessionLocator(canonicalKey, "watched");
       respond(true, { subscribed: true, key: canonicalKey }, undefined);
       return;
@@ -1914,7 +1926,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     };
     if (applied.modelRefused) {
       // Read before the entry is queued: once it is, the lane is never empty.
-      const laneBusy = getQueueSize(resolveSessionLane(target.canonicalKey)) > 0;
+      const sessionLane = resolveSessionLane(target.canonicalKey);
+      const laneBusy = getQueueSize(sessionLane) > 0 || isLaneHeld(sessionLane);
       const appending = appendModelFitRefusalSystemEntry({
         sessionKey: target.canonicalKey,
         refusal: applied.modelRefused,
@@ -3063,6 +3076,16 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         ),
       );
       return;
+    }
+    if ((deleted || purgeTranscript) && !preserveCurrentGeneration) {
+      try {
+        const db = getPlayerOneDb();
+        for (const sk of new Set([target.canonicalKey, key, ...target.storeKeys].filter(Boolean))) {
+          dropParkedGiveUpRowsForSession(db, sk);
+        }
+      } catch (err) {
+        sessionDeleteLog.warn(`evt=drop_parked_give_up_failed key=${target.canonicalKey ?? key} error=${String(err)}`);
+      }
     }
 
     const archived =

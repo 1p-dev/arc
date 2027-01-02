@@ -300,3 +300,119 @@ describe("an unreadable source keeps what it had on every path", () => {
     expect(cat.resolve("late-skill", {})).not.toBeNull();
   });
 });
+
+describe("a per-skill read error retries on the next sweep", () => {
+  it("a transient readFile error on one skill keeps siblings, does not blank it, and recovers on the next dirty-only sweep", async () => {
+    const root = path.join(base, "custom");
+    await writeSkill(root, "alpha", "alpha desc");
+    await writeSkill(root, "beta", "beta desc");
+    const old = new Date(Date.now() - 60_000);
+    await fsp.utimes(root, old, old);
+    const alphaFile = await fsp.realpath(path.join(root, "alpha", "SKILL.md"));
+
+    probe.fault = (op, p) => (op === "readFile" && p === alphaFile ? errno("EMFILE") : null);
+    const cat = new SkillCatalog({ snapshotPath: path.join(base, "catalog.json") });
+    cat.registerSource({ key: "custom", ref: { kind: "custom" }, rootDir: root });
+    await cat.loadSnapshotAndValidate();
+
+    expect(cat.resolve("beta", {})?.description).toBe("beta desc");
+    expect(cat.resolve("alpha", {})).toBeNull();
+
+    // Once readable again, the next dirty-only sweep loads alpha even though its stat never moved.
+    probe.fault = () => null;
+    expect(await cat.sweep({ dirtyOnly: true })).toEqual(["custom"]);
+    expect(cat.resolve("alpha", {})?.description).toBe("alpha desc");
+    expect(await cat.sweep({ dirtyOnly: true })).toEqual([]);
+  });
+
+  it("a persistent read error retries once and then waits for the reconcile interval without rescanning siblings", async () => {
+    const root = path.join(base, "custom");
+    await writeSkill(root, "alpha", "alpha desc");
+    await writeSkill(root, "beta", "beta desc");
+    const old = new Date(Date.now() - 60_000);
+    await fsp.utimes(root, old, old);
+    const alphaFile = await fsp.realpath(path.join(root, "alpha", "SKILL.md"));
+
+    probe.fault = (op, p) => (op === "readFile" && p === alphaFile ? errno("EACCES") : null);
+    const cat = new SkillCatalog({ snapshotPath: path.join(base, "catalog.json") });
+    cat.registerSource({ key: "custom", ref: { kind: "custom" }, rootDir: root });
+    await cat.loadSnapshotAndValidate();
+
+    const t0 = Date.now();
+    // First dirty-only sweep retries once without emitting a spurious change.
+    probe.calls = [];
+    expect(await cat.sweep({ dirtyOnly: true, nowMs: t0 })).toEqual([]);
+    expect(probe.calls.some((c) => c.op === "readFile" && c.path === alphaFile)).toBe(true);
+
+    // Next dirty-only sweep before the reconcile interval skips the root completely.
+    probe.calls = [];
+    expect(await cat.sweep({ dirtyOnly: true, nowMs: t0 + 5 * 60_000 })).toEqual([]);
+    expect(probe.calls.filter((c) => c.op === "readdir" || c.op === "readFile")).toEqual([]);
+
+    // Once readable and the reconcile interval elapses, it recovers.
+    probe.fault = () => null;
+    expect(await cat.sweep({ dirtyOnly: true, nowMs: t0 + 2 * 60 * 60_000 })).toEqual(["custom"]);
+    expect(cat.resolve("alpha", {})?.description).toBe("alpha desc");
+  });
+
+  it("a circular symlink (ELOOP) is excluded without marking the source incomplete or triggering retries", async () => {
+    const root = path.join(base, "custom");
+    await writeSkill(root, "alpha", "alpha desc");
+    const old = new Date(Date.now() - 60_000);
+    await fsp.utimes(root, old, old);
+    const alphaLink = path.join(root, "alpha", "SKILL.md");
+
+    probe.fault = (op, p) => (op === "realpath" && p === alphaLink ? errno("ELOOP") : null);
+    const scan = await scanSourceRoot(root, { kind: "custom" });
+    expect(scan.entries).toEqual([]);
+    expect(scan.incomplete).toBeUndefined();
+    expect(scan.signature).toBe(await computeSourceSignature(root));
+
+    const cat = new SkillCatalog();
+    cat.registerSource({ key: "custom", ref: { kind: "custom" }, rootDir: root });
+    await cat.buildAll();
+    probe.calls = [];
+    expect(await cat.sweep({ dirtyOnly: true })).toEqual([]);
+    expect(probe.calls.filter((c) => c.op === "readdir" || c.op === "realpath")).toEqual([]);
+  });
+
+  it("a file absent between stat and realpath does not cache the vanished stat signature", async () => {
+    const root = path.join(base, "custom");
+    await writeSkill(root, "alpha", "alpha desc");
+    const alphaLink = path.join(root, "alpha", "SKILL.md");
+
+    probe.fault = (op, p) => (op === "realpath" && p === alphaLink ? errno("ENOENT") : null);
+    const scan = await scanSourceRoot(root, { kind: "custom" });
+    expect(scan.entries).toEqual([]);
+    expect(scan.incomplete).toBeUndefined();
+    probe.fault = () => null;
+    expect(scan.signature).not.toBe(await computeSourceSignature(root));
+
+    const cat = new SkillCatalog();
+    cat.registerSource({ key: "custom", ref: { kind: "custom" }, rootDir: root });
+    probe.fault = (op, p) => (op === "realpath" && p === alphaLink ? errno("ENOENT") : null);
+    await cat.buildAll();
+    expect(cat.resolve("alpha", {})).toBeNull();
+    probe.fault = () => null;
+    expect(await cat.sweep()).toEqual(["custom"]);
+    expect(cat.resolve("alpha", {})?.description).toBe("alpha desc");
+  });
+
+  it("a transient realpath error on one skill retries on the next dirty-only sweep", async () => {
+    const root = path.join(base, "custom");
+    await writeSkill(root, "alpha", "alpha desc");
+    const old = new Date(Date.now() - 60_000);
+    await fsp.utimes(root, old, old);
+    const alphaLink = path.join(root, "alpha", "SKILL.md");
+
+    probe.fault = (op, p) => (op === "realpath" && p === alphaLink ? errno("EMFILE") : null);
+    const cat = new SkillCatalog();
+    cat.registerSource({ key: "custom", ref: { kind: "custom" }, rootDir: root });
+    await cat.buildAll();
+    expect(cat.resolve("alpha", {})).toBeNull();
+
+    probe.fault = () => null;
+    expect(await cat.sweep({ dirtyOnly: true })).toEqual(["custom"]);
+    expect(cat.resolve("alpha", {})?.description).toBe("alpha desc");
+  });
+});

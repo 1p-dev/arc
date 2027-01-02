@@ -10,6 +10,8 @@ export type EmbeddedPiAgentMeta = {
   sessionId: string;
   /** A command-line run started this program session itself rather than resuming one (`agents/cli-runner.ts`). */
   cliSessionStarted?: boolean;
+  /** The CLI turn lifecycle already persisted `cliSessionId` before releasing the run (`agents/cli-turn-lifecycle.ts`). */
+  cliSessionPersisted?: boolean;
   provider: string;
   model: string;
   compactionCount?: number;

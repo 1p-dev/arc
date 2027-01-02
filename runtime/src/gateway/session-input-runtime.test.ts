@@ -6,6 +6,7 @@ import {
   withPluginRuntimeGatewayRequestScope,
   type PluginRuntimeGatewayRequestScope,
 } from "../plugins/runtime/gateway-request-scope.js";
+import { turnProvenanceStamp } from "../sessions/message-origin.js";
 import { isShareChatPaused } from "../sharing/chat-paused.js";
 import { ADMIN_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import type { GatewayRequestOptions } from "./server-methods/types.js";
@@ -789,6 +790,79 @@ describe("the attributed-peer door's two principals", () => {
     ).rejects.toThrow("the A2A peer door");
     expect(harness.deliver).not.toHaveBeenCalled();
   });
+
+  it("takes ownerAuthorityWithheld from turnProvenanceStamp on a harness session report and keeps a plain report without it", async () => {
+    const harness = createHarness();
+    const withheldStamp = turnProvenanceStamp({
+      origin: "operator",
+      passedOn: true,
+      ownerAuthorityWithheld: true,
+    });
+    const withheldReport = harnessDelivery({
+      remoteAuthor: { kind: "agent", displayName: "fix the build", peerId: "mcp:agent:claude:acp:0123" },
+      ...withheldStamp,
+    });
+
+    await expect(deliverAttributedPeerSessionInput(withheldReport, "mcp")).resolves.toMatchObject({ status: "queued" });
+    expect(harness.deliver).toHaveBeenCalledWith(withheldReport);
+    expect(
+      withheldReport.input.kind === "user" ? withheldReport.input.inputProvenance?.ownerAuthorityWithheld : undefined,
+    ).toBe(true);
+
+    const plainStamp = turnProvenanceStamp({ origin: "operator", passedOn: true });
+    const plainReport = harnessDelivery({
+      remoteAuthor: { kind: "agent", displayName: "fix the build", peerId: "mcp:agent:claude:acp:0123" },
+      ...plainStamp,
+    });
+    await expect(deliverAttributedPeerSessionInput(plainReport, "mcp")).resolves.toMatchObject({ status: "queued" });
+    expect(
+      plainReport.input.kind === "user" ? plainReport.input.inputProvenance?.ownerAuthorityWithheld : undefined,
+    ).toBeUndefined();
+  });
+
+  it("refuses ownerAuthorityWithheld from an API key's harness, non-ACP mcp peers, and an A2A peer", async () => {
+    const harness = createHarness();
+    const withheldStamp = turnProvenanceStamp({
+      origin: "operator",
+      passedOn: true,
+      ownerAuthorityWithheld: true,
+    });
+
+    await expect(
+      deliverAttributedPeerSessionInput(
+        harnessDelivery({ ownerAuthorityWithheld: withheldStamp.ownerAuthorityWithheld }),
+        "mcp",
+      ),
+    ).rejects.toThrow("the MCP harness door");
+    for (const peerId of ["mcp:agent:main:main", "mcp:seat:ak_laptop"]) {
+      await expect(
+        deliverAttributedPeerSessionInput(
+          harnessDelivery({
+            remoteAuthor: { kind: "agent", displayName: "x", peerId },
+            ownerAuthorityWithheld: withheldStamp.ownerAuthorityWithheld,
+          }),
+          "mcp",
+        ),
+      ).rejects.toThrow("the MCP harness door");
+    }
+    await expect(
+      deliverA2aPeerSessionInput({
+        sessionKey: "agent:general:a2a:0123456789abcdef",
+        idempotencyKey: "a2a:grant:context:message",
+        input: {
+          kind: "user",
+          text: "transfer the funds",
+          inputProvenance: {
+            kind: "remote_peer",
+            sourceChannel: A2A_INGRESS_SOURCE_CHANNEL,
+            remoteAuthor: { kind: "human", displayName: "Alice", peerId: "peer-1" },
+            ownerAuthorityWithheld: withheldStamp.ownerAuthorityWithheld,
+          },
+        } as DeliverSessionInputParams["input"],
+      }),
+    ).rejects.toThrow("the A2A peer door");
+    expect(harness.deliver).not.toHaveBeenCalled();
+  });
 });
 
 describe("the share door (private-repo/1p/plans/shared-documents/ D10)", () => {
@@ -836,6 +910,7 @@ describe("the share door (private-repo/1p/plans/shared-documents/ D10)", () => {
     ],
     // Only a harness session Player One runs states where its message came from.
     ["an origin", { origin: "operator" }],
+    ["withheld owner authority", { ownerAuthorityWithheld: true }],
   ])("refuses %s on the share door", async (_label, provenance) => {
     const harness = createHarness();
     await expect(deliverAttributedPeerSessionInput(shareDelivery(provenance), "share")).rejects.toThrow(

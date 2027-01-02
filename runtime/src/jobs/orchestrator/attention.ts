@@ -88,7 +88,9 @@ export async function reconcileResumeAttention(job: Job, log: TaggedLogger): Pro
 
     currentJob.orchestrator = clearOperatorAttention(currentJob.orchestrator);
     currentJob.updatedAt = new Date().toISOString();
-    await saveJob(currentJob);
+    if ((await saveJob(currentJob)) === false) {
+      return false;
+    }
     syncJobSnapshot(job, currentJob);
     log.info({ evt: "resume-attention-superseded", job: job.id }, "live work superseded the resume attention alert");
     return true;

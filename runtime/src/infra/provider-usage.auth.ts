@@ -282,6 +282,7 @@ async function resolveProviderApiKeyIncludingRefs(params: {
 async function resolveOAuthTokens(params: {
   state: UsageAuthState;
   provider: UsageProviderId;
+  onlyProfileId?: string;
   skipScopedKeys?: ReadonlySet<string>;
 }): Promise<ProviderAuth[]> {
   const eligibleOrder = resolveAuthProfileOrder({
@@ -299,6 +300,9 @@ async function resolveOAuthTokens(params: {
   const auths: ProviderAuth[] = [];
 
   for (const profileId of deduped) {
+    if (params.onlyProfileId && profileId !== params.onlyProfileId) {
+      continue;
+    }
     if (params.skipScopedKeys?.has(`${params.provider}\u0000${profileId}`)) {
       continue;
     }
@@ -466,6 +470,7 @@ async function resolveProviderUsageAuthViaPlugin(params: {
           await resolveOAuthTokens({
             state: params.state,
             provider: params.provider,
+            ...(params.onlyProfileId ? { onlyProfileId: params.onlyProfileId } : {}),
           })
         ).find((candidate) => !candidate.readSkip);
         return auth?.token
@@ -608,11 +613,15 @@ export async function resolveVirtualAccountUsageAuthForProfile(params: {
 async function resolveApiKeyProfileAuths(params: {
   state: UsageAuthState;
   provider: UsageProviderId;
+  onlyProfileId?: string;
   skipScopedKeys?: ReadonlySet<string>;
 }): Promise<ProviderAuth[]> {
   const accounts = readStoredAccounts(params.state.store);
   const auths: ProviderAuth[] = [];
   for (const profileId of dedupeProfileIds(listProfilesForProvider(params.state.store, params.provider))) {
+    if (params.onlyProfileId && profileId !== params.onlyProfileId) {
+      continue;
+    }
     const cred = params.state.store.profiles[profileId];
     if (
       !isDirectApiKeyOrTokenCredential(profileId, cred) ||
@@ -718,6 +727,7 @@ async function resolveVirtualAccountUsageAuths(params: {
   state: UsageAuthState;
   provider: UsageProviderId;
   allRequestedProviders: ReadonlySet<string>;
+  onlyProfileId?: string;
   skipScopedKeys?: ReadonlySet<string>;
   seenProfileIds: Set<string>;
   managementKeyCache: Map<string, Promise<RouterManagementUsageKey>>;
@@ -736,6 +746,9 @@ async function resolveVirtualAccountUsageAuths(params: {
   };
 
   for (const [profileId, cred] of Object.entries(params.state.store.profiles ?? {})) {
+    if (params.onlyProfileId && profileId !== params.onlyProfileId) {
+      continue;
+    }
     if (!isVirtualAccountCredential(cred) || params.seenProfileIds.has(profileId)) {
       continue;
     }
@@ -775,6 +788,7 @@ async function resolveVirtualAccountUsageAuths(params: {
 async function resolveProviderAuthsForState(params: {
   state: UsageAuthState;
   providers: UsageProviderId[];
+  onlyProfileId?: string;
   skipScopedKeys?: ReadonlySet<string>;
   skipUnscopedProviders?: ReadonlySet<UsageProviderId>;
 }): Promise<ProviderAuth[]> {
@@ -797,6 +811,7 @@ async function resolveProviderAuthsForState(params: {
       const oauthAuths = await resolveOAuthTokens({
         state: params.state,
         provider,
+        onlyProfileId: params.onlyProfileId,
         skipScopedKeys: params.skipScopedKeys,
       });
       auths.push(...oauthAuths);
@@ -805,6 +820,7 @@ async function resolveProviderAuthsForState(params: {
           state: params.state,
           provider,
           allRequestedProviders,
+          onlyProfileId: params.onlyProfileId,
           skipScopedKeys: params.skipScopedKeys,
           seenProfileIds: seenVirtualProfileIds,
           managementKeyCache,
@@ -818,6 +834,7 @@ async function resolveProviderAuthsForState(params: {
           state: params.state,
           provider,
           allRequestedProviders,
+          onlyProfileId: params.onlyProfileId,
           skipScopedKeys: params.skipScopedKeys,
           seenProfileIds: seenVirtualProfileIds,
           managementKeyCache,
@@ -834,6 +851,7 @@ async function resolveProviderAuthsForState(params: {
           state: params.state,
           provider,
           allRequestedProviders,
+          onlyProfileId: params.onlyProfileId,
           skipScopedKeys: params.skipScopedKeys,
           seenProfileIds: seenVirtualProfileIds,
           managementKeyCache,
@@ -846,13 +864,19 @@ async function resolveProviderAuthsForState(params: {
       // Manifest declares this provider only meters a stored API key/token: one read per key, none (and no cold
       // plugin load) when the store holds no key.
       auths.push(
-        ...(await resolveApiKeyProfileAuths({ state: params.state, provider, skipScopedKeys: params.skipScopedKeys })),
+        ...(await resolveApiKeyProfileAuths({
+          state: params.state,
+          provider,
+          onlyProfileId: params.onlyProfileId,
+          skipScopedKeys: params.skipScopedKeys,
+        })),
       );
       auths.push(
         ...(await resolveVirtualAccountUsageAuths({
           state: params.state,
           provider,
           allRequestedProviders,
+          onlyProfileId: params.onlyProfileId,
           skipScopedKeys: params.skipScopedKeys,
           seenProfileIds: seenVirtualProfileIds,
           managementKeyCache,
@@ -886,6 +910,7 @@ async function resolveProviderAuthsForState(params: {
       const pluginAuth = await resolveProviderUsageAuthViaPlugin({
         state: params.state,
         provider,
+        ...(params.onlyProfileId ? { onlyProfileId: params.onlyProfileId } : {}),
       });
       if (pluginAuth) {
         auths.push(pluginAuth);
@@ -896,6 +921,7 @@ async function resolveProviderAuthsForState(params: {
         state: params.state,
         provider,
         allRequestedProviders,
+        onlyProfileId: params.onlyProfileId,
         skipScopedKeys: params.skipScopedKeys,
         seenProfileIds: seenVirtualProfileIds,
         managementKeyCache,
@@ -908,6 +934,9 @@ async function resolveProviderAuthsForState(params: {
 
 export async function resolveProviderAuths(params: {
   providers: UsageProviderId[];
+  profileId?: string;
+  /** Resolve only already-valid stored tokens; never refresh or rotate OAuth tokens. */
+  readOnly?: boolean;
   auth?: ProviderAuth[];
   agentDir?: string;
   config?: PlayerOneConfig;
@@ -929,10 +958,12 @@ export async function resolveProviderAuths(params: {
       store: ensureAuthProfileStore(params.agentDir, PRIMARY_USAGE_AUTH_STORE_OPTIONS),
       env,
       agentDir: params.agentDir,
+      ...(params.readOnly ? { readOnly: true } : {}),
     };
     return await resolveProviderAuthsForState({
       state,
       providers: params.providers,
+      onlyProfileId: params.profileId,
     });
   }
 
@@ -962,8 +993,9 @@ export async function resolveProviderAuths(params: {
     }
 
     const dirAuths = await resolveProviderAuthsForState({
-      state: { cfg, store, env, agentDir, ...(isSecondary ? { readOnly: true } : {}) },
+      state: { cfg, store, env, agentDir, ...(isSecondary || params.readOnly ? { readOnly: true } : {}) },
       providers: params.providers,
+      onlyProfileId: params.profileId,
       skipScopedKeys: seenScopedKeys,
       skipUnscopedProviders: unscopedProviders,
     });

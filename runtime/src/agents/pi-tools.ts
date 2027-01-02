@@ -60,8 +60,10 @@ import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "./
 import {
   applyOwnerOnlyToolPolicy,
   collectExplicitAllowlist,
+  isOwnerOnlyTool,
   mergeAlsoAllowPolicy,
   resolveToolProfilePolicy,
+  wrapOwnerOnlyToolRefusal,
   type ToolPolicyLike,
 } from "./tool-policy.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
@@ -330,6 +332,8 @@ export function createPlayerOneCodingTools(options?: {
   inputProvenanceKind?: string;
   /** Callback invoked when sessions_yield tool is called. */
   onYield?: (message: string) => Promise<void> | void;
+  /** Collect policy-filtered, refusing owner-only stubs for deferred declaration on inside non-owner turns. */
+  onDeferredOwnerOnlyTools?: (tools: AnyAgentTool[]) => void;
 }): AnyAgentTool[] {
   if (isEngramAgentId(options?.agentId)) {
     return createNativeEngramTools({
@@ -713,7 +717,12 @@ export function createPlayerOneCodingTools(options?: {
   });
   // Security: treat unknown/undefined as unauthorized (opt-in, not opt-out)
   const senderIsOwner = options?.senderIsOwner === true;
-  const toolsByAuthorization = applyOwnerOnlyToolPolicy(toolsForModelProvider, senderIsOwner);
+  const keepOwnerOnlyDeferred = !senderIsOwner && typeof options?.onDeferredOwnerOnlyTools === "function";
+  const toolsByAuthorization = keepOwnerOnlyDeferred
+    ? toolsForModelProvider.map((tool) =>
+        isOwnerOnlyTool(tool) ? inheritPluginToolMeta(tool, wrapOwnerOnlyToolRefusal(tool)) : tool,
+      )
+    : applyOwnerOnlyToolPolicy(toolsForModelProvider, senderIsOwner);
   const subagentFiltered = applyToolPolicyPipeline({
     tools: toolsByAuthorization,
     toolMeta: (tool) => getPluginToolMeta(tool),
@@ -739,7 +748,7 @@ export function createPlayerOneCodingTools(options?: {
     // tools for a non-owner sender, so an allowlist that names one matches
     // nothing here. Saying so is the difference between "stale, remove it"
     // and "registered, comes back in an owner session".
-    ownerOnlyToolsDropped: !senderIsOwner,
+    ownerOnlyToolsDropped: !senderIsOwner && !keepOwnerOnlyDeferred,
   });
   // THE JAIL CEILING, at construction (review of 2026-10-20; audit item 10).
   // The pipeline above intersects the agent's own lists with the jail's, and
@@ -763,7 +772,11 @@ export function createPlayerOneCodingTools(options?: {
       }),
     ),
   );
-  const withAbort = wrapToolsForRun(normalized, {
+  const callableTools = keepOwnerOnlyDeferred ? normalized.filter((tool) => !isOwnerOnlyTool(tool)) : normalized;
+  if (keepOwnerOnlyDeferred) {
+    options.onDeferredOwnerOnlyTools?.(normalized.filter((tool) => isOwnerOnlyTool(tool)));
+  }
+  const withAbort = wrapToolsForRun(callableTools, {
     agentId,
     sessionKey: options?.sessionKey,
     sessionId: options?.sessionId,

@@ -781,6 +781,11 @@ export function getQueueSize(lane: string = CommandLane.Main) {
   return getLaneDepth(state);
 }
 
+/** Whether a turn currently holds this lane between attempts (`holdLaneForTurn`). */
+export function isLaneHeld(lane: string): boolean {
+  return queueState.lanes.get(normalizeLane(lane))?.heldBy !== undefined;
+}
+
 /** Whether a task marked `operator` waits in this lane, not yet started: the operator's own message (#224b). */
 export function hasQueuedOperatorCommand(lane: string): boolean {
   const state = queueState.lanes.get(normalizeLane(lane));

@@ -951,8 +951,8 @@ export class FoldClient {
 
   // -- Health ---------------------------------------------------------------
 
-  async health(): Promise<FoldHealthResponse> {
-    return this.request("GET", "/health");
+  async health(options?: { signal?: AbortSignal }): Promise<FoldHealthResponse> {
+    return this.request("GET", "/health", undefined, undefined, options?.signal);
   }
 
   /** Server-wide status, including whether embeddings can be made at all.
@@ -970,15 +970,22 @@ export class FoldClient {
    * context-source sync all saw just the first 20. Pages through until
    * `total` is reached (bounded).
    */
-  async listProjects(): Promise<{ projects: FoldProject[]; total: number }> {
+  async listProjects(options?: { signal?: AbortSignal }): Promise<{ projects: FoldProject[]; total: number }> {
     const pageSize = 100;
     const projects: FoldProject[] = [];
     let total = 0;
     for (let page = 0; page < 50; page++) {
-      const res = await this.request<{ projects: FoldProject[]; total: number }>("GET", "/projects", undefined, {
-        limit: pageSize,
-        offset: page * pageSize,
-      });
+      options?.signal?.throwIfAborted();
+      const res = await this.request<{ projects: FoldProject[]; total: number }>(
+        "GET",
+        "/projects",
+        undefined,
+        {
+          limit: pageSize,
+          offset: page * pageSize,
+        },
+        options?.signal,
+      );
       projects.push(...res.projects);
       total = res.total ?? projects.length;
       if (projects.length >= total || res.projects.length === 0) {

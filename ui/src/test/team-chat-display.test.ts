@@ -259,6 +259,8 @@ describe("a helper's finished task", () => {
     expect(kindOf(queued(completionEvent(), completionEvent({ status: "timed out" })))).toBe("other");
     const dropped = queued(completionEvent()).replace("\n\n---", "\n\n[Queue overflow] Dropped 2 announces due to cap.\n\n---");
     expect(kindOf(dropped)).toBe("other");
+    const oneAtATimeDropped = `[Queue overflow] Dropped 1 announce due to cap.\nSummary:\n- Earlier item\n\n${completionText(completionEvent())}`;
+    expect(kindOf(oneAtATimeDropped)).toBe("other");
   });
 
   it("is not fooled by a task's title that looks like the status or the result", () => {

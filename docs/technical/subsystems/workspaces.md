@@ -83,7 +83,7 @@ Scheduled and event-driven syncs are paced and can be paused. A pass waits at le
 
 ## On screen
 
-Manage > Files (`/workspaces`) lists every workspace, with the type filter as its own route (`/workspaces/manual`, `/workspaces/agent`, `/workspaces/job`). One workspace opens at `/workspaces/<workspaceId>` with the Files tab, and its other tabs are `?tab=cloud`, `?tab=knowledge` and `?tab=projects`. Project side connections are set at Manage Project > Knowledge Workspaces (`/project/knowledge/workspaces`). Setup is agent first throughout: creating a workspace, connecting a drive and attaching folders are all done by asking the assistant, and these pages are where the result is seen and adjusted.
+Settings > Agents and data > Files (`/workspaces`) lists every workspace, with the type filter as its own route (`/workspaces/manual`, `/workspaces/agent`, `/workspaces/job`). One workspace opens at `/workspaces/<workspaceId>` with the Files tab, and its other tabs are `?tab=cloud`, `?tab=knowledge` and `?tab=projects`. Project side connections are set at Settings > Agents and data > Project > Knowledge > Workspaces (`/project/knowledge/workspaces`). Setup is agent first throughout: creating a workspace, connecting a drive and attaching folders are all done by asking the assistant, and these pages are where the result is seen and adjusted.
 
 ## Related
 

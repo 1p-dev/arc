@@ -38,6 +38,7 @@ export function startHarnessRestartRelay(params: {
   if (!managerKey || managerKey === params.sessionKey) {
     return undefined;
   }
+  const restartRootRunId = typeof restart.data?.rootRunId === "string" ? restart.data.rootRunId.trim() : "";
   return startAcpSpawnParentStreamRelay({
     runId: params.runId,
     parentSessionKey: managerKey,
@@ -45,5 +46,6 @@ export function startHarnessRestartRelay(params: {
     // A manager may run several harnesses of one kind: its label tells them apart.
     agentId: cleanTagLabel(params.entry?.label) || params.agentId,
     afterGatewayRestart: restart.data?.resumedBy === undefined,
+    ...(restartRootRunId ? { restartRootRunId } : {}),
   });
 }

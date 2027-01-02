@@ -28,12 +28,80 @@ import { resolveConfigHome } from "../canon/config-path.js";
 import { normalizeLegacyAgentEntryPaths } from "../canon/legacy-names.js";
 import { resolvePlayerOneAgentsDir } from "../canon/paths.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { PlayerOneConfig } from "./config.js";
 import { retiredMemorySearchSettingsInAgentEntry, withoutRetiredAgentEntryKeys } from "./retired-memory-search-keys.js";
 import { assertConfigWriteLeaseForPath, ConfigWriteConflictError, type ConfigWriteLease } from "./write-transaction.js";
 import { AgentEntrySchema } from "./zod-schema.agent-runtime.js";
 
 export type AgentEntry = NonNullable<NonNullable<PlayerOneConfig["agents"]>["list"]>[number];
+
+export type ConfigCommittedOptions = {
+  /** When false, only caches that already hold a last-good value refresh. */
+  seedWhenCold: boolean;
+};
+
+type ConfigCommittedListener = (
+  configPath: string,
+  config: Record<string, unknown>,
+  generation: number,
+  options: ConfigCommittedOptions,
+) => void;
+
+const CONFIG_SOURCE_GENERATION_KEY = Symbol.for("player-one.config.source-generation");
+const CONFIG_COMMITTED_LISTENERS_KEY = Symbol.for("player-one.config.committed-listeners");
+
+function configSourceGenerationState(): { generation: number } {
+  return resolveGlobalSingleton<{ generation: number }>(CONFIG_SOURCE_GENERATION_KEY, () => ({
+    generation: 0,
+  }));
+}
+
+function configCommittedListeners(): Map<symbol, ConfigCommittedListener> {
+  return resolveGlobalSingleton<{ listeners: Map<symbol, ConfigCommittedListener> }>(
+    CONFIG_COMMITTED_LISTENERS_KEY,
+    () => ({ listeners: new Map() }),
+  ).listeners;
+}
+
+/** Record that this process committed a config or agent-file write. */
+export function noteConfigSourcesChanged(): void {
+  configSourceGenerationState().generation += 1;
+}
+
+/** Process-wide monotonic counter bumped on every committed config or agent-file write. */
+export function getConfigSourcesGeneration(): number {
+  return configSourceGenerationState().generation;
+}
+
+/**
+ * Register a listener (keyed by a process-wide Symbol so multiple module graphs
+ * share one slot) invoked synchronously after a valid composed config commits.
+ */
+export function onConfigCommitted(key: symbol, listener: ConfigCommittedListener): void {
+  configCommittedListeners().set(key, listener);
+}
+
+/** True when at least one cache has registered for committed-config notifications. */
+export function hasConfigCommittedListeners(): boolean {
+  return configCommittedListeners().size > 0;
+}
+
+/** Notify registered caches of a newly committed composed config at the current generation. */
+export function notifyConfigCommitted(
+  configPath: string,
+  composedConfig: Record<string, unknown>,
+  options: ConfigCommittedOptions,
+): void {
+  const generation = getConfigSourcesGeneration();
+  for (const listener of configCommittedListeners().values()) {
+    try {
+      listener(configPath, composedConfig, generation, options);
+    } catch {
+      // Never let a cache listener break a committed config write.
+    }
+  }
+}
 
 export const AGENT_FILE_BASENAME = "agent.json";
 export const AGENT_FILE_SCHEMA_VERSION = 1;
@@ -1312,6 +1380,7 @@ export function writeAgentEntryFileIfChanged(entry: AgentEntry, env: NodeJS.Proc
   fs.writeFileSync(tmp, next, "utf-8");
   fs.renameSync(tmp, filePath);
   clearAgentEntryFilesCache(filePath);
+  noteConfigSourcesChanged();
   return true;
 }
 
@@ -1334,6 +1403,7 @@ export function deleteAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = p
     // already gone -- fine
   }
   clearAgentEntryFilesCache(filePath);
+  noteConfigSourcesChanged();
   try {
     writeAgentDeletionTombstone(id, env);
   } catch {

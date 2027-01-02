@@ -315,6 +315,20 @@ function workletUrl(source: string): string {
 
 const MIC_SAMPLE_RATE = 16_000;
 
+/** What to do about a microphone the browser did not give, by the error it gave. */
+function describeMicrophoneFailure(error: unknown): string {
+  switch ((error as { name?: unknown } | undefined)?.name) {
+    case "NotFoundError":
+      return "Arc can't find a microphone. Connect one, then try again.";
+    case "NotAllowedError":
+      return "Arc can't use your microphone. Allow it for this page in your browser, then try again.";
+    case "NotReadableError":
+      return "Arc couldn't open your microphone. Another program may be using it. Close that program, then try again.";
+    default:
+      return "Microphone access failed";
+  }
+}
+
 export class WebSocketVoiceClient {
   private callbacks: VoiceCallbacks;
   private ws: WebSocket | null = null;
@@ -594,7 +608,7 @@ export class WebSocketVoiceClient {
       });
     } catch (err) {
       console.error("[WS] mic setup failed:", err);
-      this.callbacks.onError?.("Microphone access failed");
+      this.callbacks.onError?.(describeMicrophoneFailure(err));
     }
   }
 

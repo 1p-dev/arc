@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   ChevronDown,
+  FolderTree,
   Globe2,
   Pencil,
   Pin,
@@ -112,12 +113,13 @@ const FOOTER_ROW =
  */
 const TITLE_SHELL = "min-w-0 flex-1 gap-[7px] rounded-[9px] py-1 pl-1 pr-2";
 
-/** Moves focus to the new-chat composer textarea when it is mounted and focusable. */
-function focusNewChatComposer(doc: Document): void {
+/** Moves focus to the new-chat composer textarea when it is mounted and focusable; returns true when focused. */
+export function focusNewChatComposer(doc: Document): boolean {
   const scope = doc.getElementById(MAIN_CONTENT_ID) ?? doc;
   const field = scope.querySelector<HTMLTextAreaElement>(".composer-root textarea:not([disabled])");
-  if (!field || field.closest("[inert], [hidden], [aria-hidden='true']")) return;
+  if (!field || field.closest("[inert], [hidden], [aria-hidden='true']")) return false;
   field.focus();
+  return true;
 }
 
 /**
@@ -138,54 +140,51 @@ function nextSearchStop(
   return undefined;
 }
 
+export interface ProjectListProps {
+  /**
+   * - `"panel"`: the desktop Projects panel in the list's place (on `bg-sidebar`, no recessed box, 16px inset).
+   * - `"inline"`: Compact Sidebar's inline picker below the project selector row.
+   * - `"drawer"`: the phone drawer's bottom sheet.
+   */
+  variant: "panel" | "inline" | "drawer";
+  /** Closes the list after a pick or action. */
+  onClose: () => void;
+  /** Opens the Create project dialog (kept mounted outside the list/panel). */
+  onNewProject: () => void;
+  /** Whether the infinite scroll sentinel is active (the phone drawer waits for its sheet to open). */
+  ready?: boolean;
+  /** Focus the search field on open when shown (>20 projects). False on a phone so the keyboard stays down. */
+  focusSearch?: boolean;
+  /** Custom handler for picking "All projects" (defaults to switching scope in place). */
+  onSelectAll?: () => void;
+  /** Custom handler for picking a project (defaults to switching scope in place). */
+  onSelectProject?: (projectId: string) => void;
+  /** Element whose ownerDocument hosts the new-chat composer in inline mode. */
+  focusDocRef?: { current: HTMLElement | null };
+}
+
 /**
- * The sidebar's project selector, in its title row where the wordmark was
- * (private-repo/1p/plans/ui-shell/ B75, operator 2026-10-27), right of the sidebar icon,
- * in the desktop column and the phone drawer alike (B13). `wrapRow` is the
- * title row the sidebar draws around it; the inline picker opens below that
- * row, not inside it. The avatar is the
- * Dashboard button, the name with a muted line under it when the project has
- * one and a chevron open the picker below the row, with the All projects
- * scope. The top bar's pill went with the bar (B1 as overturned).
- *
- * On a phone the row lives in the drawer, a modal Radix Sheet, and the picker
- * is portalled to body, outside the sheet's content. The sheet's scroll lock
- * (react-remove-scroll) cancels every wheel and touch move that starts outside
- * its content, so a non-modal picker there could not be scrolled by finger at
- * all. There the picker is modal: it takes its own lock, which sits on top of
- * the sheet's and lets its list scroll, and it traps focus and closes on an
- * outside press as the sheet's other menus do.
- *
- * In the desktop column the picker is no popover: it opens in place under the
- * row and fills the column to its foot, as the agent switcher's list takes the
- * chat list's place, with the chevron turning up while it is open.
- * `onInlineOpenChange` tells the sidebar, which hides everything below the
- * row meanwhile, the person's card included (operator, 2026-11-15), in the
- * same event that opens or closes the picker, so both change in one render.
- * It closes on a second press of the row, on a press anywhere outside it and
- * the row (operator, 2026-11-15), on Escape, on a choice and on any route
- * change.
+ * The list of projects on its own, without the selector row: All projects, the project tree with pinning and edit
+ * controls, search above 20 projects, and "+ New project" at the foot. Reused by the desktop Projects panel and by
+ * `ProjectSelector` (Compact Sidebar and the phone drawer).
  */
-export function ProjectSelector({
-  onInlineOpenChange,
-  wrapRow = (row) => row,
-}: {
-  onInlineOpenChange?: (open: boolean) => void;
-  /** The frame around the row (the sidebar's title row); given null while projects load, so the row keeps its room. */
-  wrapRow?: (row: ReactNode) => ReactNode;
-} = {}) {
+export function ProjectList({
+  variant,
+  onClose,
+  onNewProject,
+  ready = true,
+  focusSearch = true,
+  onSelectAll,
+  onSelectProject,
+  focusDocRef,
+}: ProjectListProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const inDrawer = useIsMobile();
-  const desktopWindow = Boolean(usePresentation().desktop);
   const {
     enabled,
     projects,
-    loading,
-    ready,
     allProjects,
     lastProjectId,
-    selectedProject,
     pinnedProjectIds,
     canPinProjects,
     setProjectPinned,
@@ -198,9 +197,6 @@ export function ProjectSelector({
     contextAllProjects: allProjects,
     sidebarScopeMode: sidebarProjectScope,
   });
-  const [open, setOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [contentReady, setContentReady] = useState(false);
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(PROJECT_INITIAL_ROWS);
   const [highlightedProjectId, setHighlightedProjectId] = useState("");
@@ -209,18 +205,12 @@ export function ProjectSelector({
   const recentProjectUsage = useRecentProjects();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const commandRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const rowRef = useRef<HTMLDivElement>(null);
-  const inlinePanelRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const inline = !inDrawer;
   const descriptionId = useId();
+  const panel = variant === "panel";
+  const inline = variant === "inline";
 
-  // The project tree, children under their parent. The current project stays
-  // in its place, highlighted: leaving it out would leave a gap in the tree
-  // (private-repo/1p/plans/projects/sections/07-project-parents.md, U1). A search match keeps its
-  // ancestors above it.
   const treeRows = useMemo(
     () => projectTreeRows(projects, pinnedProjectIds, recentProjectUsage),
     [pinnedProjectIds, projects, recentProjectUsage],
@@ -238,82 +228,14 @@ export function ProjectSelector({
       Math.min(current + PROJECT_PAGE_SIZE, filteredProjects.length),
     );
   }, [filteredProjects.length]);
-  useInfiniteSentinel(
-    sentinelRef,
-    listRef,
-    loadMore,
-    open && (inline || contentReady) && canLoadMore,
-  );
+  useInfiniteSentinel(sentinelRef, listRef, loadMore, ready && canLoadMore);
 
-  // The inline picker takes the keyboard when it opens, as the popover's
-  // autofocus did: the search field when there is one, otherwise the list's
-  // root, so the arrow keys move through the rows.
+  // Take keyboard focus on open: on desktop put it in the search field when shown, on a phone keep it on the list so
+  // opening >20 projects does not pop the soft keyboard.
   useEffect(() => {
-    if (!open || !inline) return;
-    (searchInputRef.current ?? commandRef.current)?.focus();
-  }, [open, inline]);
-
-  // Every open and close of the inline picker tells the sidebar in the same
-  // event, so the picker and the rows it hides change in one render and one
-  // frame. An effect told it a render late, and the browser drew the frame
-  // between: the picker squeezed above New chat on opening, an empty column on
-  // New project (operator, 2026-11-15). The callback is read through a ref so
-  // close stays one function and the route effect below runs only on a move.
-  const inlineOpenChange = useRef(onInlineOpenChange);
-  useLayoutEffect(() => {
-    inlineOpenChange.current = onInlineOpenChange;
-  });
-  const setInlineOpen = useCallback(
-    (next: boolean) => {
-      setOpen(next);
-      inlineOpenChange.current?.(inline && next);
-    },
-    [inline],
-  );
-
-  const close = useCallback(() => {
-    setInlineOpen(false);
-    setQuery("");
-    setVisibleCount(PROJECT_INITIAL_ROWS);
-    setHighlightedProjectId("");
-    setListScrolled(false);
-  }, [setInlineOpen]);
-
-  const inlineOpen = inline && open;
-  useEffect(() => () => onInlineOpenChange?.(false), [onInlineOpenChange]);
-
-  // Going anywhere closes the inline picker, as a nav press closes the agent
-  // switcher's list.
-  useEffect(() => {
-    if (inline) close();
-  }, [close, inline, location.pathname]);
-
-  // So does a press anywhere but the picker and its row, as the phone's
-  // popover closes (operator, 2026-11-15). The row's own press toggles it,
-  // and its avatar closes it on the way to the Dashboard.
-  usePressOutside(inlineOpen, [rowRef, inlinePanelRef], close);
-
-  if (
-    !enabled ||
-    loading ||
-    !ready ||
-    (!allProjects && !selectedProject)
-  ) {
-    return <>{wrapRow(null)}</>;
-  }
-
-  const triggerName = sidebarAllProjects ? "All projects" : selectedProject!.name;
-  const headerAvatarUsesIconBox =
-    sidebarAllProjects ||
-    (selectedProject!.avatar?.kind !== "image" &&
-      selectedProject!.avatar?.kind !== "initials");
-  // The row's muted line: where the project sits ("Northwind Holding › Europe") when
-  // it has a parent, otherwise its description, when it has one. All projects
-  // has none. The path is also the trigger's description, as a tree row's is.
-  const panelPath = sidebarAllProjects ? "" : projectBreadcrumb(projects, selectedProject!.id);
-  const panelDescription =
-    sidebarAllProjects || panelPath ? null : selectedProject!.description?.trim() || null;
-  const panelPathDescriptionId = `${descriptionId}-trigger`;
+    if (variant === "drawer") return;
+    ((focusSearch ? searchInputRef.current : null) ?? commandRef.current)?.focus({ preventScroll: true });
+  }, [focusSearch, variant]);
 
   const togglePinned = (projectId: string) => {
     if (pendingPinIds.has(projectId)) return;
@@ -359,18 +281,25 @@ export function ProjectSelector({
   };
 
   // The picker's dividers stand 8px clear of the rows either side (operator, 2026-10-27).
-  const hairline = inline ? INLINE_PICKER_HAIRLINE : PICKER_HAIRLINE;
-  const projectPicker = (
+  const hairline = panel
+    ? "mx-2 my-2 h-px bg-sidebar-border"
+    : inline
+      ? INLINE_PICKER_HAIRLINE
+      : PICKER_HAIRLINE;
+  const allCurrent = panel && sidebarAllProjects;
+
+  return (
     <>
       <Command
         ref={commandRef}
+        tabIndex={-1}
         shouldFilter={false}
         value={highlightedProjectId || NO_PROJECT_HIGHLIGHT}
         onValueChange={setHighlightedProjectId}
         onKeyDown={stepThroughMatches}
         className={cn(
           "h-auto min-h-0 flex-1 rounded-none",
-          inline && "bg-transparent text-sidebar-foreground outline-none",
+          (inline || panel) && "bg-transparent text-sidebar-foreground outline-none",
         )}
       >
         {showSearch ? (
@@ -378,7 +307,7 @@ export function ProjectSelector({
             data-testid="project-search-header"
             className={cn(
               "relative z-10 w-full transition-shadow duration-200",
-              inline ? cn("pr-1", SIDEBAR_PANEL_TONE) : "bg-popover",
+              panel ? "bg-sidebar px-2.5 pb-1" : inline ? cn("pr-1", SIDEBAR_PANEL_TONE) : "bg-popover",
               listScrolled &&
                 "shadow-[0_4px_6px_-5px_rgba(0,0,0,0.16)]",
             )}
@@ -416,17 +345,16 @@ export function ProjectSelector({
             ) : null}
           </div>
         ) : null}
-        <div className="relative flex min-h-0 w-full flex-1 overflow-hidden">
+        <div className="relative isolate flex min-h-0 w-full flex-1 overflow-hidden">
           <CommandList
             ref={listRef}
             className={cn(
               "scrollbar-none min-w-0 w-full overflow-y-auto [&_[cmdk-list-sizer]]:w-full",
-              // Inline, the rows sit on the column's own grid and the list
-              // takes all the height the column gives it.
-              inline
-                ? cn("max-h-none pr-1", SIDEBAR_PANEL_CMDK_SELECTED)
-                // In the phone's sheet the list takes what the sheet leaves it (up to 85% of the frame).
-                : "max-h-none p-1.5",
+              panel
+                ? "max-h-none bg-sidebar px-2.5 pb-1 [&_[cmdk-item][data-selected=true]]:bg-sidebar-accent [&_[cmdk-item][data-selected=true]]:text-sidebar-foreground"
+                : inline
+                  ? cn("max-h-none pr-1", SIDEBAR_PANEL_CMDK_SELECTED)
+                  : "max-h-none p-1.5",
             )}
             onScroll={(event) => {
               const list = event.currentTarget;
@@ -441,11 +369,18 @@ export function ProjectSelector({
             <CommandEmpty>No projects found.</CommandEmpty>
             <CommandItem
               value={ALL_PROJECTS_SCOPE_SENTINEL}
+              data-current-project={allCurrent ? "" : undefined}
+              aria-current={allCurrent ? "true" : undefined}
               onPointerLeave={() => setHighlightedProjectId("")}
               onSelect={() => {
+                if (onSelectAll) {
+                  onClose();
+                  onSelectAll();
+                  return;
+                }
                 writeSidebarProjectScope("all");
                 setAllProjects(true);
-                close();
+                onClose();
                 if (
                   shouldOpenProjectDashboardAfterSwitch(location.pathname, {
                     preserveChatRoutes: true,
@@ -454,10 +389,10 @@ export function ProjectSelector({
                   navigate(PROJECT_DASHBOARD_ROUTE);
                 }
               }}
-              className={cn(PICKER_ROW, inline ? "px-[9px]" : "px-2")}
+              className={cn(PICKER_ROW, inline ? "px-[9px]" : "px-2", allCurrent && CURRENT_ROW)}
             >
-              <Globe2
-                className="h-4 w-4 shrink-0 text-destructive"
+              <FolderTree
+                className={cn("h-4 w-4 shrink-0", allCurrent ? "text-primary-foreground" : "text-muted-foreground")}
                 aria-hidden="true"
               />
               <span className="min-w-0 flex-1 truncate">All projects</span>
@@ -498,16 +433,21 @@ export function ProjectSelector({
                       aria-current={current ? "true" : undefined}
                       onPointerLeave={() => setHighlightedProjectId("")}
                       onSelect={() => {
+                        if (onSelectProject) {
+                          onClose();
+                          onSelectProject(project.id);
+                          return;
+                        }
                         writeSidebarProjectScope("project");
                         setSelectedProjectId(project.id);
-                        close();
+                        onClose();
                         if (
                           shouldOpenProjectDashboardAfterSwitch(location.pathname)
                         ) {
                           navigate(PROJECT_DASHBOARD_ROUTE);
                         } else if (inline && isNewChatPath(location.pathname)) {
                           // Closing the inline picker unmounts the focused element; keep focus in the new-chat message box.
-                          focusNewChatComposer(rowRef.current?.ownerDocument ?? document);
+                          focusNewChatComposer(focusDocRef?.current?.ownerDocument ?? document);
                         }
                       }}
                       title={project.name.length > 40 ? project.name : undefined}
@@ -579,7 +519,7 @@ export function ProjectSelector({
                             event.stopPropagation();
                             writeSidebarProjectScope("project");
                             setSelectedProjectId(project.id);
-                            close();
+                            onClose();
                             navigate(PROJECT_ROUTE);
                           }}
                         >
@@ -636,17 +576,15 @@ export function ProjectSelector({
         </div>
       </Command>
 
-      {/* The footer, pinned under the list with the raised shadow and a
-          hairline along its top, the hairline in the picker's own divider
-          tone: one row at the rows' own size, its icon on their inset. Inline
-          it spans the panel's whole width, so its edge runs side to side.
-          Managing the current project is the nav's Manage > Project and the
-          rows' pencils. */}
+      {/* The footer, pinned under the list with a hairline along its top: one row at the rows' own size, its icon on
+          their inset. In the desktop panel it sits on opaque `bg-sidebar` with no box shadow clip. */}
       <div
         data-testid="project-picker-footer"
         className={cn(
-          PICKER_FOOTER,
-          inline ? cn("-ml-1 px-1 pt-1", SIDEBAR_PANEL_HAIRLINE_BORDER) : "border-input p-1.5",
+          panel
+            ? "relative z-10 shrink-0 border-t border-sidebar-border bg-sidebar px-2.5 py-2"
+            : PICKER_FOOTER,
+          !panel && (inline ? cn("-ml-1 px-1 pt-1", SIDEBAR_PANEL_HAIRLINE_BORDER) : "border-input p-1.5"),
         )}
         onMouseEnter={() => setHighlightedProjectId("")}
       >
@@ -654,13 +592,15 @@ export function ProjectSelector({
           type="button"
           className={cn(
             FOOTER_ROW,
-            inline
-              ? cn("px-[9px] text-sidebar-foreground", SIDEBAR_PANEL_ROW_HOVER)
-              : "px-2 text-popover-foreground hover:bg-accent",
+            panel
+              ? "px-2 text-sidebar-foreground hover:bg-sidebar-accent"
+              : inline
+                ? cn("px-[9px] text-sidebar-foreground", SIDEBAR_PANEL_ROW_HOVER)
+                : "px-2 text-popover-foreground hover:bg-accent",
           )}
           onClick={() => {
-            close();
-            setCreateOpen(true);
+            onClose();
+            onNewProject();
           }}
         >
           <Plus className="h-4 w-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
@@ -668,6 +608,113 @@ export function ProjectSelector({
         </button>
       </div>
     </>
+  );
+}
+
+/**
+ * The sidebar's project selector, in its title row (Compact Sidebar and the phone drawer).
+ */
+export function ProjectSelector({
+  onInlineOpenChange,
+  wrapRow = (row) => row,
+}: {
+  onInlineOpenChange?: (open: boolean) => void;
+  /** The frame around the row (the sidebar's title row); given null while projects load, so the row keeps its room. */
+  wrapRow?: (row: ReactNode) => ReactNode;
+} = {}) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const inDrawer = useIsMobile();
+  const desktopWindow = Boolean(usePresentation().desktop);
+  const {
+    enabled,
+    projects,
+    loading,
+    ready,
+    allProjects,
+    selectedProject,
+  } = useProject();
+  const sidebarProjectScope = useSidebarProjectScope();
+  const sidebarAllProjects = resolveSidebarAllProjects({
+    projectsEnabled: enabled,
+    contextAllProjects: allProjects,
+    sidebarScopeMode: sidebarProjectScope,
+  });
+  const [open, setOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [contentReady, setContentReady] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const inlinePanelRef = useRef<HTMLDivElement>(null);
+  const inline = !inDrawer;
+  const descriptionId = useId();
+
+  // Every open and close of the inline picker tells the sidebar in the same
+  // event, so the picker and the rows it hides change in one render and one
+  // frame. An effect told it a render late, and the browser drew the frame
+  // between: the picker squeezed above New chat on opening, an empty column on
+  // New project (operator, 2026-11-15). The callback is read through a ref so
+  // close stays one function and the route effect below runs only on a move.
+  const inlineOpenChange = useRef(onInlineOpenChange);
+  useLayoutEffect(() => {
+    inlineOpenChange.current = onInlineOpenChange;
+  });
+  const setInlineOpen = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      inlineOpenChange.current?.(inline && next);
+    },
+    [inline],
+  );
+
+  const close = useCallback(() => {
+    setInlineOpen(false);
+  }, [setInlineOpen]);
+
+  const inlineOpen = inline && open;
+  useEffect(() => () => onInlineOpenChange?.(false), [onInlineOpenChange]);
+
+  // Going anywhere closes the inline picker, as a nav press closes the agent
+  // switcher's list.
+  useEffect(() => {
+    if (inline) close();
+  }, [close, inline, location.pathname]);
+
+  // So does a press anywhere but the picker and its row, as the phone's
+  // popover closes (operator, 2026-11-15). The row's own press toggles it,
+  // and its avatar closes it on the way to the Dashboard.
+  usePressOutside(inlineOpen, [rowRef, inlinePanelRef], close);
+
+  if (
+    !enabled ||
+    loading ||
+    !ready ||
+    (!allProjects && !selectedProject)
+  ) {
+    return <>{wrapRow(null)}</>;
+  }
+
+  const triggerName = sidebarAllProjects ? "All projects" : selectedProject!.name;
+  const headerAvatarUsesIconBox =
+    sidebarAllProjects ||
+    (selectedProject!.avatar?.kind !== "image" &&
+      selectedProject!.avatar?.kind !== "initials");
+  // The row's muted line: where the project sits ("Northwind Holding › Europe") when
+  // it has a parent, otherwise its description, when it has one. All projects
+  // has none. The path is also the trigger's description, as a tree row's is.
+  const panelPath = sidebarAllProjects ? "" : projectBreadcrumb(projects, selectedProject!.id);
+  const panelDescription =
+    sidebarAllProjects || panelPath ? null : selectedProject!.description?.trim() || null;
+  const panelPathDescriptionId = `${descriptionId}-trigger`;
+
+  const projectPicker = (
+    <ProjectList
+      variant={inline ? "inline" : "drawer"}
+      onClose={close}
+      onNewProject={() => setCreateOpen(true)}
+      ready={inline || contentReady}
+      focusDocRef={rowRef}
+    />
   );
 
   // The sidebar's row: a 26px round avatar and the hover tone, in the
@@ -834,10 +881,6 @@ export function ProjectSelector({
           setOpen(nextOpen);
           if (!nextOpen) {
             setContentReady(false);
-            setQuery("");
-            setVisibleCount(PROJECT_INITIAL_ROWS);
-            setHighlightedProjectId("");
-            setListScrolled(false);
           }
         }}
       >

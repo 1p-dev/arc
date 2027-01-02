@@ -1,15 +1,13 @@
 /**
- * The Add an account dialog's frame: the house's large dialog, the same as Chat
- * settings' (`chat-settings/frame-layout.ts`, ui-design: "the app in small"),
- * so the two big dialogs share one size, one rail and one phone sheet. On a
- * desktop it is 56rem by 44rem at most, with the groups in a rail in the
- * sidebar's tone and the pane in the page's; on a phone a sheet the whole width
- * and height under the floating row. What only this dialog draws is below.
+ * The Add an account dialog's frame: shares the rail, scroller and phone sheet
+ * with Chat settings (`chat-settings/frame-layout.ts`, ui-design: "the app in
+ * small"), while keeping its own 56rem by 44rem desktop cap (Chat settings is
+ * 15% larger). On a phone it is a sheet the whole width and height under the
+ * floating row. What only this dialog draws is below.
  */
 export {
   BODY_DESKTOP,
   BODY_PHONE,
-  FRAME_DESKTOP,
   FRAME_PHONE,
   FRAME_SCROLLER,
   PHONE_HEADER,
@@ -18,6 +16,10 @@ export {
   RAIL_FRAME,
   RAIL_SECTION_TITLE,
 } from "@/components/chat-settings/frame-layout";
+
+/** The dialog on a desktop: keeps 56rem by 44rem at most. */
+export const FRAME_DESKTOP =
+  "flex h-[min(44rem,calc(100dvh-6rem))] max-h-none w-[min(56rem,calc(100vw-4rem))] max-w-none flex-row gap-0 overflow-hidden rounded-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-[20px]";
 
 /**
  * The results: a size container, so the cards take two columns from 34rem of

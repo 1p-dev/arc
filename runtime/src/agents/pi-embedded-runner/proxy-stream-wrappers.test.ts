@@ -1219,7 +1219,7 @@ describe("proxy stream wrappers", () => {
         agent,
         undefined,
         "1p-provider",
-        "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
         undefined,
         undefined,
         undefined,
@@ -1232,7 +1232,7 @@ describe("proxy stream wrappers", () => {
         {
           api: "anthropic-messages",
           provider: "1p-provider",
-          id: "claude-sonnet-5-5",
+          id: "claude-sonnet-5-6",
         } as unknown as Model<"anthropic">,
         context,
         { onPayload: (p) => (observed = p) },
@@ -1258,7 +1258,7 @@ describe("proxy stream wrappers", () => {
       expect(out.messages[0]?.content).toEqual([
         { type: "text", text: "Hello", cache_control: { type: "ephemeral", ttl: "1h" } },
       ]);
-      expect(appliesAnthropicNativeCacheControl("1p-provider", "claude-sonnet-5-5", "anthropic-messages")).toBe(true);
+      expect(appliesAnthropicNativeCacheControl("1p-provider", "claude-sonnet-5-6", "anthropic-messages")).toBe(true);
     });
 
     it("is a no-op on curated non-Anthropic providers (such as opencode), non-anthropic-messages transports, or non-Anthropic model ids", () => {
@@ -1325,7 +1325,7 @@ describe("proxy stream wrappers", () => {
       expect(opencodeViaApply.system[0]?.cache_control).toEqual({ type: "ephemeral" });
       expect(opencodeViaApply.tools[0]?.cache_control).toBeUndefined();
 
-      const wrongWire = runWrapper({ api: "openai-completions", provider: "1p-provider", id: "claude-sonnet-5-5" });
+      const wrongWire = runWrapper({ api: "openai-completions", provider: "1p-provider", id: "claude-sonnet-5-6" });
       expect(wrongWire.system[0]?.cache_control).toEqual({ type: "ephemeral" });
       expect(wrongWire.tools[0]?.cache_control).toBeUndefined();
 
@@ -1367,7 +1367,7 @@ describe("proxy stream wrappers", () => {
           {
             api: "anthropic-messages",
             provider: "1p-provider",
-            id: "claude-sonnet-5-5",
+            id: "claude-sonnet-5-6",
           } as unknown as Model<"anthropic">,
           context,
           { onPayload: (p) => (observed = p) },

@@ -56,7 +56,7 @@ export function useServerInfo(): ServerInfo | null {
   return info;
 }
 
-export function useFeatures(): { methods: string[]; events: string[] } | null {
+export function useFeatures(): { methods: string[]; events: string[]; capabilities?: string[] } | null {
   const client = useGateway();
   const [features, setFeatures] = useState(client.features);
 

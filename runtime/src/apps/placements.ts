@@ -1,5 +1,5 @@
 /**
- * Where the operator placed Arc apps: on the menu as Pages (`page`), in the tabs' add menu as Side panels (`panel`),
+ * Where the operator placed Arc apps: on the menu as Pages (`page`), beside a chat as Side panels (`panel`),
  * on the Dashboard as tiles (`tile`) and as Windows of their own URL (`window`). The operator's own layout, so it is
  * kept in `ui.prefs` under `apps.placements`, the store `panels.side` and the chat folders use: it follows them to
  * every browser and the backup already carries it. Per operator, not per project: the menu and the Dashboard are

@@ -36,7 +36,27 @@ export function estimateBase64DecodedBytes(base64: string): number {
   return Math.max(0, estimated);
 }
 
-const BASE64_CHARS_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const PIECE_CHARS = 64 * 1024;
+
+/**
+ * Does `piece` match every part of `text`? For one kind of character over the data of a whole file. A process that has
+ * compiled much code runs new patterns unoptimized, and then `[...]+` over about 4 million characters ends in "Maximum
+ * call stack size exceeded": one picture of 3.1 MB in a chat made every turn there fail.
+ */
+export function everyPieceMatches(text: string, piece: RegExp): boolean {
+  for (let start = 0; start < text.length; start += PIECE_CHARS) {
+    if (!piece.test(text.slice(start, start + PIECE_CHARS))) {
+      return false;
+    }
+  }
+  return text.length > 0;
+}
+
+/** Base64 characters only, with at most two "=" at the end. Says nothing about the length. */
+export function hasBase64CharsOnly(text: string): boolean {
+  const padding = text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0;
+  return everyPieceMatches(padding > 0 ? text.slice(0, -padding) : text, /^[A-Za-z0-9+/]+$/);
+}
 
 /**
  * Normalize and validate a base64 string.
@@ -44,7 +64,7 @@ const BASE64_CHARS_RE = /^[A-Za-z0-9+/]+={0,2}$/;
  */
 export function canonicalizeBase64(base64: string): string | undefined {
   const cleaned = base64.replace(/\s+/g, "");
-  if (!cleaned || cleaned.length % 4 !== 0 || !BASE64_CHARS_RE.test(cleaned)) {
+  if (!cleaned || cleaned.length % 4 !== 0 || !hasBase64CharsOnly(cleaned)) {
     return undefined;
   }
   return cleaned;

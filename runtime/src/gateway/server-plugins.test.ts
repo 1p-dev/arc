@@ -1128,6 +1128,7 @@ describe("loadGatewayPlugins", () => {
         internal: {
           allowPoolOverride: true,
           operatorQueuedMessage: true,
+          primaryOperatorQueued: true,
           queuedCardPress: { uiId: "ui_abcdefghijklmnopqrst", pressKey: "press-1" },
           allowInternalSystemEntry: true,
         },
@@ -1151,6 +1152,7 @@ describe("loadGatewayPlugins", () => {
 
     expect(getLastDispatchedClientInternal()).not.toHaveProperty("allowPoolOverride");
     expect(getLastDispatchedClientInternal()).not.toHaveProperty("operatorQueuedMessage");
+    expect(getLastDispatchedClientInternal()).not.toHaveProperty("primaryOperatorQueued");
     expect(getLastDispatchedClientInternal()).not.toHaveProperty("queuedCardPress");
   });
 

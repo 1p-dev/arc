@@ -106,10 +106,32 @@ describe("agent run lifecycle registry", () => {
     expect(readAgentRunTerminalOutcome(runId)?.status).toBe("ok");
   });
 
-  it("reads an aborted end as a timeout, not a success", () => {
+  it("reads an aborted end as a timeout, not a success, and keeps its abort reason", () => {
     const runId = freshRunId("aborted");
-    lifecycle(runId, { phase: "end", endedAt: 30, aborted: true });
-    expect(readAgentRunTerminalOutcome(runId)?.status).toBe("timeout");
+    lifecycle(runId, { phase: "end", endedAt: 30, aborted: true, abortReason: "manager_stop" });
+    const outcome = readAgentRunTerminalOutcome(runId);
+    expect(outcome?.status).toBe("timeout");
+    expect(outcome?.abortReason).toBe("manager_stop");
+
+    const plain = freshRunId("ended-clean");
+    lifecycle(plain, { phase: "end", endedAt: 30, abortReason: "manager_stop" });
+    expect(readAgentRunTerminalOutcome(plain)).not.toHaveProperty("abortReason");
+  });
+
+  it("carries abortReason on aborted end snapshots while keeping timeout status", () => {
+    const superseded = freshRunId("superseded");
+    lifecycle(superseded, { phase: "end", endedAt: 30, aborted: true, abortReason: "superseded" });
+    expect(readAgentRunTerminalOutcome(superseded)).toMatchObject({
+      status: "timeout",
+      abortReason: "superseded",
+    });
+
+    const userStop = freshRunId("user-stop");
+    lifecycle(userStop, { phase: "end", endedAt: 30, aborted: true, abortReason: "user_stop" });
+    expect(readAgentRunTerminalOutcome(userStop)).toMatchObject({
+      status: "timeout",
+      abortReason: "user_stop",
+    });
   });
 
   it("keeps runs apart", () => {

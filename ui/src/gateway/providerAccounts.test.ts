@@ -253,4 +253,30 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
     expect(data!.byProfile["google-antigravity:node-pc"]).toBeUndefined();
     expect(data!.byProvider["google-antigravity"]).toBeUndefined();
   });
+
+  it("records config-defined account ids without polluting profiles, byProfile, or env rows", async () => {
+    const gw = fakeGw([
+      { id: "dev-fake:config", provider: "dev-fake", source: "config", type: "api_key" },
+      { id: "ollama:config", provider: "ollama", source: "config", type: "api_key" },
+      { id: "lmstudio:config", provider: "lmstudio", type: "api_key" },
+      {
+        id: "amazon-bedrock:config",
+        provider: "amazon-bedrock",
+        source: "config",
+        type: "api_key",
+        providerSwitchedOff: true,
+      },
+      { id: "env:XAI_API_KEY", provider: "xai", source: "env", type: "api_key" },
+    ]);
+
+    const data = await loadProviderAccounts(gw, { force: true });
+
+    expect(data!.configAccountIds).toEqual({
+      "dev-fake": ["dev-fake:config"],
+      ollama: ["ollama:config"],
+      lmstudio: ["lmstudio:config"],
+    });
+    expect(data!.profiles).toEqual({});
+    expect(data!.byProfile).toEqual({});
+  });
 });

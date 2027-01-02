@@ -1,6 +1,6 @@
 ---
 name: kimi-setup
-description: "What is particular to the Kimi Code CLI (Moonshot AI) as a coding harness: its plan is a Kimi Code membership key on Accounts, a Moonshot Open Platform key bills and needs the operator's approval, it runs only through Arc's endpoint (its own /login is not used), harness_setup installs its CLI, and what it needs on one of the operator's own computers paired through Sidekick (Linux or macOS). Setting it up for someone until it answers is acp-router's journey with harness_setup; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup and codex-setup."
+description: "What is particular to the Kimi Code CLI (Moonshot AI) as a coding harness: its plan is a Kimi Code membership key on Accounts, a Moonshot Open Platform key bills and needs Chat on, it runs only through Arc's endpoint (its own /login is not used), harness_setup installs its CLI, and what it needs on one of the operator's own computers paired through Sidekick (Linux or macOS). Setting it up for someone until it answers is acp-router's journey with harness_setup; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup and codex-setup."
 metadata:
   player-one:
     emoji: "🌙"
@@ -15,7 +15,7 @@ disable-model-invocation: true
 
 What is particular to Kimi Code:
 
-- **Its plan is a Kimi Code membership key**, which the person makes in the Kimi Code console and connects on Accounts (the Kimi Code provider), or gives you through a secret field for `providers` to connect (`provider-setup`). It joins Kimi Code's list by itself, and every session then runs through Arc. A Moonshot Open Platform key bills per use: it serves Kimi Code once the operator approves it for Kimi Code on a card, and only for a Moonshot model chosen for it.
+- **Its plan is a Kimi Code membership key**, which the person makes in the Kimi Code console and connects on Accounts (the Kimi Code provider), or gives you through a secret field for `providers` to connect (`provider-setup`). It joins Kimi Code's list by itself, and every session then runs through Arc. A Moonshot Open Platform key bills per use: it serves Kimi Code while Chat is on for it, by itself while no membership key is connected and on; beside one, only for a `moonshot/` model chosen for it.
 - **It runs only through Arc's endpoint,** on the accounts in its list: its own `/login` is not used, so never ask the person to sign it in (no harness keeps its own keys). A one-line `teammate` start is the test that it works.
 - Through Arc, Arc gives it a home of its own per provider (`KIMI_CODE_HOME`, inside the state folder, so its sessions persist) listing only the models the endpoint serves from that provider, the session's model as the default, so its subagents run on it too.
 - **It has the Player One MCP** through Arc's bridge, which gives Kimi its tools as the session opens (Kimi takes no tools that arrive later, so a tool it loads it calls with `tools_call`), so it reports with `manager_respond`, journals, searches with `context_search` and messages other agents with `teammate`, as its agent's tool policy allows (`acp-router`).

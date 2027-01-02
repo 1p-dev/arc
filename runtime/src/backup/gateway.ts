@@ -557,9 +557,9 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     respond(true, response);
   });
 
-  // The Restore tab follows one import through this: phase, progress, the
-  // preview summary with its blockers, the hold and the Finish setting up
-  // checklist (`ImportStatusResponse`).
+  // Restore status for one import (phase, progress, preview summary, hold, and checklist);
+  // handler enforces `operator.admin` and a signed-in administrator browser session.
+  // The Restore tab follows one import through this (`ImportStatusResponse`).
   api.registerGatewayMethod("backup.import.status", async ({ params, respond, client }) => {
     const admin = verifySignedInAdminRestoreCaller({ client });
     if (!admin.ok) {

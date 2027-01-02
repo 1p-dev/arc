@@ -1,5 +1,6 @@
 import { abortLogFields, type AbortReason, makeAbortReason } from "../agents/abort-reason.js";
 import { markHandedOverTurnCut } from "../agents/pi-embedded-runner/handed-over-turns.js";
+import { isRunQueuedInSessionLane } from "../agents/pi-embedded-runner/queued-runs.js";
 import { isAbortRequestText } from "../auto-reply/reply/abort-primitives.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
@@ -143,12 +144,17 @@ export function abortChatRunsForSessionKey(
     sessionKey: string;
     stopReason?: string;
     abortReason?: AbortReason;
+    /** Skip runs still waiting in a command lane so a steer restart gives them back to the queue. */
+    skipQueuedRuns?: boolean;
   },
 ): { aborted: boolean; runIds: string[] } {
-  const { sessionKey, stopReason, abortReason } = params;
+  const { sessionKey, stopReason, abortReason, skipQueuedRuns } = params;
   const runIds: string[] = [];
   for (const [runId, active] of ops.chatAbortControllers) {
     if (active.sessionKey !== sessionKey) {
+      continue;
+    }
+    if (skipQueuedRuns && isRunQueuedInSessionLane(runId, sessionKey)) {
       continue;
     }
     const res = abortChatRunById(ops, { runId, sessionKey, stopReason, abortReason });

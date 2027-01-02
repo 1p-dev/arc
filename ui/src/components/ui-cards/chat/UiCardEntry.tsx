@@ -20,8 +20,10 @@
  * revision draws in place: the same mount, the same engine, and never the
  * placeholder again (private-repo/1p/plans/ui-cards/, fault 2).
  */
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useAuiState } from "@assistant-ui/store";
+import { toast } from "sonner";
+import { OPEN_ADD_ACCOUNT_ACTION, useAddAccountFromChat } from "@/components/add-account/AddAccountFromChat";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { CompactLayoutContext, MessageCallbacksContext } from "@/components/assistant-ui/thread/contexts";
 import { HOLD_REPLY_START } from "@/components/assistant-ui/thread/reply-start-hold";
@@ -45,18 +47,31 @@ import { asksForInput, cardFrame } from "./frame";
 import { cardHead } from "./head";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
 import { loadCardsChunk, useCardsChunk } from "./cardsChunk";
-import { subscribePressOutcome } from "./pressOutcomes";
+import { PRESS_IN_READ_ONLY_CHAT, PRESS_REFUSED_BY_CHAT, pressFailure, subscribePressOutcome } from "./pressOutcomes";
 import { declaredContext } from "./pressContext";
 import { pressPreviewText } from "./preview";
 import { questionRevealed } from "./quiz";
 import { DISMISS_ACTION, REOPEN_ACTION } from "./reservedActions";
 import { HiddenCardActionsContext, stripLiftedCardActions } from "./lifted-actions";
+import { dropSentDrafts } from "./sent-draft";
 import { lastCardAction, lastCardContext, lastCardSecrets } from "./transcript";
+import { dropVaultAgain, readVaultAgain, rememberVaultAgain, subscribeVaultAgain } from "./vault-again";
 import { useCardVaultCapture, VAULT_VALUE_PREFIX } from "./vaultCapture";
 import "../styles/tokens.css";
 import "../styles/surfaces.css";
 import "../styles/chat.css";
 import { rememberedHeight, rememberHeight } from "./heights";
+
+/** The control that shows the card somewhere else, drawn by the mount since it knows the card's name and its answer. */
+export type CardPlaceControl = (card: {
+  title: string;
+  /** An answer is on its way: this mount must stay until it has gone, so the card is not to be moved. */
+  answering: boolean;
+  /** The answer has not reached the runtime: this page must not close until it has. */
+  unsent: boolean;
+  /** Why the last answer was not taken, while the card says so. */
+  refusal?: string;
+}) => ReactNode;
 
 export type UiCardEntryProps = {
   args: Record<string, unknown>;
@@ -70,6 +85,10 @@ export type UiCardEntryProps = {
    * swapping in a redrawn card holds the old one until then (panels/CardTabBody.tsx).
    */
   onSettled?: () => void;
+  /** Only where the card can be moved, and drawn only on a card this chat may answer. */
+  placeControl?: CardPlaceControl;
+  /** The control stands apart from the card (a tab's band), so the card keeps no place for it. */
+  placeControlApart?: boolean;
 };
 
 function uiIdOf(value: unknown): string | null {
@@ -196,8 +215,23 @@ function CouldNotDraw() {
   );
 }
 
-/** A press on its way. `reopens`: the answered tag's cross, which withdraws the answer rather than giving one. */
-type Press = { key: string; round: number; revision: number; action: string; context?: Record<string, unknown>; preview: string; reopens: boolean; refusal?: string };
+/**
+ * A press on its way. `reopens`: the answered tag's cross, which withdraws the answer rather than giving one. `taken`: the
+ * runtime has answered it, though the card may move only later (a queued answer). `unsure`: a refusal that is only a
+ * guess, since the runtime never answered.
+ */
+type Press = {
+  key: string;
+  round: number;
+  revision: number;
+  action: string;
+  context?: Record<string, unknown>;
+  preview: string;
+  reopens: boolean;
+  refusal?: string;
+  unsure?: boolean;
+  taken?: boolean;
+};
 /** An answer this page sent that the card has moved past (pending, then answered), at the numbers it was sent at. */
 type Passed = { action: string; context?: Record<string, unknown>; round: number; revision: number };
 
@@ -216,10 +250,13 @@ export const UiCardEntry = memo(function UiCardEntry(props: UiCardEntryProps) {
 
 /** The save of what the person types into a card (runtime `ui-cards/save-rpc.ts`). */
 const SAVE_VALUES_METHOD = "ui.cards.saveValues";
+const NO_VAULT_AGAIN: readonly string[] = [];
+/** Refusals whose card has already moved on: never store a dead vault-again entry at the stale version. */
+const MOVED_ON_REFUSALS: ReadonlySet<string> = new Set(["stale_revision", "stale_round", "not_open"]);
 
-const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, onSettled }: UiCardEntryProps) {
+const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, onSettled, placeControl, placeControlApart }: UiCardEntryProps) {
   const gateway = useGateway();
-  const { sessionKey, sendMessage } = useChatComposer();
+  const { sessionKey, sendMessage, chatIsOpen, readOnly: chatReadOnly } = useChatComposer();
   const squeezed = useContext(CompactLayoutContext);
   const uiId = readUiId(result);
   // Decided when the mount first draws: a card that appeared after the page loaded moves in the first time
@@ -269,7 +306,6 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
     alive.current = true;
     return () => {
       alive.current = false;
-      unsubscribe.current?.();
     };
   }, []);
 
@@ -278,7 +314,18 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
   const hiddenByCard = useContext(HiddenCardActionsContext);
   const hiddenHere = uiId ? hiddenByCard[uiId] : undefined;
   const loaded = load.status === "ready" ? load.record : null;
-  const record = useMemo(() => (loaded && hiddenHere ? stripLiftedCardActions(loaded, hiddenHere) : loaded), [hiddenHere, loaded]);
+  // A button that opens the Add account window is there only where this connection may add accounts.
+  const addAccount = useAddAccountFromChat();
+  const askAddAccount = addAccount?.ask;
+  const openAddAccount = addAccount?.open;
+  const mayAddAccounts = addAccount?.allowed === true;
+  const shown = useMemo(() => (loaded && hiddenHere ? stripLiftedCardActions(loaded, hiddenHere) : loaded), [hiddenHere, loaded]);
+  const withoutAddAccount = useMemo(() => (shown ? stripLiftedCardActions(shown, [OPEN_ADD_ACCOUNT_ACTION]) : shown), [shown]);
+  const record = mayAddAccounts ? shown : withoutAddAccount;
+  const opensAddAccount = withoutAddAccount !== shown;
+  useEffect(() => {
+    if (opensAddAccount) askAddAccount?.();
+  }, [opensAddAccount, askAddAccount]);
   // The card draws once its record and the chunk are both in, in one commit.
   const drawn = record !== null && chunk !== null;
   // Until then the mount holds the height this browser last saw the card draw at, at this mount's width (chat/heights.ts),
@@ -345,13 +392,48 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
   const markdownAssets = useMemo(() => cardMarkdownAssets(gateway, filesWorkspaceId), [gateway, filesWorkspaceId]);
   // Bumped when a press that carried secrets is refused: the runtime discarded them, so the fields ask again.
   const [surfaceEpoch, setSurfaceEpoch] = useState(0);
-  // The vault fields such a press had filled, and the card it was refused on: until that card changes, it sends no
-  // answer before they are filled again.
-  const [vaultAgain, setVaultAgain] = useState<{ round: number; revision: number; names: readonly string[] } | null>(null);
+  // The vault fields a refused press or failed capture had filled for this card's round and revision: kept across
+  // moves, tab closes and reloads until the answer is accepted or the card moves on (chat/vault-again.ts).
+  const cardState = record?.state;
+  const recordRound = record?.round;
+  const recordRevision = record?.revision;
+  const vaultAgain = useSyncExternalStore(
+    useCallback((listener: () => void) => (uiId ? subscribeVaultAgain(uiId, listener) : noop), [uiId]),
+    useCallback(
+      () => (uiId && recordRound !== undefined && recordRevision !== undefined ? readVaultAgain(uiId, recordRound, recordRevision) : NO_VAULT_AGAIN),
+      [uiId, recordRound, recordRevision],
+    ),
+  );
+  // An answer whose turn was dropped leaves the card open again. A mount first drawn while the answer was held had no draft
+  // laid over it: drawn anew, it has what was typed. Once the answer is in, nothing keeps that.
+  const firstDrawnAs = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!drawn) return;
+    firstDrawnAs.current ??= cardState;
+    if (firstDrawnAs.current === "pending" && cardState === "open") {
+      firstDrawnAs.current = "open";
+      setSurfaceEpoch((epoch) => epoch + 1);
+    }
+    if (uiId && (cardState === "answered" || cardState === "closed")) {
+      dropSentDrafts(uiId);
+      if (recordRound !== undefined && recordRevision !== undefined) {
+        dropVaultAgain(uiId, { round: recordRound, revision: recordRevision, settled: true });
+      } else {
+        dropVaultAgain(uiId);
+      }
+    } else if (uiId && recordRound !== undefined && recordRevision !== undefined) {
+      dropVaultAgain(uiId, { round: recordRound, revision: recordRevision });
+    }
+  }, [uiId, drawn, cardState, recordRound, recordRevision]);
 
   const send = useCallback(
     (event: UiPress, reopens = false) => {
       if (!record || !uiId || pressing.current) return;
+      // Opens the window and answers nothing: whatever else the card wrote on the button is left where it is.
+      if (event.name === OPEN_ADD_ACCOUNT_ACTION) {
+        openAddAccount?.();
+        return;
+      }
       pressing.current = true;
       // The declared fields' values the surface read from its data model (BUILD.md S5, spec-fields.ts); a dismiss or reopen carries none.
       const declared = nonEmpty(event.values);
@@ -361,14 +443,20 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
       const key = crypto.randomUUID();
       const preview = pressPreviewText(record.title, event.name, declared, context);
       setPress({ key, round: record.round, revision: record.revision, action: event.name, context, preview, reopens });
+      // The card says why; once this mount has gone (its tab was closed), a notice does, in a chat that is still open.
+      const refuse = (reason: string, unsure = false) => {
+        if (alive.current) setPress((current) => (current?.key === key ? { ...current, refusal: reason, unsure } : current));
+        else if (chatIsOpen?.()) toast.error(record.title ? `${record.title}: ${reason}` : reason);
+      };
       void (async () => {
         // The answer waits for its secrets to be staged, and is not sent when one failed (DESIGN 7).
         const captures = record.finalActions.includes(event.name) ? await vault.settle() : ({ ok: true, values: {} } as const);
-        if (!alive.current) return;
+        // The answer is the chat's to send, so it goes though this mount has gone. A chat that was left sends nothing: what
+        // was typed is on the card when it is opened again.
+        if (!alive.current && !chatIsOpen?.()) return;
         // `=== false`: ui/ compiles without strictNullChecks, where `!captures.ok` does not narrow.
         if (captures.ok === false) {
-          const reason = captures.message;
-          setPress((current) => (current?.key === key ? { ...current, refusal: reason } : current));
+          refuse(captures.message);
           return;
         }
         const carriesSecrets = Object.keys(captures.values).length > 0; // secret-scan-ok: ticket ids, never values
@@ -383,37 +471,47 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
           ...(context ? { context } : {}),
           idempotencyKey: key,
         };
+        // The card takes an answer again, with its secrets asked for once more, and is read in case it has moved.
+        const fail = (reason: string, unsure?: boolean, movedOn = false) => {
+          refuse(reason, unsure);
+          if (carriesSecrets) {
+            // Only the secret is asked for again: the redrawn card takes the other fields back from its draft.
+            const typed = Object.fromEntries(Object.entries(declared ?? {}).map(([field, value]) => [`/${field}`, value]));
+            chunk?.updateDraft(uiId, record.revision, (draft) => ({ ...draft, values: typed }));
+            const names = Object.keys(captures.values).map((key) => key.slice(VAULT_VALUE_PREFIX.length));
+            if (!movedOn) rememberVaultAgain(uiId, record.round, record.revision, names);
+            if (alive.current) setSurfaceEpoch((epoch) => epoch + 1);
+          }
+          refresh();
+        };
         unsubscribe.current?.();
-        unsubscribe.current = subscribePressOutcome(envelope.idempotencyKey, (outcome) => {
-          if (!alive.current) return;
+        const stop = subscribePressOutcome(envelope.idempotencyKey, (outcome) => {
+          stop();
           // Accepted, the card's moves arrive as `ui.cards.changed`. Refused, the card was found to have moved
           // (not_open, not_answered, a stale revision): show why and read it again.
-          if (outcome.ok === false) {
-            const { reason } = outcome;
-            setPress((current) => (current?.key === envelope.idempotencyKey ? { ...current, refusal: reason } : current));
-            if (carriesSecrets) {
-              // Only the secret is asked for again: the redrawn card takes the other fields back from its draft.
-              const typed = Object.fromEntries(Object.entries(declared ?? {}).map(([field, value]) => [`/${field}`, value]));
-              chunk?.updateDraft(uiId, record.revision, (draft) => ({ ...draft, values: typed }));
-              const names = Object.keys(captures.values).map((key) => key.slice(VAULT_VALUE_PREFIX.length));
-              setVaultAgain({ round: record.round, revision: record.revision, names });
-              setSurfaceEpoch((epoch) => epoch + 1);
-            }
-            refresh();
-          } else if (record.finalActions.includes(event.name)) {
-            setVaultAgain(null);
-          }
+          if (outcome.ok === false) fail(outcome.reason, undefined, Boolean(outcome.code && MOVED_ON_REFUSALS.has(outcome.code)));
+          else if (record.finalActions.includes(event.name)) dropVaultAgain(uiId, { round: record.round, revision: record.revision, settled: true });
         });
-        void sendMessage(preview, undefined, undefined, preview, { uiResponse: envelope });
+        unsubscribe.current = stop;
+        try {
+          const sent = await sendMessage(preview, undefined, undefined, preview, { uiResponse: envelope });
+          if (sent === "refused") fail(chatReadOnly ? PRESS_IN_READ_ONLY_CHAT : PRESS_REFUSED_BY_CHAT);
+          else if (alive.current) setPress((current) => (current?.key === key ? { ...current, taken: true } : current));
+        } catch (error) {
+          stop();
+          const { reason, unsure } = pressFailure(error);
+          fail(reason, unsure);
+        }
       })();
     },
-    [record, uiId, sendMessage, refresh, vault, chunk],
+    [record, uiId, sendMessage, chatIsOpen, chatReadOnly, refresh, vault, chunk, openAddAccount],
   );
 
   // A press is over once the record has moved past it: an answer once the card is no longer open (pending, answered,
-  // closed), a reopen once it is open again; either once the revision has moved on.
+  // closed), a reopen once it is open again; either once the revision has moved on. One that was thought lost is over
+  // the same way: it had arrived after all.
   let activePress = press;
-  if (press && !press.refusal && record && (record.revision !== press.revision || (press.reopens ? record.state === "open" : record.state !== "open"))) {
+  if (press && (!press.refusal || press.unsure) && record && (record.revision !== press.revision || (press.reopens ? record.state === "open" : record.state !== "open"))) {
     activePress = null;
     setPress(null);
     // An answer the card moved past: until the chat's row naming it arrives, it is still the action in flight.
@@ -541,6 +639,9 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
   const withdraw = () => reopen();
   // A card carries its title and summary only in the record: the mount draws them as its head.
   const head = record ? cardHead(record) : null;
+  const control = record && owner ? placeControl?.({ title: record.title || "Card", answering: sending, unsent: sending && !activePress!.taken, refusal: activePress?.refusal }) : undefined;
+  // On the title's line, where the answered tag also stands. A card with neither has it over its corner (styles/chat.css).
+  const iconAt = !control || placeControlApart ? undefined : head || tag ? "line" : "corner";
 
   return (
     <div
@@ -549,8 +650,10 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
       data-ui-id={uiId}
       data-state={record?.state ?? "loading"}
       data-tag={tag ?? undefined}
+      data-tag-long={tag && tagWord.length > "Answered".length + 1 ? "" : undefined}
       data-read-only={readOnly}
       data-frame={framing}
+      data-place-icon={iconAt}
       onFocus={(event) => {
         if (frame.current?.contains(event.target)) lastFocus.current = event.target;
       }}
@@ -568,6 +671,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
             {head ? (
               <CardHead
                 head={head}
+                iconRoom={iconAt === "line"}
                 room={tag ? <chunk.AnsweredTag id="answered-room" ghost text={tagWord} reopenable={reopenable} onAction={withdraw} readOnly={!owner} density={density} live /> : undefined}
               />
             ) : null}
@@ -586,7 +690,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
                 answeredSecrets={answeredSecrets /* secret-scan-ok: vault field names, never values */}
                 sending={inFlight}
                 pressContext={pressContext}
-                vaultAgain={vaultAgain?.round === record.round && vaultAgain.revision === record.revision ? vaultAgain.names : undefined}
+                vaultAgain={vaultAgain.length > 0 ? vaultAgain : undefined}
                 reopen={reopenable && owner ? reopen : undefined}
                 live
               />
@@ -634,6 +738,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
               live
             />
           ) : null}
+          {iconAt ? <span className={iconAt === "corner" ? "uc-place uc-round" : "uc-place"}>{control}</span> : control}
         </ErrorBoundary>
       ) : (
         <Skeleton />

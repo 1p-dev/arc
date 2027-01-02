@@ -20,6 +20,7 @@ import type { LockBoardEntry } from "../locks/board.js";
 import type { LockHolder, LockNotice, LockRow } from "../locks/types.js";
 import { LOCK_LIMITS, type LockClaimInput } from "../locks/validate.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { GatewayDrainingError, isGatewayDraining, isGatewayDrainingError } from "../process/command-queue.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { readArcTeamPlace } from "../sessions/arc-team.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -81,6 +82,7 @@ export type HarnessSeatLockBackend = {
   sweepDueLocks: () => Promise<unknown>;
   registerLockNoticeSuppressor: (suppressor: (row: LockRow, notice: LockNotice) => boolean) => () => void;
   subscribeLockResourceChange: (listener: (resource: string) => void) => () => void;
+  startSeatedGrants: (sessionKey: string) => Promise<void>;
 };
 
 type HarnessSeatRegistry = {
@@ -152,6 +154,11 @@ export function resolveAgentHarnessSeatWaitMs(sessionKey: string, fallbackMs?: n
 export function registerHarnessSeatLockBackend(backend: HarnessSeatLockBackend): void {
   seatRegistry.locks = backend;
   ensureHarnessSeatChangeListener();
+}
+
+/** The session holds its seat: the lock pool starts the granted locks that waited for it. Nothing without a backend. */
+export async function startSeatedGrants(sessionKey: string): Promise<void> {
+  await seatRegistry.locks?.startSeatedGrants(sessionKey);
 }
 
 /** The reason on a seat Arc claims for a harness session, which tells it from a claim the session makes itself. */
@@ -365,6 +372,12 @@ export function resolveAgentHarnessSeat(sessionKey: string): AgentHarnessSeat | 
   } catch {
     return null;
   }
+}
+
+/** Whether a lock granted to `sessionKey` waits for its machine seat, where its turn cannot run; the seat's own claim never does. */
+export function isHarnessSeatPending(sessionKey: string, resource: string): boolean {
+  const seat = resolveAgentHarnessSeat(sessionKey);
+  return seat !== null && seat.resource !== resource && !seatRegistry.held.has(normalizeKey(sessionKey));
 }
 
 export function buildHarnessSeatHolder(sessionKey: string): LockHolder {
@@ -605,11 +618,11 @@ export async function acquireHarnessSeatForProcess(params: {
     if (seatRegistry.waiting.get(key)?.generation === waitGeneration) {
       seatRegistry.waiting.delete(key);
     }
-    if (params.signal?.aborted) {
+    if (params.signal?.aborted || isGatewayDrainingError(error)) {
       await releaseHarnessSeat({
         sessionKey: params.sessionKey,
         resource: seat.resource,
-        why: "wait-aborted",
+        why: params.signal?.aborted ? "wait-aborted" : "gateway-draining",
         expectedGeneration: waitGeneration,
       }).catch(() => {});
     }
@@ -676,6 +689,10 @@ async function waitForSeatGrant(params: {
         seats: liveSeats,
         rows,
       });
+      if (isGatewayDraining()) {
+        finish(new GatewayDrainingError());
+        return;
+      }
       if (status.state === "held") {
         finish();
         return;
@@ -767,9 +784,10 @@ export async function releaseHarnessSeat(params: {
 
 /** Releases every runtime-tracked machine seat (called on gateway/runtime shutdown). Never throws. */
 export async function releaseAllTrackedHarnessSeats(why: string): Promise<number> {
+  // Drop queued waiters before releasing held seats so shutdown never promotes a waiting turn into a stopping runtime.
   const entries = [
     ...new Map(
-      [...seatRegistry.held.entries(), ...seatRegistry.waiting.entries()].map(([key, value]) => [key, value]),
+      [...seatRegistry.waiting.entries(), ...seatRegistry.held.entries()].map(([key, value]) => [key, value]),
     ).values(),
   ];
   let released = 0;

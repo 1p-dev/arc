@@ -30,7 +30,7 @@ import {
   getAgentRunContext,
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
-import { noteAgentRunWorkStarted } from "../../infra/agent-run-work.js";
+import { noteAgentRunRefusedBeforeWork, noteAgentRunWorkStarted } from "../../infra/agent-run-work.js";
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
@@ -101,12 +101,18 @@ import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
 } from "../auth-profiles/runtime-credential-updates.js";
-import { staysOnAccountAtLimit } from "../auth-profiles/stays-at-limit.js";
+import { staysOnItsAccount } from "../auth-profiles/stays-on-account.js";
 import {
   getAuthStoreLoadError,
   loadAuthProfileStoreForRuntime,
   resolveAuthProfileStoreIdentityForProfile,
 } from "../auth-profiles/store.js";
+import {
+  currentTurnAccounts,
+  heldTurnAccount,
+  noteTurnAccount,
+  underTurnAccounts,
+} from "../auth-profiles/turn-accounts.js";
 import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
 import { credentialExpiryOf } from "../auth-profiles/usage.js";
 import { getSoonestCooldownExpiry } from "../auth-profiles/usage.js";
@@ -161,13 +167,14 @@ import {
 import {
   genericProviderAttemptError,
   modelUsageLimitTurnText,
-  noConnectedProviderFailure,
   type TerminalModelFailurePresentation,
 } from "../model-fallback-failure.js";
 import { normalizeProviderIdForAuth, resolveRunModelRef } from "../model-selection.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
+import { noteOwnersCard } from "../no-answer/refusal-card.js";
 import { describeRefusedTurn, type RefusedTurn } from "../no-answer/refused-turn.js";
-import { noteTurnRunStarts, watchTurnAttempt } from "../no-answer/turn-acted.js";
+import { noteTurnRunStarts, turnMayHaveActed, watchTurnAttempt } from "../no-answer/turn-acted.js";
+import { noModelToRunOnFailure } from "../no-model-failure.js";
 import {
   describeOutputSpentOnThinking,
   isOutputSpentOnThinking,
@@ -193,8 +200,10 @@ import {
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
 import { isAbortStopMessage } from "../pi-embedded-helpers/errors.js";
+import { isTransientNetworkOrStreamDropMessage } from "../pi-embedded-helpers/failover-matches.js";
 import { playerOnePlanUsedUpWhileResting } from "../player-one-plan-resting.js";
 import { withholdsMemoryNotes, withholdsOperatorFacts } from "../prompt/operator-section.js";
+import { providerOffFailure } from "../provider-off.js";
 import { resolveEffectiveEffortSpecOrDerived } from "../providers/delegated-effort.js";
 import { newDefaultWouldBill } from "../providers/model-declined-by-accounts.js";
 import { OutboundTransportError } from "../providers/outbound-transport.js";
@@ -207,6 +216,7 @@ import {
 } from "../providers/player-one-plan-refusal.js";
 import { describeProviderNotInPool } from "../providers/provider-access-message.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { switchedOffRouterOf } from "../providers/switched-off.js";
 import { ensureVirtualAccountAdapterLoaded, getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
 import { sameActivePoolId } from "../routing/live-session-pool.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../routing/pool-fence-seen.js";
@@ -230,8 +240,9 @@ import {
 import { holdRunOperatorText, holdRunOperatorTypedText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { sessionSandboxedOrUnknown } from "../sandbox/runtime-status.js";
+import { isImmediateProviderRefusal } from "../session-input/outage-retry.js";
 import { carryShareMemberWordsOver } from "../share-member-turn.js";
-import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
+import { noteOwnerSetup, ownerSetupNotes, withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunInboundAttachmentPaths } from "../tools/policy/outside-turn-gate.js";
 import { sandboxedAccountRef, withStandInsInErrors } from "../tools/sandboxed-profile-ids.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
@@ -248,7 +259,10 @@ import { canLeaveLimitedAccount } from "./limit-retry-policy.js";
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
 import { isOperatorRun } from "./operator-run.js";
-import { assistantMessageHasOutputOrToolCall } from "./pre-content-timeout-retry-policy.js";
+import {
+  assistantMessageHasOutputOrToolCall,
+  assistantMessageHasVisibleOutputOrToolCall,
+} from "./pre-content-timeout-retry-policy.js";
 import { clearRunQueued, noteRunQueued } from "./queued-runs.js";
 import { refreshedSignInAuth } from "./refreshed-sign-in.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
@@ -263,7 +277,9 @@ import { followAccountMove } from "./run/follow-account-move.js";
 import { giveWayAgentNamedAccount } from "./run/give-way-agent-named-account.js";
 import { heldAccountSummaryFailure } from "./run/held-account-summary.js";
 import { turnCarriesImageInput } from "./run/images.js";
+import { recordKeptAccount } from "./run/keep-account.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
+import { ownFaultOf } from "./run/own-fault.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
 import { runPostCompactionCheckPreTurns } from "./run/post-compaction-check.js";
@@ -359,10 +375,12 @@ function emitResolvedRunTerminalError(
   meta: Pick<EmbeddedPiRunResult["meta"], "malformedToolCall" | "error">,
   modelFailure?: TerminalModelFailurePresentation,
   overloadedEnd?: "partway" | "at-once",
+  connectionCutEnd?: boolean,
 ): void {
   const failureData = {
     ...buildResolvedRunTerminalErrorData(error, meta.malformedToolCall, meta.error?.kind, modelFailure),
     ...(overloadedEnd ? { overloadedEnd } : {}),
+    ...(connectionCutEnd ? { connectionCutEnd: true } : {}),
   };
   emitAgentEvent({
     runId: params.runId,
@@ -587,6 +605,8 @@ function buildCompactionImpossibleFitRunResult(params: {
 }
 
 export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promise<EmbeddedPiRunResult> {
+  // Read before any lane: its task runs in another context.
+  const turnAccounts = currentTurnAccounts();
   assertEngramExecutionAdmission({
     agentId: input.agentId ?? (input.sessionKey ? resolveAgentIdFromSessionKey(input.sessionKey) : undefined),
     sessionKey: input.sessionKey,
@@ -653,9 +673,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   } = { waited: false };
   // The run ended on a refusal with nothing left to ask: the card that says which account, why and until when.
   let refusedTurn: RefusedTurn | undefined;
+  // The same for a turn from outside, whose reason only the chat's owner reads.
+  let ownersRefusedTurn: RefusedTurn | undefined;
   // How an overload ended a teammate's turn with no wait: partway through its work, or before it did anything. The
   // queue that started the turn tells the sender (session-input/gateway.ts).
   let overloadedEnd: "partway" | "at-once" | undefined;
+  let connectionCutEnd = false;
   const trackedOnAgentEvent: EmbeddedAgentEventCallback = (event) => {
     if (event.stream === "lifecycle" && event.data.phase === "start") {
       lastAttemptError = undefined;
@@ -718,6 +741,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
       senderIsOwner: params.senderIsOwner === true,
       hostedOwnerTurn: isHostedOwnerTurnOfRun(input, turnOrigin),
     });
+    noteOwnerSetup(params.sessionKey ?? "", turnOrigin.origin);
     recordOperatorAnswerRunStart(params.runId, params);
   };
   const enqueueSessionWithTurnOrigin: typeof enqueueSession = (task, opts) =>
@@ -727,6 +751,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
       } finally {
         // Inside the chat's lane: its next turn has not started yet.
         noteTurnLeft(params);
+        ownerSetupNotes.delete(params.sessionKey ?? "");
         releaseTurnOrigin?.();
         releaseTurnOrigin = undefined;
       }
@@ -746,7 +771,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
     enqueueGlobal(
       () =>
         runInTurnUseScope(turnContext, () =>
-          isSandboxedSession() ? runForSandboxedReader(task, sandboxedAccountRef) : task(),
+          underTurnAccounts(turnAccounts, () =>
+            isSandboxedSession() ? runForSandboxedReader(task, sandboxedAccountRef) : task(),
+          ),
         ),
       opts,
     );
@@ -1083,7 +1110,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               model: params.model,
             });
             if (!runModelRef) {
-              throw noConnectedProviderFailure();
+              throw noModelToRunOnFailure(params.config, undefined, isOperatorRun(params, turnOrigin));
             }
             let provider = runModelRef.provider;
             let modelId = runModelRef.model;
@@ -1166,6 +1193,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
             }
 
+            // Asked of the model the run is really on, hooks included, for the callers with no walk ahead of them (a
+            // compaction, an extension's call). An account's own test still runs.
+            const providerOff =
+              params.authProfileProbe === true || params.promptDryRun === true
+                ? undefined
+                : providerOffFailure({ provider, model: modelId });
+            if (providerOff) {
+              throw providerOff;
+            }
+
             // The picked account is asked for before its model is looked up: the lookup leaves out a provider whose
             // extension can't be read, and a model that isn't found sends the turn to another one, which would pay.
             const pickUnableBeforeLookup = (): FailoverError | undefined => {
@@ -1201,7 +1238,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             if (unableBefore) {
               throw unableBefore;
             }
-            const initialResolved = await resolveModelAsync(provider, modelId, agentDir, params.config);
+            const initialResolved = await resolveModelAsync(provider, modelId, agentDir, params.config, {
+              waitForProviderList: { signal: params.abortSignal },
+            });
             if (!initialResolved.model) {
               // The list can also turn unreadable during the lookup.
               const unableSince = pickUnableBeforeLookup();
@@ -1486,22 +1525,25 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               // A chat's own account its switches or router pause keep from this turn is not used, pinned or not.
               accountUseRefusal(authStore, preferredProfileId, turnContext) === undefined &&
               !isProfileDisabledUpstream(authStore, preferredProfileId) &&
+              switchedOffRouterOf(authStore, preferredProfileId) === undefined &&
               // Once a pool's list applies, Default's included (D-1207 review P2-5), a pick outside it is never used.
               ((!isPoolListFenced(activePoolId) && !poolFenced) || allProfileCandidates.includes(preferredProfileId))
                 ? preferredProfileId
                 : undefined;
             const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && effectivePreferredProfileId);
-            // The turn's account is at a limit and its provider allows no move to another: it is the turn's only one.
-            const heldAtLimit =
+            // The provider allows no move between accounts: the turn's own is its only one, until that account itself
+            // turns out not to be usable.
+            const heldTo =
               effectivePreferredProfileId !== undefined &&
-              allProfileCandidates.includes(effectivePreferredProfileId) &&
-              staysOnAccountAtLimit({ store: authStore, profileId: effectivePreferredProfileId, provider, modelId })
-                ? [effectivePreferredProfileId]
-                : undefined;
+              staysOnItsAccount({ store: authStore, profileId: effectivePreferredProfileId, provider, modelId })
+                ? effectivePreferredProfileId
+                : heldTurnAccount(turnAccounts, { store: authStore, provider, modelId });
+            let onlyAccount = heldTo !== undefined && allProfileCandidates.includes(heldTo) ? [heldTo] : undefined;
             const profileCandidates = isIsolatedAuthProfileProbe
               ? [effectivePreferredProfileId as string]
-              : (heldAtLimit ?? allProfileCandidates);
-            const selectableProfileIds = heldAtLimit ?? effectiveAllowedProfileIds;
+              : (onlyAccount ?? allProfileCandidates);
+            // Every account the run could still come to, should its only one turn out not to be usable.
+            const selectionCandidates = isIsolatedAuthProfileProbe ? profileCandidates : allProfileCandidates;
             const hasAuthProfiles = profileCandidates.length > 0;
             // Accounts already tried this run -- `selectAuthProfile` excludes these so a
             // failed/rotated-off account is never re-picked within the same run.
@@ -1559,11 +1601,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 ...profilesRefusingModel({
                   provider,
                   modelId,
-                  profileIds: profileCandidates,
+                  profileIds: selectionCandidates,
                 }),
                 ...virtualProfilesNotServingModel({
                   profiles: authStore.profiles,
-                  profileIds: profileCandidates,
+                  profileIds: selectionCandidates,
                   modelId,
                 }),
               ]),
@@ -1572,7 +1614,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               triedProfiles.add(refusing);
             }
             const everyAccountRefusedModel =
-              hasAuthProfiles && profilesRefusingThisModel.length >= profileCandidates.length;
+              hasAuthProfiles && profileCandidates.every((id) => profilesRefusingThisModel.includes(id));
 
             const initialThinkLevel = params.thinkLevel ?? "off";
             let thinkLevel = initialThinkLevel;
@@ -1969,7 +2011,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               const resolvedProfileId = apiKeyInfo.profileId ?? candidate;
               accountKind =
                 apiKeyInfo.accountKind ??
-                (resolvedProfileId ? accountKindOfStoredProfile(authStore, resolvedProfileId, modelId) : undefined);
+                (resolvedProfileId
+                  ? accountKindOfStoredProfile(authStore, resolvedProfileId, modelId, provider)
+                  : undefined);
               if (!apiKeyInfo.apiKey) {
                 if (apiKeyInfo.mode !== "aws-sdk") {
                   throw new Error(
@@ -2223,6 +2267,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   store: authStore,
                   profileId: namedPreferred?.[0] ?? effectiveAllowedProfileIds?.[0],
                   provider,
+                  modelId,
                   ...(activePoolId ? { poolId: activePoolId } : {}),
                   turnContext,
                 });
@@ -2301,6 +2346,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   }).routable,
               );
               for (;;) {
+                const selectableProfileIds = onlyAccount ?? effectiveAllowedProfileIds;
                 const sel = selectAuthProfile({
                   cfg: params.config,
                   store: authStore,
@@ -2383,12 +2429,38 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       // Benching is best effort; selection must go on regardless.
                     }
                     triedProfiles.add(sel.profileId);
+                    if (
+                      !staysOnItsAccount({
+                        store: authStore,
+                        profileId: sel.profileId,
+                        provider,
+                        modelId,
+                        failedWith: err.reason,
+                      })
+                    ) {
+                      onlyAccount = undefined;
+                    }
                     if (lastSelectError === undefined) {
                       lastSelectError = err;
                     }
                     continue;
                   }
                   triedProfiles.add(sel.profileId);
+                  // It gives no key, so it can't be used: another account may answer. A sign-in server that didn't
+                  // answer in time says nothing about the account.
+                  const { reason: keyFailure } = describeFailoverError(err);
+                  if (
+                    !keyFailure ||
+                    !staysOnItsAccount({
+                      store: authStore,
+                      profileId: sel.profileId,
+                      provider,
+                      modelId,
+                      failedWith: keyFailure,
+                    })
+                  ) {
+                    onlyAccount = undefined;
+                  }
                   // Keep the FIRST resolution error so an exhaustion failover surfaces
                   // the same account's error the pre-seam code did.
                   if (lastSelectError === undefined) {
@@ -2448,16 +2520,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 return false;
               }
               if (
-                staysOnAccountAtLimit({
-                  store: authStore,
-                  profileId: leaving,
-                  provider,
-                  modelId,
-                  limitedNow: reason === "rate_limit" || (typeof leaving === "string" && limitedProfiles.has(leaving)),
-                })
+                !leavingUnavailable &&
+                staysOnItsAccount({ store: authStore, profileId: leaving, provider, modelId, failedWith: reason })
               ) {
                 return false;
               }
+              onlyAccount = undefined;
               if (typeof leaving === "string") {
                 triedProfiles.add(leaving);
               }
@@ -2492,6 +2560,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   rowAccount = sel.profileId;
                 }
               }
+              await recordKeptAccount(params, { provider, profileId: sel.profileId });
               // Another account keeps a continuation's lower effort: the call
               // already spent its output at the higher one (#87).
               thinkLevel = thinkingSpentContinueAt ?? initialThinkLevel;
@@ -2553,7 +2622,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // at fault. Every connected account's plan simply lacks this
                 // model, which is the model chain's cue to try the next one.
                 throw new FailoverError(
-                  `${provider}/${modelId} is not included in the plan of any connected account.`,
+                  onlyAccount
+                    ? `${provider}/${modelId} is not available on the account this chat uses.`
+                    : `${provider}/${modelId} is not included in the plan of any connected account.`,
                   { reason: "model_unavailable_on_account", provider, model: modelId },
                 );
               }
@@ -2565,6 +2636,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 throwAuthProfileFailover({ allInCooldown: false, error: lastSelectError });
               }
               throwAuthProfileFailover({ allInCooldown: true });
+            } else if (
+              preferredSource === "user" &&
+              preferredProfileId &&
+              switchedOffRouterOf(authStore, preferredProfileId) !== undefined
+            ) {
+              notifyPinYield(preferredProfileId, initialSelection.profileId, { unavailable: true });
             } else if (initialSelection.yieldedFromPin) {
               notifyPinYield(initialSelection.yieldedFromPin, initialSelection.profileId);
             } else if (
@@ -2595,7 +2672,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 handedAccount: preferredProfileId,
                 startedOn: startedOnProfileId,
                 account: lastProfileId,
-                kindOf: (profileId) => accountKindOfStoredProfile(authStore, profileId, modelId),
+                kindOf: (profileId) => accountKindOfStoredProfile(authStore, profileId, modelId, provider),
               });
 
             const maybeRefreshRuntimeAuthForAuthError = async (
@@ -2796,7 +2873,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               // so merely returning from an attempt is not evidence that a turn exists.
               let turnPersisted = params.resumeFailedTurn === true;
               // Whether any try of this turn wrote words or called a tool, one before this run took it over included.
-              let turnHadBegun = params.resumeFailedTurn === true && params.onlyAccountId === undefined;
+              let turnHadBegun = turnMayHaveActed(
+                params.runId,
+                params.resumeFailedTurn === true && params.onlyAccountId === undefined,
+              );
+              const noteRefusal = (r: FailoverReason | null, text: string | undefined, ok: boolean, status?: number) =>
+                noteAgentRunRefusedBeforeWork(
+                  params.runId,
+                  ok && !turnHadBegun && r && isImmediateProviderRefusal(r, text, status) ? r : null,
+                );
               let checkedPostCompactionHoldThisRun = false;
               const markTurnPersisted = () => {
                 if (turnPersisted) {
@@ -2830,6 +2915,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               // system entry after a restart continues this turn and not the one before it, and never names a run that
               // stopped short (run/session-last-turn-store.ts, `persistSessionTurnStart`).
               await persistSessionTurnStart(params);
+              await recordKeptAccount(params, { provider, profileId: lastProfileId });
               while (true) {
                 if (runLoopIterations >= MAX_RUN_LOOP_ITERATIONS) {
                   const message = `Exceeded retry limit after ${runLoopIterations} attempts (max=${MAX_RUN_LOOP_ITERATIONS}).`;
@@ -2869,6 +2955,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 const prompt = provider === "anthropic" ? scrubAnthropicRefusalMagic(params.prompt) : params.prompt;
 
                 const attemptProfileId = lastProfileId;
+                noteTurnAccount(turnAccounts, provider, attemptProfileId);
                 const attemptFailureReporter = createProviderAccountFailureReporter({
                   provider,
                   profileId: attemptProfileId,
@@ -3135,7 +3222,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   }
                 }
                 const acted = watchTurnAttempt(params.runId);
+                let requestSent = false;
+                const ownFault = (error: unknown) =>
+                  ownFaultOf({ error, requestSent, runId: params.runId, provider, model: modelId });
                 const ownAttempt = await runEmbeddedAttempt({
+                  onProviderRequest: () => {
+                    requestSent = true;
+                  },
                   sessionId: params.sessionId,
                   sessionKey: params.sessionKey,
                   trigger: params.trigger,
@@ -3223,14 +3316,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     // (`routeAccount.onRemoved`).
                     hasNextModel:
                       params.authProfileProbe === true || (params.callerHasNextCandidate === true && !ownAccount),
-                    // Where the provider allows no move at a limit, its other accounts are nowhere to go.
-                    candidates: staysOnAccountAtLimit({
-                      store: authStore,
-                      profileId: lastProfileId,
-                      provider,
-                      modelId,
-                      limitedNow: true,
-                    })
+                    // Where the provider allows no move between accounts, its other accounts are nowhere to go.
+                    candidates: staysOnItsAccount({ store: authStore, profileId: lastProfileId, provider, modelId })
                       ? []
                       : profileCandidates,
                     tried: triedProfiles,
@@ -3285,6 +3372,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
                   promptDryRun: params.promptDryRun,
                   compactOnly: params.compactOnly,
+                }).catch((error: unknown) => {
+                  throw ownFault(error) ?? error;
                 });
                 const attempt = withEarlierSends(params.runId, ownAttempt);
                 turnHadBegun ||=
@@ -4035,6 +4124,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   if (isTurnContinuationError(promptError)) {
                     throw promptError;
                   }
+                  const promptOwnFault = ownFault(promptError);
+                  if (promptOwnFault) {
+                    throw promptOwnFault;
+                  }
                   // Normalize wrapped errors (e.g. abort-wrapped RESOURCE_EXHAUSTED) into
                   // FailoverError so rate-limit classification works even for nested shapes.
                   const normalizedPromptFailover = coerceToFailoverError(promptError, {
@@ -4122,6 +4215,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       ? `${promptErrorDetails.status}: ${errorText}`
                       : errorText;
                   if ((await handlePlayerOnePlanRefusal(planPromptErrorText)) === "continue") {
+                    const r = promptErrorDetails.reason ?? classifyFailoverReason(planPromptErrorText);
+                    noteRefusal(r, planPromptErrorText, !aborted && !timedOut, promptErrorDetails.status);
                     continue;
                   }
                   const promptOutboundError =
@@ -4158,6 +4253,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     logPromptFailoverDecision("refresh_rescue");
                     continue;
                   }
+                  noteRefusal(promptFailoverReason, errorText, !aborted && !timedOut, promptErrorDetails.status);
                   if (
                     !aborted &&
                     !timedOut &&
@@ -4230,6 +4326,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   throw promptError;
                 }
 
+                const hasThink = lastAssistant?.content?.some((b) => b.type === "thinking") === true;
+                const assistantClean = !aborted && !timedOut && !hasThink;
+                const answerOwnFault =
+                  lastAssistant?.stopReason === "error" && !aborted ? ownFault(lastAssistant.errorMessage) : undefined;
+                if (answerOwnFault) {
+                  throw answerOwnFault;
+                }
                 const preliminaryAssistantFailoverReason = classifyFailoverReason(lastAssistant?.errorMessage ?? "");
                 const fallbackThinking = pickFallbackThinkingLevel({
                   message: lastAssistant?.errorMessage,
@@ -4237,6 +4340,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   failoverReason: preliminaryAssistantFailoverReason,
                 });
                 if (fallbackThinking && !aborted) {
+                  noteRefusal(preliminaryAssistantFailoverReason, lastAssistant?.errorMessage, assistantClean);
                   log.warn(`unsupported thinking level for ${provider}/${modelId}; retrying with ${fallbackThinking}`);
                   thinkLevel = fallbackThinking;
                   continue;
@@ -4266,6 +4370,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     thinkingSpentAt = ranAt;
                     thinkingSpentContinueAt = lowerEffort;
                     thinkLevel = lowerEffort;
+                    noteAgentRunRefusedBeforeWork(params.runId, null);
                     continue;
                   }
                 }
@@ -4275,6 +4380,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   lastAssistant?.stopReason === "error" &&
                   (await handlePlayerOnePlanRefusal(lastAssistant.errorMessage)) === "continue"
                 ) {
+                  noteRefusal(preliminaryAssistantFailoverReason, lastAssistant?.errorMessage, assistantClean);
                   continue;
                 }
 
@@ -4357,6 +4463,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   logAssistantFailoverDecision("refresh_rescue");
                   continue;
                 }
+                const shouldFailover = (!aborted && failoverFailure) || (timedOut && !timedOutDuringCompaction);
+                const watchedRefusal =
+                  (assistantFailureVerdict !== undefined || shouldFailover || lastAssistant?.stopReason === "error") &&
+                  noteRefusal(assistantFailoverReason, lastAssistant?.errorMessage, assistantClean);
+                const isCutConnectionFailure =
+                  lastAssistant?.stopReason === "error" &&
+                  (isTransientNetworkOrStreamDropMessage(lastAssistant.errorMessage ?? "") ||
+                    (outboundTransportFailure !== undefined &&
+                      isTransientNetworkOrStreamDropMessage(outboundTransportFailure.message)));
                 if (
                   !aborted &&
                   !timedOut &&
@@ -4367,7 +4482,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   attemptProfileId &&
                   !transientRetriedProfiles.has(attemptProfileId) &&
                   !isProfileUnavailableForModel(authStore, attemptProfileId, modelId) &&
-                  !assistantMessageHasOutputOrToolCall(lastAssistant)
+                  (!assistantMessageHasOutputOrToolCall(lastAssistant) ||
+                    (!assistantMessageHasVisibleOutputOrToolCall(lastAssistant) && isCutConnectionFailure))
                 ) {
                   // 1 bounded in-place retry on transient 5xx / 408 / network drop preserves prompt cache before rotating accounts.
                   log.warn(
@@ -4382,7 +4498,6 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // Retryable path failures may still try another account in this turn,
                 // but only the account-failure reporter decides whether that account
                 // is benched or receives a deliberate usage cooldown.
-                const shouldFailover = (!aborted && failoverFailure) || (timedOut && !timedOutDuringCompaction);
                 // A usage limit on this model alone, just recorded as its cooldown (a router's per-model 429): when
                 // nothing else can serve this turn, it reads as the card does from the next turn on.
                 const modelLimitTurnText =
@@ -4431,6 +4546,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     !assistantMessageHasOutputOrToolCall(lastAssistant) &&
                     routerRestWaitMs(restUntil, Date.now()) !== undefined &&
                     waitsOutRouterRest(params, turnOrigin);
+                  if (waitsForRest) {
+                    noteAgentRunRefusedBeforeWork(params.runId, null);
+                  }
                   if (
                     !waitsForRest &&
                     (fallbackConfigured || (params.onModelRefusal && isModelRefusalReason(assistantFailoverReason)))
@@ -4492,17 +4610,18 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   }
                   // Also with a wait pending: one the router asks too long for never starts. A wait that does start
                   // says so itself (`provider_wait`), and that is what the queue goes by then.
-                  if (
-                    assistantFailoverReason === "overloaded" &&
+                  const teammateUnanswered =
                     !aborted &&
-                    !routerRest.waited &&
                     turnPersisted &&
-                    isInsideTeammateRun(params, turnOrigin)
-                  ) {
+                    isInsideTeammateRun(params, turnOrigin) &&
+                    (!watchedRefusal || waitsForRest);
+                  if (assistantFailoverReason === "overloaded" && !routerRest.waited && teammateUnanswered) {
                     overloadedEnd = turnHadBegun ? "partway" : "at-once";
+                  } else if (isCutConnectionFailure && teammateUnanswered) {
+                    connectionCutEnd = true;
                   }
                   if (!aborted && !waitsForRest && !isIsolatedAuthProfileProbe) {
-                    refusedTurn = describeRefusedTurn({
+                    const refused = describeRefusedTurn({
                       cfg: params.config,
                       store: authStore,
                       ...(activePoolId ? { poolId: activePoolId } : {}),
@@ -4518,6 +4637,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       runId: params.runId,
                       ownMessage: isOperatorRun(params, turnOrigin),
                     });
+                    refusedTurn = refused?.forOwnerOnly ? undefined : refused;
+                    ownersRefusedTurn = refused?.forOwnerOnly ? refused : undefined;
                   }
                   logAssistantFailoverDecision("surface_error");
                 }
@@ -5124,6 +5245,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
           ...(params.withdrawSignal ? { signal: params.withdrawSignal } : {}),
         },
       );
+      if (ownersRefusedTurn) {
+        noteOwnersCard(queuedResult.meta, ownersRefusedTurn.card);
+      }
       if (!terminalLifecycleObserved) {
         const terminalError = resolveResolvedRunTerminalError(queuedResult, lastAttemptError);
         if (terminalError) {
@@ -5163,6 +5287,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             queuedResult.meta,
             terminalFailureCard,
             overloadedEnd,
+            connectionCutEnd,
           );
         } else if (
           queuedResult.meta.stopReason === "timeout" &&

@@ -107,6 +107,7 @@ type SettingsView = {
 type View = {
   harness: string;
   storedSettings?: { state: "ok" | "damaged" | "unavailable" };
+  poolUnreadable?: true;
   list?: ListEntry[];
   addable?: Addable[];
   pools?: Array<{ provider: string }>;
@@ -215,7 +216,7 @@ function row(account: ListEntry | Addable, sandboxed: boolean) {
     ...("state" in account
       ? {
           state: effectiveState(account),
-          joined: account.joined ? "by itself (its family's plan account)" : "added",
+          joined: account.joined ? "by itself (its family's account)" : "added",
           ...(account.restingUntil ? { until: new Date(account.restingUntil).toISOString() } : {}),
           ...(account.reason ? { reason: account.reason } : {}),
         }
@@ -228,6 +229,13 @@ function row(account: ListEntry | Addable, sandboxed: boolean) {
 async function refreshedList(harness: string, fallback: ListEntry[] | undefined, sandboxed: boolean) {
   try {
     const view = await rpc<View>("harnesses.pool.get", { harness });
+    if (
+      view.poolUnreadable ||
+      view.storedSettings?.state === "damaged" ||
+      view.storedSettings?.state === "unavailable"
+    ) {
+      return (fallback ?? []).map((account) => row(account, sandboxed));
+    }
     return (view.list ?? fallback ?? []).map((account) => row(account, sandboxed));
   } catch {
     // The edit already succeeded; fall back to the edit's own list rather than reporting an error.
@@ -279,6 +287,12 @@ async function list(harness: string, sandboxed: boolean) {
     const { why, fix } = harnessSettingsFaultWords(harness, stored);
     return err("harness_settings_unreadable", `${why}, so its accounts can't be shown or changed. ${fix}`);
   }
+  if (view.poolUnreadable) {
+    return err(
+      "harness_pool_unreadable",
+      `Arc can't read ${name}'s account pool right now, so its accounts can't be shown or changed. Try again in a moment. If this keeps happening, restart Arc.`,
+    );
+  }
   const settings = settingsOf(view.settings);
   return ok({
     harness,
@@ -288,7 +302,7 @@ async function list(harness: string, sandboxed: boolean) {
     ...(settings ? { settings } : {}),
     note:
       `${name} tries these accounts in this order; one that is cooling is tried after the rest until it is back. ` +
-      `Its own family's plan accounts join by themselves, a new sign-in too; anything else is in it only once added. ` +
+      `Its own family's accounts join by themselves, a new sign-in too, and a key that bills while Chat is on for it; anything else is in it only once added. ` +
       `Its models come from ${providersOf(view)}: an account of another provider (served: false) serves it only once its model chain names that provider's model.`,
   });
 }
@@ -847,7 +861,7 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
     ownerOnly: true,
     description:
       `The accounts each coding harness may use (its pool), in the order it tries them, as Admin, Harnesses shows them: harness is the harness's routing name, ${HARNESS_ROSTER}. ` +
-      "A harness's own family's plan accounts are in it by themselves (Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's, Kimi Code keys in Kimi Code's, GitHub Copilot accounts in GitHub Copilot CLI's), a new sign-in too; anything else (a key that bills, another family's account) is in it only once added. OpenCode has no family: its list starts empty. GitHub Copilot CLI has no sign-in of its own: it runs only on this list. " +
+      "A harness's own family's plan accounts are in it by themselves (Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's, Kimi Code keys in Kimi Code's, GitHub Copilot accounts in GitHub Copilot CLI's), a new sign-in too, and so is a key of its family's that bills, while Chat is on for it; anything else (another family's account) is in it only once added. OpenCode has no family: its list starts empty. GitHub Copilot CLI has no sign-in of its own: it runs only on this list. " +
       "action=list (harness): the list with how each bills, where each stands (ready, cooling until, parked, signed-out, needs-ok) and whether the harness's models come from its provider, and the accounts that could be added. " +
       "action=add (harness, profileId, position: from 0, the end when left out; reason: one sentence for the card): a same-project account that cannot bill goes in at once; one that can bill or belongs to another project raises a card in this chat and goes in only on the operator's yes; never put one in any other way. " +
       "action=remove (harness, profileId): out of the harness's own list at once, and it stays out of that list, a plan account of the family included, until added again; one that cannot bill and that the harness uses only with the operator's yes kept in this list is not an agent's to take out, and no card asks: the operator stops it by turning off Use in Arc in the account's window on Accounts & Pools, which stops it everywhere in Arc. A chat paid by an account pool can still use an account that is in the pool: to stop that, take it out of the pool too (routing's update_pool), which stops it for every chat on that pool. No Antigravity chat starts or resumes on a sign-in taken out of its list, whatever its pool. " +

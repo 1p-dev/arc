@@ -79,6 +79,7 @@ function sourceFrom(params: Record<string, unknown>): Record<string, unknown> {
     "lineEnd",
     "uiId",
     "appName",
+    "projectId",
     "pageId",
   ]) {
     if (params[key] !== undefined) {

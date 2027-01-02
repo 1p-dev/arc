@@ -62,6 +62,8 @@ export type ResolveCronModelSelectionParams = {
   routingContext: RoutingContext;
   payload: CronJob["payload"];
   isGmailHook: boolean;
+  /** The mail came in at the Gmail hook's own address, not only by what its body says. */
+  atGmailHook?: boolean;
   /**
    * The fire runs in a chat it was aimed at (`sessionTarget` `current` or
    * `session:<key>`), so a pin on that session is the chat's, not the job's.
@@ -76,6 +78,8 @@ export type ResolveCronModelSelectionResult =
       model: string;
       /** Optional `@profileId` payer-affinity pin carried from the route primary, job pin, or session pin. */
       profileId?: string;
+      /** A person named `profileId` for this run, in the Gmail hook's setting (`person-named-account.ts`). */
+      accountNamedByPerson?: true;
       /**
        * The level somebody named for this run, when anybody did. Absent means
        * nothing did and the thinking ladder decides
@@ -360,6 +364,8 @@ export async function resolveCronModelSelection(
     ...(effort ? { effort } : {}),
     ...(nextAfterRefusal ? { nextAfterRefusal } : {}),
   });
+  const namedByPerson = (chosen: ResolveCronModelSelectionResult): ResolveCronModelSelectionResult =>
+    chosen.ok && chosen.profileId ? { ...chosen, accountNamedByPerson: true } : chosen;
   /** `selected` for a model written as `raw`: a name such as `opus` stays with its provider when it is refused. */
   const selectedAs = (
     raw: string,
@@ -411,7 +417,8 @@ export async function resolveCronModelSelection(
         defaultModel,
       });
       if (status.allowed) {
-        return selectedAs(params.cfg.hooks?.gmail?.model ?? "", hooksGmailModelRef, "job-pin", gmailProfileId);
+        const chosen = selectedAs(params.cfg.hooks?.gmail?.model ?? "", hooksGmailModelRef, "job-pin", gmailProfileId);
+        return params.atGmailHook ? namedByPerson(chosen) : chosen;
       }
     }
   }

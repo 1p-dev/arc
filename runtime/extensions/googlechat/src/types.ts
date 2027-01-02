@@ -2,6 +2,8 @@ export type GoogleChatSpace = {
   name?: string;
   displayName?: string;
   type?: string;
+  spaceType?: string;
+  singleUserBotDm?: boolean;
 };
 
 export type GoogleChatUser = {

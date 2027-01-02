@@ -167,6 +167,9 @@ export function carryShareMemberWordsOver(run: {
   });
   if (read.wake) {
     noteTurn(wakes, run.turnStartId);
+  } else if (read.typed) {
+    // A check after a compaction goes by an id the first model's check may have had, noted before the operator typed.
+    wakes.delete(run.turnStartId ?? "");
   }
   // Whose words a turn too long to read back to its start holds is not known, so it counts where a share could have
   // brought some. The next model's run whose turn was found has kept its id, and is noted already if any joined.

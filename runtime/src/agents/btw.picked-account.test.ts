@@ -53,6 +53,7 @@ import { recheckAuthSingleStoreEnabled } from "./auth-profiles/paths.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { runBtwSideQuestion } from "./btw.js";
+import { recordAccountModelList, resetAccountModelListsForTests } from "./providers/router-account-lists.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
 import {
   clearVirtualAccountAdaptersForTests,
@@ -120,6 +121,7 @@ describe("the account a side question runs on", () => {
   afterEach(() => {
     pastPlanStop.clear();
     clearModelAccountRefusals();
+    resetAccountModelListsForTests();
     setProviderExtensionInstalledResolver(undefined);
     clearVirtualAccountAdaptersForTests();
     closeRoutingStore();
@@ -195,6 +197,37 @@ describe("the account a side question runs on", () => {
     expect(route.source !== "none" && route.primaryProfileId).toBe("anthropic:acct-a");
 
     expect(await keyUsed({ authProfileOverride: "anthropic:acct-b", authProfileOverrideSource: "user" })).toBe("key-b");
+  });
+
+  it("is another one on for Chat while the picked account's router is off, with no pools", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: { [VIA_1]: routerAccount("a1"), "anthropic:acct-a": DIRECT["anthropic:acct-a"] },
+      accountPlace: { "anthropic:acct-a": "routable" },
+    };
+    saveAuthProfileStore(store);
+    saveAuthProfileStore(store, agentDir);
+    upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: false, discovery: false }, "operator");
+    expect(await keyUsed({ authProfileOverride: VIA_1, authProfileOverrideSource: "user" })).toBe("key-a");
+  });
+
+  it("is the picked one kept for when it is picked, while the router of the others is off", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: { [VIA_1]: routerAccount("a1"), "anthropic:acct-a": DIRECT["anthropic:acct-a"] },
+      accountPlace: { [VIA_1]: "routable", "anthropic:acct-a": "not_routable" },
+    };
+    saveAuthProfileStore(store);
+    saveAuthProfileStore(store, agentDir);
+    upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: false, discovery: false }, "operator");
+    expect(await keyUsed({ authProfileOverride: "anthropic:acct-a", authProfileOverrideSource: "user" })).toBe("key-a");
+  });
+
+  it("is none while the provider is switched off: the question is refused with the reason", async () => {
+    seed(DIRECT, `anthropic/${MODEL}@anthropic:acct-a`);
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false }, "operator");
+    await expect(keyUsed({})).rejects.toThrow('Provider "anthropic" is switched off.');
+    expect(streamSimple).not.toHaveBeenCalled();
   });
 
   it("is the route's account in a chat with nothing picked", async () => {
@@ -333,6 +366,24 @@ describe("the account a side question runs on", () => {
       vi.unstubAllEnvs();
       recheckAuthSingleStoreEnabled();
     }
+  });
+
+  describe("when the picked account doesn't offer the model", () => {
+    const pick = { authProfileOverride: "anthropic:acct-a", authProfileOverrideSource: "user" as const };
+    beforeEach(() => recordAccountModelList("anthropic", "anthropic:acct-a", { models: [], fetchedAt: 1 }));
+
+    it("is never one that is only when picked: the question is refused", async () => {
+      seed(DIRECT, `anthropic/${MODEL}`, undefined, "not_routable");
+      const ownTurn = { outside: false, unattended: false };
+      await expect(runInTurnUseScope(ownTurn, () => keyUsed(pick))).rejects.toThrow("doesn't offer this model.");
+      await expect(keyUsed(pick)).rejects.toThrow("This account doesn't offer this model.");
+      expect(streamSimple).not.toHaveBeenCalled();
+    });
+
+    it("is another account that is on for Chat", async () => {
+      seed(DIRECT, `anthropic/${MODEL}`);
+      expect(await keyUsed(pick)).toBe("key-b");
+    });
   });
 
   describe("what a refusal says of the account, on the owner's own message", () => {
@@ -590,6 +641,30 @@ describe("the account a side question runs on", () => {
       });
 
       expect(await keyUsed(ON_CLAUDE, HARNESS_CHAT)).toBe("key-b");
+    });
+
+    it.each([
+      { what: "a pick outside the list", list: "anthropic:acct-b", out: "anthropic:acct-a", key: "key-b" },
+      { what: "a pick on the list", list: "anthropic:acct-a", out: "anthropic:acct-b", key: undefined },
+    ])("is the harness's own list's when the picked account doesn't offer the model: $what", async (row) => {
+      const token = (id: string) => ({ type: "token" as const, provider: "anthropic", token: id }); // secret-scan-ok: test fixture
+      seed(
+        { "anthropic:acct-a": token("key-a"), "anthropic:acct-b": token("key-b") },
+        `anthropic/${MODEL}`,
+        undefined,
+        "not_routable",
+      );
+      writeHarnessPoolValue("claude", { accounts: [{ profileId: row.list }], out: [row.out] });
+      await recordAccountModelList("anthropic", "anthropic:acct-a", { models: [], fetchedAt: 1 });
+      const picked = { authProfileOverride: "anthropic:acct-a", authProfileOverrideSource: "user" as const };
+
+      const asked = keyUsed({ ...ON_CLAUDE, ...picked }, HARNESS_CHAT);
+      if (row.key) {
+        expect(await asked).toBe(row.key);
+      } else {
+        await expect(asked).rejects.toThrow("This account doesn't offer this model.");
+        expect(streamSimple).not.toHaveBeenCalled();
+      }
     });
 
     it("is never a plan's key for a model that bills on it without a yes, in the harness's own list", () => {

@@ -5,6 +5,30 @@ import { resolveConfigPath, resolveStateDir } from "../config/paths.js";
 
 export { createAsyncLock, readJsonFile, writeJsonAtomic } from "./json-files.js";
 
+/** Missing files and invalid JSON return `null`; any other read error is retried once, then thrown. */
+export async function readJsonFileStrict<T>(filePath: string): Promise<T | null> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const raw = await fs.readFile(filePath, "utf8");
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        return null;
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") {
+        return null;
+      }
+      if (attempt >= 1) {
+        throw error;
+      }
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    }
+  }
+}
+
 export function resolvePairingPaths(baseDir: string | undefined, subdir: string) {
   const root = baseDir ?? resolveStateDir();
   const dir = path.join(root, subdir);

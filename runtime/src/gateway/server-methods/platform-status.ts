@@ -1,6 +1,7 @@
 import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
+import { expectOwnAccount, isOnFreeTrialOnly } from "../../agents/providers/player-one-plan-news.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../../agents/registry/agent-workspace.js";
 import { playerOneWorkspaceStatePath } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
@@ -19,6 +20,7 @@ import { ensureGatewayWarmup, getGatewayWarmupState, type GatewayWarmupHost } fr
 import { ensureOnboardingKickoffRouteReady } from "../../platform/onboarding-kickoff-route.js";
 import { ensureOnboardingKickoff } from "../../platform/onboarding-kickoff.js";
 import { declareWelcomeTools } from "../../platform/onboarding-welcome-tools.js";
+import { startOwnAccountTurn } from "../../platform/own-account-connected.js";
 import {
   clearUpdateGate,
   compareSemver,
@@ -198,6 +200,35 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
         error: "onboarding_kickoff_failed",
         message: "Could not start onboarding yet",
       });
+    }
+  },
+
+  /**
+   * The "Add AI account" buttons of a chat: `opening` as they open the window, and without it when the window closes
+   * and when the chat is opened, which starts the assistant's next turn once an account was connected. Answers whether
+   * to offer the button; refused for a connection that may not add accounts, so the page draws none.
+   */
+  "onboarding.ownAccount": async ({ params, respond, client }) => {
+    if (!isOwnerOperatorCaller(client)) {
+      respond(false, { error: "owner_only", message: "Only an owner connection may add an AI account." });
+      return;
+    }
+    const raw = params as { sessionKey?: unknown; opening?: unknown } | undefined;
+    const sessionKey = typeof raw?.sessionKey === "string" ? raw.sessionKey.trim() : "";
+    if (!sessionKey) {
+      respond(false, { error: "invalid_request", message: "sessionKey is required." });
+      return;
+    }
+    try {
+      if (raw?.opening === true) {
+        await expectOwnAccount(sessionKey);
+      } else {
+        await startOwnAccountTurn(sessionKey);
+      }
+      respond(true, { freeTrial: isOnFreeTrialOnly() });
+    } catch (error) {
+      log.warn(`own account news failed: ${error instanceof Error ? error.message : String(error)}`);
+      respond(false, { error: "own_account_failed", message: "Could not tell the chat about the account yet." });
     }
   },
 

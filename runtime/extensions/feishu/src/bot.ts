@@ -591,6 +591,12 @@ export async function handleFeishuMessage(params: {
       const ensured = await ensureConfiguredBindingRouteReady({
         cfg: effectiveCfg,
         bindingResolution: configuredBinding,
+        inboundSender: {
+          channel: "feishu",
+          accountId: account.accountId,
+          senderId: ctx.senderOpenId,
+          isGroup,
+        },
       });
       if (!ensured.ok) {
         log(`feishu[${account.accountId}]: configured ACP binding is unavailable: ${ensured.error}`);

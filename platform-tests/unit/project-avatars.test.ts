@@ -35,6 +35,8 @@ const runtimeRequire = createRequire(new URL("../../runtime/package.json", impor
 type SharpImage = {
   webp(): SharpImage;
   png(): SharpImage;
+  jpeg(): SharpImage;
+  gif(): SharpImage;
   withExif(exif: Record<string, Record<string, string>>): SharpImage;
   toBuffer(): Promise<Buffer>;
   metadata(): Promise<{ format?: string; width?: number; height?: number; exif?: Buffer }>;
@@ -46,6 +48,8 @@ type Sharp = (
 async function sharpOf(): Promise<Sharp> {
   return runtimeRequire("sharp") as Sharp;
 }
+
+const INVALID_PICTURE_MESSAGE = "The picture must be a PNG, JPEG or WebP image of at most 2 MB.";
 
 async function solidWebp(edge: number, withExif = false): Promise<Buffer> {
   const sharp = await sharpOf();
@@ -191,11 +195,11 @@ describe("project avatar hosted assets", () => {
     const project = createProject({ name: "Guarded" });
 
     await expect(installProjectAvatarImage(project.id, Buffer.from("not-webp")))
-      .rejects.toThrow("invalid_project_avatar_image");
+      .rejects.toThrow(INVALID_PICTURE_MESSAGE);
     const oversized = Buffer.alloc(2 * 1024 * 1024 + 1);
     WEBP.subarray(0, 12).copy(oversized);
     await expect(installProjectAvatarImage(project.id, oversized))
-      .rejects.toThrow("project_avatar_too_large");
+      .rejects.toThrow(INVALID_PICTURE_MESSAGE);
     expect(getProject(project.id)?.avatar).toEqual({ kind: "default" });
   });
 
@@ -288,20 +292,70 @@ describe("a project picture is made by this runtime, never kept as it was sent",
     const revision = getProject(project.id)?.avatar;
     const hollow = Buffer.concat([Buffer.from("RIFF\x04\x00\x00\x00WEBP", "binary"), Buffer.from("<svg onload=alert(1)>")]);
 
-    await expect(installProjectAvatarImage(project.id, hollow)).rejects.toThrow("invalid_project_avatar_image");
+    await expect(installProjectAvatarImage(project.id, hollow)).rejects.toThrow(INVALID_PICTURE_MESSAGE);
 
     expect(await keptFor(project.id)).toEqual(before);
     expect(getProject(project.id)?.avatar).toEqual(revision);
   });
 
-  it("refuses a PNG or an SVG sent as a picture, whatever the upload says it is", async () => {
-    const project = createProject({ name: "Other" });
+  it("accepts PNG, JPEG and WebP uploads by their bytes regardless of Content-Type and keeps a small WebP", async () => {
+    const project = createProject({ name: "Formats" });
+    const path = `/__avatars__/projects/${project.id}.webp`;
     const sharp = await sharpOf();
-    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#000" } }).png().toBuffer();
+    const png = await sharp({ create: { width: 400, height: 400, channels: 3, background: "#0ea5e9" } }).png().toBuffer();
+    const jpeg = await sharp({ create: { width: 400, height: 400, channels: 3, background: "#f59e0b" } }).jpeg().toBuffer();
+    const webp = await solidWebp(400);
 
-    for (const bytes of [png, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>')]) {
-      await expect(installProjectAvatarImage(project.id, bytes)).rejects.toThrow("invalid_project_avatar_image");
+    for (const [bytes, claimedType] of [
+      [png, "image/png"],
+      [jpeg, "image/jpeg"],
+      [webp, "text/html"],
+      [png, "application/octet-stream"],
+    ] as const) {
+      const response = new CaptureResponse();
+      await handleProjectAvatarHttpRequest(
+        api(),
+        request("PUT", path, bytes, { "content-type": claimedType, "content-length": String(bytes.length) }),
+        response as unknown as ServerResponse,
+      );
+      expect(response.statusCode, claimedType).toBe(200);
+      expect(await metadataOf(await keptFor(project.id))).toMatchObject({
+        format: "webp",
+        width: STORED_EDGE,
+        height: STORED_EDGE,
+      });
     }
+  });
+
+  it("refuses GIF, SVG, HTML and oversized files even when Content-Type claims WebP, with a plain sentence", async () => {
+    const project = createProject({ name: "Other" });
+    const path = `/__avatars__/projects/${project.id}.webp`;
+    const sharp = await sharpOf();
+    const gif = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#000" } }).gif().toBuffer();
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
+    const html = Buffer.from("<html><body>nope</body></html>");
+
+    for (const bytes of [gif, svg, html]) {
+      const response = new CaptureResponse();
+      await handleProjectAvatarHttpRequest(
+        api(),
+        request("PUT", path, bytes, { "content-type": "image/webp", "content-length": String(bytes.length) }),
+        response as unknown as ServerResponse,
+      );
+      expect(response.statusCode).toBe(400);
+      expect(JSON.parse(response.body.toString())).toEqual({ error: INVALID_PICTURE_MESSAGE });
+    }
+
+    const oversized = Buffer.alloc(2 * 1024 * 1024 + 1);
+    WEBP.subarray(0, 12).copy(oversized);
+    const tooLarge = new CaptureResponse();
+    await handleProjectAvatarHttpRequest(
+      api(),
+      request("PUT", path, oversized, { "content-type": "image/webp" }),
+      tooLarge as unknown as ServerResponse,
+    );
+    expect(tooLarge.statusCode).toBe(413);
+    expect(JSON.parse(tooLarge.body.toString())).toEqual({ error: INVALID_PICTURE_MESSAGE });
     expect(getProject(project.id)?.avatar).toEqual({ kind: "default" });
   });
 
@@ -354,7 +408,7 @@ describe("a project picture is made by this runtime, never kept as it was sent",
     const source = join(directory, "from-archive-bad.webp");
     await writeFile(source, Buffer.from("RIFF\x04\x00\x00\x00WEBPnot a picture", "binary"));
 
-    await expect(installImportedProjectAvatar(source, project.id)).rejects.toThrow("invalid_project_avatar_image");
+    await expect(installImportedProjectAvatar(source, project.id)).rejects.toThrow(INVALID_PICTURE_MESSAGE);
 
     expect(await keptFor(project.id)).toEqual(before);
   });
@@ -423,14 +477,27 @@ describe("the headers a project asset is served under", () => {
     expect(missing.statusCode).toBe(404);
     expect(missing.headers["X-Content-Type-Options"]).toBe("nosniff");
 
-    const wrongType = new CaptureResponse();
+    const refused = new CaptureResponse();
     await handleProjectAvatarHttpRequest(
       api(),
-      request("PUT", `/__avatars__/projects/${project.id}.webp`, WEBP, { "content-type": "text/html" }),
-      wrongType as unknown as ServerResponse,
+      request("PUT", `/__avatars__/projects/${project.id}.webp`, Buffer.from("<html></html>"), {
+        "content-type": "image/webp",
+      }),
+      refused as unknown as ServerResponse,
     );
-    expect(wrongType.statusCode).toBe(415);
-    expect(wrongType.headers["X-Content-Type-Options"]).toBe("nosniff");
+    expect(refused.statusCode).toBe(400);
+    expect(JSON.parse(refused.body.toString())).toEqual({ error: INVALID_PICTURE_MESSAGE });
+    expect(refused.headers["X-Content-Type-Options"]).toBe("nosniff");
+
+    const missingProject = new CaptureResponse();
+    await handleProjectAvatarHttpRequest(
+      api(),
+      request("PUT", "/__avatars__/projects/no-such-project.webp", WEBP, { "content-type": "image/webp" }),
+      missingProject as unknown as ServerResponse,
+    );
+    expect(missingProject.statusCode).toBe(404);
+    expect(JSON.parse(missingProject.body.toString())).toEqual({ error: "That project could not be found." });
+    expect(missingProject.headers["X-Content-Type-Options"]).toBe("nosniff");
   });
 });
 

@@ -11,7 +11,7 @@ export const APPS_GET = "apps.get";
 export const APPS_PLACEMENTS = "apps.placements";
 export const APPS_CHANGED_EVENT = "apps.changed";
 
-export type ArcAppView = { name: string; title: string; description: string; places: string[] };
+export type ArcAppView = { name: string; title: string; description: string; places: string[]; revision?: string };
 
 /** One of Arc's own apps, read for its page; thrown with the sentence to show when it cannot open. */
 export async function getArcApp(uiRequest: UiRequest, name: string): Promise<ArcAppView> {
@@ -34,6 +34,7 @@ export async function getApp(uiRequest: UiRequest, address: AppAddress): Promise
     title: typeof manifest.title === "string" ? manifest.title : name,
     description: typeof manifest.description === "string" ? manifest.description : "",
     places: Array.isArray(manifest.places) ? manifest.places.filter((place): place is string => typeof place === "string") : [],
+    ...(typeof payload.app.revision === "string" ? { revision: payload.app.revision } : {}),
   };
 }
 

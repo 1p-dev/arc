@@ -10,7 +10,13 @@ vi.mock("@/gateway/hooks", () => {
   const gateway = { disconnect: vi.fn() };
   return { useGateway: () => gateway, useGatewayStatus: () => ({ status: state.status, error: null }) };
 });
-vi.mock("@/gateway/settings", () => ({ isConfigured: () => state.configured, loadConfig: () => ({}), saveConfig: vi.fn() }));
+vi.mock("@/gateway/settings", () => ({
+  SIGN_IN_STORAGE_KEY: "oc:gateway",
+  isConfigured: () => state.configured,
+  isSignedOut: () => !state.configured,
+  loadConfig: () => ({}),
+  saveConfig: vi.fn(),
+}));
 vi.mock("@/gateway/device-identity", () => ({ clearAllDeviceTokens: vi.fn() }));
 vi.mock("@/components/setup/SetupForm", () => ({ SetupForm: () => <p>Log in</p> }));
 

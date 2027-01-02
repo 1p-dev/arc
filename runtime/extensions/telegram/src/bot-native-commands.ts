@@ -501,6 +501,12 @@ export const registerTelegramNativeCommands = ({
       const ensured = await ensureConfiguredBindingRouteReady({
         cfg: runtimeCfg,
         bindingResolution: configuredBinding,
+        inboundSender: {
+          channel: "telegram",
+          accountId,
+          senderId,
+          isGroup,
+        },
       });
       if (!ensured.ok) {
         logVerbose(

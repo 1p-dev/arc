@@ -12,7 +12,7 @@ import { Check, ChevronDown, Clock, Info, Minus, MoreHorizontal, X } from "lucid
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { InboxPriorityMarker } from "@/components/operator/InboxPriorityMarker";
-import { ReplyText } from "@/components/assistant-ui/thread/smart-text";
+import { NoticeBodyText, ReplyText } from "@/components/assistant-ui/thread/smart-text";
 import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 import { LabelledDivider } from "@/components/chat-settings/LabelledDivider";
 import { PictureFrameContext } from "@/components/assistant-ui/thread/contexts";
@@ -27,7 +27,7 @@ import { InboxSenderMark, type InboxAvatar } from "./InboxParts";
 export type InboxEntryCardWho = { name: string; avatar?: InboxAvatar; project: string };
 
 export type InboxEntryCardMarks = {
-  /** "Due 22:46", or nothing. */
+  /** "Due 22:46", "Was due 22:46", or nothing. */
   due?: string;
   urgency?: string;
   priority?: string;
@@ -192,6 +192,7 @@ function outcomeParts(outcome: { label: string; summary?: string }): { lead: str
   const label = outcome.label.trim();
   const summary = outcome.summary?.trim() ?? "";
   if (!summary) return { lead: label };
+  if (label && summary.toLowerCase() === label.toLowerCase()) return { lead: summary };
   if (label && summary.toLowerCase().startsWith(`${label.toLowerCase()} `)) {
     const dot = summary.indexOf(" · ");
     if (dot >= 0) return { lead: summary.slice(0, dot), rest: summary.slice(dot + 3) };
@@ -300,7 +301,7 @@ export function InboxEntryCard({
       {card.oneLiner ? <p className="mt-1 text-sm text-muted-foreground">{card.oneLiner}</p> : null}
       {card.description ? (
         <div data-testid="inbox-entry-description" className="mt-3">
-          <ReplyText text={card.description} />
+          {card.untrustedDescription ? <NoticeBodyText text={card.description} /> : <ReplyText text={card.description} />}
         </div>
       ) : null}
       {card.body.markdown ? (
@@ -355,8 +356,11 @@ export function InboxEntryCard({
                 </p>
               );
             })()
-          ) : decide ? (
-            <Choices card={card} decide={decide} compact={compact} />
+          ) : null}
+          {decide && (!outcome || decide.single) ? (
+            <div className={outcome ? "mt-3" : undefined}>
+              <Choices card={card} decide={decide} compact={compact} />
+            </div>
           ) : null}
           {decide?.error ? (
             <p role="alert" className="mt-1.5 text-xs text-destructive">

@@ -1041,4 +1041,55 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
     expect(dialog.textContent).toContain("Arc doesn't know whether it charges extra beyond your plan.");
     expect(dialog.textContent).toContain("Turning this on ends your Player One free trial.");
   });
+
+  it("shows billing and free-trial warnings beside Turn back on when a single account is off, and hides them when neither applies", async () => {
+    const renderAccount = async (providerRow: Record<string, unknown>) => {
+      state.request.mockImplementation(async (method: string) => {
+        if (method === "onboard.status") return { ok: true, payload: { providers: [providerRow] } };
+        if (method === "providers.usedFor") {
+          return { ok: true, payload: { profileId: providerRow.id, stepOpen: false, rows: [] } };
+        }
+        return { ok: true, payload: {} };
+      });
+      const view = render(
+        <ConnectedProviderDetailModal
+          open
+          onOpenChange={() => {}}
+          providerId={String(providerRow.provider)}
+          profileId={String(providerRow.id)}
+          title="OpenAI"
+        />,
+      );
+      const dialog = await screen.findByRole("dialog");
+      return { view, dialog };
+    };
+
+    const disabledBilling = await renderAccount({
+      id: "openai:off",
+      provider: "openai",
+      source: "profile",
+      type: "api_key",
+      disabled: { until: null, setAt: 1_700_000_000_000 },
+      switchOnCanBill: "any_use",
+      switchOnEndsTrial: true,
+    });
+    await within(disabledBilling.dialog).findByRole("button", { name: /^Turn back on$/ });
+    const warn = disabledBilling.dialog.querySelector('[data-turn-back-on-warning="openai:off"]');
+    expect(warn?.textContent).toContain("Can add to your bill once it's on.");
+    expect(warn?.textContent).toContain("Turning this on ends your Player One free trial.");
+    disabledBilling.view.unmount();
+
+    const disabledFree = await renderAccount({
+      id: "openai:free",
+      provider: "openai",
+      source: "profile",
+      type: "api_key",
+      disabled: { until: null, setAt: 1_700_000_000_000 },
+    });
+    await within(disabledFree.dialog).findByRole("button", { name: /^Turn back on$/ });
+    expect(disabledFree.dialog.querySelector('[data-turn-back-on-warning="openai:free"]')).toBeNull();
+    expect(disabledFree.dialog.textContent).not.toContain("Can add to your bill");
+    expect(disabledFree.dialog.textContent).not.toContain("Turning this on ends your Player One free trial.");
+    disabledFree.view.unmount();
+  });
 });

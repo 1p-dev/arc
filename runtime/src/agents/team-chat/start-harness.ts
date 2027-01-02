@@ -1,3 +1,4 @@
+import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import { resolveSessionStorePathForAcp } from "../../acp/runtime/session-meta.js";
 import {
@@ -8,7 +9,9 @@ import {
   harnessOwnModelOf,
   harnessOwnModelValue,
 } from "../../canon/harnesses/index.js";
+import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
+import { findSessionEntriesByLabel, resolveStorePath } from "../../config/sessions.js";
 import type { HarnessPoolScope } from "../../gateway/harness-pool/effective-pool.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
@@ -17,12 +20,16 @@ import { writeHarnessKeys } from "../../sessions/harness-keys-store.js";
 import { turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { writePairedWith } from "../../sessions/paired-session-store.js";
 import { isManagerRole } from "../../sessions/session-role.js";
-import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
+import {
+  isTeamChatStartLimitReached,
+  recordTeamChatStart,
+  startLoopLimitError,
+  teamChatTurnChain,
+} from "../../sessions/team-chat-turn-chain.js";
 import {
   nextTeamChatWakeChain,
   normalizeTeamChatCausalChain,
   TEAM_CHAT_MAX_CAUSAL_HOPS,
-  teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { keepStartAuto, type StartAutoAnswer, withoutAutoPick } from "../agent-harness/auto-before-start.js";
@@ -61,6 +68,7 @@ import { arcStartPoolScope } from "./arc-start-pool-scope.js";
 import { harnessStartNamedPoolRefusal } from "./harness-start-named-pool.js";
 import { HARNESS_START_KEEPS_NO_HEADLINE } from "./headline-warnings.js";
 import { type ResolvePairWithDeps, resolvePairWithTarget } from "./pair-with.js";
+import { mayReachSession } from "./runtime-thread.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import {
   recordHarnessKeyStart,
@@ -75,7 +83,7 @@ import {
   type StartProjectAnswer,
   type StartProjectDeps,
 } from "./start-project.js";
-import type { AgentChatRuntimeOptions } from "./target.js";
+import { resolveAgentChatToolContext, type AgentChatRuntimeOptions } from "./target.js";
 
 /**
  * `teammate` start of a HARNESS AGENT (plan `harness-agents`, decision 2): an
@@ -424,14 +432,18 @@ export async function startHarnessTeammate(
   if (scheduledRefusal) {
     return refuse(`${scheduledRefusal} Nothing was started.`, "forbidden");
   }
-  // A start is a send of its first task, counted on the starting turn's chain as any send is (security review of
-  // lane J, M2): a turn at the limit starts nothing, and the harness's first task answers the next hop.
-  const parentChain = teamChatTurnChain(starterKey, normalizeTeamChatCausalChain(options.teamChatChain));
-  if (teamChatHopLimitReached(parentChain)) {
+  // A start is a send of its first task, counted on the starting turn's chain as any send is:
+  // a starter at the limit starts nothing, and the harness's first task answers the next hop.
+  const limitStarterKey = starterKey
+    ? resolveAgentChatToolContext({ ...options, config: cfg }).requesterSessionKey
+    : "";
+  const parentChain = teamChatTurnChain(limitStarterKey, normalizeTeamChatCausalChain(options.teamChatChain));
+  // Missing or blank starter keys fail closed inside `isTeamChatStartLimitReached` (never treated as no limit).
+  if (isTeamChatStartLimitReached(limitStarterKey)) {
     return {
       status: "error",
       code: "team_chat_causal_hop_limit",
-      error: `This team-chat chain reached the ${TEAM_CHAT_MAX_CAUSAL_HOPS}-hop loop limit, so no harness was started. A new independent turn can start one.`,
+      error: startLoopLimitError(),
       maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
       hopsRemaining: 0,
     };
@@ -647,6 +659,24 @@ export async function startHarnessTeammate(
   const namedModel = harnessStartModelRef(harness, readText(args.model));
   const namedEffort = readText(args.effort);
   const label = readText(args.label);
+  if (label) {
+    const storePath = resolveStorePath(cfg.session?.store, { agentId: subject.agentId });
+    const holder = findSessionEntriesByLabel([{ agentId: subject.agentId, storePath }], label).find((r) => r.entry.acp);
+    if (holder) {
+      const { sessionKey: key, entry } = holder;
+      const context = resolveAgentChatToolContext({ ...options, agentSessionKey: starterKey, config: cfg });
+      if (!(await mayReachSession({ context, callerKey: context.requesterSessionKey, holderKey: key }))) {
+        return refuse(`label already in use: ${label}`);
+      }
+      const title = entry.title?.trim() || sessionIndexGet(key)?.title?.trim() || entry.displayName?.trim();
+      const halted = typeof entry.haltedAt === "number";
+      const running = getAcpSessionManager().hasLiveTurn(key) || (!halted && entry.acp?.state === "running");
+      const state = running ? "running" : halted ? "halted" : "idle";
+      return refuse(
+        `label already in use: ${label}. Coding session ${key}${title ? ` ("${title}")` : ""} holds it (${state}). Write to that session if the work is its own, or start with another label.`,
+      );
+    }
+  }
   const routedModel =
     !namedModel && resolvedDecidedTarget?.switched && resolvedDecidedTarget.entryModel
       ? resolvedDecidedTarget.entryModel
@@ -756,6 +786,7 @@ export async function startHarnessTeammate(
     if (spawned.status !== "accepted" || !spawned.childSessionKey) {
       return refuse(spawned.error ?? "The harness could not be started.", spawned.status);
     }
+    recordTeamChatStart(limitStarterKey, spawned.childSessionKey);
     if (harnessKeys.length > 0) {
       // The durable audit row of the start, once the harness is on its way.
       await keyDeps

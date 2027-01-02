@@ -109,6 +109,7 @@ import {
   SendPreAcceptError,
   shouldApplyQueueSnapshot,
   splitSessionSettingsPatch,
+  type ComposerQueueWaitReason,
   type QueuePauseReason,
   type QueueSnapshot,
   type ServerComposerQueueItem,
@@ -133,6 +134,7 @@ interface AgentEventPayload {
      *  entries carry, which names the live record at once (`hooks/useLiveCompaction.ts`). */
     episodeId?: string;
     error?: unknown;
+    modelFailure?: unknown;
     /** Tool result/end frames carry `isError` (boolean); the runtime never
      *  emits `error` on these, so the tool-completion handler reads this. */
     isError?: boolean;
@@ -189,6 +191,7 @@ export interface RunCompleteInfo {
   success: boolean;
   /** When success is false, the error text from the lifecycle event (if available). */
   error?: string;
+  modelFailure?: unknown;
 }
 
 export interface UseChatSyncOptions {
@@ -217,6 +220,14 @@ export interface UseChatSyncOptions {
    * so neither a plain send nor a steer has anywhere else to go.
    */
   hostedChat?: boolean;
+  /**
+   * This page is a window with one item of the chat, a card or a to-do list, and
+   * not the chat. It gets the chat's messages without counting as someone
+   * looking at the chat, so a reply still alerts: it subscribes with the mark
+   * that says so, and never opens the chat (`sessions.messages.open`), which
+   * would subscribe it as a reader. Fixed for the life of the mount.
+   */
+  itemWindow?: boolean;
   /** Optional streaming text transform (e.g. strip artifact blocks). May have side effects -- only called from event handlers, never during render. */
   transformAssistantText?: TransformAssistantText;
   /** Pure text-only transform for server history messages. Called inside useMemo (render phase) so it MUST NOT trigger state updates. Falls back to transformAssistantText when not provided. */
@@ -303,6 +314,8 @@ export type QueuedChatMessagePreview = {
   ownTurn?: true;
   /** Beside `ownTurn`: this message's own reply has started, so the running reply is its own. */
   ownTurnStarted?: true;
+  /** Why this message waits on a command-line backend (`other_chat` or `after_reply`). */
+  waitReason?: ServerComposerQueueItem["waitReason"];
   /** The server still owns a cancellable queued or preprocessing delivery. */
   cancellable?: boolean;
   /** True while the server allows editing this item before delivery starts. */
@@ -362,6 +375,7 @@ function queuedChatMessagePreviewOf(item: ServerComposerQueueItem): QueuedChatMe
     ...(item.attachmentAtFault ? { attachmentAtFault: true as const } : {}),
     ...(item.ownTurn ? { ownTurn: true as const } : {}),
     ...(item.ownTurnStarted ? { ownTurnStarted: true as const } : {}),
+    ...(item.waitReason ? { waitReason: item.waitReason } : {}),
     cancellable: item.cancellable,
     editable: item.editable,
     ...(item.agentRead || item.state === "read" ? { agentRead: true } : {}),
@@ -525,6 +539,8 @@ export interface UseChatSyncResult {
   seededFromRevisitCache: boolean;
   isQueuePaused: boolean;
   queuePauseReason: QueuePauseReason | null;
+  /** Present when this chat is waiting on a command-line backend (`other_chat` or `after_reply`), else null. */
+  cliWaitReason: ComposerQueueWaitReason | null;
   /** True while the WebSocket is disconnected and queued items cannot be mutated live. */
   isQueueReconnecting: boolean;
   /** Session-level model override (provider/model) from the server, if any. */
@@ -1604,6 +1620,18 @@ function recordsMatchOpenWatermark(
   return historyVersion === watermarkVersion;
 }
 
+/**
+ * Subscribes this connection to a chat's messages, for an item's window with the mark that it is not a reader. A
+ * runtime from before the mark refuses the whole call for the unknown field: the window then subscribes without it and
+ * counts as a reader, as the chat open in a second tab does.
+ */
+async function subscribeToMessages(gw: GatewayClient, key: string, itemWindow: boolean) {
+  if (!itemWindow) return gw.request("sessions.messages.subscribe", { key });
+  const marked = await gw.request("sessions.messages.subscribe", { key, itemWindow: true });
+  const refusedMark = !marked.ok && marked.error?.code === "INVALID_REQUEST" && /unexpected property 'itemWindow'/.test(marked.error.message ?? "");
+  return refusedMark ? gw.request("sessions.messages.subscribe", { key }) : marked;
+}
+
 async function fetchOpenedHistory(
   gw: GatewayClient,
   sessionKey: string,
@@ -2502,6 +2530,7 @@ export function buildOptimisticUserMessage(
   const message = buildOptimisticUserContent(text, attachments);
   message.messageId = `client:${pendingId}`;
   message.clientId = pendingId;
+  message.externalUser = true;
   // A card press: the row says which press it is, so the thread draws it as the answer chip from its first frame
   // rather than as the operator's bubble the runtime's row then replaces at a third of the height (lane cards-answer-jump).
   if (uiResponse) {
@@ -2816,6 +2845,7 @@ function permanentSendRejectionIssue(error: unknown): string | null {
   return typeof answer.message === "string" && answer.message.trim() ? answer.message.trim() : null;
 }
 
+/** For the composer, whose text it is put back in. A card says for itself why its answer was not sent (UiCardEntry.tsx). */
 function recoverableSendToast(error: unknown): string {
   const message = stringifyRunError(error, "").toLowerCase();
   if (
@@ -2856,6 +2886,7 @@ export function useChatSync(
   remoteAgentRef.current = options?.remoteAgent === true;
   const hostedChatRef = useRef(options?.hostedChat === true);
   hostedChatRef.current = options?.hostedChat === true;
+  const [itemWindow] = useState(options?.itemWindow === true);
   const onHostedOwnerRefusedRef = useRef(options?.onHostedOwnerRefused);
   onHostedOwnerRefusedRef.current = options?.onHostedOwnerRefused;
   const onQueuedSessionSettingsRemovedRef = useRef(options?.onQueuedSessionSettingsRemoved);
@@ -4356,7 +4387,7 @@ export function useChatSync(
   const ensureTargetedMessageSubscription = useCallback(async (key: string) => {
     let supported = false;
     try {
-      const result = await gateway.request("sessions.messages.subscribe", { key });
+      const result = await subscribeToMessages(gateway, key, itemWindow);
       const payload = result.payload as { subscribed?: unknown } | undefined;
       supported = result.ok && payload?.subscribed !== false;
     } catch {
@@ -4366,7 +4397,7 @@ export function useChatSync(
       targetedMessageSubscriptionSupportedRef.current = supported;
     }
     return supported;
-  }, [gateway]);
+  }, [gateway, itemWindow]);
 
   const reconcileSessionActivity = useCallback(async (
     reason: string,
@@ -4536,8 +4567,8 @@ export function useChatSync(
       let pendingSnapshot = false;
       let hydratedComposerQueue = false;
       if (
-        earlyOpen ||
-        gateway.features?.methods.includes("sessions.messages.open") === true
+        !itemWindow &&
+        (earlyOpen || gateway.features?.methods.includes("sessions.messages.open") === true)
       ) {
         let atomicSnapshotReceived = false;
         const openedMessages = await doFetch(async () => {
@@ -4558,8 +4589,8 @@ export function useChatSync(
       }
 
       if (!openedAtomically && !isSessionMarkedNotFound(key)) {
-        // Compatibility path for older runtimes, or a malformed/failed atomic
-        // response. The cursor delta closes the subscription setup gap.
+        // The path of an item's window, and the compatibility path for older
+        // runtimes or a malformed/failed atomic response. The cursor delta closes the subscription setup gap.
         await Promise.all([
           ensureTargetedMessageSubscription(key),
           doFetch(),
@@ -4617,6 +4648,7 @@ export function useChatSync(
     ensureTargetedMessageSubscription,
     gateway,
     isSessionMarkedNotFound,
+    itemWindow,
     refreshServerQueue,
     syncTranscriptDelta,
   ]);
@@ -5299,6 +5331,7 @@ export function useChatSync(
           // the runtime. Reconcile that authoritative row instead of appending
           // a browser-only assistant error at the bottom of the thread.
           const hasError = phase === "error" || p.data?.error;
+          const runModelFailure = hasError ? p.data?.modelFailure : undefined;
           const runErrorText = hasError
             ? stringifyRunError(
                 p.data?.error,
@@ -5368,6 +5401,7 @@ export function useChatSync(
                 messages: authoritativeMessages,
                 success: runSuccess,
                 error: runErrorText,
+                ...(runModelFailure !== undefined ? { modelFailure: runModelFailure } : {}),
               });
             }
           });
@@ -6230,7 +6264,7 @@ export function useChatSync(
           return "refused";
         }
         const message = permanentSendRejectionIssue(res.error) ?? recoverableSendToast(res.error);
-        toast.error(message);
+        if (!uiResponse) toast.error(message);
         throw new SendPreAcceptError(message, res.error);
       }
       deleteLocalVoiceJobIds(localVoiceJobIds);
@@ -6242,7 +6276,7 @@ export function useChatSync(
       if (!runId) {
         dropOptimisticSend(id);
         const message = recoverableSendToast("invalid response: no runId");
-        toast.error(message);
+        if (!uiResponse) toast.error(message);
         throw new SendPreAcceptError(message);
       }
       if (isCompactCommand) compactRunIdRef.current = runId;
@@ -6275,7 +6309,7 @@ export function useChatSync(
       }
       dropOptimisticSend(id);
       const message = permanentSendRejectionIssue(err) ?? recoverableSendToast(err);
-      toast.error(message);
+      if (!uiResponse) toast.error(message);
       throw new SendPreAcceptError(message, err);
     } finally {
       setStreamingMessage(null);
@@ -6460,7 +6494,7 @@ export function useChatSync(
         const damagedError = damagedChatSendError(key, res.error);
         if (damagedError) throw damagedError;
         const message = stringifyRunError(res.error, "") || recoverableSendToast(res.error);
-        toast.error(message);
+        if (!uiResponse) toast.error(message);
         throw new SendPreAcceptError(message, res.error);
       }
       deleteLocalVoiceJobIds(localVoiceJobIds);
@@ -6478,7 +6512,7 @@ export function useChatSync(
       }
       dropOptimisticSend(id);
       const message = permanentSendRejectionIssue(error) ?? recoverableSendToast(error);
-      toast.error(message);
+      if (!uiResponse) toast.error(message);
       throw new SendPreAcceptError(message, error);
     }
   }, [damagedChatSendError, dropOptimisticSend, gateway, handleDuplicateMessageId, refreshA2aReplyWindow, syncTranscriptDelta]);
@@ -6581,7 +6615,7 @@ export function useChatSync(
           return "refused";
         }
         const message = permanentSendRejectionIssue(res.error) ?? recoverableSendToast(res.error);
-        toast.error(message);
+        if (!uiResponse) toast.error(message);
         throw new SendPreAcceptError(message, res.error);
       }
 
@@ -6623,7 +6657,7 @@ export function useChatSync(
         dropOptimisticSend(id);
         settleFailedSend();
         const message = recoverableSendToast("invalid response: no runId");
-        toast.error(message);
+        if (!uiResponse) toast.error(message);
         throw new SendPreAcceptError(message);
       }
       return readAppliedPicks(payload);
@@ -6636,7 +6670,7 @@ export function useChatSync(
       }
       dropOptimisticSend(id);
       const message = permanentSendRejectionIssue(err) ?? recoverableSendToast(err);
-      toast.error(message);
+      if (!uiResponse) toast.error(message);
       throw new SendPreAcceptError(message, err);
     }
   }, [
@@ -6716,7 +6750,7 @@ export function useChatSync(
           return "refused";
         }
         const message = permanentSendRejectionIssue(res.error) ?? recoverableSendToast(res.error);
-        toast.error(message);
+        if (!uiResponse) toast.error(message);
         throw new SendPreAcceptError(message, res.error);
       }
 
@@ -6741,7 +6775,7 @@ export function useChatSync(
         return;
       }
       const message = permanentSendRejectionIssue(error) ?? recoverableSendToast(error);
-      toast.error(message);
+      if (!uiResponse) toast.error(message);
       throw new SendPreAcceptError(message, error);
     }
   }, [
@@ -7679,6 +7713,7 @@ export function useChatSync(
     seededFromRevisitCache,
     isQueuePaused,
     queuePauseReason,
+    cliWaitReason: composerQueue.cliWaitReason ?? null,
     isQueueReconnecting,
     modelOverride,
     modelInitiatedBy,

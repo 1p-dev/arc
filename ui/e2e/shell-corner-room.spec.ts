@@ -15,11 +15,11 @@ const LISTS = [
   { name: "the list hidden", query: "&state=hidden" },
 ];
 
-async function open(page: Page, width: number, query: string) {
+async function open(page: Page, width: number, query: string, state: "visible" | "attached" = "visible") {
   await page.setViewportSize({ width, height: 900 });
   // The first load compiles the gallery on demand.
   await page.goto(`/dev-cards/gallery-shell.html?controls=0${query}`, { timeout: 120_000 });
-  await page.locator("[data-shell-bell]").waitFor({ timeout: 60_000 });
+  await page.locator("[data-shell-corner-root]").waitFor({ state, timeout: 60_000 });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await page.waitForTimeout(900);
 }
@@ -31,7 +31,7 @@ function look() {
   const column = box(document.querySelector("[data-shell-page-column]")!);
   const targets = {
     pencil: "[data-sidebar-new-chat-pencil]",
-    "project selector": '[data-testid="project-selector-trigger"]',
+    "sidebar toggle": "[data-sidebar-toggle]",
     "the chat's buttons": '[data-testid="chat-header-controls"]',
     "the new chat's gear": '[data-testid="new-chat-controls"]',
   };
@@ -45,7 +45,10 @@ function look() {
     const b = box(root);
     if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0) covered.push(name);
   }
-  return { mode: root.getAttribute("data-shell-corner-mode"), inColumn: box(root).left >= column.left, column: column.width, covered, found };
+  const controls = Array.from(root.children).filter(
+    (el) => !el.hasAttribute("data-shell-corner-page-slot") || el.childElementCount > 0,
+  ).length;
+  return { mode: root.getAttribute("data-shell-corner-mode"), inColumn: box(root).left >= column.left, column: column.width, covered, found, controls };
 }
 
 for (const width of [768, 820, 1024]) {
@@ -54,7 +57,7 @@ for (const width of [768, 820, 1024]) {
       await open(page, width, `&page=chat${query}`);
       const seen = await page.evaluate(look);
       expect(seen.found).toContain("the chat's buttons");
-      if (!query.includes("hidden")) expect(seen.found).toEqual(expect.arrayContaining(["pencil", "project selector"]));
+      if (!query.includes("hidden")) expect(seen.found).toEqual(expect.arrayContaining(["pencil", "sidebar toggle"]));
       expect(seen.covered).toEqual([]);
       expect(seen.inColumn).toBe(true);
       if (process.env.CORNER_SHOTS_DIR && width !== 820) {
@@ -96,7 +99,7 @@ test("a widget ticked with no room for it leaves the menu open, and the corner g
   await expect(tokens).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-shell-corner-root]")).toHaveAttribute("data-shell-corner-mode", "bell");
-  await expect(page.locator("[data-shell-bell]")).toBeFocused();
+  await expect(page.locator("[data-shell-corner-search]")).toBeFocused();
   expect((await page.evaluate(look)).covered).toEqual([]);
 });
 
@@ -127,8 +130,11 @@ test("it keeps one form from its first frame to the last while a narrow chat loa
 
 for (const width of [768, 820, 1024]) {
   test(`on the new-chat page at ${width} the gear stays clear`, async ({ page }) => {
-    await open(page, width, "&page=new&state=pinned&list=320");
+    // Under 1024px on the new-chat page the ribbon holds Inbox and the corner has no room for the full set, so it is empty.
+    const emptyCorner = width < 1024;
+    await open(page, width, "&page=new&state=pinned&list=320", emptyCorner ? "attached" : "visible");
     const seen = await page.evaluate(look);
+    if (emptyCorner) expect(seen.controls).toBe(0);
     expect(seen.found).toContain("the new chat's gear");
     expect(seen.covered).toEqual([]);
     expect(seen.inColumn).toBe(true);
@@ -140,7 +146,7 @@ for (const width of [768, 820, 1024]) {
     await page.waitForSelector("body[data-gallery-ready]", { timeout: 60_000 });
     await page.waitForTimeout(1200);
     const { corner, hits } = await page.evaluate(hitsUnderCorner);
-    expect(corner).toBeGreaterThanOrEqual(2);
+    expect(corner).toBeGreaterThanOrEqual(1);
     expect(hits).toEqual([]);
     expect((await page.evaluate(look)).inColumn).toBe(true);
   });

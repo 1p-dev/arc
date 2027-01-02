@@ -18,7 +18,10 @@
  * the `wss:` audio socket, which the policy allows, and the voice token never
  * leaves the server.
  */
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getVoiceBotUrl } from "./config.js";
+
+const log = createSubsystemLogger("voice");
 
 const START_TIMEOUT_MS = 15_000;
 const END_TIMEOUT_MS = 5_000;
@@ -97,13 +100,14 @@ function describeVoiceBotStatus(status: number, statusText: string, detail?: str
   }
 }
 
-function describeUnreachable(error: unknown): string {
-  const cause = (error as { cause?: { code?: unknown; message?: unknown } } | undefined)?.cause;
-  const detail =
-    (typeof cause?.code === "string" && cause.code) ||
-    (typeof cause?.message === "string" && cause.message) ||
-    (error instanceof Error ? error.message : String(error));
-  return `The runtime cannot reach the voice bot (${detail}). Check that it is running and that VOICE_BOT_URL points at it.`;
+/** What a person is told. The address and the cause are for whoever runs this installation, in the log. */
+const NO_ANSWER =
+  "Arc's voice service didn't answer. Try again in a moment. If it goes on, whoever runs this Arc needs to restart the voice service.";
+
+/** Why the request failed, for the log: a code or the error's kind, never its message, which can quote the whole address. */
+function unreachableCause(error: unknown): string {
+  const code = (error as { cause?: { code?: unknown } } | undefined)?.cause?.code;
+  return typeof code === "string" && code ? code : error instanceof Error ? error.name : "unknown";
 }
 
 async function voiceBotRequest<T>(
@@ -125,10 +129,12 @@ async function voiceBotRequest<T>(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-      throw new Error("The voice bot did not respond in time.", { cause: error });
-    }
-    throw new Error(describeUnreachable(error), { cause: error });
+    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    // The host alone: the path can carry the call's instance id, which authorises it.
+    log.warn(
+      `evt=voice-bot-no-answer host=${new URL(base).host} cause=${timedOut ? `timeout after ${timeoutMs}ms` : unreachableCause(error)}. Check that the voice service is running and that VOICE_BOT_URL points at it.`,
+    );
+    throw new Error(NO_ANSWER, { cause: error });
   }
   if (!response.ok) {
     let detail: string | undefined;

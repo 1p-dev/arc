@@ -7,6 +7,7 @@ import { markGatewayDraining, resetAllLanes } from "../process/command-queue.js"
 const persistGatewaySessionLifecycleEventMock = vi.fn();
 
 const noteGatewayInterruptedRunMock = vi.hoisted(() => vi.fn());
+const markRunActiveMock = vi.hoisted(() => vi.fn());
 const markRunEndedMock = vi.hoisted(() => vi.fn());
 
 // The auto-continuation marker is runtime state now (chunk 19 moved it out of
@@ -25,6 +26,7 @@ vi.mock("../agents/announce-suppression/auto-bump.js", async (importOriginal) =>
 
 vi.mock("./active-runs.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./active-runs.js")>()),
+  markRunActive: markRunActiveMock,
   noteGatewayInterruptedRun: noteGatewayInterruptedRunMock,
   markRunEnded: markRunEndedMock,
 }));
@@ -62,6 +64,7 @@ describe("agent event handler", () => {
   beforeEach(() => {
     resetAllLanes();
     noteGatewayInterruptedRunMock.mockClear();
+    markRunActiveMock.mockClear();
     markRunEndedMock.mockClear();
     autoContinuation.peek.mockReset().mockReturnValue(null);
     autoContinuation.clear.mockReset();
@@ -364,7 +367,14 @@ describe("agent event handler", () => {
   it.each([
     ["waited the overload out and failed", true, { phase: "error", error: "Overloaded" }, true],
     ["failed on the overload with no wait", false, { phase: "error", error: "x", overloadedEnd: "partway" }, true],
+    [
+      "failed on a cut connection",
+      false,
+      { phase: "error", error: "LLM request failed: network connection was interrupted.", connectionCutEnd: true },
+      true,
+    ],
     ["waited the overload out and answered", true, { phase: "end" }, undefined],
+    ["answered after a cut connection", false, { phase: "end", connectionCutEnd: true }, undefined],
     ["failed for another reason", false, { phase: "error", error: "Bad request" }, undefined],
   ] as const)("persists whether a sender got no answer when its run %s", async (_what, waited, end, unanswered) => {
     const { handler } = createHarness();
@@ -1823,5 +1833,36 @@ describe("agent event handler", () => {
     const wsAgentCalls = broadcast.mock.calls.filter(([event]) => event === "agent");
     expect(wsAgentCalls).toHaveLength(1);
     expect(JSON.stringify(wsAgentCalls[0]?.[1])).toContain("openai-codex:work");
+  });
+
+  it("passes cronJobId from run context to markRunActive on lifecycle start", () => {
+    const { handler } = createHarness();
+    registerAgentRunContext("run-cron-1", { sessionKey: "agent:main:main", cronJobId: "job-abc" });
+    registerAgentRunContext("run-user-1", { sessionKey: "agent:main:main" });
+
+    handler({
+      runId: "run-cron-1",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "start" },
+    });
+    handler({
+      runId: "run-user-1",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "start" },
+    });
+
+    expect(markRunActiveMock).toHaveBeenNthCalledWith(1, {
+      sessionKey: "agent:main:main",
+      runId: "run-cron-1",
+      cronJobId: "job-abc",
+    });
+    expect(markRunActiveMock).toHaveBeenNthCalledWith(2, {
+      sessionKey: "agent:main:main",
+      runId: "run-user-1",
+    });
   });
 });

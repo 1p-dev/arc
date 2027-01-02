@@ -306,33 +306,97 @@ describe("project RPC helpers", () => {
     await expect(getProject(gateway as never, PROJECT.id)).rejects.toThrow("not allowed");
   });
 
-  it("uploads project images as binary HTTP without a WebSocket RPC", async () => {
+  it.each(["image/webp", "image/png", "image/jpeg"])(
+    "uploads %s project images as binary HTTP without a WebSocket RPC",
+    async (type) => {
+      const gateway = new MockGateway();
+      const imageProject = {
+        ...PROJECT,
+        avatar: { kind: "image" as const, value: "revision-1" },
+      };
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ project: imageProject }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      const image = new Blob(["image-bytes"], { type });
+
+      await expect(uploadProjectAvatar(gateway as never, PROJECT.id, image))
+        .resolves.toEqual(imageProject);
+      expect(gateway.requests).toEqual([]);
+      expect(fetchMock).toHaveBeenCalledWith(
+        new URL(`https://gateway.test/__avatars__/projects/${PROJECT.id}.webp`),
+        expect.objectContaining({
+          method: "PUT",
+          body: image,
+          headers: {
+            Authorization: "Bearer device-token",
+            "Content-Type": type,
+          },
+        }),
+      );
+    },
+  );
+
+  it("redraws an oversized PNG smaller before uploading it as a project image", async () => {
     const gateway = new MockGateway();
     const imageProject = {
       ...PROJECT,
-      avatar: { kind: "image" as const, value: "revision-1" },
+      avatar: { kind: "image" as const, value: "revision-2" },
     };
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ project: imageProject }),
     });
+    const close = vi.fn();
+    const sizes: number[][] = [];
     vi.stubGlobal("fetch", fetchMock);
-    const image = new Blob(["webp"], { type: "image/webp" });
+    vi.stubGlobal("createImageBitmap", async () => ({ close }));
+    vi.stubGlobal("OffscreenCanvas", class {
+      constructor(width: number, height: number) { sizes.push([width, height]); }
+      getContext() { return { drawImage: vi.fn() }; }
+      async convertToBlob({ type }: { type: string }) { return new Blob(["small"], { type }); }
+    });
+    const largePng = new Blob([new Uint8Array(2 * 1024 * 1024 + 1)], { type: "image/png" });
 
-    await expect(uploadProjectAvatar(gateway as never, PROJECT.id, image))
+    await expect(uploadProjectAvatar(gateway as never, PROJECT.id, largePng))
       .resolves.toEqual(imageProject);
-    expect(gateway.requests).toEqual([]);
-    expect(fetchMock).toHaveBeenCalledWith(
-      new URL(`https://gateway.test/__avatars__/projects/${PROJECT.id}.webp`),
-      expect.objectContaining({
-        method: "PUT",
-        body: image,
-        headers: {
-          Authorization: "Bearer device-token",
-          "Content-Type": "image/webp",
-        },
-      }),
-    );
+    expect(sizes).toEqual([[512, 512]]);
+    expect(close).toHaveBeenCalledOnce();
+    const [, init] = fetchMock.mock.calls[0] as [URL, { body: Blob; headers: Record<string, string> }];
+    expect(init.headers["Content-Type"]).toBe("image/png");
+    expect(init.body.size).toBe(5);
+  });
+
+  it("refuses an unsupported blob type or server error with a sentence rather than a code", async () => {
+    const gateway = new MockGateway();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(uploadProjectAvatar(gateway as never, PROJECT.id, new Blob(["x"], { type: "image/gif" })))
+      .rejects.toThrow("Pick an icon");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ error: "project_avatar_must_be_webp" }),
+    });
+    await expect(uploadProjectAvatar(gateway as never, PROJECT.id, new Blob(["png"], { type: "image/png" })))
+      .rejects.toThrow("The picture must be a PNG, JPEG or WebP image of at most 2 MB.");
+
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ error: "The picture must be a PNG, JPEG or WebP image of at most 2 MB." }),
+    });
+    await expect(uploadProjectAvatar(gateway as never, PROJECT.id, new Blob(["png"], { type: "image/png" })))
+      .rejects.toThrow("The picture must be a PNG, JPEG or WebP image of at most 2 MB.");
+
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ error: "unexpected_code" }),
+    });
+    await expect(uploadProjectAvatar(gateway as never, PROJECT.id, new Blob(["png"], { type: "image/png" })))
+      .rejects.toThrow("The project image could not be saved.");
   });
 });
 

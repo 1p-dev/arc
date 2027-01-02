@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { admits, breakRow, releaseRow, settleResource } from "./decide.js";
+import { admits, breakRow, GRANT_START_LIMIT_MS, releaseRow, settleResource, startClaim } from "./decide.js";
 import type { LockRow } from "./types.js";
 
 const MIN = 60_000;
@@ -65,7 +65,8 @@ describe("settleResource", () => {
       state: "held",
       notice: "granted",
       grantedAt: 10 * MIN,
-      expiresAt: 10 * MIN + first.ttlMs,
+      startBy: 10 * MIN + GRANT_START_LIMIT_MS,
+      expiresAt: 10 * MIN + GRANT_START_LIMIT_MS,
     });
   });
 
@@ -90,6 +91,92 @@ describe("settleResource", () => {
   it("the claim being made now is granted without a notice: its own tool result says so", () => {
     const waiter = row({ state: "waiting", expiresAt: 200 * MIN });
     expect(settleResource([waiter], MIN, waiter.id)[0]).toMatchObject({ state: "held", notice: undefined });
+  });
+});
+
+describe("a grant whose session has not started its turn", () => {
+  const granted = (over: Partial<LockRow> = {}) =>
+    row({ grantedAt: 0, startBy: GRANT_START_LIMIT_MS, expiresAt: GRANT_START_LIMIT_MS, waitUntil: 90 * MIN, ...over });
+  const waiting = (over: Partial<LockRow> = {}) => row({ state: "waiting", expiresAt: 200 * MIN, ...over });
+
+  it("gets its whole time from the start of the turn", () => {
+    expect(startClaim(granted(), 4 * MIN)).toMatchObject({
+      startBy: undefined,
+      expiresAt: 14 * MIN,
+    });
+  });
+
+  it("goes to the next in line at the limit, and its session keeps its place at the front", () => {
+    const [late, next, last] = [granted(), waiting(), waiting()];
+    expect(settleResource([late, next, last], 5 * MIN - 1)).toEqual([]);
+    const changed = settleResource([late, next, last], 5 * MIN);
+    expect(changed.map((r) => [r.id, r.state])).toEqual([
+      [late.id, "waiting"],
+      [next.id, "held"],
+    ]);
+    expect(changed[0]).toMatchObject({
+      passedOver: 1,
+      passedOverAt: 5 * MIN,
+      createdAt: late.createdAt,
+      expiresAt: 90 * MIN,
+    });
+    expect(changed[0]?.notice).toBeUndefined();
+  });
+
+  it("stays the holder's while nobody else waits, or nobody else can have it", () => {
+    const late = granted();
+    expect(settleResource([late], 5 * MIN)).toEqual([
+      expect.objectContaining({
+        id: late.id,
+        state: "held",
+        startBy: late.startBy,
+        expiresAt: 10 * MIN,
+      }),
+    ]);
+    const seat = granted({ kind: "shared" });
+    const other = row({ kind: "shared" });
+    expect(settleResource([seat, other, waiting()], 5 * MIN).map((r) => [r.id, r.state])).toEqual([[seat.id, "held"]]);
+  });
+
+  it("goes on with every other late shared grant that keeps the next in line out", () => {
+    const shared = (over: Partial<LockRow> = {}) => granted({ kind: "shared", ...over });
+    const [first, second] = [shared(), shared()];
+    const exclusive = waiting();
+    expect(settleResource([first, second, exclusive], 5 * MIN).map((r) => [r.id, r.state])).toEqual([
+      [first.id, "waiting"],
+      [second.id, "waiting"],
+      [exclusive.id, "held"],
+    ]);
+    // Only as many as stand in the way: one of the two makes room for a claim of two seats, and both for one of one.
+    const pair = waiting({ kind: "shared", seats: 2 });
+    expect(settleResource([first, second, pair], 5 * MIN).map((r) => [r.id, r.state])).toEqual([
+      [first.id, "waiting"],
+      [pair.id, "held"],
+      [second.id, "held"],
+    ]);
+    const single = waiting({ kind: "shared", seats: 1 });
+    expect(settleResource([first, second, single], 5 * MIN).map((r) => [r.id, r.state])).toEqual([
+      [first.id, "waiting"],
+      [second.id, "waiting"],
+      [single.id, "held"],
+    ]);
+  });
+
+  it("stays with every late shared holder while one whose turn has started keeps the next in line out", () => {
+    const started = row({ kind: "shared" });
+    const late = [granted({ kind: "shared" }), granted({ kind: "shared" })];
+    const changed = settleResource([started, ...late, waiting()], 5 * MIN);
+    expect(changed.map((r) => [r.id, r.state, r.expiresAt])).toEqual(late.map((r) => [r.id, "held", 10 * MIN]));
+  });
+
+  it("goes past a session already passed over, to one behind it that was not", () => {
+    const passed = waiting({ passedOver: 1, passedOverAt: MIN });
+    const late = granted();
+    const behind = waiting();
+    expect(settleResource([passed, late, behind], 5 * MIN).map((r) => [r.id, r.state])).toEqual([
+      [late.id, "waiting"],
+      [behind.id, "held"],
+    ]);
   });
 });
 

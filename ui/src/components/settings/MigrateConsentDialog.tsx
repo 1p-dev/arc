@@ -11,6 +11,7 @@ import {
 import { ProviderDataTermsConsent } from "@/components/setup/ProviderDataTermsConsent";
 import { apiKeyDataTermsId } from "@/components/setup/provider-defs";
 import { isProviderDataTermsConfirmed, setProviderDataTermsConfirmed } from "@/lib/provider-data-terms";
+import { dataTermsCompany } from "@/lib/provider-display";
 
 /**
  * Migrate puts a provider into use through the UI as surely as connecting it
@@ -55,7 +56,7 @@ export function MigrateConsentDialog({
           </DialogDescription>
         </DialogHeader>
         <ProviderDataTermsConsent
-          providerName={providerName}
+          providerName={dataTermsCompany(provider, providerName)}
           kind="api_key"
           checked={confirmed}
           onChange={(checked) => {

@@ -10,21 +10,32 @@
  * `node-call-queue.ts`, which a Sidekick computer's input calls share.
  */
 
-import { createNodeCallQueue, type NodeQueueClock } from "./node-call-queue.js";
+import { isTakeoverRequiredError } from "./browser-tool.refusal.js";
+import { createNodeCallQueue, type NodeQueueCallOptions, type NodeQueueClock } from "./node-call-queue.js";
 
 /** The longest a call waits behind other calls to the same browser. */
 export const BROWSER_NODE_MAX_WAIT_MS = 60_000;
 
-const runOnNode = createNodeCallQueue(
-  (seconds) =>
-    `The person's browser was busy with another chat's calls for ${seconds} seconds, ` +
-    "so this call was not sent. Try again in a moment.",
-);
+const runOnNode = createNodeCallQueue((seconds, info) => {
+  if (isTakeoverRequiredError(info.lastFailure)) {
+    return (
+      `This call waited ${seconds} seconds while an earlier call was still waiting for the person to allow access, ` +
+      "so this call was not sent. Ask them to allow access before continuing."
+    );
+  }
+  const blocker = info.otherChat
+    ? "another chat's calls"
+    : info.sameChat
+      ? "earlier calls from this chat"
+      : "earlier calls";
+  return `The person's browser was busy with ${blocker} for ${seconds} seconds, so this call was not sent. Try again in a moment.`;
+});
 
 export async function runOnBrowserNode<T>(
   nodeId: string,
   task: () => Promise<T>,
   clock: NodeQueueClock = { now: Date.now, maxWaitMs: BROWSER_NODE_MAX_WAIT_MS },
+  options?: NodeQueueCallOptions,
 ): Promise<T> {
-  return await runOnNode(nodeId, task, clock);
+  return await runOnNode(nodeId, task, clock, options);
 }

@@ -8,7 +8,8 @@ import {
 } from "../../agents/tools/journal-tool.js";
 import { createLockTool, LOCK_TOOL_NAME, LockInput } from "../../agents/tools/lock-tool.js";
 import { readOldParameterNames } from "../../agents/tools/old-parameter-names.js";
-import type { McpSessionToolDefinition } from "../tool-definition.js";
+import { checkOutsideTurnToolCall } from "../../agents/tools/policy/outside-turn-gate.js";
+import { type McpSessionToolContext, type McpSessionToolDefinition, McpToolError } from "../tool-definition.js";
 import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
 
 /**
@@ -45,6 +46,17 @@ const LOCK_DESCRIPTION =
   "Give a reason and the shortest ttl_minutes that covers the job, and release the moment the work is done. " +
   "When a lock you wait for is yours, when your claim times out, or when your wait_minutes run out, Arc tells you in a prompt tagged as its system notice, after your current turn ends, so do not poll: end your turn, or carry on with other work, and act on the notice when it comes.";
 
+function checkSessionToolTurn(actor: McpSessionToolContext["actor"], toolName: string, params: unknown) {
+  const { runId, origin } = actor.turn();
+  const turnOrigin = runId || origin.origin !== undefined ? origin : (actor.betweenTurnsOrigin?.() ?? origin);
+  const gate = { toolName, params, agentId: actor.agentId, sessionKey: actor.sessionKey, turnOrigin };
+  const verdict = checkOutsideTurnToolCall(runId ? { ...gate, runId } : gate);
+  if (!verdict.allowed) {
+    throw new McpToolError("unavailable", verdict.reason, verdict.code);
+  }
+  return { runId, turnOrigin };
+}
+
 export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
   name: JOURNAL_TOOL_NAME,
   description: JOURNAL_TOOL_DESCRIPTION,
@@ -54,21 +66,13 @@ export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
   async run(ctx, args) {
     const { actor } = ctx;
     actor.requireStanding(STANDING_REFUSAL);
+    const { runId, turnOrigin } = checkSessionToolTurn(actor, JOURNAL_TOOL_NAME, args);
     // No call id: an MCP call is not replayed, so each write is written. Its note and headline are read by other
     // sessions and their models, so they are masked of the stored secrets the harness may have read (security re-read
     // of lane J, G3).
     const masked = await scrubHarnessArgsFor(actor.sessionKey, args, ["note", "headline", "arc"]);
-    const activeTurn = actor.turn();
-    const writingTurn =
-      activeTurn.runId || activeTurn.origin.origin !== undefined
-        ? activeTurn.origin
-        : (actor.betweenTurnsOrigin?.() ?? activeTurn.origin);
     return await answerOf(() =>
-      createJournalTool({
-        sessionKey: actor.sessionKey,
-        ...(activeTurn.runId ? { runId: activeTurn.runId } : {}),
-        turnOrigin: writingTurn,
-      }).execute("", masked),
+      createJournalTool({ sessionKey: actor.sessionKey, ...(runId ? { runId } : {}), turnOrigin }).execute("", masked),
     );
   },
 };
@@ -82,6 +86,7 @@ export const SESSION_LOCK_TOOL: McpSessionToolDefinition = {
   },
   async run(ctx, args) {
     ctx.actor.requireStanding(STANDING_REFUSAL);
+    checkSessionToolTurn(ctx.actor, LOCK_TOOL_NAME, args);
     // Never the owner: `break` is left out of the schema and refused by the agent tool too, so an actor releases
     // only the claims of the session it acts as, as that session's own agent may.
     return await answerOf(() =>

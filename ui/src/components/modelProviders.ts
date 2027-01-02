@@ -704,6 +704,7 @@ export function displayModelName(model: { id: string; name?: string; provider?: 
     return stripEffortFromModelName(model.name);
   }
   const baseId = model.id.trim().replace(TRAILING_ID_EFFORT_SUFFIX_RE, "") || model.id;
+  if (baseId === "player-one-ai") return "Player One AI";
   return stripEffortFromModelName(prettifyModelId(baseId));
 }
 

@@ -19,7 +19,10 @@
  * existing row keeps the id it has.
  * Allocation reads identity from the stored account fields, never from the id.
  *
- * Three comparators, three deliberate postures:
+ * Four comparators, four deliberate postures:
+ * - `provenSameProviderAccount` — the strictest: only ids the provider itself
+ *   issued count, so a browser or device-code sign-in gets a removed account's
+ *   id only when it is that account.
  * - `sameOAuthAccount`   — fail-CLOSED: partial identity proves nothing.
  * - `provenDifferentAccount` — fail-OPEN: only a conflicting shared field
  *   proves difference; incomparable proves nothing.
@@ -96,6 +99,43 @@ export function sameOAuthAccount(a?: OAuthAccountIdentity, b?: OAuthAccountIdent
   }
 
   return compared;
+}
+
+/** An identity with the organization the account pays through, where the provider names one. */
+export type ProviderAccountIdentity = StoredAccountIdentity & { organizationId?: string };
+
+type ProviderIssuedId = "accountId" | "userId" | "accountUserId" | "organizationId";
+
+/**
+ * The provider-issued ids that together name one account and its payer, by provider. One complete set is proof. A
+ * ChatGPT workspace id is shared by its members, and one person can be in several Claude organizations, so neither
+ * counts alone. A provider whose ids don't name the payer isn't listed, and gives no such proof.
+ */
+const PROVIDER_ACCOUNT_PROOF: Readonly<Record<string, readonly (readonly ProviderIssuedId[])[]>> = {
+  anthropic: [["accountId", "organizationId"]],
+  "openai-codex": [["accountUserId"], ["userId", "accountId"]],
+};
+
+const PROVIDER_ISSUED_IDS: readonly ProviderIssuedId[] = ["accountId", "userId", "accountUserId", "organizationId"];
+
+/**
+ * Whether the provider's own ids prove that two identities are the very same account of `provider`. An email or a name
+ * never counts, and any id both sides know must agree.
+ */
+export function provenSameProviderAccount(
+  provider: string,
+  a: ProviderAccountIdentity,
+  b: ProviderAccountIdentity,
+): boolean {
+  const known = (id: ProviderIssuedId): boolean =>
+    Boolean(normalizedIdentityValue(a[id]) && normalizedIdentityValue(b[id]));
+  const equal = (id: ProviderIssuedId): boolean => normalizedIdentityValue(a[id]) === normalizedIdentityValue(b[id]);
+  if (PROVIDER_ISSUED_IDS.some((id) => known(id) && !equal(id))) {
+    return false;
+  }
+  const key = provider.trim().toLowerCase();
+  const proofs = Object.hasOwn(PROVIDER_ACCOUNT_PROOF, key) ? PROVIDER_ACCOUNT_PROOF[key] : [];
+  return proofs.some((ids) => ids.every(known));
 }
 
 /**

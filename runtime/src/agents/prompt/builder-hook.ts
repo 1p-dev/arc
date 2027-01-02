@@ -56,7 +56,9 @@ import { buildFlowEditorDirective, isFlowEditorSession } from "../session-direct
 import { buildForgeSessionDirective, isForgeSession } from "../session-directives/forge.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
 import { buildTrustedContactContext } from "../team-chat/trusted-contact.js";
+import { readSettingsUnreadableWarning } from "../tools/policy/allowlist.js";
 import { consumeNotFoundWarning } from "../tools/policy/failure-loop-tracker.js";
+import { operatorLastGoodAllowlistOptions } from "../tools/policy/operator-last-good-turn.js";
 import { resolveToolVisibility } from "../tools/policy/turn-visibility.js";
 import { isOrchestrationAgent } from "../tools/registry/tool-schemas.js";
 import { readHeldRunTurnUseContext, readRunTurnOrigin } from "../turn-origin.js";
@@ -81,6 +83,7 @@ import { buildJobContext } from "./job-context.js";
 import { renderLegacyPreloadDirective } from "./legacy-preload-directive.js";
 import { buildOnboardingGreetingPrompt, isOnboardingGreetingPromptTurn } from "./onboarding-greeting-prompt.js";
 import {
+  buildOperatorNotificationModeLine,
   buildOperatorPromptBlock,
   buildOperatorTimeZoneLine,
   isUnconfirmedPinHoldingSession,
@@ -266,6 +269,14 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     });
 
     const sandboxed = isAgentJailed(agentId, { sessionKey });
+    const allowlistTurn =
+      ctx.senderIsOwner === true && typeof ctx.runId === "string"
+        ? { sessionKey, senderIsOwner: true, runId: ctx.runId }
+        : undefined;
+    const settingsUnreadableWarning = readSettingsUnreadableWarning(
+      agentId,
+      operatorLastGoodAllowlistOptions(agentId, allowlistTurn),
+    );
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
     // Large attachments: if a big/archive upload recently landed in this
@@ -464,7 +475,9 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       // cached base (#867; the tail's rule is spelled out below). So do the
       // open operator questions, which come and go with each question, and
       // the open todo count, which moves as items close.
-      const rulesTail = [openTodosLine, diskSafeguardDirective, diskSafeguardSkillPrompt].filter(Boolean).join("\n\n");
+      const rulesTail = [settingsUnreadableWarning, openTodosLine, diskSafeguardDirective, diskSafeguardSkillPrompt]
+        .filter(Boolean)
+        .join("\n\n");
       const quotedTail = [openOperatorQuestionsSection, heldOperatorQuestionsSection].filter(Boolean).join("\n\n");
       return {
         systemPrompt: joinPromptSections([hostRulesRun, updateGateDirective, customBase]),
@@ -531,7 +544,14 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // session map but have no observable effect until the patch ships.
     // Jailed agents have no tools_load, so hinting discoverable tools at them
     // is noise -- pass isSandbox so the sandbox branch (hinted: []) applies.
-    const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, sandboxed);
+    const toolsVisibility = resolveToolVisibility(
+      promptConfig,
+      agentId,
+      sessionKey,
+      sandboxed,
+      runtimeConfig,
+      allowlistTurn,
+    );
 
     // The Sidekick lines this chat has not been told yet: written into its
     // transcript ahead of the turn by the runner, only for a chat the
@@ -639,6 +659,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       promptBlocks.operatorCard && !holdingPinUnconfirmed
         ? buildOperatorPromptBlock(operatorFactsWithheld ? "name-only" : "notes")
         : "";
+    // The operator's notification mode changes between turns (switches and timed
+    // expiry), so it rides the change-only model tail rather than `operatorBlock`,
+    // under the exact same readers (`withholdsOperatorFacts`, `operatorCard`).
+    const operatorNotificationModeLine =
+      promptBlocks.operatorCard && !holdingPinUnconfirmed ? buildOperatorNotificationModeLine(operatorFactsTurn) : "";
 
     const tBootstrap = Date.now();
     const bootstrapBlock = await buildBootstrapBlock({
@@ -789,8 +814,10 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
         .filter(Boolean)
         .join("\n\n");
       const rules = [
+        settingsUnreadableWarning,
         componentVersionsSection,
         conversationModeContext,
+        operatorNotificationModeLine,
         hostedTurnContext,
         openTodosLine,
         // The disk safeguard's directive and the skill it names, and the

@@ -12,7 +12,7 @@
 
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveMachineSeatLimitForResource } from "../machines/seat-limit.js";
-import { releaseRow, settleResource } from "./decide.js";
+import { claimsLostIn, releaseRow, settleResource } from "./decide.js";
 import { lockServiceState as state } from "./service-state.js";
 import { changeResource, readLockRow } from "./store.js";
 import { afterLockChange, type EndedHeldLockClaim } from "./sweeper.js";
@@ -32,7 +32,7 @@ export async function giveUpUndeliveredGrant(claimId: string): Promise<boolean> 
     (rows) => {
       // Read again under the change: the claim may have ended or been renewed since.
       const own = rows.find((row) => row.id === claimId && row.state === "held" && row.updatedAt === row.grantedAt);
-      if (!own || own.expiresAt <= now) {
+      if (!own || (own.startBy === undefined && own.expiresAt <= now)) {
         return { write: {}, result: { endedIt: false, expired: [] } };
       }
       const settled = settleResource(
@@ -45,9 +45,7 @@ export async function giveUpUndeliveredGrant(claimId: string): Promise<boolean> 
         write: { update: [{ ...releaseRow(own, now), endNote: GRANT_NOT_DELIVERED }, ...settled] },
         result: {
           endedIt: true,
-          expired: settled
-            .filter((row) => row.state === "ended" && row.endReason === "expired")
-            .map((row) => ({ id: row.id, sessionKey: row.sessionKey })),
+          expired: claimsLostIn(settled),
         },
       };
     },

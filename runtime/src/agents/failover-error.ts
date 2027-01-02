@@ -93,6 +93,8 @@ export function resolveFailoverStatus(reason: FailoverReason): number | undefine
       // retry until a person changes the config, and a client that backs off
       // and retries would hammer a door that cannot open (#715).
       return 500;
+    case "own_fault":
+      return 500;
     default:
       return undefined;
   }

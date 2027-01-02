@@ -1,6 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  replaceRuntimeAuthProfileStoreSnapshots,
+  type AuthProfileStore,
+} from "../agents/auth-profiles.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-usage-fetch.js";
+import {
+  clearProviderLimitResetsForTests,
+  registerProviderLimitResets,
+  type ProviderLimitResetCall,
+} from "./provider-usage.limit-reset-support.js";
 import {
   loadProviderUsageSummary,
   peekProviderUsageSummary,
@@ -23,8 +33,15 @@ vi.mock("../plugins/provider-runtime.js", () => ({
 describe("provider-usage.load", () => {
   beforeEach(() => {
     resetProviderUsageSummaryCacheForTests();
+    clearProviderLimitResetsForTests();
+    clearRuntimeAuthProfileStoreSnapshots();
     resolveProviderUsageSnapshotWithPlugin.mockReset();
     resolveProviderUsageSnapshotWithPlugin.mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    clearProviderLimitResetsForTests();
+    clearRuntimeAuthProfileStoreSnapshots();
   });
 
   it("reads a provider that outlasts the outer deadline as Timeout, and stops waiting for it", async () => {
@@ -565,6 +582,112 @@ describe("provider-usage.load", () => {
       refreshIssue: { message: "HTTP 503" },
     });
     expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("enforces floors before auth, skips expired tokens, and skips limit-reset reads", async () => {
+    const limitResetCall: ProviderLimitResetCall = {
+      method: "GET",
+      url: "https://api.anthropic.com/api/oauth/limit-resets",
+      headers: () => ({ "User-Agent": "test" }),
+    };
+    registerProviderLimitResets("anthropic", {
+      calls: [limitResetCall],
+      read: {
+        call: limitResetCall,
+        parse: () => ({ count: 1, use: "link", resets: [], readAt: usageNow }),
+      },
+    });
+
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(200, {}));
+    resolveProviderUsageSnapshotWithPlugin.mockResolvedValueOnce({
+      provider: "anthropic",
+      displayName: "Claude",
+      windows: [],
+      error: "HTTP 429: Too Many Requests",
+      refreshIssue: {
+        message: "HTTP 429: Too Many Requests",
+        observedAt: usageNow,
+        retryAt: usageNow + 30 * 60_000,
+      },
+    });
+
+    // Seed an active 429 Retry-After in the orchestrator while skipping limit-reset reads.
+    const first = await loadProviderUsageSummary({
+      now: usageNow,
+      providers: ["anthropic"],
+      profileId: "anthropic:work",
+      auth: [{ provider: "anthropic", profileId: "anthropic:work", token: "tok-first" }], // secret-scan-ok
+      fetch: mockFetch as unknown as typeof fetch,
+      config: { plugins: { enabled: false } } as never,
+      awaitRefresh: true,
+      noRefresh: true,
+      skipLimitResets: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(resolveProviderUsageSnapshotWithPlugin).toHaveBeenCalledTimes(1);
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(first.providers[0]?.refreshIssue?.retryAt).toBe(usageNow + 30 * 60_000);
+
+    // Inside Retry-After: even with a rotated token, noRefresh returns the held snapshot before
+    // resolving credentials or hitting orchestrator.load, keeping Retry-After and 429 backoff intact.
+    const held = await loadProviderUsageSummary({
+      now: usageNow + 10 * 60_000,
+      providers: ["anthropic"],
+      profileId: "anthropic:work",
+      auth: [{ provider: "anthropic", profileId: "anthropic:work", token: "tok-rotated" }], // secret-scan-ok
+      fetch: mockFetch as unknown as typeof fetch,
+      config: { plugins: { enabled: false } } as never,
+      awaitRefresh: true,
+      noRefresh: true,
+      skipLimitResets: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(resolveProviderUsageSnapshotWithPlugin).toHaveBeenCalledTimes(1);
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(held.providers[0]?.refreshIssue?.retryAt).toBe(usageNow + 30 * 60_000);
+
+    // Expired OAuth token with noRefresh returns empty without refreshing or touching the plugin/fetch.
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: {
+            "anthropic:expired": {
+              type: "oauth",
+              provider: "anthropic",
+              access: "expired-access-fixture", // secret-scan-ok: inert fixture
+              refresh: "expired-refresh-fixture", // secret-scan-ok: inert fixture
+              expires: Date.now() - 60_000,
+            },
+          },
+        } as AuthProfileStore,
+      },
+    ]);
+    const skippedExpired = await loadProviderUsageSummary({
+      now: usageNow + 35 * 60_000,
+      providers: ["anthropic"],
+      profileId: "anthropic:expired",
+      fetch: mockFetch as unknown as typeof fetch,
+      config: { plugins: { enabled: false } } as never,
+      awaitRefresh: true,
+      noRefresh: true,
+      skipLimitResets: true,
+    });
+    expect(skippedExpired).toEqual({ updatedAt: usageNow + 35 * 60_000, providers: [] });
+    expect(resolveProviderUsageSnapshotWithPlugin).toHaveBeenCalledTimes(1);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    // Control check: without skipLimitResets, the same Anthropic account fires its limit-reset GET.
+    await loadProviderUsageSummary({
+      now: usageNow + 10 * 60_000,
+      providers: ["anthropic"],
+      profileId: "anthropic:work",
+      auth: [{ provider: "anthropic", profileId: "anthropic:work", token: "tok-first" }], // secret-scan-ok
+      fetch: mockFetch as unknown as typeof fetch,
+      config: { plugins: { enabled: false } } as never,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
   it("throws when fetch is unavailable", async () => {

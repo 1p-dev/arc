@@ -20,6 +20,7 @@ import {
 } from "./machine-quota-store.js";
 import {
   type MachineQuotaRunnerDeps,
+  machineQuotaSpent,
   notifyMachineQuotaLimitError,
   refreshHarnessMachineQuotas,
   refreshMachineQuota,
@@ -423,6 +424,66 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
       unsubscribe();
       resetMachineFreshnessForTests();
     }
+  });
+
+  it.each([
+    [
+      "used up, until its reset",
+      SAMPLE_USAGE_JSON.replace(/"remaining_fraction":\s*[\d.]+/u, '"remaining_fraction":0'),
+      "spent",
+    ],
+    ["not used up", SAMPLE_USAGE_JSON.replace(/"remaining_fraction":\s*[\d.]+/gu, '"remaining_fraction":0.5'), "left"],
+    ["unread when the command answers nothing", "", "unread"],
+  ])("says whether a sign-in's quota is %s", async (_name, answer, state) => {
+    const deps = makeRunnerDeps({
+      nodeId: "node-spent",
+      platform: "linux",
+      now: () => NOW,
+      onOpen: (launch) =>
+        launch.command === "/bin/sh" ? fakeChannel("/home/test/.local/bin/agy") : fakeChannel(answer),
+    });
+    expect(await machineQuotaSpent({ provider: "google-antigravity", nodeId: "node-spent" }, deps)).toMatchObject({
+      state,
+    });
+  });
+
+  it("answers unread when throttled on a cached read with quota left, and keeps spent when already spent", async () => {
+    let clock = NOW;
+    let usageRuns = 0;
+    let answer = SAMPLE_USAGE_JSON.replace(/"remaining_fraction":\s*[\d.]+/gu, '"remaining_fraction":0.5');
+    const deps = makeRunnerDeps({
+      nodeId: "node-throttled-spent",
+      platform: "linux",
+      now: () => clock,
+      onOpen: (launch) => {
+        if (launch.command === "/bin/sh") {
+          return fakeChannel("/home/test/.local/bin/agy");
+        }
+        usageRuns += 1;
+        return fakeChannel(answer);
+      },
+    });
+
+    // Fresh read shows quota left: a mid-turn limit within 60 s is throttled and must answer unread.
+    expect(await machineQuotaSpent({ provider: "google-antigravity", nodeId: "node-throttled-spent" }, deps)).toEqual({
+      state: "left",
+    });
+    clock = NOW + 30_000;
+    expect(await machineQuotaSpent({ provider: "google-antigravity", nodeId: "node-throttled-spent" }, deps)).toEqual({
+      state: "unread",
+    });
+    expect(usageRuns).toBe(1);
+
+    // Past the 60 s floor, a read that shows quota spent stays spent even when throttled again.
+    clock = NOW + MACHINE_QUOTA_ON_DEMAND_FLOOR_MS + 1;
+    answer = SAMPLE_USAGE_JSON.replace(/"remaining_fraction":\s*[\d.]+/u, '"remaining_fraction":0');
+    const spent = await machineQuotaSpent({ provider: "google-antigravity", nodeId: "node-throttled-spent" }, deps);
+    expect(spent).toEqual({ state: "spent", resetAt: Date.parse("2026-12-20T08:39:45Z") });
+    clock += 10_000;
+    expect(await machineQuotaSpent({ provider: "google-antigravity", nodeId: "node-throttled-spent" }, deps)).toEqual(
+      spent,
+    );
+    expect(usageRuns).toBe(2);
   });
 
   it("records not_reported on agy < 1.5.30 (unknown subcommand) and changes nothing else", async () => {

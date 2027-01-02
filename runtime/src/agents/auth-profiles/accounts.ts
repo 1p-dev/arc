@@ -4,12 +4,14 @@
 // consumers and keeps only the store-coupled pieces.
 import { randomBytes } from "node:crypto";
 import {
+  provenSameProviderAccount,
+  type ProviderAccountIdentity,
   sameOAuthAccount,
   type OAuthAccountIdentity,
   type StoredAccountIdentity,
 } from "../../canon/profile-identity.js";
 import { isVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
-import type { AuthProfileStore } from "./types.js";
+import type { AuthProfileStore, RemovedProfileTombstone } from "./types.js";
 import { formatVirtualAccountPlanLabel, isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 export {
@@ -135,6 +137,21 @@ export function storedAccountIdentityForProfile(
   };
 }
 
+/** The organization an account pays through, where its provider names one. */
+export function accountOrganizationId(account: StoredProviderAccount | undefined): string | undefined {
+  return asIdentityString(account?.details?.organizationUuid);
+}
+
+/** The identity kept of a sign-in that is being removed; read before its row goes. */
+export function removedProfileTombstone(store: AuthProfileStore, profileId: string): RemovedProfileTombstone {
+  const organizationId = accountOrganizationId(readStoredAccounts(store)[profileId]);
+  return {
+    ...storedAccountIdentityForProfile(store, profileId),
+    ...(organizationId ? { organizationId } : {}),
+    removedAt: Date.now(),
+  };
+}
+
 function normalizedIdentityValue(value?: string): string | undefined {
   const normalized = value?.trim();
   return normalized || undefined;
@@ -201,11 +218,35 @@ function randomProfileIdSuffix(): string {
 }
 
 /**
+ * The id a removed account had, when the provider's own ids prove this sign-in is that account: the latest removal
+ * first. What still names the id then finds its account again. A router's account is the router sync's to bring back.
+ */
+function removedIdOfAccount(params: {
+  store: AuthProfileStore;
+  providerKey: string;
+  account: ProviderAccountIdentity;
+}): string | undefined {
+  const { store, providerKey, account } = params;
+  return Object.entries(store.externalCliRemoved ?? {})
+    .filter(
+      ([profileId, removed]) =>
+        !store.profiles[profileId] &&
+        !isVirtualAccountProfileId(profileId) &&
+        normalizedProvider(profileId.split(":")[0] ?? "") === providerKey &&
+        provenSameProviderAccount(providerKey, removed, account),
+    )
+    .toSorted(([, a], [, b]) => b.removedAt - a.removedAt)[0]?.[0];
+}
+
+/**
  * Choose a collision-safe OAuth profile id from the live locked store.
  * Existing ids are never renamed. An occupied id is reused only when its
  * recorded identity provably matches the incoming account. A router's virtual
  * account is never reused or counted: a direct sign-in of the same account
  * gets an id of its own beside it.
+ *
+ * A sign-in that comes through here gets a removed account's id only when its
+ * provider's own ids prove it is the same account. Any other gets a new id.
  *
  * A new row beyond the provider's first gets an opaque id
  * (`<provider>:acct-<8 hex>`). A profile id is a handle, never parsed for
@@ -213,9 +254,11 @@ function randomProfileIdSuffix(): string {
  */
 export function chooseOAuthProfileId(params: {
   provider: string;
-  account?: OAuthAccountIdentity;
+  account?: ProviderAccountIdentity;
   preferredProfileId?: string;
   store: AuthProfileStore;
+  /** Ids with a removal record, for accounts that were no sign-in (`routing/removed-accounts.ts`). */
+  removedProfileIds?: ReadonlySet<string>;
   /** Source of the opaque suffix; tests inject one. Defaults to 4 random bytes as hex. */
   mintSuffix?: () => string;
 }): string {
@@ -244,9 +287,16 @@ export function chooseOAuthProfileId(params: {
         return profileId;
       }
     }
+    const removedId = removedIdOfAccount({ store: params.store, providerKey, account: params.account });
+    if (removedId) {
+      return removedId;
+    }
   }
 
-  const isFree = (profileId: string): boolean => !params.store.profiles[profileId];
+  const isFree = (profileId: string): boolean =>
+    !params.store.profiles[profileId] &&
+    !Object.hasOwn(params.store.externalCliRemoved ?? {}, profileId) &&
+    !params.removedProfileIds?.has(profileId);
   if (existing.length === 0) {
     if (preferredDirectId && isFree(preferredDirectId)) {
       return preferredDirectId;

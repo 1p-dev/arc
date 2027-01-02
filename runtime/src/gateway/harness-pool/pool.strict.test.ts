@@ -2036,7 +2036,7 @@ describe("a harness session that fell over from its plan", () => {
     expect(goesTo().walkOptions.preferredProfile).toBe("anthropic-a");
   });
 
-  it("stays on its account when the plan serves only the one model that waits for a yes there", async () => {
+  it("stays on its account when the plan serves only one model, which waits while the last step of adding it is open", async () => {
     startTurn("run-1");
     const pool = goesTo({
       accountYesSince: 1,
@@ -2052,6 +2052,7 @@ describe("a harness session that fell over from its plan", () => {
           via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "b", ref: "b", label: "Router" },
         },
       },
+      accountKindPlaces: { "anthropic-b": { places: {}, stepOpenAt: 1 } },
       ownerBilling: {
         "anthropic-b": {
           models: { "claude-sonnet-4-6": { mode: "pay_per_use", by: "operator", at: "2026-12-01T00:00:00.000Z" } },

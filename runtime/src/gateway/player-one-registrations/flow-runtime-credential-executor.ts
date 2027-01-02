@@ -83,6 +83,9 @@ function safeHelperFailure(value: Buffer): SafeFlowCredentialError {
   if (message === "vault use session limit has been reached") {
     return new SafeFlowCredentialError("Flowdown credential request exceeded its approved Vault request or rate limit");
   }
+  if (message === "the vault use session has expired" || message === "vault use session has expired") {
+    return new SafeFlowCredentialError("Flowdown credential session has expired");
+  }
   if (message === "vault use session is invalid or revoked") {
     return new SafeFlowCredentialError("Flowdown credential session is invalid, expired or revoked");
   }

@@ -71,8 +71,10 @@ describe("base prompt split: router maps and brief pointers are searchable, mark
     for (const route of ["`coding-router`", "`schedule-router`", "`work-router`", "`heal`", "https://docs.1p.dev"]) {
       expect(nano, route).not.toContain(route);
     }
-    // Every agent pays for this on every call: 332 bytes before the world lines, 999 after.
-    expect(Buffer.byteLength(nano)).toBeLessThan(1_100);
+    expect(nano).toContain("While someone checks your work, journal it as waiting on a `review`.");
+    // Every agent pays for this on every call: 332 bytes before the world lines, 999 after; raised to 1,200 when the
+    // review-wait sentence was added.
+    expect(Buffer.byteLength(nano)).toBeLessThan(1_200);
     const help = read("runtime/assets/skills/player-one-help-router/SKILL.md");
     expect(help).toContain("load `heal` before guessing or proposing a fix");
     expect(help).toContain("never state that it is one");

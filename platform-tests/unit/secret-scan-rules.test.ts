@@ -239,4 +239,65 @@ describe("secret-scan generic-secret and allowedEmailDomains", () => {
     expect(jwtRes.out).toContain("JSON web token");
     expect(jwtRes.out).toContain("1 finding(s)");
   });
+
+  it("clears the three main false-positive lines via inline secret-scan-ok without weakening the scanner", () => {
+    const repoRoot = path.resolve(__dirname, "..", "..");
+    const targets: ReadonlyArray<{ rel: string; needle: string; original: string }> = [
+      {
+        rel: "runtime/src/backup/backup-restore-access.test.ts",
+        needle: ["serveToken", ': "stored-token"'].join(""),
+        original: ["      serveToken", ': "stored-token",'].join(""),
+      },
+      {
+        rel: "runtime/src/gateway/player-one-http/handler.ts",
+        needle: ["isPlatformToken", ": Boolean(d?.platformSignIn)"].join(""),
+        original: ["map[id] = { isPlatformToken", ": Boolean(d?.platformSignIn) };"].join(""),
+      },
+      {
+        rel: "runtime/src/gateway/player-one-http/handler.ts",
+        needle: ["isPlatformToken", ": entry.isPlatformToken"].join(""),
+        original: ["matched = { isPlatformToken", ": entry.isPlatformToken };"].join(""),
+      },
+    ];
+    const emptyConfig = path.join(repo, ".empty-secret-scan.json");
+    fs.writeFileSync(emptyConfig, "{}\n");
+    try {
+      const scanWithEmpty = (text: string) => {
+        const stagedFile = `main-line-${++fileSeq}.ts`;
+        fs.writeFileSync(path.join(repo, stagedFile), `${text}\n`);
+        git("add", stagedFile);
+        try {
+          const result = spawnSync(process.execPath, [SCRIPT, "--staged", "--config", emptyConfig], {
+            cwd: repo,
+            encoding: "utf8",
+          });
+          return { status: result.status, out: `${result.stdout}${result.stderr}` };
+        } finally {
+          git("reset", "-q", "HEAD", "--", stagedFile);
+          fs.rmSync(path.join(repo, stagedFile), { force: true });
+        }
+      };
+
+      for (const { rel, needle, original } of targets) {
+        const line = fs
+          .readFileSync(path.join(repoRoot, rel), "utf8")
+          .split("\n")
+          .find((entry) => entry.includes(needle));
+        expect(line, `missing line containing ${needle} in ${rel}`).toBeDefined();
+        if (!line) {
+          throw new Error(`missing line containing ${needle} in ${rel}`);
+        }
+        expect(line, `expected inline secret-scan-ok on ${rel}`).toMatch(/secret-scan-ok/i);
+
+        const annotated = scanWithEmpty(line);
+        expect(annotated.status, `${rel} (${needle}): ${annotated.out}`).toBe(0);
+
+        const unannotated = scanWithEmpty(original);
+        expect(unannotated.status, `scanner must still catch ${rel} without pragma`).toBe(1);
+        expect(unannotated.out).toContain("hardcoded secret assignment");
+      }
+    } finally {
+      fs.rmSync(emptyConfig, { force: true });
+    }
+  });
 });

@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { WORKSPACE_STATE_DIRNAME } from "../canon/paths.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { hasBase64CharsOnly } from "../media/base64.js";
 import { removeTreeAt } from "../workspaces/pinned-tree.js";
 import { resolveAgentWorkspaceDir } from "./agent-scope.js";
 
@@ -32,7 +33,7 @@ export function decodeStrictBase64(value: string, maxDecodedBytes: number): Buff
   if (!normalized || normalized.length % 4 !== 0) {
     return null;
   }
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(normalized)) {
+  if (!hasBase64CharsOnly(normalized)) {
     return null;
   }
   if (normalized.length > maxEncodedBytes) {

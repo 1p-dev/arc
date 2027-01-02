@@ -5,6 +5,7 @@ import { useInboxApi } from "@/gateway/inboxApi";
 import { useProviderHealth, type SessionIndexRow } from "@/gateway/jobsApi";
 import { providerHealthIndicatesSignedOut } from "@/gateway/providerUsage";
 import { useEngramCoordinator } from "@/hooks/useEngramCoordinator";
+import { usePickerProjectScope } from "@/hooks/usePickerProjectScope";
 import { waitingRowOf, type WaitingRow } from "@/lib/inbox/inbox-model";
 import { useMemorySystemsMonitor } from "@/monitors/hooks";
 import {
@@ -44,12 +45,10 @@ export function useBoardData(opts: { enabled: boolean; extraSessionKeys: readonl
   const { enabled: projectsEnabled, ready, allProjects, scopeProjectId } = useProject();
 
   const projectParam = forceAllProjects || !projectsEnabled || allProjects || !scopeProjectId ? "all" : scopeProjectId;
-  const inboxScope = useMemo(
-    () => ({ allProjects: projectParam === "all", projectId: projectParam === "all" ? null : projectParam }),
-    [projectParam],
-  );
+  const { scope: inboxScope, scopeKey: inboxScopeKey } = usePickerProjectScope({ forceAllProjects, disabledFallback: "all" });
 
   const [trackedProject, setTrackedProject] = useState(projectParam);
+  const [trackedInboxScope, setTrackedInboxScope] = useState(inboxScopeKey);
   const [board, setBoard] = useState<JournalBoardResponse | null>(null);
   const [todoSummaries, setTodoSummaries] = useState<Record<string, SessionTodoSummary>>({});
   const [inboxWaiting, setInboxWaiting] = useState<WaitingRow[]>([]);
@@ -69,6 +68,7 @@ export function useBoardData(opts: { enabled: boolean; extraSessionKeys: readonl
   const throttleTimerRef = useRef<number | null>(null);
   const runRefreshRef = useRef<() => Promise<void>>(async () => {});
   const projectRef = useRef(projectParam);
+  const inboxScopeRef = useRef(inboxScopeKey);
   const extraKeysRef = useRef(extraSessionKeys);
   const queuedKeysRef = useRef(queuedSessionKeys);
   extraKeysRef.current = extraSessionKeys;
@@ -81,15 +81,20 @@ export function useBoardData(opts: { enabled: boolean; extraSessionKeys: readonl
     setQueuedTitles({}); setBoardError(null); setStepsError(null); setSlow(false);
     setLastUpdatedAt(null); setLoading(true);
   }
+  if (trackedInboxScope !== inboxScopeKey) {
+    setTrackedInboxScope(inboxScopeKey);
+    setInboxWaiting([]); setInboxHasMore(false);
+  }
 
   useEffect(() => {
-    if (projectRef.current !== projectParam) {
+    if (projectRef.current !== projectParam || inboxScopeRef.current !== inboxScopeKey) {
+      if (projectRef.current !== projectParam) lastRunStartRef.current = 0;
       projectRef.current = projectParam;
-      lastRunStartRef.current = 0;
+      inboxScopeRef.current = inboxScopeKey;
       if (throttleTimerRef.current !== null) { window.clearTimeout(throttleTimerRef.current); throttleTimerRef.current = null; }
       if (inFlightRef.current) { rerunRef.current = true; rerunImmediateRef.current = true; }
     }
-  }, [projectParam]);
+  }, [inboxScopeKey, projectParam]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -105,12 +110,13 @@ export function useBoardData(opts: { enabled: boolean; extraSessionKeys: readonl
     inFlightRef.current = true;
     lastRunStartRef.current = Date.now();
     const requestedProject = projectParam;
+    const requestedInboxScope = inboxScopeKey;
     const slowTimer = window.setTimeout(() => { if (mountedRef.current && inFlightRef.current) setSlow(true); }, SLOW_THRESHOLD_MS);
 
     try {
       // Fire inbox read independently so a slow Inbox never blocks the Board cards from painting.
       inboxApi.listPage({ view: "waiting", limit: 20, scope: inboxScope }).then((res) => {
-        if (!mountedRef.current || projectRef.current !== requestedProject || !res.ok) return;
+        if (!mountedRef.current || projectRef.current !== requestedProject || inboxScopeRef.current !== requestedInboxScope || !res.ok) return;
         const now = Date.now();
         setInboxWaiting(res.requests.map((r) => waitingRowOf(r, now)).filter((r) => !r.isInfo));
         setInboxHasMore(Boolean(res.hasMore));
@@ -172,7 +178,7 @@ export function useBoardData(opts: { enabled: boolean; extraSessionKeys: readonl
       if (mountedRef.current) setSlow(false);
       if (rerunRef.current && mountedRef.current) {
         rerunRef.current = false;
-        const immediate = rerunImmediateRef.current || projectRef.current !== requestedProject;
+        const immediate = rerunImmediateRef.current || projectRef.current !== requestedProject || inboxScopeRef.current !== requestedInboxScope;
         rerunImmediateRef.current = false;
         if (throttleTimerRef.current !== null) { window.clearTimeout(throttleTimerRef.current); throttleTimerRef.current = null; }
         if (immediate) { void runRefreshRef.current(); } else {
@@ -181,7 +187,7 @@ export function useBoardData(opts: { enabled: boolean; extraSessionKeys: readonl
         }
       }
     }
-  }, [enabled, ready, gwStatus, projectParam, inboxScope, gateway, inboxApi]);
+  }, [enabled, ready, gwStatus, projectParam, inboxScope, inboxScopeKey, gateway, inboxApi]);
 
   runRefreshRef.current = runRefresh;
 

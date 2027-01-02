@@ -18,6 +18,7 @@ import {
   getAgentRunContext,
   QUEUED_LIFECYCLE_PHASE,
 } from "../infra/agent-events.js";
+import { readAgentRunRefusedBeforeWork } from "../infra/agent-run-work.js";
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
@@ -447,11 +448,22 @@ export type SessionEventSubscriberRegistry = {
   clear: () => void;
 };
 
+export type SessionMessageSubscribeOptions = {
+  /** The subscription is of a window that shows one item of the chat, a card or a to-do list, and not the chat. */
+  itemWindow?: boolean;
+};
+
 export type SessionMessageSubscriberRegistry = {
-  subscribe: (connId: string, sessionKey: string) => boolean;
+  subscribe: (connId: string, sessionKey: string, options?: SessionMessageSubscribeOptions) => boolean;
   unsubscribe: (connId: string, sessionKey: string) => void;
   unsubscribeAll: (connId: string) => void;
+  /** Every connection that gets the chat's messages, an item's window among them. */
   get: (sessionKey: string) => ReadonlySet<string>;
+  /**
+   * The connections that show, or showed, one item of the chat and never the chat itself. One stays here after it
+   * unsubscribes, until it disconnects: a turn that it began may still be running, and it was not reading the chat then.
+   */
+  getItemWindows: (sessionKey: string) => ReadonlySet<string>;
   clear: () => void;
 };
 
@@ -493,12 +505,21 @@ export function createSessionEventSubscriberRegistry(): SessionEventSubscriberRe
 export function createSessionMessageSubscriberRegistry(): SessionMessageSubscriberRegistry {
   const sessionToConnIds = new Map<string, Set<string>>();
   const connToSessionKeys = new Map<string, Set<string>>();
+  // Kept apart from `sessionToConnIds` so that everything that delivers messages goes on reading one set.
+  const sessionToItemWindows = new Map<string, Set<string>>();
   const empty = new Set<string>();
 
   const normalizeConnId = (value: string): string => value.trim();
 
+  const removeItemWindow = (connId: string, sessionKey: string): void => {
+    const windows = sessionToItemWindows.get(sessionKey);
+    if (windows?.delete(connId) && windows.size === 0) {
+      sessionToItemWindows.delete(sessionKey);
+    }
+  };
+
   return {
-    subscribe: (connId: string, sessionKey: string) => {
+    subscribe: (connId: string, sessionKey: string, options?: SessionMessageSubscribeOptions) => {
       const normalizedConnId = normalizeConnId(connId);
       const normalizedSessionKey = normalizeSessionKey(sessionKey);
       if (!normalizedConnId || !normalizedSessionKey) {
@@ -508,6 +529,15 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
       const added = !connIds.has(normalizedConnId);
       connIds.add(normalizedConnId);
       sessionToConnIds.set(normalizedSessionKey, connIds);
+      // The mark can only make a new subscription count for less. A connection that has the chat itself open keeps
+      // counting as its reader whatever it subscribes to after that, and an item's window that opens the chat becomes one.
+      if (options?.itemWindow !== true) {
+        removeItemWindow(normalizedConnId, normalizedSessionKey);
+      } else if (added) {
+        const windows = sessionToItemWindows.get(normalizedSessionKey) ?? new Set<string>();
+        windows.add(normalizedConnId);
+        sessionToItemWindows.set(normalizedSessionKey, windows);
+      }
 
       const sessionKeys = connToSessionKeys.get(normalizedConnId) ?? new Set<string>();
       sessionKeys.add(normalizedSessionKey);
@@ -540,6 +570,9 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
       if (!normalizedConnId) {
         return;
       }
+      for (const sessionKey of sessionToItemWindows.keys()) {
+        removeItemWindow(normalizedConnId, sessionKey);
+      }
       const sessionKeys = connToSessionKeys.get(normalizedConnId);
       if (!sessionKeys) {
         return;
@@ -563,8 +596,13 @@ export function createSessionMessageSubscriberRegistry(): SessionMessageSubscrib
       }
       return sessionToConnIds.get(normalizedSessionKey) ?? empty;
     },
+    getItemWindows: (sessionKey: string) => {
+      const normalizedSessionKey = normalizeSessionKey(sessionKey);
+      return (normalizedSessionKey && sessionToItemWindows.get(normalizedSessionKey)) || empty;
+    },
     clear: () => {
       sessionToConnIds.clear();
+      sessionToItemWindows.clear();
       connToSessionKeys.clear();
     },
   };
@@ -767,7 +805,7 @@ export function createAgentEventHandler({
     );
   });
 
-  const buildSessionEventSnapshot = (sessionKey: string, evt: AgentEventPayload) => {
+  const buildSessionEventSnapshot = (sessionKey: string, evt: AgentEventPayload, heldOutage = false) => {
     const phase = evt?.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : undefined;
     const previous = lifecycleSnapshots.get(sessionKey);
     // A halt on the row makes an error from the run it cut read as a stop. Read
@@ -778,6 +816,7 @@ export function createAgentEventHandler({
       event: evt,
       ...(halt ? { haltedAt: halt.haltedAt } : {}),
       waitsForReset: phase === "error" && hasCooldownResetAt(evt) && sessionKeyWaitsForReset(sessionKey),
+      ...(heldOutage ? { heldOutage: true } : {}),
     });
     const snapshotSource = { ...previous, ...lifecyclePatch };
     if (phase === "start") {
@@ -842,6 +881,7 @@ export function createAgentEventHandler({
     queuedAt?: number;
     /** Who started the run that ended, for its manager's notice of the end. */
     startedBy?: RunStarter;
+    heldOutage?: boolean;
   }) => {
     // Clearing the active-run marker is SYNCHRONOUS. A stop or restart exits
     // before a deferred callback runs, so a marker cleared there survives into
@@ -865,6 +905,7 @@ export function createAgentEventHandler({
           ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
           ...(params.queuedAt !== undefined ? { queuedAt: params.queuedAt } : {}),
           ...(params.startedBy ? { startedBy: params.startedBy } : {}),
+          ...(params.heldOutage ? { heldOutage: true } : {}),
         }).catch(() => undefined);
       }
     });
@@ -993,7 +1034,7 @@ export function createAgentEventHandler({
     chatRunState.deltaLastBroadcastLen.delete(clientRunId);
     chatRunState.buffers.delete(clientRunId);
     chatRunState.deltaSentAt.delete(clientRunId);
-    if (jobState === "done") {
+    if (jobState === "done" || readAgentRunRefusedBeforeWork(sourceRunId)?.held) {
       const payload = {
         runId: clientRunId,
         sessionKey,
@@ -1238,6 +1279,8 @@ export function createAgentEventHandler({
       });
     }
     agentRunSeq.set(evt.runId, evt.seq);
+    const lifecyclePhase = evt.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : null;
+    const heldOutage = lifecyclePhase === "error" && readAgentRunRefusedBeforeWork(evt.runId)?.held === true;
     if (isToolEvent) {
       const toolPhase = typeof evt.data?.phase === "string" ? evt.data.phase : "";
       // Flush pending assistant text before tool-start events so clients can
@@ -1281,11 +1324,9 @@ export function createAgentEventHandler({
           }
         });
       }
-    } else if (!isPassthroughRun) {
+    } else if (!isPassthroughRun && !heldOutage) {
       broadcast("agent", agentPayload);
     }
-
-    const lifecyclePhase = evt.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : null;
 
     // Per-run lifecycle trace so the run timeline (start/end/error, plus the
     // tools-loaded auto-continuation runs) is visible in the runtime log. This
@@ -1360,7 +1401,8 @@ export function createAgentEventHandler({
       sessionKey &&
       (lifecyclePhase === "end" || lifecyclePhase === "error") &&
       !autoContinuationPending &&
-      !malformedToolCallRecoveryQueued
+      !malformedToolCallRecoveryQueued &&
+      !heldOutage
     ) {
       // A turn that goes on in a continuation run, or in the recovery of a malformed tool call, has not ended for the person.
       tellRunProgress({
@@ -1377,7 +1419,7 @@ export function createAgentEventHandler({
       Boolean(sessionKey) &&
       sessionKeyWaitsForReset(sessionKey!);
     const terminalFailureOutcome = (() => {
-      if (autoContinuationPending || isCooldownWaitError) {
+      if (autoContinuationPending || isCooldownWaitError || heldOutage) {
         return undefined;
       }
       if (lifecyclePhase === "error") {
@@ -1421,7 +1463,11 @@ export function createAgentEventHandler({
       }
       // Record this run as in-flight (for gateway-restart detection) and lazily
       // surface any restart that interrupted a previous run on this session.
-      markRunActive({ sessionKey, runId: clientRunId });
+      markRunActive({
+        sessionKey,
+        runId: clientRunId,
+        ...(runContext?.cronJobId ? { cronJobId: runContext.cronJobId } : {}),
+      });
       // The real run has registered; the accept marker has done its job and must
       // not double-count -- activeRunId takes over from here.
       clearAcceptPending({ sessionKey, runId: clientRunId });
@@ -1535,7 +1581,7 @@ export function createAgentEventHandler({
       // WS clients already received the event above via broadcastToConnIds.
       // Text streams are delivered by the coalescer above, which feeds this
       // same node send from the merged frame.
-      if (!isTextStreamEvent && (!isToolEvent || toolVerbose !== "off")) {
+      if (!isTextStreamEvent && !heldOutage && (!isToolEvent || toolVerbose !== "off")) {
         if (isToolEvent || !isCardOnlyBroadcastEvent("agent", agentPayload)) {
           const nodePayload = isToolEvent
             ? toolPayload
@@ -1669,7 +1715,7 @@ export function createAgentEventHandler({
 
     const shouldPersistLifecycle = lifecyclePhase === "start" || lifecyclePhase === "end" || lifecyclePhase === "error";
     const lifecycleSnapshot =
-      sessionKey && shouldPersistLifecycle ? buildSessionEventSnapshot(sessionKey, evt) : undefined;
+      sessionKey && shouldPersistLifecycle ? buildSessionEventSnapshot(sessionKey, evt, heldOutage) : undefined;
     if (shouldPersistLifecycle) {
       // The session whose message started this run: a teammate message, or an
       // input provenance naming one (a manager's steer or send).
@@ -1677,7 +1723,8 @@ export function createAgentEventHandler({
       // Read before the run's context goes: the end is told to the session's
       // manager unless someone outside, or another session, started the run.
       const failed = lifecyclePhase === "error" || evt.data?.stopReason === "timeout";
-      const unanswered = failed && (runContext?.waitedOutOverload === true || evt.data?.overloadedEnd !== undefined);
+      const cutOrOverloaded = evt.data?.overloadedEnd !== undefined || evt.data?.connectionCutEnd === true;
+      const unanswered = failed && (runContext?.waitedOutOverload === true || cutOrOverloaded);
       const startedBy = lifecyclePhase === "start" ? undefined : resolveRunStarter(runContext, { unanswered });
       deferLifecycleDurability({
         event: evt,
@@ -1688,6 +1735,7 @@ export function createAgentEventHandler({
         ...(turnFrom ? { turnFrom } : {}),
         ...(turnFrom && runContext?.queuedAt !== undefined ? { queuedAt: runContext.queuedAt } : {}),
         ...(startedBy ? { startedBy } : {}),
+        ...(heldOutage ? { heldOutage: true } : {}),
       });
     }
 

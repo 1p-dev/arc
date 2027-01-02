@@ -2038,6 +2038,7 @@ function changedPluginSessionState(
       "arcApprovedAt",
       "harnessKeys",
       "harnessAccounts",
+      "keptAccounts",
       "ignoredRuleModel",
       "poolId",
       "poolAssignedBy",
@@ -2085,6 +2086,8 @@ function changedPluginSessionState(
     (existing.harnessKeys !== undefined && !isDeepStrictEqual(existing.harnessKeys, next.harnessKeys)) ||
     // The harness pool's account for the session, written while the harness runs.
     (existing.harnessAccounts !== undefined && !isDeepStrictEqual(existing.harnessAccounts, next.harnessAccounts)) ||
+    // The account a turn is on, written by the run while its caller holds an older copy.
+    (existing.keptAccounts !== undefined && !isDeepStrictEqual(existing.keptAccounts, next.keptAccounts)) ||
     // A routing rule's model the chat did not start on, kept at the start and taken by its first reply.
     (existing.ignoredRuleModel !== undefined && !isDeepStrictEqual(existing.ignoredRuleModel, next.ignoredRuleModel)) ||
     // The session's account pool assignment, written out of band via partial updates.

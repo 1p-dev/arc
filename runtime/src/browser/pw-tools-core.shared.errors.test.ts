@@ -241,6 +241,176 @@ describe("a click that was found and could not be acted on", () => {
     }).message;
     expect(isCoveredRefusal(text)).toBe(false);
   });
+
+  it("says a click that timed out during performing click action may have worked", () => {
+    const postClick = log(
+      "  - waiting for locator('aria-ref=e96')",
+      '    - locator resolved to <a href="/admin/routers/r1" target="_blank" rel="noopener noreferrer">Open Management</a>',
+      "  - attempting click action",
+      "    - waiting for element to be visible, enabled and stable",
+      "    - element is visible, enabled and stable",
+      "    - scrolling into view if needed",
+      "    - done scrolling",
+      "    - performing click action",
+    );
+    const text = toAIFriendlyError(postClick, "e96", IN_VIEW).message;
+    expect(isCoveredRefusal(text)).toBe(false);
+    expect(text).toContain('Timed out waiting for the page to settle after clicking "e96"');
+    expect(text).toMatch(/may have worked/i);
+    expect(text).toMatch(/before trying again/i);
+    expect(text).not.toMatch(/cannot be acted on|hidden|covered|ref is good|nothing/i);
+  });
+
+  it("says a click that timed out waiting for scheduled navigations may have worked, even with ANSI dim codes", () => {
+    const esc = String.fromCharCode(27);
+    const navTimeout = new Error(
+      [
+        "locator.click: Timeout 8000ms exceeded.",
+        "Call log:",
+        `${esc}[2m  - waiting for locator('aria-ref=e96')`,
+        '    - locator resolved to <a href="/slow">Open Management</a>',
+        "  - attempting click action",
+        "    - performing click action",
+        "    - click action done",
+        "    - waiting for scheduled navigations to finish",
+        `    - navigated to "https://example.test/slow"${esc}[22m`,
+      ].join("\n"),
+    );
+    const text = toAIFriendlyError(navTimeout, "e96").message;
+    expect(text).toMatch(/may have worked/i);
+    expect(text).toMatch(/before trying again/i);
+    expect(text).not.toMatch(/cannot be acted on|ref is good/i);
+  });
+
+  it("reports may-have-worked when an earlier retry was blocked before a later attempt dispatched the click", () => {
+    const retriedThenDispatched = log(
+      ...resolved,
+      "    - element is not visible",
+      '    - <div id="pm" class="p">Save?</div> intercepts pointer events',
+      "  - retrying click action",
+      "    - waiting 20ms",
+      "    - element is visible, enabled and stable",
+      "    - scrolling into view if needed",
+      "    - done scrolling",
+      "    - performing click action",
+    );
+    const text = toAIFriendlyError(retriedThenDispatched, "e48", IN_VIEW).message;
+    expect(isCoveredRefusal(text)).toBe(false);
+    expect(text).toMatch(/may have worked/i);
+    expect(text).not.toMatch(/cannot be acted on|covered|hidden/i);
+  });
+
+  it("still reports covered when hit-target interception canceled performing click action and retried", () => {
+    const interceptedDuringClick = log(
+      ...resolved,
+      "    - waiting for element to be visible, enabled and stable",
+      "    - element is visible, enabled and stable",
+      "    - scrolling into view if needed",
+      "    - done scrolling",
+      "    - performing click action",
+      '    - <div id="pm" class="p">Save?</div> intercepts pointer events',
+      "  - retrying click action",
+      "    - waiting 20ms",
+    );
+    const text = toAIFriendlyError(interceptedDuringClick, "e48", IN_VIEW).message;
+    expect(isCoveredRefusal(text)).toBe(true);
+    expect(text).not.toMatch(/may have worked/i);
+  });
+
+  it("does not mistake element text or a trial run for a dispatched click, and allows '(trial run)' in button text", () => {
+    const spoofedHidden = log(
+      "  - waiting for locator('aria-ref=e1')",
+      "    - locator resolved to <button>performing click action</button>",
+      "  - attempting click action",
+      "    - element is not visible",
+    );
+    expect(toAIFriendlyError(spoofedHidden, "e1").message).toMatch(/on the page but hidden/);
+
+    const trialClick = log(
+      "  - waiting for locator('aria-ref=e2')",
+      "    - locator resolved to <button>Pay</button>",
+      "  - attempting click action (trial run)",
+      "    - performing click action",
+    );
+    expect(toAIFriendlyError(trialClick, "e2").message).toMatch(/cannot be acted on where it is/);
+
+    const realButtonNamedTrial = log(
+      "  - waiting for locator('aria-ref=e3')",
+      "    - locator resolved to <button>Start (trial run)</button>",
+      "  - attempting click action",
+      "    - performing click action",
+    );
+    expect(toAIFriendlyError(realButtonNamedTrial, "e3").message).toMatch(/may have worked/i);
+  });
+
+  it("reports a non-timeout failure after click dispatch as not finished cleanly instead of timed out or unclickable", () => {
+    const closedAfterClick = new Error(
+      [
+        "locator.click: Target page, context or browser has been closed",
+        "Call log:",
+        "  - waiting for locator('aria-ref=e96')",
+        "    - locator resolved to <button>Close tab</button>",
+        "  - attempting click action",
+        "    - performing click action",
+      ].join("\n"),
+    );
+    const text = toAIFriendlyError(closedAfterClick, "e96").message;
+    expect(text).toContain('Click on "e96" did not finish cleanly');
+    expect(text).toMatch(/may have worked/i);
+    expect(text).toMatch(/before trying again/i);
+    expect(text).not.toMatch(/Timed out|cannot be acted on|ref is good/i);
+  });
+
+  it("explains a hidden or zero-height background tab and points to focus instead of scroll or close", () => {
+    const resolvedOnly = log(
+      "  - waiting for locator('aria-ref=e9')",
+      "    - locator resolved to <button>Submit</button>",
+      "  - attempting click action",
+      "    - waiting for element to be visible, enabled and stable",
+    );
+    const hiddenTab = toAIFriendlyError(resolvedOnly, "e9", {
+      viewport: { width: 1280, height: 720 },
+      tabHidden: true,
+    }).message;
+    expect(hiddenTab).toMatch(/background|hidden/i);
+    expect(hiddenTab).toMatch(/focus/i);
+    expect(hiddenTab).not.toMatch(/scroll|close anything in front/i);
+
+    const zeroHeight = toAIFriendlyError(resolvedOnly, "e9", {
+      viewport: { width: 1280, height: 0 },
+    }).message;
+    expect(zeroHeight).toMatch(/background|hidden|height/i);
+    expect(zeroHeight).toMatch(/focus/i);
+    expect(zeroHeight).not.toMatch(/scroll|close anything in front/i);
+
+    const zeroHeightOffScreen = toAIFriendlyError(OFF_SCREEN_LOG, "e48", {
+      box: { x: 10, y: 10, width: 100, height: 30 },
+      viewport: { width: 1280, height: 0 },
+    }).message;
+    expect(zeroHeightOffScreen).toMatch(/background|hidden|height/i);
+    expect(zeroHeightOffScreen).toMatch(/focus/i);
+  });
+
+  it("does not misreport covered, disabled, or never-appeared elements as background-tab failures on a hidden tab", () => {
+    const hiddenInView = { ...IN_VIEW, tabHidden: true };
+    expect(isCoveredRefusal(toAIFriendlyError(COVERED_LOG, "e48", hiddenInView).message)).toBe(true);
+
+    const disabled = log(
+      "  - waiting for locator('aria-ref=e9')",
+      "    - locator resolved to <button disabled>Save</button>",
+      "    - element is not enabled",
+    );
+    const disabledText = toAIFriendlyError(disabled, "e9", hiddenInView).message;
+    expect(disabledText).toMatch(/cannot be acted on where it is/);
+    expect(disabledText).not.toMatch(/focus/i);
+
+    const slowMissing = new Error(
+      "locator.click: Timeout 8000ms exceeded.\nCall log:\n  - waiting for locator('aria-ref=e9') to be visible",
+    );
+    const slowText = toAIFriendlyError(slowMissing, "e9", hiddenInView).message;
+    expect(slowText).toMatch(/not found or not visible/i);
+    expect(slowText).not.toMatch(/focus/i);
+  });
 });
 
 describe("which boxes only a screen reader reaches", () => {

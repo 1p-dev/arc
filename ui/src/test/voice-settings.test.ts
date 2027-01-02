@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { defaultVoiceSettings } from "@/contexts/VoiceSettingsContext";
 
 describe("voice settings defaults", () => {
-  it("leaves recorder Auto-submit off by default", () => {
-    expect(defaultVoiceSettings.autoSubmitEnabled).toBe(false);
+  it("enables recorder Auto-submit by default with Balanced timing", () => {
+    expect(defaultVoiceSettings.autoSubmitEnabled).toBe(true);
     expect(defaultVoiceSettings.autoSubmitSensitivity).toBe("balanced");
   });
 

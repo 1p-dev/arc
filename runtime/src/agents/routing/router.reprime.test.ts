@@ -272,8 +272,8 @@ describe("scheduleRouterCatalogReprime (T-1212)", () => {
 });
 
 describe("a provider connected after the catalogue was loaded", () => {
-  const OLD_MODEL = "anthropic/claude-sonnet-5-5";
-  const OLD_ROWS = [{ id: "claude-sonnet-5-5", provider: "anthropic", contextWindow: 200_000 }];
+  const OLD_MODEL = "anthropic/claude-sonnet-5-6";
+  const OLD_ROWS = [{ id: "claude-sonnet-5-6", provider: "anthropic", contextWindow: 200_000 }];
   const googleId = curatedAutoModelRows("google")[0]?.id ?? "";
   const GOOGLE_MODEL = `google/${googleId}`;
   const WITH_GOOGLE = [...OLD_ROWS, { id: googleId, provider: "google", contextWindow: 100_000 }];

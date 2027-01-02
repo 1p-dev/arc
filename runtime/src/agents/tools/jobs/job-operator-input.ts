@@ -202,12 +202,17 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn, caller: J
           },
         };
         job.updatedAt = new Date().toISOString();
-        await saveJob(job);
+        if ((await saveJob(job)) === false) {
+          return { error: "invalid_status" as const };
+        }
         return { job, callingSession, superseded };
       });
       if ("error" in transition) {
         if (transition.error === "not_found") {
           return err("not_found", `Job ${jobId} not found.`);
+        }
+        if (transition.error === "invalid_status") {
+          return err("invalid_status", `Job ${jobId} has ended and cannot request operator input.`);
         }
         if (transition.error === "flowdown_coordinator_required") {
           return err(
@@ -447,6 +452,7 @@ export function createJobProvideInputTool(
             job,
             workflow: verifiedWorkflow,
             mode: "refresh-active-stage",
+            allowReactivate: true,
           });
           if (!replacement.ok) {
             return {
@@ -456,7 +462,7 @@ export function createJobProvideInputTool(
           }
         } else {
           job.updatedAt = new Date().toISOString();
-          await saveJob(job);
+          await saveJob(job, { allowReactivate: true });
         }
         return { resumeReason, verifiedWorkflow };
       });

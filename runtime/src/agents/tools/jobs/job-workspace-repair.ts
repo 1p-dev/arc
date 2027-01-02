@@ -2,6 +2,7 @@ import * as fs from "fs/promises";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import type { WorkspaceRef } from "../../../orchestration/types.js";
 import { ensureNamedWorkspaceForLocalPath, workspaceGet } from "../../../workspaces/manager.js";
+import { toolRefusalResult } from "../registry/tool-result.js";
 
 export function createJobWorkspaceRepairTool() {
   return {
@@ -23,9 +24,7 @@ export function createJobWorkspaceRepairTool() {
 
       const job = await getJob(jobId);
       if (!job) {
-        return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${jobId} not found.` }) }],
-        };
+        return toolRefusalResult("not_found", `Job ${jobId} not found.`);
       }
 
       if (!job.workspaces?.length) {
@@ -98,7 +97,9 @@ export function createJobWorkspaceRepairTool() {
       if (repaired.length > 0) {
         job.workspaces = updatedWorkspaces;
         job.updatedAt = new Date().toISOString();
-        await saveJob(job);
+        if ((await saveJob(job)) === false) {
+          return toolRefusalResult("invalid_status", `Job ${jobId} has ended; nothing was changed.`);
+        }
       }
 
       return {

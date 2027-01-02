@@ -39,6 +39,13 @@ describe("the Help launcher in a page's own window", () => {
     }
   });
 
+  it("is not drawn in the window of a card or a to-do list", () => {
+    for (const path of ["/items/window/todo", "/items/window/card/ui_market"]) {
+      expect(launcherAt(path)).toBeNull();
+      cleanup();
+    }
+  });
+
   it("stays on ordinary pages inside the shell", () => {
     for (const path of ["/dashboard", "/pages/ops"]) {
       expect(launcherAt(path)).not.toBeNull();

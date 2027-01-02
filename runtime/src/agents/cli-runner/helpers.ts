@@ -403,6 +403,24 @@ export async function writeCliImages(
   return { paths, cleanup };
 }
 
+const MODEL_FLAG_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["--model", ["--model", "-m"]],
+  ["-m", ["-m", "--model"]],
+]);
+
+function hasFlagArg(args: readonly string[], flag: string): boolean {
+  const candidates = MODEL_FLAG_ALIASES.get(flag) ?? [flag];
+  for (const arg of args) {
+    if (arg === "--") {
+      break;
+    }
+    if (candidates.some((candidate) => arg === candidate || arg.startsWith(`${candidate}=`))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function buildCliArgs(params: {
   backend: CliBackendConfig;
   baseArgs: string[];
@@ -414,8 +432,9 @@ export function buildCliArgs(params: {
   useResume: boolean;
 }): string[] {
   const args: string[] = [...params.baseArgs];
-  if (!params.useResume && params.backend.modelArg && params.modelId) {
-    args.push(params.backend.modelArg, params.modelId);
+  const modelArg = params.backend.modelArg;
+  if (modelArg && params.modelId && (!params.useResume || !hasFlagArg(args, modelArg))) {
+    args.push(modelArg, params.modelId);
   }
   if (!params.useResume && params.systemPrompt && params.backend.systemPromptArg) {
     args.push(params.backend.systemPromptArg, params.systemPrompt);

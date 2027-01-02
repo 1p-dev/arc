@@ -88,15 +88,14 @@ describe("a key in a step's closed row in a helper's inline transcript", () => {
   const KEY = ["ghp", "a1B2c3D4e5F6".repeat(3)].join("_");
 
   it.each([
-    ["at the start of a command", "exec", { command: `deploy ${KEY} now` }],
-    ["cut by the row's 80 characters", "exec", { command: `deploy ${"x ".repeat(30)}${KEY}` }],
-    ["cut in a search", "context_search", { brief: `find ${"x ".repeat(30)}${KEY}` }],
-    ["in a tool the row has no words for", "sample_tool", { note: `use ${KEY}` }],
-  ])("is masked %s", async (_where, name, args) => {
-    const { container } = renderHelper([call(name, args), answer("ok")]);
+    ["at the start of a command", "exec", { command: `deploy ${KEY} now` }, `deploy ${KEY} now`],
+    ["cut by the row's 80 characters", "exec", { command: `deploy ${"x ".repeat(30)}${KEY}` }, KEY.slice(0, 13)],
+    ["cut in a search", "context_search", { brief: `find ${"x ".repeat(30)}${KEY}` }, `${KEY.slice(0, 14)}…`],
+    ["in a tool the row has no words for", "sample_tool", { note: `use ${KEY}` }, `use ${KEY}`],
+  ])("is shown as it is %s", async (_where, name, args, shown) => {
+    renderHelper([call(name, args), answer("ok")]);
 
-    const step = await screen.findByRole("button", { name: /\*{6}/ });
+    const step = await screen.findByRole("button", { name: (words) => words.includes(shown) });
     expect(step).toHaveAttribute("aria-expanded", "false");
-    expect(container).not.toHaveTextContent("ghp_");
   });
 });

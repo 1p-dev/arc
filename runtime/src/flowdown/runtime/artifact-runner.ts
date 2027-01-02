@@ -4,13 +4,13 @@ import * as nodeFs from "node:fs";
 import { homedir } from "node:os";
 import * as nodePath from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
 import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
 import { resolveGatewayRuntimeIdentity } from "../../infra/exec-runtime.js";
-import { textFromUnknown } from "../../shared/unknown-text.js";
 import { getVaultBrokerControl } from "../../vault/broker-control.js";
 import { getVaultInstallationProfile, type VaultInstallationProfile } from "../../vault/installation-profile.js";
 import { getVaultService } from "../../vault/runtime.js";
-import type { VaultService } from "../../vault/service.js";
+import { VaultAccessDeniedError, type VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultUseSession } from "../../vault/types.js";
 import { copyPinnedTree } from "../../workspaces/pinned-copy.js";
 import { removePinnedTree, withPinnedFolder } from "../../workspaces/pinned-tree.js";
@@ -23,7 +23,8 @@ import { assertFlowBuildArtifactIntegrity, isImmutableFlowBuildArtifactDirectory
 import { getFlowBuild } from "../builds/registry.js";
 import type { FlowRun, FlowRunStatus } from "../lib/types.js";
 import { appendRuntimeEvent, applyTransition, createRun, FlowRunNotFoundError, getRun, newId } from "../store/runs.js";
-import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./grants.js";
+import { requestFlowConnectionApprovals } from "./flow-connection-facts.js";
+import { createFlowRuntimeGrant, isRestrictedAskAgentFlowRun, revokeFlowRuntimeGrant } from "./grants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./local-bridge.js";
 import { FLOW_RUNTIME_PRINCIPAL_PREFIX } from "./principal-id.js";
 import {
@@ -49,7 +50,7 @@ import {
   resolvePlayerOneFlowdownCliPath,
   resolvePlayerOneFlowdownRuntimeJsDir,
 } from "../../canon/bundled-content-dir.js";
-import { LEGACY_FLOW_ARTIFACT_ENV_NAMES, normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
+import { LEGACY_FLOW_ARTIFACT_ENV_NAMES } from "../../canon/legacy-names.js";
 import { isWithin, playerOneStatePath as statePath } from "../../canon/paths.js";
 // Static import is safe: runWaits imports only db + types (no back-edge to this
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
@@ -62,28 +63,19 @@ import {
   flowdownCliFallbackPath,
   flowdownRuntimeJsCandidates,
 } from "./shipped-paths.js";
+import {
+  FLOWDOWN_VAULT_BINDINGS_ENV,
+  parseFlowVaultBindingDefinitions,
+  readFlowBuildVaultBindings,
+  type FlowVaultBindingDefinition,
+} from "./vault-binding-defs.js";
 
 // The artifact spec is a persisted shape (the `flow_builds.artifact` column),
 // so it lives beside the build record now. Re-exported here because the call
 // sites and every artifact test name it through this module.
-export type { FlowArtifactSpec };
+export type { FlowArtifactSpec, FlowVaultBindingDefinition };
+export { FLOWDOWN_VAULT_BINDINGS_ENV, parseFlowVaultBindingDefinitions, readFlowBuildVaultBindings };
 
-export interface FlowVaultBindingDefinition {
-  name: string;
-  bindingId?: string;
-  consumer?: string;
-  purpose?: string;
-  connectionRef?: {
-    source: "connection";
-    provider: "player-one";
-    adapter: string;
-    id: string;
-  };
-  capability?: string;
-  access?: string;
-}
-
-export const FLOWDOWN_VAULT_BINDINGS_ENV = "FLOWDOWN_VAULT_BINDINGS_JSON";
 export const FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV = "FLOWDOWN_ACCEPTANCE_ATTEMPT_ID";
 
 /**
@@ -450,145 +442,6 @@ export function flowRuntimePrincipalId(workspaceId: string, flowName: string): s
   return `${FLOW_RUNTIME_PRINCIPAL_PREFIX}${requiredString(workspaceId, "workspaceId")}:${requiredString(flowName, "flowName")}`;
 }
 
-export function parseFlowVaultBindingDefinitions(input: unknown): FlowVaultBindingDefinition[] {
-  // A build compiled before the rename sealed its vault and connection refs
-  // with the old native provider; they name the same item (ruling 46).
-  const value = normalizeLegacyRefsDeep(input);
-  const credentials =
-    isPlainObject(value) && Array.isArray(value.credentials) ? value.credentials : Array.isArray(value) ? value : [];
-  if (credentials.length > 32) {
-    throw new Error("Flowdown vault bindings exceed the per-artifact limit of 32");
-  }
-
-  const definitions: FlowVaultBindingDefinition[] = [];
-  const names = new Set<string>();
-  for (const entry of credentials) {
-    const legacy =
-      typeof entry === "string" ||
-      (isPlainObject(entry) &&
-        (typeof entry.envVar === "string" ||
-          typeof entry.path === "string" ||
-          typeof entry.file === "string" ||
-          typeof entry.credentialsPath === "string" ||
-          (typeof entry.name === "string" && /\.json$/iu.test(entry.name))));
-    if (legacy) {
-      throw new Error(
-        "Flowdown credential files and *_CREDENTIALS_PATH bindings are retired. " +
-          "Use heal-vault-migration, approve an exact broker binding, then recompile with " +
-          "{name, bindingId, consumer, purpose}. Plaintext fallback is disabled.",
-      );
-    }
-    if (!isPlainObject(entry)) {
-      throw new Error("Flowdown vault binding must be an object");
-    }
-    const name = typeof entry.name === "string" ? entry.name.trim() : "";
-    const connection = isPlainObject(entry.connectionRef) ? entry.connectionRef : undefined;
-    const connectionId = typeof connection?.id === "string" ? connection.id.trim() : "";
-    const connectionAdapter = typeof connection?.adapter === "string" ? connection.adapter.trim().toLowerCase() : "";
-    const capability = typeof entry.capability === "string" ? entry.capability.trim().toLowerCase() : "";
-    const access = typeof entry.access === "string" ? entry.access.trim().toLowerCase() : entry.access;
-    const bindingId = typeof entry.bindingId === "string" ? entry.bindingId.trim() : "";
-    const consumer = typeof entry.consumer === "string" ? entry.consumer.trim() : "";
-    const purpose = typeof entry.purpose === "string" ? entry.purpose.trim() : "";
-    if (!/^[a-z][a-z0-9_-]{0,63}$/u.test(name)) {
-      throw new Error("Flowdown vault binding name must use 1-64 lowercase letters, numbers, '_' or '-'");
-    }
-    if (connection) {
-      // Six conditions used to share one sentence that named none of them. A
-      // worker read "requires connectionRef and capability only" as "remove the
-      // optional fields", stripped `access`, got the same error, and could not
-      // learn that the capability FORMAT was the problem -- `gmail.readonly`,
-      // an id with the access level folded in. Say which one failed.
-      const faults: string[] = [];
-      if (connection.source !== "connection") {
-        faults.push(`connectionRef.source must be "connection"`);
-      }
-      if (connection.provider !== "player-one") {
-        faults.push(`connectionRef.provider must be "player-one"`);
-      }
-      if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(connectionAdapter)) {
-        faults.push(
-          `connectionRef.adapter must be a catalogue adapter id (lowercase letters, digits, hyphens), got '${connectionAdapter}'`,
-        );
-      }
-      if (!connectionId) {
-        faults.push("connectionRef.id is required");
-      } else if (connectionId.length > 200) {
-        faults.push("connectionRef.id is too long");
-      }
-      if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(capability)) {
-        faults.push(
-          `capability must be the adapter's published capability id -- lowercase letters, digits and hyphens, e.g. 'gmail', 'calendar', 'drive' -- got '${capability}'` +
-            (capability.includes(".")
-              ? `; '${capability}' folds the access level into the id: use '${capability.split(".")[0]}' and put the level in access`
-              : ""),
-        );
-      }
-      if (access !== undefined && (typeof access !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(access))) {
-        faults.push(`access must be readonly or readwrite, got '${textFromUnknown(access)}'`);
-      }
-      for (const [field, value] of [
-        ["bindingId", bindingId],
-        ["consumer", consumer],
-        ["purpose", purpose],
-      ] as const) {
-        if (value) {
-          faults.push(`${field} belongs to an opaque vault binding and cannot be combined with connectionRef`);
-        }
-      }
-      if (faults.length > 0) {
-        throw new Error(
-          `Flowdown connection binding '${name || "unnamed"}' is not valid: ${faults.join("; ")}. ` +
-            "A catalogue connection declares {name, connectionRef: {source, provider, adapter, id}, capability} and optionally access.",
-        );
-      }
-      if (names.has(name)) {
-        throw new Error(`Flowdown vault binding name is duplicated: ${name}`);
-      }
-      names.add(name);
-      // The faults block above has established access is a string when present.
-      const accessValue = typeof access === "string" ? access : undefined;
-      definitions.push({
-        name,
-        connectionRef: {
-          source: "connection",
-          provider: "player-one",
-          adapter: connectionAdapter,
-          id: connectionId,
-        },
-        capability,
-        ...(accessValue ? { access: accessValue } : {}),
-      });
-      continue;
-    }
-    if (!bindingId || !consumer || !purpose) {
-      // A declaration with no identifier at all reaches here, and naming only
-      // the opaque shape sent a build chat off to mint one with `oc_vault
-      // request` -- which mints for the calling agent with proxy transport and
-      // can never be opened by a flow run. Name both shapes, and put the
-      // catalogue one first: for a connections-backed credential the vault item
-      // id IS the connectionRef id, so connectionRef is the reachable answer.
-      const shapeless = !bindingId && !consumer && !purpose;
-      throw new Error(
-        shapeless
-          ? `Flowdown credential '${name || "unnamed"}' declares no binding identity. ` +
-              "A catalogue connection (google-workspace and other adapters) declares " +
-              "connectionRef {source, provider, adapter, id} plus capability; the " +
-              "connection's vault item id is that connectionRef id. A long-tail service " +
-              "with no adapter declares bindingId, consumer and purpose. The build chat " +
-              "resolves whichever applies and seals it."
-          : `Flowdown vault binding '${name || "unnamed"}' requires bindingId, consumer and purpose`,
-      );
-    }
-    if (names.has(name)) {
-      throw new Error(`Flowdown vault binding name is duplicated: ${name}`);
-    }
-    names.add(name);
-    definitions.push({ name, bindingId, consumer, purpose });
-  }
-  return definitions;
-}
-
 export async function resolveFlowVaultBindingDefinition(params: {
   definition: FlowVaultBindingDefinition;
   principalId: string;
@@ -626,38 +479,7 @@ export async function resolveFlowVaultBindingDefinition(params: {
 }
 
 function readArtifactVaultBindings(artifact: FlowArtifactSpec): FlowVaultBindingDefinition[] {
-  const encoded = artifact.env?.[FLOWDOWN_VAULT_BINDINGS_ENV];
-  if (encoded) {
-    try {
-      return parseFlowVaultBindingDefinitions(JSON.parse(encoded));
-    } catch (cause) {
-      if (cause instanceof Error && cause.message.startsWith("Flowdown")) {
-        throw cause;
-      }
-      throw new Error("Flowdown vault binding metadata is invalid; recompile via heal-vault-migration", {
-        cause,
-      });
-    }
-  }
-  if (!artifact.cwd) {
-    return [];
-  }
-  const manifestPath = nodePath.join(artifact.cwd, "manifest.json");
-  if (!nodeFs.existsSync(manifestPath)) {
-    return [];
-  }
-  try {
-    const manifest = JSON.parse(nodeFs.readFileSync(manifestPath, "utf8")) as unknown;
-    const bindings = isPlainObject(manifest) && isPlainObject(manifest.bindings) ? manifest.bindings : undefined;
-    return parseFlowVaultBindingDefinitions(bindings);
-  } catch (cause) {
-    if (cause instanceof Error && cause.message.startsWith("Flowdown")) {
-      throw cause;
-    }
-    throw new Error("Flowdown manifest vault bindings are invalid; recompile via heal-vault-migration", {
-      cause,
-    });
-  }
+  return readFlowBuildVaultBindings(artifact);
 }
 
 function safeArtifactEnvironment(env: Record<string, string> | undefined): Record<string, string> {
@@ -1052,11 +874,6 @@ export async function dryOpenFlowVaultBindings(params: {
   return outcomes;
 }
 
-/** The credential declarations a build carries, for the acceptance probe. */
-export function readFlowBuildVaultBindings(artifact: FlowArtifactSpec): FlowVaultBindingDefinition[] {
-  return readArtifactVaultBindings(artifact);
-}
-
 async function openFlowVaultInvocation(params: {
   run: FlowRun;
   definitions: FlowVaultBindingDefinition[];
@@ -1106,12 +923,57 @@ async function openFlowVaultInvocation(params: {
   try {
     for (const definition of params.definitions) {
       activeDefinition = definition;
-      const resolved = await resolveFlowVaultBindingDefinition({
-        definition,
-        principalId,
-        projectId: params.run.projectId,
-        sessionKey: `flow-run:${params.run.id}`,
-      });
+      let resolved: Awaited<ReturnType<typeof resolveFlowVaultBindingDefinition>>;
+      try {
+        resolved = await resolveFlowVaultBindingDefinition({
+          definition,
+          principalId,
+          projectId: params.run.projectId,
+          sessionKey: `flow-run:${params.run.id}`,
+        });
+      } catch (cause) {
+        if (definition.connectionRef && readVaultDenial(cause)) {
+          const runCallerAgentId = typeof params.run.agentId === "string" ? params.run.agentId.trim() : "";
+          const callerRestricted =
+            isRestrictedAskAgentFlowRun(params.run) ||
+            runCallerAgentId === "passthrough" ||
+            (Boolean(runCallerAgentId) &&
+              !runCallerAgentId.startsWith(FLOW_RUNTIME_PRINCIPAL_PREFIX) &&
+              resolveAgentLocalResourcePrincipal(runCallerAgentId) !== "local");
+          if (callerRestricted) {
+            throw new VaultAccessDeniedError(
+              "flow_connection_approval_required",
+              `Flow "${params.run.flowName}" cannot use connected account "${definition.name}" until an owner reviews and approves it in Vault.`,
+            );
+          }
+          const requested = await requestFlowConnectionApprovals({
+            workspaceId: params.run.workspaceId,
+            flowName: params.run.flowName,
+            projectId: params.run.projectId,
+            definitions: [definition],
+            // Attribute run-time fallback requests to the flow itself when no
+            // interactive agent initiated the request.
+            requesterAgentId: principalId,
+            sandboxed: false,
+            passthrough: false,
+            reason: `Let the flow ${params.run.flowName} use this connected account`,
+            getVaultService: async () => service,
+          }).catch(() => ({
+            pending: [],
+            alreadyGranted: [],
+            errors: [{ itemId: definition.connectionRef!.id, message: "request failed" }],
+          }));
+          const cardDetail =
+            requested.pending.length > 0
+              ? "an approval card has been sent to Inbox."
+              : "review this flow in Vault once Vault is unlocked.";
+          throw new VaultAccessDeniedError(
+            "flow_connection_approval_required",
+            `Flow "${params.run.flowName}" cannot use connected account "${definition.name}" until a person approves it; ${cardDetail}`,
+          );
+        }
+        throw cause;
+      }
       const context: VaultAuthorizationContext = {
         principalType: "agent",
         principalId,

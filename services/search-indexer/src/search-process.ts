@@ -2,7 +2,7 @@
 // search at a time over IPC. The server kills it when a search runs past its deadline.
 import { createRequire } from "node:module";
 import type { Database } from "./db.js";
-import { runSearchQuery, type SearchRequest } from "./server.js";
+import { runSearchPass, type SearchRequest } from "./server.js";
 
 const require = createRequire(import.meta.url);
 const BetterSqlite3 = require("better-sqlite3") as new (path: string, options?: Record<string, unknown>) => Database;
@@ -18,10 +18,26 @@ db.pragma("cache_size = -16384");
 db.pragma("temp_store = MEMORY");
 
 process.on("message", (message: { id: number; request: SearchRequest }) => {
-  try {
-    process.send!({ id: message.id, ok: true, body: runSearchQuery(db, message.request) });
-  } catch (error) {
+  const fail = (error: unknown) =>
     process.send!({ id: message.id, ok: false, error: error instanceof Error ? error.message : String(error) });
+  try {
+    const first = runSearchPass(db, message.request, "first");
+    if (!first.fallbackBody) {
+      process.send!({ id: message.id, ok: true, body: first.body });
+      return;
+    }
+    process.send!({ id: message.id, fallback: first.fallbackBody }, (err) => {
+      if (!err) {
+        try {
+          const second = runSearchPass(db, message.request, "or", first.vectorHits);
+          process.send!({ id: message.id, ok: true, body: second.rowCount > first.rowCount ? second.body : first.body });
+        } catch (error) {
+          fail(error);
+        }
+      }
+    });
+  } catch (error) {
+    fail(error);
   }
 });
 

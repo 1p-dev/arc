@@ -954,4 +954,78 @@ describe("pre-commit hook wiring for identity-scan", () => {
       (JSON.parse(otherRule.stdout) as { findings: Array<{ rel: string; ruleId: string }> }).findings,
     ).toContainEqual(expect.objectContaining({ rel: otherPath, ruleId: "linux-home-path" }));
   });
+
+  it("loads a private rules file once when ~/.config/arc or --rules reaches it through a symlink", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "identity-symlink-rules-"));
+    const realRulesDir = path.join(tmpRoot, "real-rules");
+    const fakeHome = path.join(tmpRoot, "home");
+    const privHost = ["zz-symlink-private", "internal"].join(".");
+    fs.mkdirSync(realRulesDir, { recursive: true });
+    fs.mkdirSync(path.join(fakeHome, ".config"), { recursive: true });
+
+    const realRulesFile = path.join(realRulesDir, "identity-scan-rules.json");
+    fs.writeFileSync(
+      realRulesFile,
+      JSON.stringify({
+        version: 1,
+        rules: [{ id: "priv-symlink-rule", literals: [privHost] }],
+      }),
+      "utf8",
+    );
+    fs.symlinkSync(realRulesDir, path.join(fakeHome, ".config", "arc"), "dir");
+    const symlinkedFile = path.join(tmpRoot, "linked-rules.json");
+    fs.symlinkSync(realRulesFile, symlinkedFile, "file");
+
+    const runWithDefaultDiscovery = (args: string[]) => {
+      const result = spawnSync(process.execPath, [SCRIPT, ...args], {
+        cwd: repo,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: fakeHome,
+          USERPROFILE: fakeHome,
+          IDENTITY_SCAN_RULES: "",
+        },
+      });
+      return {
+        status: result.status,
+        stdout: result.stdout ?? "",
+        stderr: result.stderr ?? "",
+        out: `${result.stdout ?? ""}${result.stderr ?? ""}`,
+      };
+    };
+
+    try {
+      // --rules points to the real path while ~/.config/arc symlinks to the same folder.
+      const clean = runWithDefaultDiscovery(["--all", "--rules", realRulesFile, "--require-private-rules"]);
+      expect(clean.status, clean.out).toBe(0);
+
+      // Explicit file symlink + real path passed together also deduplicate cleanly.
+      const explicitDup = runScan(repo, [
+        "--all",
+        "--rules",
+        realRulesFile,
+        "--rules",
+        symlinkedFile,
+        "--require-private-rules",
+      ]);
+      expect(explicitDup.status, explicitDup.out).toBe(0);
+
+      // The deduplicated rule still fires on a staged match.
+      writeRel(repo, "docs/hit.md", `host = ${privHost}\n`);
+      git(repo, ["add", "docs/hit.md"]);
+      const flagged = runWithDefaultDiscovery([
+        "--staged",
+        "--rules",
+        realRulesFile,
+        "--require-private-rules",
+        "--json",
+      ]);
+      expect(flagged.status, flagged.out).toBe(1);
+      const parsed = JSON.parse(flagged.stdout) as { findings: Array<{ ruleId: string }> };
+      expect(parsed.findings.map((f) => f.ruleId)).toContain("priv-symlink-rule");
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

@@ -650,6 +650,34 @@ describe("the harnesses overview", () => {
     }
   });
 
+  it("says Pool unavailable and names no Default Pool when the harness's pool can't be looked up", async () => {
+    views.claude = {
+      ...FAULTY,
+      storedSettings: { state: "ok" },
+      poolUnreadable: true,
+      readyAccounts: [],
+      list: [],
+    };
+    open("/admin/harnesses?tab=harnesses");
+    const link = await find('[data-harness-settings-fault="claude"]');
+    expect(link.textContent).toBe("Pool unavailable");
+    expect(link).toHaveAttribute("href", "/admin/harnesses/claude");
+    expectNothingShownAsSet(await claudeRow());
+    expect(
+      countHarnessWarnings(
+        {
+          claude: {
+            ...views.claude,
+            readyAccounts: [
+              { profileId: "anthropic:one", provider: "anthropic", state: "cooling", restingUntil: NOW + 60_000 },
+            ],
+          },
+        },
+        NOW,
+      ),
+    ).toBe(0);
+  });
+
   it("names the pool as before when the runtime says nothing about the saved settings", async () => {
     views.claude = { ...HEALTHY, storedSettings: undefined, poolId: undefined, poolName: undefined };
     open("/admin/harnesses?tab=harnesses");

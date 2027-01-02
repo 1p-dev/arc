@@ -543,7 +543,7 @@ export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind)
   );
 }
 
-export const PERMISSION_REQUEST_STATUSES = ["pending", "approved", "denied", "expired"] as const;
+export const PERMISSION_REQUEST_STATUSES = ["pending", "approved", "denied", "expired", "withdrawn"] as const;
 
 export type PermissionRequestStatus = (typeof PERMISSION_REQUEST_STATUSES)[number];
 
@@ -1193,7 +1193,7 @@ function accountPlaceKindWords(change: Extract<PermissionRequestChange, { kind: 
 function describePlanQuestionOutcome(
   change: Extract<PermissionRequestChange, { kind: "account-place" }>,
   question: PlanQuestion,
-  status: Exclude<PermissionRequestStatus, "pending">,
+  status: "approved" | "denied" | "expired",
   onPlan: boolean,
 ): string {
   const subject = `the account ${change.label}`;
@@ -1239,7 +1239,7 @@ function modelDefaultSubject(
 /** What the asking agent is told once a provider order's card is settled. */
 function describeProviderOrderOutcome(
   change: Extract<PermissionRequestChange, { setting: typeof PROVIDER_ORDER_SETTING }>,
-  status: Exclude<PermissionRequestStatus, "pending">,
+  status: "approved" | "denied" | "expired",
 ): string {
   switch (status) {
     case "approved":
@@ -1257,7 +1257,7 @@ function describeProviderOrderOutcome(
 /** What the asking agent is told once a chat route's card is settled. */
 function describeChatRouteOutcome(
   change: Extract<PermissionRequestChange, { setting: typeof CHAT_ROUTE_SETTING }>,
-  status: Exclude<PermissionRequestStatus, "pending">,
+  status: "approved" | "denied" | "expired",
 ): string {
   const route = describeChatRouteTarget(change.route.target);
   switch (status) {
@@ -1314,6 +1314,11 @@ export function describePermissionRequestOutcome(
   status: Exclude<PermissionRequestStatus, "pending">,
   outcomeData?: Record<string, unknown>,
 ): string {
+  if (status === "withdrawn") {
+    const asked = describePermissionChangeAsked(change);
+    const what = parties.self ? asked : `let ${parties.target} ${asked}`;
+    return `Withdrawn: ${parties.requester} withdrew the request to ${what}. Nothing changed.`;
+  }
   if (change.kind === "tools" && change.profile) {
     return describeAgentTypeRequestOutcome(parties, change.profile, status);
   }

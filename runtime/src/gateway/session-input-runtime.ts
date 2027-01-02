@@ -170,9 +170,10 @@ const ATTRIBUTED_PEER_PRINCIPALS: Record<
  */
 /**
  * The fields a peer door's delivery may carry: what its ingress derives from the authenticated principal (kind,
- * channel, tool, the conversation, the author, its exchange's chain). An origin and the scheduled jobs a turn descends
- * from ride only a harness session's report (`HARNESS_REPORT_FIELDS`). Anything else (a driver, an owner's block, a
- * flow, an app, another session) is refused at the door (T-inside-rule, item 13).
+ * channel, tool, the conversation, the author, its exchange's chain). An origin, the scheduled jobs a turn descends
+ * from, and whether owner authority was withheld ride only a harness session's report (`HARNESS_REPORT_FIELDS`).
+ * Anything else (a driver, an owner's block, a flow, an app, another session) is refused at the door (T-inside-rule,
+ * item 13).
  */
 const ATTRIBUTED_PEER_FIELDS: ReadonlySet<string> = new Set([
   "kind",
@@ -182,7 +183,12 @@ const ATTRIBUTED_PEER_FIELDS: ReadonlySet<string> = new Set([
   "remoteAuthor",
   "chain",
 ]);
-const HARNESS_REPORT_FIELDS: ReadonlySet<string> = new Set(["origin", "scheduledJobs", "scheduledJobMakers"]);
+const HARNESS_REPORT_FIELDS: ReadonlySet<string> = new Set([
+  "origin",
+  "scheduledJobs",
+  "scheduledJobMakers",
+  "ownerAuthorityWithheld",
+]);
 
 export function assertAttributedPeerInput(
   input: DeliverSessionInputParams["input"],

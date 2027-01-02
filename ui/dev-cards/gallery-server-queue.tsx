@@ -66,7 +66,17 @@ function installServerQueueRuntime(gateway: GatewayClient, sessionKey: string): 
 
   // `?case=voice-wait` / `?case=voice-failed`: one voice note waiting while the
   // agent replies, as the running reply refused it, or as a real failure.
+  // `?case=cli-other-chat` / `?case=cli-after-reply` / `?case=cli-other-chat-idle-send`:
+  // command-line backend wait states (`other_chat` and `after_reply`).
   const singleCase = params.get("case");
+  const runningParam = params.get("running");
+  if (runningParam === "0" || runningParam === "false") {
+    running = false;
+  } else if (runningParam === "1" || runningParam === "true") {
+    running = true;
+  } else if (singleCase === "cli-other-chat") {
+    running = false;
+  }
   const voiceNote = (patch: Partial<ServerComposerQueueItem>): ServerComposerQueueItem => ({
     deliveryId: "del-voice-1",
     idempotencyKey: "row-voice-1",
@@ -86,13 +96,71 @@ function installServerQueueRuntime(gateway: GatewayClient, sessionKey: string): 
       ? [voiceNote({ steerRejectReason: "origin_mismatch" })]
       : singleCase === "voice-failed"
         ? [voiceNote({ state: "failed", editable: false, deliveryIssue: "This voice note could not be transcribed." })]
-        : null;
+        : singleCase === "cli-other-chat"
+          ? [
+              {
+                deliveryId: "del-cli-delivering-1",
+                idempotencyKey: "row-cli-delivering-1",
+                kind: "message",
+                state: "delivering",
+                text: "Check the staging deployment notes first.",
+                ownTurn: true,
+                waitReason: "other_chat",
+                cancellable: true,
+                editable: false,
+                agentRead: false,
+                createdAt: now - 20_000,
+                updatedAt: now - 10_000,
+              },
+              {
+                deliveryId: "del-cli-queued-2",
+                idempotencyKey: "row-cli-queued-2",
+                kind: "message",
+                state: "queued",
+                text: "Include the timings in the summary.",
+                ownTurn: true,
+                waitReason: "other_chat",
+                cancellable: true,
+                editable: true,
+                agentRead: false,
+                createdAt: now - 8_000,
+                updatedAt: now - 8_000,
+              },
+            ]
+          : singleCase === "cli-after-reply"
+            ? [
+                {
+                  deliveryId: "del-cli-after-1",
+                  idempotencyKey: "row-cli-after-1",
+                  kind: "message",
+                  state: "queued",
+                  text: "Follow up with the release checklist once this finishes.",
+                  ownTurn: true,
+                  waitReason: "after_reply",
+                  cancellable: true,
+                  editable: true,
+                  agentRead: false,
+                  createdAt: now - 8_000,
+                  updatedAt: now - 8_000,
+                },
+              ]
+            : singleCase === "cli-other-chat-idle-send"
+              ? []
+              : null;
+
+  const cliWaitReason =
+    singleCase === "cli-other-chat" || singleCase === "cli-other-chat-idle-send"
+      ? ("other_chat" as const)
+      : singleCase === "cli-after-reply"
+        ? ("after_reply" as const)
+        : undefined;
 
   let queue: QueueSnapshot = {
     sessionKey,
     paused: false,
     pauseReason: null,
     revision: 1,
+    ...(cliWaitReason ? { cliWaitReason } : {}),
     items: singleItems ?? [
       {
         deliveryId: "del-read-1",
@@ -146,22 +214,47 @@ function installServerQueueRuntime(gateway: GatewayClient, sessionKey: string): 
     ],
   };
 
-  const rows = [
-    {
-      role: "user",
-      content: [{ type: "text", text: "Can you audit the duplicate message logs on mai?" }],
-      timestamp: now - 60_000,
-      __playerOne: { id: "u-1", seq: 1 },
-    },
-    {
-      role: "assistant",
-      content: [{ type: "text", text: "Checking the session receipts and transcript tail now…" }],
-      timestamp: now - 50_000,
-      model: "claude-opus-5-5",
-      provider: "anthropic",
-      __playerOne: { id: "a-1", seq: 2 },
-    },
-  ];
+  const rows =
+    singleCase === "cli-other-chat-idle-send"
+      ? [
+          {
+            role: "user",
+            content: [{ type: "text", text: "Check the staging deployment notes first." }],
+            timestamp: now - 15_000,
+            __playerOne: { id: "u-1", seq: 1 },
+          },
+        ]
+      : singleCase === "cli-other-chat" || singleCase === "cli-after-reply"
+        ? [
+            {
+              role: "user",
+              content: [{ type: "text", text: "Summarise the latest test run and note any regressions." }],
+              timestamp: now - 60_000,
+              __playerOne: { id: "u-1", seq: 1 },
+            },
+            {
+              role: "assistant",
+              content: [{ type: "text", text: "Reviewing the test output and comparing against the baseline now." }],
+              timestamp: now - 50_000,
+              __playerOne: { id: "a-1", seq: 2 },
+            },
+          ]
+        : [
+            {
+              role: "user",
+              content: [{ type: "text", text: "Can you audit the duplicate message logs on mai?" }],
+              timestamp: now - 60_000,
+              __playerOne: { id: "u-1", seq: 1 },
+            },
+            {
+              role: "assistant",
+              content: [{ type: "text", text: "Checking the session receipts and transcript tail now…" }],
+              timestamp: now - 50_000,
+              model: "claude-opus-5-5",
+              provider: "anthropic",
+              __playerOne: { id: "a-1", seq: 2 },
+            },
+          ];
 
   const emit = (event: string, payload: unknown) => {
     for (const cb of subs.get(event) ?? []) cb(payload);
@@ -184,11 +277,11 @@ function installServerQueueRuntime(gateway: GatewayClient, sessionKey: string): 
     messages: rows,
     hasMore: false,
     oldestSeq: 1,
-    latestSeq: 2,
-    totalCount: 2,
+    latestSeq: rows.length,
+    totalCount: rows.length,
     lineage: "lineage-server-queue",
-    throughSeq: 2,
-    rev: "2:2",
+    throughSeq: rows.length,
+    rev: `${rows.length}:${rows.length}`,
     resetRequired: false,
   });
   const activity = () => ({

@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { redactSensitiveText } from "../../logging/redact.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import type { TakeOnCardAsk } from "../tools/policy/take-on-card.js";
 import { __testing as resolutionTesting } from "../tools/sessions-resolution.js";
@@ -266,7 +265,7 @@ describe("the take-on card shows every word the harness would get (the Arc lead,
     }
   });
 
-  it("masks on the card exactly what the delivery masks for the harness, and nothing more", async () => {
+  it("shows a key on the card and hands it to the harness as it was written", async () => {
     const rt = runtime();
     const secretShaped = `sk-live-${"A".repeat(32)}`; // secret-scan-ok: test fixture
     const brief = `The failing call sends ${secretShaped} and gets a 401.`;
@@ -276,14 +275,11 @@ describe("the take-on card shows every word the harness would get (the Arc lead,
     await vi.waitFor(() => expect(rt.toAgent()).toHaveLength(1));
     const sent = rt.toHarness()[0];
     const text = sent.input.kind === "user" ? sent.input.text : "";
-    const delivered = redactSensitiveText(brief);
-    // The harness never gets the literal, and the card shows it as the harness gets it.
-    expect(text).not.toContain(secretShaped);
-    expect(text).toContain(delivered);
-    expect(rt.asks[0].line.split("\n")[1]).toBe(delivered);
+    expect(text).toContain(brief);
+    expect(rt.asks[0].line.split("\n")[1]).toBe(brief);
   });
 
-  it("masks a secret-shaped headline on the card and in the team-chat record alike", async () => {
+  it("keeps a secret-shaped headline as written on the card and in the team-chat record alike", async () => {
     const rt = runtime();
     const headline = `Key sk-live-${"B".repeat(32)} fails`; // secret-scan-ok: test fixture
     await rt.run({
@@ -294,13 +290,12 @@ describe("the take-on card shows every word the harness would get (the Arc lead,
       confirm: "confirm-x",
       reason: "ours",
     });
-    expect(rt.asks[0].line.endsWith(`\nHeadline: ${redactSensitiveText(headline)}`)).toBe(true);
+    expect(rt.asks[0].line.endsWith(`\nHeadline: ${headline}`)).toBe(true);
 
     rt.answer(true);
     await vi.waitFor(() => expect(rt.toAgent()).toHaveLength(1));
     const sent = rt.toHarness()[0];
     const record = sent.input.kind === "user" ? sent.input.teamChat?.record : undefined;
-    expect(record?.headline).toBe(redactSensitiveText(headline));
-    expect(record?.headline).not.toBe(headline);
+    expect(record?.headline).toBe(headline);
   });
 });

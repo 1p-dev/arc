@@ -160,7 +160,7 @@ export function AppPlaceMenu({ name, title, place, chat, view, onLeave, fullScre
             <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
           </button>
         ) : (
-          <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`${title}: app menu`} data-app-menu={name}>
+          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`${title}: app menu`} data-app-menu={name}>
             <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
           </Button>
         )}

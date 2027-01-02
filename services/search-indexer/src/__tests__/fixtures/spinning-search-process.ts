@@ -34,6 +34,59 @@ process.on("message", (message: { id: number; request: { query: string } }) => {
     }, 50);
     return;
   }
+  if (message.request.query === "fallback-spin") {
+    if (pidFile) {
+      fs.writeFileSync(pidFile, String(process.pid));
+    }
+    const fallback = JSON.stringify({
+      hits: [{ id: "pass1-hit" }],
+      query: message.request.query,
+      processingTimeMs: 5,
+      estimatedTotalHits: 1,
+      partial: true,
+    });
+    process.send!({ id: message.id, fallback }, () => {
+      for (;;) {
+        // Busy in the second pass: only a kill ends this.
+      }
+    });
+    return;
+  }
+  if (message.request.query === "fallback-fast") {
+    const fallback = JSON.stringify({
+      hits: [{ id: "pass1-hit" }],
+      query: message.request.query,
+      processingTimeMs: 5,
+      estimatedTotalHits: 1,
+      partial: true,
+    });
+    process.send!({ id: message.id, fallback }, () => {
+      process.send!({
+        id: message.id,
+        ok: true,
+        body: JSON.stringify({
+          hits: [{ id: "pass1-hit" }, { id: "pass2-hit" }],
+          query: message.request.query,
+          processingTimeMs: 10,
+          estimatedTotalHits: 2,
+        }),
+      });
+    });
+    return;
+  }
+  if (message.request.query === "stale-fallback-spin") {
+    const stale = JSON.stringify({
+      hits: [{ id: "stale-hit" }],
+      query: message.request.query,
+      partial: true,
+    });
+    process.send!({ id: message.id - 1, fallback: stale }, () => {
+      for (;;) {
+        // Busy with no valid fallback for this job id.
+      }
+    });
+    return;
+  }
   if (message.request.query === "throw") {
     process.send!({ id: message.id, ok: false, error: "no such column: d.nope" });
     return;

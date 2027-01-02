@@ -8,6 +8,11 @@ import {
   readJobScheduledJobs,
   readJobScheduledJobsForSession,
 } from "../jobs/store/job-origin.js";
+import {
+  readJobOwnerAuthorityWithheld,
+  readJobOwnerAuthorityWithheldForSessionIfStoreOpen,
+} from "../jobs/store/job-owner-authority.js";
+import { normalizeMainKey } from "../routing/session-key.js";
 import { externalDirectChatOf } from "../sessions/external-direct-chat.js";
 import {
   type InputProvenance,
@@ -32,7 +37,10 @@ import {
   deriveSessionChatType,
   isA2aSessionKeyShape,
   isAcpSessionKey,
+  isCronSessionKey,
+  isFlowdownSessionKey,
   isSubagentSessionKey,
+  isVoiceCallExtensionSessionKey,
   isVoiceSessionKey,
   parseAgentSessionKey,
 } from "../sessions/session-key-utils.js";
@@ -114,6 +122,7 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   let sessionJobs: ScheduledJobsCarrier | undefined;
   let jobOrigin: MessageOrigin | undefined;
   let jobJobs: ScheduledJobsCarrier | undefined;
+  let jobOwnerAuthorityWithheld = false;
   let unreadable = false;
   if (sessionKey) {
     try {
@@ -123,6 +132,9 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
       jobOrigin = isSubagentSessionKey(sessionKey) ? readJobOriginForSession(sessionKey) : undefined;
       // And those of the turn that created the job it works for, whoever runs the job later.
       jobJobs = isSubagentSessionKey(sessionKey) ? readJobScheduledJobsForSession(sessionKey) : undefined;
+      jobOwnerAuthorityWithheld = isSubagentSessionKey(sessionKey)
+        ? readJobOwnerAuthorityWithheldForSessionIfStoreOpen(sessionKey)
+        : false;
     } catch {
       unreadable = true;
     }
@@ -262,6 +274,7 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
       : undefined;
   const ownerAuthorityWithheld =
     run.ownerAuthorityWithheld === true ||
+    jobOwnerAuthorityWithheld ||
     isOwnerAuthorityWithheldSystemInput({
       inputProvenance: provenance,
       inputSystemEntry: run.inputSystemEntry,
@@ -280,7 +293,7 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   };
 }
 
-function narrowTurnByScheduledJobMakers(turn: TurnOrigin, makers: ScheduledJobMakers | undefined): TurnOrigin {
+export function narrowTurnByScheduledJobMakers(turn: TurnOrigin, makers: ScheduledJobMakers | undefined): TurnOrigin {
   if (!makers || turn.origin !== "operator") {
     return turn;
   }
@@ -368,11 +381,14 @@ export function jobNoticeProvenance(jobId: string, sessionKey: string): InputPro
   const session = noticeTurnForSession(sessionKey);
   let jobOrigin: MessageOrigin | undefined;
   let jobJobs: ScheduledJobsStamp | undefined;
+  let jobOwnerAuthorityWithheld = false;
   try {
     jobOrigin = readJobOrigin(jobId);
     jobJobs = readJobScheduledJobs(jobId);
+    jobOwnerAuthorityWithheld = readJobOwnerAuthorityWithheld(jobId);
   } catch {
     jobOrigin = undefined;
+    jobOwnerAuthorityWithheld = true;
   }
   return {
     kind: "internal_system",
@@ -381,6 +397,7 @@ export function jobNoticeProvenance(jobId: string, sessionKey: string): InputPro
     ...turnProvenanceStamp({
       origin: moreOutsideOrigin(jobOrigin, session.origin),
       passedOn: true,
+      ...(jobOwnerAuthorityWithheld || session.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
       ...mergeScheduledJobsCarriers(session, jobJobs),
     }),
   };
@@ -826,6 +843,7 @@ export function reportTurnFor(params: { runId?: string; sessionKey?: string }): 
       ...(run?.unreadable ? { unreadable: true as const } : {}),
       ...(run?.doorDefault ? { doorDefault: true as const } : {}),
       ...(run?.sessionRefused ? { sessionRefused: true as const } : {}),
+      ...(run?.ownerAuthorityWithheld ? { ownerAuthorityWithheld: true as const } : {}),
       origin,
       passedOn: true,
       // The run's own jobs only: never those it received in a message (A-1125-28, the review of #282).
@@ -860,13 +878,43 @@ type ReceiverSessionCeiling =
   | { kind: "outside"; jobs: ScheduledJobsStamp }
   | { kind: "origin"; origin: MessageOrigin | undefined; jobs: ScheduledJobsStamp };
 
-/** True only for the operator's own dashboard webchat key shapes (`main`, `aa:*`, `dashboard:*`, `webchat:*`). */
-function isOperatorDashboardWebchatKey(sessionKey: string): boolean {
+/** Reserved non-main session prefixes that never count as an operator main/dashboard key. */
+export const RESERVED_NON_MAIN_SESSION_PREFIXES = [
+  "software:",
+  "hook:",
+  "openai:",
+  "openai-user:",
+  "share:",
+  "widget:",
+  "email:",
+] as const;
+
+/** True only for the operator's own dashboard webchat key shapes (`main`, configured `mainKey`, `aa:*`, `dashboard:*`, `webchat:*`). */
+function isOperatorDashboardWebchatKey(sessionKey: string, mainKey: string): boolean {
   const rest = parseAgentSessionKey(sessionKey)?.rest?.toLowerCase();
   if (!rest) {
     return false;
   }
-  return rest === "main" || rest.startsWith("aa:") || rest.startsWith("dashboard:") || rest.startsWith("webchat:");
+  if (rest === "main" || rest.startsWith("aa:") || rest.startsWith("dashboard:") || rest.startsWith("webchat:")) {
+    return true;
+  }
+  if (rest !== mainKey) {
+    return false;
+  }
+  // A custom `session.mainKey` must never collide with a reserved, external, channel, or non-dashboard key shape.
+  return (
+    deriveSessionChatType(sessionKey) === "unknown" &&
+    externalDirectChatOf(sessionKey) === undefined &&
+    !isContactsChat(sessionKey) &&
+    !isA2aSessionKeyShape(sessionKey) &&
+    !isSubagentSessionKey(sessionKey) &&
+    !isAcpSessionKey(sessionKey) &&
+    !isCronSessionKey(sessionKey) &&
+    !isVoiceSessionKey(sessionKey) &&
+    !isVoiceCallExtensionSessionKey(sessionKey) &&
+    !isFlowdownSessionKey(sessionKey) &&
+    !RESERVED_NON_MAIN_SESSION_PREFIXES.some((prefix) => rest.startsWith(prefix))
+  );
 }
 
 /**
@@ -895,8 +943,10 @@ export function isUnrecordedOperatorDashboardSession(
   sessionKey: string,
   options?: { allowVoiceKey?: boolean; allowOperatorChannelDm?: boolean },
 ): boolean {
+  const cfg = loadConfig();
+  const mainKey = normalizeMainKey(cfg?.session?.mainKey);
   const allowedKeyShape =
-    isOperatorDashboardWebchatKey(sessionKey) ||
+    isOperatorDashboardWebchatKey(sessionKey, mainKey) ||
     (options?.allowVoiceKey === true && isVoiceSessionKey(sessionKey)) ||
     (options?.allowOperatorChannelDm === true && isVerifiedOperatorChannelDm(sessionKey));
   if (!allowedKeyShape) {
@@ -912,7 +962,8 @@ export function isUnrecordedOperatorDashboardSession(
   if (resolveAgentLocalResourcePrincipal(parsed.agentId, { sessionKey }) !== "local") {
     return false;
   }
-  if (parsed.rest.toLowerCase() === "main" && loadConfig().session?.dmScope === "main") {
+  const rest = parsed.rest.toLowerCase();
+  if ((rest === "main" || rest === mainKey) && cfg?.session?.dmScope === "main") {
     return false;
   }
   if (readSessionStartedBy(sessionKey)) {

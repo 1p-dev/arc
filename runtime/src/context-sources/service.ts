@@ -20,7 +20,7 @@ import {
   type MemoryAccessFacts,
   type ProjectContextSourceBinding,
 } from "../knowledge/context-source-resolver.js";
-import { FoldClient, getFoldClient } from "../knowledge/fold-client.js";
+import { FoldApiError, FoldClient, getFoldClient } from "../knowledge/fold-client.js";
 import {
   resolveFoldEndpointCredential,
   resolveFoldEndpointCredentialForUrl,
@@ -58,6 +58,7 @@ import {
 import { sourceBackendKind } from "./source-backend.js";
 import {
   deleteFoldSource,
+  FOLD_ENDPOINT_ERROR_CODE_RE,
   getFoldSource,
   importLegacyFoldSourcesOnce,
   listFoldSources,
@@ -1090,10 +1091,39 @@ export function buildSourceAgentIndex(): Map<string, { agentId: string; workspac
  * `listProjects()` pages; the bare route returns 20, and a 20-row reading
  * would mark most of a real tenant's rows missing.
  */
+function describeEndpointError(error: unknown): string {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current !== undefined && current !== null; depth += 1) {
+    const code =
+      typeof current === "object" && typeof (current as { code?: unknown }).code === "string"
+        ? (current as { code: string }).code.trim()
+        : "";
+    if (current instanceof FoldApiError && current.status >= 100 && current.status <= 599) {
+      return `HTTP ${current.status}`;
+    }
+    if (FOLD_ENDPOINT_ERROR_CODE_RE.test(code)) {
+      return `fetch failed (${code})`;
+    }
+    if (
+      current instanceof Error &&
+      (current.name === "TimeoutError" || /^Fold API .+ timed out \(/.test(current.message))
+    ) {
+      return "request timed out";
+    }
+    const next = typeof current === "object" ? (current as { cause?: unknown }).cause : undefined;
+    if (next === current) {
+      break;
+    }
+    current = next;
+  }
+  return "fetch failed";
+}
+
 async function readEndpointProjects(
   endpoint: FoldEndpoint,
-  options: { upsert: boolean },
+  options: { upsert: boolean; signal?: AbortSignal },
 ): Promise<{ synced: number; reading: FoldEndpointProjectReading }> {
+  options.signal?.throwIfAborted();
   const endpointKey = foldEndpointKey(endpoint.url);
   const unanswered = (detail: string): { synced: number; reading: FoldEndpointProjectReading } => ({
     synced: 0,
@@ -1103,11 +1133,10 @@ async function readEndpointProjects(
   let credential: Awaited<ReturnType<typeof resolveFoldEndpointCredential>>;
   try {
     credential = await resolveFoldEndpointCredential(endpoint);
-  } catch (error) {
+  } catch {
     // The same answer as no credential, by the same path, because it is the
-    // same situation from the endpoint's side: we cannot ask it. The reason
-    // names the resolver's own error so the row says which it was.
-    return unanswered(`credential resolution failed: ${error instanceof Error ? error.message : String(error)}`);
+    // same situation from the endpoint's side: we cannot ask it.
+    return unanswered("credential resolution failed");
   }
   if (!credential) {
     // Unreachable in production, and deliberately so: `resolveFoldEndpoints`
@@ -1122,7 +1151,7 @@ async function readEndpointProjects(
   let synced = 0;
 
   try {
-    const { projects } = await client.listProjects();
+    const { projects } = await client.listProjects({ signal: options.signal });
     const projectIds = new Set<string>();
     const projectSlugs = new Set<string>();
     for (const p of projects) {
@@ -1169,10 +1198,13 @@ async function readEndpointProjects(
     }
     return { synced, reading: { endpointKey, answered: true, projectIds, projectSlugs } };
   } catch (error) {
+    if (options.signal?.aborted) {
+      throw error;
+    }
     // Endpoint unavailable -- skip, keep existing sources. The reading says so
     // rather than reporting an empty project list, which would read as every
     // project on this endpoint having been deleted.
-    return unanswered(error instanceof Error ? error.message : String(error));
+    return unanswered(describeEndpointError(error));
   }
 }
 
@@ -1269,10 +1301,15 @@ export async function syncSources(): Promise<{
  * failure here degrades this surface alone.
  */
 export async function reconcileFoldSourceAvailability(
-  options: { now?: Date; staleWindowMs?: number } = {},
+  options: { now?: Date; staleWindowMs?: number; signal?: AbortSignal } = {},
 ): Promise<FoldSourceAvailabilitySweep & { line: string }> {
+  options.signal?.throwIfAborted();
   const endpoints = await resolveFoldEndpoints();
-  const results = await Promise.allSettled(endpoints.map((ep) => readEndpointProjects(ep, { upsert: false })));
+  options.signal?.throwIfAborted();
+  const results = await Promise.allSettled(
+    endpoints.map((ep) => readEndpointProjects(ep, { upsert: false, signal: options.signal })),
+  );
+  options.signal?.throwIfAborted();
   const readings: FoldEndpointProjectReading[] = [];
   for (const result of results) {
     if (result.status === "fulfilled") {

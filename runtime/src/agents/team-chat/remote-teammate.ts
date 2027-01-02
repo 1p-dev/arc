@@ -71,7 +71,12 @@ import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/disp
 import { prepareA2aOutgoingFiles } from "../../a2a/files/conversation-files-offer.js";
 import { getA2aContext, listA2aContextsForSession } from "../../a2a/store/contexts.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
-import { TEAM_CHAT_MAX_CAUSAL_HOPS, type TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
+import {
+  TEAM_CHAT_MAX_CAUSAL_HOPS,
+  type TeamChatCausalChain,
+  teamChatHopLimitReached,
+  type TeamChatMessageDescriptor,
+} from "../../sessions/team-chat.js";
 import { resolveOwnAgentName } from "../agent-name.js";
 import { isOutsideTurnForGate } from "../tools/policy/outside-turn-gate.js";
 import { API_TURN_TEAM_CHAT_TREE_REFUSAL } from "./api-turn-tree.js";
@@ -85,7 +90,7 @@ import { OUTSIDE_TEAM_CHAT_TARGET_REFUSAL, type AgentChatToolContext } from "./t
  */
 export type RemoteTeammateAnswer =
   | { kind: "local" }
-  | { kind: "refused"; error: string }
+  | { kind: "refused"; error: string; hopLimit?: true }
   | { kind: "answered"; payload: Record<string, unknown>; teamChatMessages?: TeamChatMessageDescriptor[] };
 
 /** The actions that mean something for a conversation with no local thread. */
@@ -219,6 +224,7 @@ export async function answerRemoteTeammateAction(params: {
   action: string;
   args: Record<string, unknown>;
   context: AgentChatToolContext;
+  parentChain?: TeamChatCausalChain;
   deps?: RemoteTeammateDeps;
 }): Promise<RemoteTeammateAnswer> {
   const named = typeof params.args.agentId === "string" ? params.args.agentId.trim() : "";
@@ -229,6 +235,13 @@ export async function answerRemoteTeammateAction(params: {
   const decision = resolveA2aExecution(agentId);
   if (decision.kind === "local") {
     return { kind: "local" };
+  }
+  if ((params.action === "start" || params.action === "send") && teamChatHopLimitReached(params.parentChain)) {
+    return {
+      kind: "refused",
+      hopLimit: true,
+      error: `This team-chat chain reached the ${TEAM_CHAT_MAX_CAUSAL_HOPS}-hop loop limit. A new independent turn can continue the conversation.`,
+    };
   }
   const isOutsideSender = isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin });
   if (isOutsideSender && params.context.senderOrigin?.origin === "api") {

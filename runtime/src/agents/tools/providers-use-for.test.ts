@@ -68,6 +68,7 @@ describe("use_for on an account whose plan question is open", () => {
 
 describe("use_for from a sandboxed session", () => {
   let chatEndsTrial = false;
+  let startsPerUseModels = false;
   const rows = (canBill: boolean) => ({
     ...(chatEndsTrial ? { chatEndsTrial } : {}),
     rows: [
@@ -77,6 +78,7 @@ describe("use_for from a sandboxed session", () => {
         routable: false,
         phrase: canBill ? "pay_per_use" : "in_your_plan",
         canBill,
+        ...(startsPerUseModels ? { startsPerUseModels } : {}),
       },
     ],
   });
@@ -90,6 +92,7 @@ describe("use_for from a sandboxed session", () => {
   beforeEach(() => {
     canBill = true;
     chatEndsTrial = false;
+    startsPerUseModels = false;
     mocks.askForAccess.mockReset().mockResolvedValue({ ok: true, message: "Asked.", requestId: "r1", question: "?" });
     mocks.request
       .mockReset()
@@ -113,6 +116,13 @@ describe("use_for from a sandboxed session", () => {
   it("still switches on a use that cannot bill", async () => {
     canBill = false;
     expect(await run(true)).toMatchObject({ status: "ok", switchedOn: ["chat"] });
+  });
+
+  it("asks on the card for one that cannot bill when its models set to Pay per use would start with it", async () => {
+    canBill = false;
+    startsPerUseModels = true;
+    expect(await run(false)).toMatchObject({ status: "ok", asked: true });
+    expect(mocks.request).not.toHaveBeenCalledWith("providers.setAccountPlace", expect.anything());
   });
 
   it("asks on the card, by the account's own name, for any other caller", async () => {

@@ -134,6 +134,26 @@ export function applyQueuedMessageLateness<T extends SessionInput>(params: {
   };
 }
 
+/** Earlier messages from one sender that waited when a later one was passed on: how many, and the oldest send time. */
+export type EarlierMessagesWaiting = { count: number; oldestAtMs: number };
+
+/**
+ * The input with a line in front of its text saying how many earlier messages from its sender were still waiting when
+ * it was passed on, and when the oldest was sent: a number and a time, never their text or why they wait. Anything that
+ * is not a team message, or has none waiting, is unchanged.
+ */
+export function applyEarlierMessagesWaiting<T extends SessionInput>(input: T, waiting?: EarlierMessagesWaiting): T {
+  if (!waiting || !isQueuedInterSessionUserInput(input) || input.kind !== "user") {
+    return input;
+  }
+  const sentAtIso = new Date(waiting.oldestAtMs).toISOString();
+  const line =
+    waiting.count === 1
+      ? `[Earlier message waiting: 1 earlier message from this sender (sent ${sentAtIso}) was still waiting when this one was passed on. If you haven't had it yet, it comes separately.]`
+      : `[Earlier message waiting: ${waiting.count} earlier messages from this sender (the oldest sent ${sentAtIso}) were still waiting when this one was passed on. Any you haven't had yet come separately.]`;
+  return { ...input, text: `${line}\n\n${input.text}` };
+}
+
 /** One info line per delayed/superseded queued message handed to its chat. Ids, timestamps and flags only. */
 export function logQueuedMessageLate(params: {
   deliveryId: string;

@@ -9,6 +9,9 @@ import { type NoAnswerAccount, type NoAnswerCard, OWNERS_SETTINGS } from "./type
 /** More accounts than this are counted, not named. */
 const MAX_NAMED = 3;
 
+/** Where the owner changes an account. A channel has no button that opens it. */
+const ACCOUNTS_PAGE = "under Admin → Accounts & Pools";
+
 const LIMIT_WORDS = { weekly: "weekly limit", five_hour: "5-hour limit", daily: "daily limit" } as const;
 
 function clock(at: number, now: number): string {
@@ -42,9 +45,9 @@ function reasonWords(account: NoAnswerAccount, now: number): string {
     case "unknown":
       return `${provider} sent an error that Arc doesn't recognize`;
     case "sign_in_expired":
-      return "its sign-in no longer works. Sign in again under Admin → Accounts & Pools";
+      return `its sign-in no longer works. Sign in again ${ACCOUNTS_PAGE}`;
     case "key_refused":
-      return `${provider} doesn't accept this API key. Replace it under Admin → Accounts & Pools`;
+      return `${provider} doesn't accept this API key. Replace it ${ACCOUNTS_PAGE}`;
     case "suspended":
       return (
         `${provider} suspended this account. Signing in again won't help. ` +
@@ -53,7 +56,7 @@ function reasonWords(account: NoAnswerAccount, now: number): string {
     case "no_credit":
       return `${provider} reports no credit left, or a billing problem`;
     case "router_key_refused":
-      return `${router}, the router this account uses, doesn't accept Arc's key`;
+      return `${router}, the router this account uses, doesn't accept Arc's key. Replace that key ${ACCOUNTS_PAGE}`;
     case "organization_blocked":
       return `its organization doesn't allow signing in with this ${account.product} plan`;
     case "model_not_offered":
@@ -62,21 +65,21 @@ function reasonWords(account: NoAnswerAccount, now: number): string {
     case "not_listed_by_router":
       return "its router doesn't offer this account right now";
     case "turned_off":
-      return "you turned this account off";
+      return `you turned this account off. Turn it on again ${ACCOUNTS_PAGE}`;
     case "not_used_in_arc":
-      return account.setByOwner ? "you chose not to use this account in Arc" : "not used in Arc";
+      return `${account.setByOwner ? "you chose not to use this account in Arc" : "not used in Arc"}. Change that ${ACCOUNTS_PAGE}`;
     case "paused_in_router":
-      return `paused in its router${account.router ? `, ${account.router}` : ""}`;
+      return `paused in its router${account.router ? `, ${account.router}` : ""}. Open the account ${ACCOUNTS_PAGE}`;
     case "not_for_unattended":
-      return "not used for unattended work";
+      return `not used for unattended work. Change that ${ACCOUNTS_PAGE}`;
     case "not_for_others":
-      return "not used for other people's work";
+      return `not used for other people's work. Change that ${ACCOUNTS_PAGE}`;
     case "only_when_picked":
       return "used for chat only when you pick it";
     case "waits_for_billing_answer":
-      return "it can bill, so Arc waits for your OK before using it";
+      return `it can bill, so Arc waits for your OK before using it. Answer ${ACCOUNTS_PAGE}`;
     case "waits_for_answer":
-      return "Arc waits for your answer before using it";
+      return `Arc waits for your answer before using it. Answer ${ACCOUNTS_PAGE}`;
     case "extension_missing":
       return account.extensionUnknown
         ? "Arc can't check whether the extension this account needs is installed"

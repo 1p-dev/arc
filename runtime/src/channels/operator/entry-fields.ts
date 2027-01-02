@@ -402,21 +402,18 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function collapseSingleLine(raw: string): string {
-  return raw
-    .replace(/\\r\\n|\\n|\\r|\\t/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+function collapseSingleLine(raw: string, literal = false): string {
+  return (literal ? raw : raw.replace(/\\r\\n|\\n|\\r|\\t/g, " ")).replace(/\s+/g, " ").trim();
 }
 
-export function validateInboxTagline(raw: unknown): ValidationResult<string | undefined> {
+export function validateInboxTagline(raw: unknown, opts?: { literal?: boolean }): ValidationResult<string | undefined> {
   if (raw === undefined) {
     return { ok: true, value: undefined };
   }
   if (typeof raw !== "string") {
     return { ok: false, error: "invalid_tagline", message: "tagline must be a single-line string." };
   }
-  const normalized = collapseSingleLine(raw);
+  const normalized = collapseSingleLine(raw, opts?.literal);
   if (!normalized) {
     return { ok: true, value: undefined };
   }
@@ -731,6 +728,7 @@ export function validateInboxOptionFromCard(
 
 export function validateInboxEntryFields(input: {
   tagline?: unknown;
+  literalTagline?: boolean;
   body?: unknown;
   priority?: unknown;
   replyTo?: unknown;
@@ -738,7 +736,7 @@ export function validateInboxEntryFields(input: {
   optionEffects?: unknown;
   optionFromCard?: unknown;
 }): ValidationResult<InboxEntryFields> {
-  const tagline = validateInboxTagline(input.tagline);
+  const tagline = validateInboxTagline(input.tagline, { literal: input.literalTagline });
   if (!tagline.ok) {
     return tagline;
   }

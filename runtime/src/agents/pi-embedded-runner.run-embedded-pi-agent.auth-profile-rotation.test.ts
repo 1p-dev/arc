@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearModelAccountRefusals } from "../canon/model-account-refusal.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { redactIdentifier } from "../logging/redact-identifier.js";
 import type { AuthProfileFailureReason } from "./auth-profiles.js";
@@ -1009,8 +1010,8 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     });
   });
 
-  it("retries 408 and Connection error. on the same healthy account before rotating or falling back (T-1213)", async () => {
-    for (const errorMessage of ["408 Request timed out.", "Connection error."]) {
+  it("retries 408, Connection error. and a bare terminated on the same healthy account before rotating or falling back", async () => {
+    for (const errorMessage of ["408 Request timed out.", "Connection error.", "terminated"]) {
       runEmbeddedAttemptMock.mockReset();
       await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
         await writeAuthStore(agentDir);
@@ -2277,6 +2278,8 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       });
       afterEach(() => {
         oneAccountProvider.id = undefined;
+        // An account that refused the model is passed over for a day, by every case after the one it refused in.
+        clearModelAccountRefusals();
       });
 
       it("ends the turn at the placed account's limit, and asks no other account", async () => {
@@ -2293,6 +2296,53 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
         });
         expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
         expect(placementSpies.persistSessionAccountMove).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["an overload", '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'],
+        ["a 404", "404 model not found"],
+        [
+          "a refusal of the model by the account",
+          "The 'mock-1' model is not supported when using Codex with a ChatGPT account.",
+        ],
+      ])("ends the turn at %s, and asks no other account", async (_name, errorMessage) => {
+        await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+          await writeAuthStore(agentDir);
+          mockFailedThenSuccessfulAttempt(errorMessage);
+          await runAutoPinnedOpenAiTurn({
+            agentDir,
+            workspaceDir,
+            sessionKey: "agent:test:one-account-failure",
+            runId: "run:one-account-failure",
+          }).catch(() => undefined);
+          await expectProfileP2UsageUnchanged(agentDir);
+        });
+        expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
+        expect(placementSpies.persistSessionAccountMove).not.toHaveBeenCalled();
+      });
+
+      it("tries a timed-out request once more on the same account, and asks no other", async () => {
+        await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+          await writeAuthStore(agentDir);
+          const timedOut = async (rawParams: unknown) => {
+            (rawParams as { onTurnPersisted?: () => void }).onTurnPersisted?.();
+            return makeAttempt({
+              assistantTexts: [],
+              lastAssistant: buildAssistant({ stopReason: "error", errorMessage: "408 Request timed out." }),
+            });
+          };
+          runEmbeddedAttemptMock.mockImplementation(timedOut);
+          await runAutoPinnedOpenAiTurn({
+            agentDir,
+            workspaceDir,
+            sessionKey: "agent:test:one-account-timeout",
+            runId: "run:one-account-timeout",
+          }).catch(() => undefined);
+          await expectProfileP2UsageUnchanged(agentDir);
+        });
+        expect(
+          runEmbeddedAttemptMock.mock.calls.map((call) => (call[0] as { authProfileId?: string }).authProfileId),
+        ).toEqual(["openai:p1", "openai:p1"]);
       });
 
       it("starts no turn on another account while the placed one is at its limit", async () => {
@@ -2314,6 +2364,61 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
           await expectProfileP2UsageUnchanged(agentDir);
         });
         expect(runEmbeddedAttemptMock).not.toHaveBeenCalled();
+      });
+
+      it("asks a turn's second model there on the account its first one used, for a turn that came from elsewhere", async () => {
+        const { runWithModelFallback } = await import("./model-fallback.js");
+        const asked: Array<[string | undefined, string | undefined]> = [];
+        await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+          await writeAuthStore(agentDir);
+          runEmbeddedAttemptMock.mockImplementation(async (rawParams) => {
+            const attempt = rawParams as { modelId?: string; authProfileId?: string; onTurnPersisted?: () => void };
+            attempt.onTurnPersisted?.();
+            asked.push([attempt.modelId, attempt.authProfileId]);
+            return makeAttempt({
+              assistantTexts: [],
+              lastAssistant: buildAssistant({
+                stopReason: "error",
+                errorMessage: '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+              }),
+            });
+          });
+          const config = makeConfig({ fallbacks: ["openai/mock-2"] });
+          await runWithModelFallback({
+            cfg: config,
+            provider: "elsewhere",
+            model: "first",
+            agentDir,
+            fallbacksOverride: ["openai/mock-1", "openai/mock-2"],
+            run: async (provider, model) => {
+              if (provider === "elsewhere") {
+                throw Object.assign(new Error("529 overloaded"), { status: 529 });
+              }
+              // The other account became the pool's first meanwhile: the turn still stays on its own.
+              if (model === "mock-2") {
+                await writeAuthStore(agentDir, {
+                  usageStats: { "openai:p1": { lastUsed: 9 }, "openai:p2": { lastUsed: 1 } },
+                });
+              }
+              return await runEmbeddedPiAgentInline({
+                sessionId: "session:one-account-two-models",
+                sessionKey: "agent:test:one-account-two-models",
+                sessionFile: path.join(workspaceDir, "session.jsonl"),
+                workspaceDir,
+                agentDir,
+                config,
+                prompt: "hello",
+                provider,
+                model,
+                callerHasFallbacks: true,
+                timeoutMs: 5_000,
+                runId: "run:one-account-two-models",
+              });
+            },
+          }).catch(() => undefined);
+        });
+        expect(new Set(asked.map(([model]) => model))).toEqual(new Set(["mock-1", "mock-2"]));
+        expect(new Set(asked.map(([, account]) => account)).size).toBe(1);
       });
 
       it("still moves on when the account's sign-in is refused", async () => {

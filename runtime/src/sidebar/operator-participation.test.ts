@@ -9,6 +9,7 @@ import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-
 import { sessionIndexHandlers } from "../gateway/server-methods/session-index.js";
 import { sidebarHandlers } from "../gateway/server-methods/sidebar.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
+import { subscribeDomainEvents } from "../infra/domain-events/bus.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { setSessionProjectId } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
@@ -40,6 +41,7 @@ import {
   shouldRecordFastVoiceParticipation,
   shouldRecordHostedChatAppendParticipation,
   shouldRecordInboundChannelParticipation,
+  shouldRecordQueuedPersonParticipation,
   shouldRecordStandardVoiceParticipation,
 } from "./operator-participation.js";
 import { listSidebarChats } from "./store.js";
@@ -1800,5 +1802,139 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       client: softwareClient,
     } as never);
     expect(softwareRespond).toHaveBeenCalledWith(true, { sessions: [], nextCursor: null });
+  });
+
+  it("gates queued person participation and writes or emits queue_visibility only for empty chats when onlyIfEmpty is set", async () => {
+    const humanUser: PlayerOneAuthUser = {
+      id: "user-human-q",
+      username: "humanq",
+      role: "user",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      isSeedUser: false,
+    };
+    installFakeAuth({ "dev-human-q": humanUser });
+
+    expect(
+      shouldRecordQueuedPersonParticipation({ client: makeClient("dev-human-q", { scopes: ["operator.write"] }) }),
+    ).toBe(true);
+    expect(shouldRecordQueuedPersonParticipation({ client: makeClient(null, { scopes: ["operator.admin"] }) })).toBe(
+      true,
+    );
+    expect(
+      shouldRecordQueuedPersonParticipation({
+        client: makeClient(null, { scopes: ["operator.write"] }),
+        appIsOwner: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldRecordQueuedPersonParticipation({
+        client: makeClient(null, { scopes: ["operator.write"] }),
+        appIsOwner: false,
+      }),
+    ).toBe(false);
+    expect(shouldRecordQueuedPersonParticipation({ client: makeClient(null, { scopes: ["operator.write"] }) })).toBe(
+      false,
+    );
+    expect(shouldRecordQueuedPersonParticipation({ client: makeClient("dev-sw-q", { softwareActor: "sw-q" }) })).toBe(
+      false,
+    );
+    expect(
+      shouldRecordQueuedPersonParticipation({
+        client: {
+          ...makeClient(null, { scopes: ["operator.admin", "operator.write"] }),
+          internal: { apiKeyCaller: { keyId: "k-1", label: "mcp" } as never },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordQueuedPersonParticipation({
+        client: {
+          ...makeClient(null, { scopes: ["operator.admin", "operator.write"] }),
+          internal: { localRuntimeCapability: { kind: "tool" } as never },
+        },
+      }),
+    ).toBe(false);
+    expect(shouldRecordQueuedPersonParticipation({ client: null })).toBe(false);
+
+    const earlier = "2026-12-29T00:00:00.000Z";
+    const now = "2026-12-30T00:00:00.000Z";
+    importChats([
+      {
+        sessionKey: "agent:main:aa:empty-q",
+        sessionId: "s-empty",
+        agentId: "main",
+        messageCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        sessionKey: "agent:main:aa:nonempty-q",
+        sessionId: "s-nonempty",
+        agentId: "main",
+        messageCount: 1,
+        lastTextAt: earlier,
+        createdAt: earlier,
+        updatedAt: earlier,
+      },
+      {
+        sessionKey: "agent:main:aa:nonempty-none",
+        sessionId: "s-nonempty-none",
+        agentId: "main",
+        messageCount: 2,
+        lastTextAt: earlier,
+        createdAt: earlier,
+        updatedAt: earlier,
+      },
+    ]);
+    await recordOperatorParticipation({
+      sessionKey: "agent:main:aa:nonempty-q",
+      agentId: "main",
+      operatorId: "user-human-q",
+      activityAtMs: Date.parse(earlier),
+      emitEvent: false,
+    });
+
+    const actions: Array<{ entityId?: string; action?: unknown }> = [];
+    const unsubscribe = subscribeDomainEvents((event) => {
+      if (event.type === "session_index.updated") {
+        actions.push({ entityId: event.entityId, action: event.payload?.action });
+      }
+    });
+    try {
+      const emptyResult = await recordOperatorParticipation({
+        sessionKey: "agent:main:aa:empty-q",
+        agentId: "main",
+        operatorId: "user-human-q",
+        activityAtMs: Date.parse(now),
+        onlyIfEmpty: true,
+      });
+      const existingResult = await recordOperatorParticipation({
+        sessionKey: "agent:main:aa:nonempty-q",
+        agentId: "main",
+        operatorId: "user-human-q",
+        activityAtMs: Date.parse(now),
+        onlyIfEmpty: true,
+      });
+      const absentResult = await recordOperatorParticipation({
+        sessionKey: "agent:main:aa:nonempty-none",
+        agentId: "main",
+        operatorId: "user-human-q",
+        activityAtMs: Date.parse(now),
+        onlyIfEmpty: true,
+      });
+      expect(emptyResult?.lastAt).toBe(now);
+      expect(existingResult).toBeNull();
+      expect(absentResult).toBeNull();
+    } finally {
+      unsubscribe();
+    }
+
+    expect(getOperatorLastAt("user-human-q", "agent:main:aa:empty-q")).toBe(now);
+    expect(getOperatorLastAt("user-human-q", "agent:main:aa:nonempty-q")).toBe(earlier);
+    expect(getOperatorLastAt("user-human-q", "agent:main:aa:nonempty-none")).toBeNull();
+    expect(actions).toEqual([
+      { entityId: "agent:main:aa:empty-q", action: "operator_message" },
+      { entityId: "agent:main:aa:empty-q", action: "queue_visibility" },
+    ]);
   });
 });

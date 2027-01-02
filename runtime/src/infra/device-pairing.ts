@@ -11,8 +11,17 @@ import {
   uniqueDeviceLabel,
 } from "../shared/device-name.js";
 import { resolveMissingRequestedScope, roleScopesAllow } from "../shared/operator-scope-compat.js";
+import { recordDeviceAccessEnded } from "./device-access-marks.js";
 import { deriveDeviceIdFromPublicKey, normalizeDevicePublicKeyBase64Url } from "./device-identity.js";
 import { bumpDevicePairingEpoch } from "./device-pairing-cache-epoch.js";
+import {
+  normalizeDeviceSignInMethod,
+  normalizeDeviceSurface,
+  resolveApprovedDeviceSignInMethod,
+  resolveReconnectDeviceSurface,
+  type DeviceSignInMethod,
+  type DeviceSurface,
+} from "./device-sign-in-method.js";
 import { writeTextFileAtomicSync } from "./json-file.js";
 import {
   compareDevicesInUse,
@@ -25,7 +34,7 @@ import {
 import {
   createAsyncLock,
   pruneExpiredPending,
-  readJsonFile,
+  readJsonFileStrict,
   resolvePairingPaths,
   writeJsonAtomic,
 } from "./pairing-files.js";
@@ -65,6 +74,10 @@ export type DevicePairingPendingRequest = {
   sameMachineAs?: string[];
   clientId?: string;
   clientMode?: string;
+  /** Last reported client version, normalized and bounded; descriptive only. */
+  clientVersion?: string;
+  /** Server-derived node surface (`"browser"` or `"computer"`), descriptive only. */
+  surface?: DeviceSurface;
   role?: string;
   roles?: string[];
   scopes?: string[];
@@ -170,6 +183,16 @@ export type PairedDevice = {
   labelNumbered?: boolean;
   clientId?: string;
   clientMode?: string;
+  /**
+   * Last-connected client version, kept after the device disconnects.
+   * Normalized and capped to 64 visible characters; descriptive only.
+   */
+  clientVersion?: string;
+  /**
+   * Server-derived surface for a paired node (`"browser"` or `"computer"`),
+   * kept after the device disconnects.
+   */
+  surface?: DeviceSurface;
   role?: string;
   roles?: string[];
   scopes?: string[];
@@ -214,6 +237,13 @@ export type PairedDevice = {
    * code, an approval by hand) and for one that has not connected since this was recorded. It grants nothing.
    */
   signedInUserId?: string;
+  /**
+   * How this device signed in, recorded server-side from the pairing or
+   * credential path (`device-sign-in-method.ts`). Preserved across metadata
+   * upgrades and ordinary device-token reconnects; updated when the device
+   * re-authenticates with a fresh bootstrap or platform token.
+   */
+  signInMethod?: DeviceSignInMethod;
 };
 
 export type PlatformSignInBinding = { deviceId: string; subject: string };
@@ -427,13 +457,21 @@ const OPERATOR_SCOPE_PREFIX = "operator.";
 const EMPTY_APPROVED_SCOPE_BASELINE: readonly string[] = [];
 
 const withLock = createAsyncLock();
+let platformDeviceTokensUnretired = false;
+export const arePlatformDeviceTokensUnretired = (): boolean => platformDeviceTokensUnretired;
+export function setPlatformDeviceTokensUnretired(unretired: boolean): void {
+  if (platformDeviceTokensUnretired !== unretired) {
+    platformDeviceTokensUnretired = unretired;
+    bumpDevicePairingEpoch();
+  }
+}
 
 async function loadState(baseDir?: string): Promise<DevicePairingStateFile> {
   const { pendingPath, pairedPath, revokedPath } = resolvePairingPaths(baseDir, "devices");
   const [pending, paired, revoked] = await Promise.all([
-    readJsonFile<Record<string, DevicePairingPendingRequest>>(pendingPath),
-    readJsonFile<Record<string, PairedDevice>>(pairedPath),
-    readJsonFile<string[]>(revokedPath),
+    readJsonFileStrict<Record<string, DevicePairingPendingRequest>>(pendingPath),
+    readJsonFileStrict<Record<string, PairedDevice>>(pairedPath),
+    readJsonFileStrict<string[]>(revokedPath),
   ]);
   const state: DevicePairingStateFile = {
     pendingById: pending ?? {},
@@ -634,6 +672,8 @@ function refreshPendingDevicePairingRequest(
     machineId: incoming.machineId ?? existing.machineId,
     clientId: incoming.clientId ?? existing.clientId,
     clientMode: incoming.clientMode ?? existing.clientMode,
+    clientVersion: incoming.clientVersion ?? existing.clientVersion,
+    surface: incoming.surface ?? existing.surface,
     remoteIp: incoming.remoteIp ?? existing.remoteIp,
     // If either request is interactive, keep the pending request visible for approval.
     silent: Boolean(existing.silent && incoming.silent),
@@ -667,6 +707,8 @@ function buildPendingDevicePairingRequest(params: {
     machineId: params.req.machineId,
     clientId: params.req.clientId,
     clientMode: params.req.clientMode,
+    clientVersion: params.req.clientVersion,
+    surface: params.req.surface,
     role,
     roles: mergeRoles(params.req.roles, role),
     scopes: mergeScopes(params.req.scopes),
@@ -832,6 +874,9 @@ export async function reconcileReservedDevicePairing(params: {
       deviceFamily: undefined,
       hardware: undefined,
       machineId: undefined,
+      clientVersion: undefined,
+      surface: undefined,
+      signInMethod: undefined,
       clientId,
       clientMode,
       role,
@@ -1002,6 +1047,17 @@ export type ApproveDevicePairingOptions = {
   replace?: boolean;
   connectedDeviceIds?: ReadonlySet<string>;
   forgetReplaced?: boolean;
+  /** Server-authoritative sign-in provenance for the pairing. */
+  signInMethod?: DeviceSignInMethod;
+  /**
+   * When true, update `signInMethod` on an already-paired record too (used for
+   * verified bootstrap-token and platform-token approvals); otherwise repairs
+   * and upgrades preserve prior provenance while carrying forward
+   * `"extension-address"` or `"unknown"` approver provenance.
+   */
+  replaceSignInMethod?: boolean;
+  /** Approving user id, recorded on the pairing when it does not already name a user. */
+  signedInUserId?: string;
 };
 
 /**
@@ -1052,8 +1108,9 @@ function replaceSameMachineDevices(params: {
   targets: readonly string[];
   connectedDeviceIds?: ReadonlySet<string>;
   forget?: boolean;
-}): { replaced: string[]; carried?: PairedDevice } {
+}): { replaced: string[]; replacedEndingIds: string[]; carried?: PairedDevice } {
   const replaced: string[] = [];
+  const replacedEndingIds: string[] = [];
   let carried: PairedDevice | undefined;
   for (const candidate of params.targets) {
     const targetId = normalizeDeviceId(candidate);
@@ -1081,11 +1138,14 @@ function replaceSameMachineDevices(params: {
       }
     }
     if (!params.forget) {
-      params.state.revokedDeviceIds.add(targetId);
+      for (const id of revocationIdsFor(targetId, target)) {
+        params.state.revokedDeviceIds.add(id);
+      }
     }
+    replacedEndingIds.push(...revocationIdsFor(targetId, target));
     replaced.push(targetId);
   }
-  return { replaced, carried };
+  return { replaced, replacedEndingIds, carried };
 }
 
 export async function approveDevicePairing(
@@ -1155,6 +1215,24 @@ export async function approveDevicePairing(
         lastUsedAtMs: existingToken?.lastUsedAtMs,
       };
     }
+    const resolvedSignInMethod = existing
+      ? resolveApprovedDeviceSignInMethod({
+          existing: existing.signInMethod,
+          incoming: options?.signInMethod,
+          replace: options?.replaceSignInMethod,
+        })
+      : normalizeDeviceSignInMethod(options?.signInMethod);
+    const resolvedClientVersion = pending.clientVersion ?? existing?.clientVersion;
+    const deviceFamilyChanged =
+      existing !== undefined && pending.deviceFamily !== undefined && pending.deviceFamily !== existing.deviceFamily;
+    const resolvedSurface = deviceFamilyChanged
+      ? (normalizeDeviceSurface(pending.surface) ?? normalizeDeviceSurface(existing?.surface))
+      : resolveReconnectDeviceSurface({ existing: existing?.surface, incoming: pending.surface });
+    const incomingSignedInUserId =
+      typeof options?.signedInUserId === "string" && options.signedInUserId.trim().length > 0
+        ? options.signedInUserId.trim()
+        : undefined;
+    const resolvedSignedInUserId = existing?.signedInUserId ?? incomingSignedInUserId;
     const device: PairedDevice = {
       deviceId: pending.deviceId,
       publicKey: pending.publicKey,
@@ -1167,6 +1245,8 @@ export async function approveDevicePairing(
       machineId: pending.machineId ?? existing?.machineId,
       clientId: pending.clientId,
       clientMode: pending.clientMode,
+      ...(resolvedClientVersion ? { clientVersion: resolvedClientVersion } : {}),
+      ...(resolvedSurface ? { surface: resolvedSurface } : {}),
       role: pending.role,
       roles,
       scopes: approvedScopes,
@@ -1179,14 +1259,15 @@ export async function approveDevicePairing(
       lastDisconnectedAtMs: existing?.lastDisconnectedAtMs,
       // A role or scope added to a device signed in to the platform keeps it signed in that way.
       platformSignIn: existing?.platformSignIn,
-      signedInUserId: existing?.signedInUserId,
+      signedInUserId: resolvedSignedInUserId,
+      ...(resolvedSignInMethod ? { signInMethod: resolvedSignInMethod } : {}),
       createdAtMs: existing?.createdAtMs ?? now,
       approvedAtMs: now,
     };
     delete state.pendingById[requestId];
-    const { replaced, carried } =
+    const { replaced, replacedEndingIds, carried } =
       options?.replace === false || !pending.sameMachineAs?.length
-        ? { replaced: [] as string[], carried: undefined }
+        ? { replaced: [] as string[], replacedEndingIds: [] as string[], carried: undefined }
         : replaceSameMachineDevices({
             state,
             device,
@@ -1210,6 +1291,9 @@ export async function approveDevicePairing(
     const named = plainNamed ?? withUniqueName(device, existing?.displayName, Object.values(state.pairedByDeviceId));
     state.pairedByDeviceId[named.deviceId] = named;
     options?.onWrite?.(existing, named);
+    if (replacedEndingIds.length > 0) {
+      recordDeviceAccessEnded(...replacedEndingIds);
+    }
     await persistState(state, baseDir);
     await removePushRegistrationsForDevices(replaced, baseDir);
     return { status: "approved", requestId, device: named, replaced };
@@ -1240,7 +1324,11 @@ export async function rejectDevicePairing(
  */
 async function dropWhatHangsOffDevice(deviceId: string, baseDir: string | undefined): Promise<void> {
   await removePushRegistrationsForDevices([deviceId], baseDir);
-  revokeOrdinaryHarnessComputerConsentForComputer({ nodeId: deviceId, ...(baseDir ? { stateDir: baseDir } : {}) });
+  try {
+    revokeOrdinaryHarnessComputerConsentForComputer({ nodeId: deviceId, ...(baseDir ? { stateDir: baseDir } : {}) });
+  } catch {
+    // Best-effort: pairing removal has already persisted and access ending is recorded.
+  }
   try {
     const { getAcpSessionManager } = await import("../acp/control-plane/manager.js");
     await getAcpSessionManager().endOrdinaryHarnessSessionsOnComputer({
@@ -1292,6 +1380,7 @@ export async function removePairedDevice(
         state.revokedDeviceIds.add(id);
       }
     }
+    recordDeviceAccessEnded(...revocationIdsFor(normalized, removed));
     await persistState(state, baseDir);
     await dropWhatHangsOffDevice(normalized, baseDir);
     return { deviceId: normalized };
@@ -1453,7 +1542,14 @@ export async function markDevicePairingConnected(
   deviceId: string,
   atMs?: number,
   baseDir?: string,
-  options: { connectedDeviceIds?: ReadonlySet<string>; signedInUserId?: string; sessionUserId?: string } = {},
+  options: {
+    connectedDeviceIds?: ReadonlySet<string>;
+    signedInUserId?: string;
+    sessionUserId?: string;
+    signInMethod?: DeviceSignInMethod;
+    clientVersion?: string;
+    surface?: DeviceSurface;
+  } = {},
 ): Promise<PairedDevice | null> {
   return await withLock(async () => {
     const state = await loadState(baseDir);
@@ -1463,10 +1559,17 @@ export async function markDevicePairingConnected(
       return null;
     }
     const signedInUserId = options.signedInUserId ?? existing.signedInUserId ?? options.sessionUserId;
+    const signInMethod =
+      normalizeDeviceSignInMethod(options.signInMethod) ?? normalizeDeviceSignInMethod(existing.signInMethod);
+    const clientVersion = options.clientVersion ?? existing.clientVersion;
+    const surface = resolveReconnectDeviceSurface({ existing: existing.surface, incoming: options.surface });
     const stamped: PairedDevice = {
       ...existing,
       lastConnectedAtMs: atMs ?? Date.now(),
       ...(signedInUserId ? { signedInUserId } : {}),
+      ...(signInMethod ? { signInMethod } : {}),
+      ...(clientVersion ? { clientVersion } : {}),
+      ...(surface ? { surface } : {}),
     };
     // A device showing a number this store gave takes its machine's own name
     // back once no other device shows it, or once the one showing it is stale:
@@ -1536,6 +1639,7 @@ export async function forgetStaleDevices(params: {
     const state = await loadState(params.baseDir);
     const now = params.now ?? Date.now();
     const forgotten: string[] = [];
+    const forgottenEndingIds: string[] = [];
     for (const [deviceId, device] of Object.entries(state.pairedByDeviceId)) {
       if (connected.has(deviceId) || protectedIds.has(deviceId)) {
         continue;
@@ -1545,15 +1649,21 @@ export async function forgetStaleDevices(params: {
       }
       delete state.pairedByDeviceId[deviceId];
       forgotten.push(deviceId);
+      forgottenEndingIds.push(...revocationIdsFor(deviceId, device));
     }
     if (forgotten.length > 0) {
+      recordDeviceAccessEnded(...forgottenEndingIds);
       await persistState(state, params.baseDir);
       await removePushRegistrationsForDevices(forgotten, params.baseDir);
       for (const deviceId of forgotten) {
-        revokeOrdinaryHarnessComputerConsentForComputer({
-          nodeId: deviceId,
-          ...(params.baseDir ? { stateDir: params.baseDir } : {}),
-        });
+        try {
+          revokeOrdinaryHarnessComputerConsentForComputer({
+            nodeId: deviceId,
+            ...(params.baseDir ? { stateDir: params.baseDir } : {}),
+          });
+        } catch {
+          // Best-effort: stale pairing removal has already persisted and access ending is recorded.
+        }
         try {
           const { getAcpSessionManager } = await import("../acp/control-plane/manager.js");
           await getAcpSessionManager().endOrdinaryHarnessSessionsOnComputer({
@@ -1582,9 +1692,14 @@ export async function updatePairedDeviceMetadata(
     }
     const roles = mergeRoles(existing.roles, existing.role, patch.role);
     const scopes = mergeScopes(existing.scopes, patch.scopes);
+    const surface =
+      "surface" in patch && patch.surface === undefined
+        ? undefined
+        : resolveReconnectDeviceSurface({ existing: existing.surface, incoming: patch.surface });
     const device: PairedDevice = {
       ...existing,
       ...patch,
+      ...(surface !== undefined || "surface" in patch ? { surface } : {}),
       deviceId: existing.deviceId,
       createdAtMs: existing.createdAtMs,
       approvedAtMs: existing.approvedAtMs,
@@ -1738,6 +1853,9 @@ export async function verifyDeviceToken(params: {
     }
     if (isDeviceRevokedInState(state, device.deviceId, device)) {
       return { ok: false, reason: "device-revoked" };
+    }
+    if (platformDeviceTokensUnretired && device.platformSignIn) {
+      return { ok: false, reason: "token-unretired" };
     }
     if (!verifyPairingToken(params.token, entry.token)) {
       return { ok: false, reason: "token-mismatch" };
@@ -1963,6 +2081,7 @@ export async function revokeDeviceToken(params: {
         delete state.pendingById[pendingId];
       }
     }
+    recordDeviceAccessEnded(...revocationIdsFor(device.deviceId, device));
     await persistState(state, params.baseDir);
     // A revoke of either role denylists the whole device, so it is told nothing more.
     await removePushRegistrationsForDevices([device.deviceId], params.baseDir);

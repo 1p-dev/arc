@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import fsPromises, { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { approveNodePairing, getPairedNode, requestNodePairing, verifyNodeToken } from "./node-pairing.js";
 
 async function setupPairedNode(baseDir: string): Promise<string> {
@@ -73,6 +73,38 @@ describe("node pairing tokens", () => {
     await expect(verifyNodeToken("node-1", multibyteToken, baseDir)).resolves.toEqual({
       ok: false,
     });
+  });
+
+  test("propagates a lasting EACCES read error on nodes/paired.json without overwriting the file", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-node-pairing-"));
+    await setupPairedNode(baseDir);
+    const pairedPath = join(baseDir, "nodes", "paired.json");
+    const before = await readFile(pairedPath, "utf8");
+
+    const originalReadFile = fsPromises.readFile.bind(fsPromises);
+    const readSpy = vi.spyOn(fsPromises, "readFile").mockImplementation(((
+      filePath: Parameters<typeof fsPromises.readFile>[0],
+      options?: Parameters<typeof fsPromises.readFile>[1],
+    ) => {
+      if (typeof filePath === "string" && filePath === pairedPath) {
+        const err = new Error(`EACCES: ${pairedPath}`) as NodeJS.ErrnoException;
+        err.code = "EACCES";
+        err.path = pairedPath;
+        return Promise.reject(err);
+      }
+      return originalReadFile(filePath, options);
+    }) as typeof fsPromises.readFile);
+
+    try {
+      await expect(getPairedNode("node-1", baseDir)).rejects.toMatchObject({ code: "EACCES" });
+      await expect(requestNodePairing({ nodeId: "node-2", platform: "darwin" }, baseDir)).rejects.toMatchObject({
+        code: "EACCES",
+      });
+    } finally {
+      readSpy.mockRestore();
+    }
+
+    expect(await readFile(pairedPath, "utf8")).toBe(before);
   });
 });
 

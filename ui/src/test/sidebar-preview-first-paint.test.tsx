@@ -27,7 +27,7 @@ type PanelsState = { tabs: Array<Record<string, unknown>>; activeTabId: string |
 
 const mocks = vi.hoisted(() => ({
   api: { getSessionIndexEntry: vi.fn(async () => ({})), uploadNamedWorkspaceFile: vi.fn() },
-  gateway: { request: vi.fn(async () => ({ ok: true })) },
+  gateway: { request: vi.fn(async () => ({ ok: true })), onStatus: () => () => {} },
   session: { forkSession: vi.fn(), continueSession: vi.fn() },
   rightPanel: {
     state: { mode: "closed" },

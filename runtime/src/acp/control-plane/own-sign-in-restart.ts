@@ -15,6 +15,7 @@ import {
   checkOwnSignInProvider,
   DEFAULT_HARNESS_ENDPOINT_DEPS,
 } from "./harness-endpoint.js";
+import type { OwnSignInChat } from "./own-sign-in-account.js";
 
 export type OwnSignInRestart = {
   sessionKey: string;
@@ -22,6 +23,8 @@ export type OwnSignInRestart = {
   computer: AcpRuntimeComputer;
   /** It has been sent a prompt, so its row carries the pool it runs on; before that, each turn checks the pool itself. */
   prompted: boolean;
+  /** Its sign-in changed on the computer since its process started: who it is now is read there first. */
+  signInChanged?: true;
 };
 
 /** The email the session's target recorded at its start (`signIn.expectedEmail`); none when it recorded none. */
@@ -30,11 +33,18 @@ export function startedAsOf(sessionKey: string, entry: SessionEntry | undefined)
   return read.status === "valid" && read.target.kind === "harness" ? read.target.signIn?.expectedEmail : undefined;
 }
 
+/** The chat as its resume is checked: when its target was recorded, at its start. */
+function chatOf(sessionKey: string, entry: SessionEntry | undefined): OwnSignInChat {
+  const read = readSessionTarget({ sessionKey, entry });
+  return read.status === "valid" ? { startedAt: read.target.recordedAt } : {};
+}
+
 /** Throws the refusal a resume would be given; answers when the process may start. */
 export async function checkOwnSignInRestart(restart: OwnSignInRestart): Promise<void> {
   const { sessionKey, harness, computer, prompted } = restart;
   const cfg = loadConfig();
-  const startedAs = startedAsOf(sessionKey, readAcpSessionEntry({ sessionKey, cfg })?.entry);
+  const entry = readAcpSessionEntry({ sessionKey, cfg })?.entry;
+  const startedAs = startedAsOf(sessionKey, entry);
   const params = {
     cfg,
     sessionKey,
@@ -43,6 +53,8 @@ export async function checkOwnSignInRestart(restart: OwnSignInRestart): Promise<
     nodeId: computer.nodeId,
     ...(computer.home ? { signInHome: computer.home } : {}),
     ...(startedAs ? { startedAs } : {}),
+    ...(prompted ? { chat: chatOf(sessionKey, entry) } : {}),
+    ...(restart.signInChanged ? { signInChanged: true as const } : {}),
     deps: DEFAULT_HARNESS_ENDPOINT_DEPS,
   };
   await checkOwnSignInProvider(params);

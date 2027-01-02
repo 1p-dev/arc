@@ -24,6 +24,7 @@ import { harnessRoutingScope } from "../../agents/harness-scope.js";
 import { listHarnessSidekickComputers } from "../../agents/harnesses/machine-sign-in-usage.js";
 import { readOperatorDisabledProviderIds } from "../../agents/model-selection.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import { switchedOffRouterOf } from "../../agents/providers/switched-off.js";
 import { findHarnessRule } from "../../agents/routing/harness-rule.js";
 import { listRefModels } from "../../agents/routing/list-ref.js";
 import { DEFAULT_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
@@ -54,7 +55,6 @@ import { listMachines } from "../../machines/store.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { harnessAccountsOf } from "../../sessions/session-account.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
-import { switchedOffRouterOf } from "../protocol-proxy-provider-off.js";
 import { accountConsentedForHarnessPool, listedAccountsFromPool } from "./effective-pool.js";
 import {
   readHarnessPoolList,
@@ -200,6 +200,8 @@ export type HarnessPoolView = {
   /** Mode 1 (`endpoint-routed`): bound Account Pool ID and display name. */
   poolId?: string;
   poolName?: string;
+  /** Mode 1 (`endpoint-routed`): settings read fine, but looking up the bound pool failed; `poolId` and `poolName` are omitted. */
+  poolUnreadable?: true;
   /** Mode 1 (`endpoint-routed`): bound routing profile ID (falls back to built-in profile). */
   routingProfile?: string;
   /** Mode 1 (`endpoint-routed`): the bound Account Pool's accounts (ready, resting, kept, switched off). */
@@ -452,28 +454,30 @@ export async function readHarnessPoolView(
                 : undefined,
           ),
         );
+  const poolUnreadable = transportMode !== "machine-signed-in" && !recordUnreadable && !bound;
   // Bound to a named pool (`poolId`), the harness serves that pool's accounts, so its list is that pool's members, not
   // its own stored list (D-1214). Bound to Default, or not bound yet (the first read binds Default), it lists its own
   // list as before: Default holds every provider's accounts, which the list never named, and its own list is already
   // kept to Default's side (`other-pools.ts`).
   const namedPoolId = record?.poolId && record.poolId !== DEFAULT_ACCOUNT_POOL_ID ? record.poolId : undefined;
-  // A named binding whose pool cannot be read lists nothing: never the stored list it no longer serves.
-  const listed = !store
-    ? []
-    : namedPoolId
-      ? bound
-        ? readOr("list", harness, [], () =>
-            listedAccountsFromPool({
-              pool: bound.pool,
-              harness,
-              store,
-              ...(deps.cfg ? { cfg: deps.cfg } : {}),
-              ...(record ? { record } : {}),
-              keepOffInArc: true,
-            }),
-          )
-        : []
-      : readOr("list", harness, [], () => deps.readList(harness, store));
+  // A binding whose pool cannot be read lists nothing: never the stored list it may no longer serve.
+  const listed =
+    !store || poolUnreadable
+      ? []
+      : namedPoolId
+        ? bound
+          ? readOr("list", harness, [], () =>
+              listedAccountsFromPool({
+                pool: bound.pool,
+                harness,
+                store,
+                ...(deps.cfg ? { cfg: deps.cfg } : {}),
+                ...(record ? { record } : {}),
+                keepOffInArc: true,
+              }),
+            )
+          : []
+        : readOr("list", harness, [], () => deps.readList(harness, store));
   // An account off in Arc stays in the list, shown as off (parked), and is never one the pool walks.
   const walkable = store ? listed.filter((account) => accountUsableInArc(store, account.profileId)) : listed;
   const machineOnly = harnessOnMachineSignIn(harness);
@@ -555,7 +559,7 @@ export async function readHarnessPoolView(
       })
     : [];
   const belongsElsewhere =
-    recordUnreadable || Boolean(namedPoolId && !bound)
+    recordUnreadable || poolUnreadable || Boolean(namedPoolId && !bound)
       ? () => true
       : (deps.belongsElsewhere ?? readAccountsOfOtherPools)(record?.poolId);
   const addable = store ? addableAccounts(store, listed, served, belongsElsewhere) : [];
@@ -759,7 +763,7 @@ export async function readHarnessPoolView(
         ? { poolId: bound.poolId, poolName: bound.poolName }
         : recordUnreadable
           ? {}
-          : { poolId: "default", poolName: "Default Pool" }),
+          : { poolUnreadable: true as const }),
       ...(routingProfile ? { routingProfile } : {}),
       readyAccounts,
       ...(poolHasOwnAccounts ? { poolHasOwnAccounts: true as const } : {}),

@@ -370,15 +370,17 @@ export function useInboxListFrom(sources: InboxListSources, options: InboxListOp
     [api],
   );
 
-  /** Undo the last dismissal: the entry comes back at the top of Waiting, then the list is read again. */
-  const undoDismiss = useCallback(async () => {
+  /** Undo a dismissal by id (or the latest): the entry comes back at the top of Waiting, then the list is read again. */
+  const undoDismiss = useCallback(async (requestId?: string) => {
     const active = undo;
-    if (!active) return { ok: false };
-    const res = await api.undoDismiss(active.id);
-    setUndo(null);
+    const id = requestId ?? active?.id;
+    if (!id) return { ok: false };
+    const res = await api.undoDismiss(id);
+    setUndo((cur) => (cur?.id === id ? null : cur));
     if (!res.ok) return { ok: false, message: res.message };
     const restored =
-      (res.payload?.request as InboxRequestRow | undefined) ?? (active.row.raw as InboxRequestRow | undefined);
+      (res.payload?.request as InboxRequestRow | undefined) ??
+      (active?.id === id ? (active.row.raw as InboxRequestRow | undefined) : undefined);
     if (restored) {
       const raw = [restored, ...waitingRawRef.current.filter((r) => r.id !== restored.id)];
       setWaiting((b) => ({ ...b, raw }));

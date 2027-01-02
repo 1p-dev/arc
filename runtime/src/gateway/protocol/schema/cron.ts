@@ -369,6 +369,7 @@ export const CronJobStateSchema = Type.Object(
     ownerIncidentSuccesses: Type.Optional(Type.Integer({ minimum: 0 })),
     // The scheduler's own marks for a one-time job that may have done part of its work (`cron/types.ts`).
     actedAtMs: Type.Optional(Type.Integer({ minimum: 0 })),
+    resumedAtMs: Type.Optional(Type.Integer({ minimum: 0 })),
     stoppedAfterActing: Type.Optional(Type.Literal(true)),
     // The scheduler's own count of tries refused because the agent's settings could not be read, and since when.
     settingsUnreadableCount: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -381,6 +382,7 @@ export const CronJobStateSchema = Type.Object(
 const CronJobStatePatchSchema = Type.Partial(
   Type.Omit(CronJobStateSchema, [
     "actedAtMs",
+    "resumedAtMs",
     "stoppedAfterActing",
     "settingsUnreadableCount",
     "settingsUnreadableSinceMs",

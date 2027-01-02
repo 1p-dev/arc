@@ -1214,6 +1214,74 @@ describe("custom mode: every section, in order, byte for byte", () => {
     expect(`${jailed.systemPrompt}\n\n${jailed.appendFinalSystemContext}`).not.toContain("Please use local times");
   });
 
+  it("puts the operator notification mode on the change-only model tail, leaves the cached prompt identical on switches, and withholds it from outsiders", async () => {
+    fullFixture();
+    let activeMode: { name: string; setBy?: string; endsAt?: string } | null | undefined = {
+      name: "Work",
+      setBy: "Ada",
+    };
+    registerOperatorCardFacts(() => ({
+      name: "Ada Example",
+      agentNotes: "- Prefers short answers.\n",
+      timezone: "Europe/Berlin",
+      language: "mt",
+      ...(activeMode !== undefined ? { activeMode } : {}),
+    }));
+
+    const work = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(`${work.systemPrompt}\n\n${work.appendFinalSystemContext}`).not.toContain("Notification mode:");
+    expect(work.appendFinalSystemContext).toContain("- Prefers short answers.");
+    expect(work.appendFinalSystemContext).toContain("Please use local times for the operator: Europe/Berlin");
+    expect(work.appendTrailingModelContext).toContain("Notification mode: Work (set by Ada).");
+
+    activeMode = { name: "Sleep", setBy: "Assistant", endsAt: "2026-12-02T07:00:00.000Z" };
+    const sleep = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(sleep.systemPrompt).toBe(work.systemPrompt);
+    expect(sleep.appendFinalSystemContext).toBe(work.appendFinalSystemContext);
+    expect(sleep.appendTrailingModelContext).toContain("Notification mode: Sleep (set by Assistant, until 08:00).");
+
+    activeMode = null;
+    const ended = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(ended.systemPrompt).toBe(work.systemPrompt);
+    expect(ended.appendFinalSystemContext).toBe(work.appendFinalSystemContext);
+    expect(ended.appendTrailingModelContext).toContain("Notification mode: none.");
+
+    // A failed mode read (`activeMode: undefined`) says nothing about the mode.
+    activeMode = undefined;
+    const failedRead = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(failedRead.systemPrompt).toBe(work.systemPrompt);
+    expect(failedRead.appendFinalSystemContext).toBe(work.appendFinalSystemContext);
+    expect(wholeTail(failedRead)).not.toContain("Notification mode:");
+
+    // Orchestration return path carries the same line on the tail too.
+    activeMode = { name: "Sleep", setBy: "Assistant" };
+    const coord = await installHandler().handler(LATER_TURN, ctxFor("coordinator", "agent:coordinator:aa:main"));
+    expect(`${coord.systemPrompt}\n\n${coord.appendFinalSystemContext}`).not.toContain("Notification mode:");
+    expect(coord.appendTrailingModelContext).toContain("Notification mode: Sleep (set by Assistant).");
+
+    // Outsiders receive no mode line in either cached halves or the tail.
+    state.hostedTurn = "[Hosted chat: a fixture of the reminder]";
+    const hosted = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(`${hosted.systemPrompt}\n\n${hosted.appendFinalSystemContext}\n\n${wholeTail(hosted)}`).not.toContain(
+      "Notification mode:",
+    );
+    state.hostedTurn = undefined;
+
+    const outsiderCases: Array<[string, string, string, Record<string, unknown>]> = [
+      ["group", "assistant", "agent:assistant:telegram:acct:group:-100123", {}],
+      ["contact DM", "assistant", "agent:assistant:telegram:direct:stranger-99", {}],
+      ["voice guest", "assistant", "agent:assistant:voice:call:call-123", {}],
+      ["non-owner voice caller", "assistant", ASSISTANT_SESSION, { telephonyTurn: true, senderIsOwner: false }],
+      ["sandboxed", "jailbot", "agent:jailbot:aa:k", {}],
+    ];
+    for (const [label, agentId, sessionKey, extra] of outsiderCases) {
+      const built = await installHandler().handler(LATER_TURN, ctxFor(agentId, sessionKey, extra));
+      expect(`${built.systemPrompt}\n\n${built.appendFinalSystemContext}\n\n${wholeTail(built)}`, label).not.toContain(
+        "Notification mode:",
+      );
+    }
+  });
+
   it("resolves the injected skills once each, in the documented order, with the session context", async () => {
     fullFixture();
     await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));

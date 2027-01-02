@@ -40,6 +40,17 @@ import type { ScheduledJobMakers } from "../sessions/turn-scheduled-jobs.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 export const PERMISSION_REQUEST_ENTRY_TYPE = "permission-request";
+export const PERMISSION_REQUEST_CHANGED_EVENT = "permission.request.changed";
+
+export type PermissionRequestLifecycleEvent =
+  | { event: "requested"; id: string; request: PermissionRequestRecord }
+  | {
+      event: Exclude<PermissionRequestStatus, "pending">;
+      id: string;
+      status: Exclude<PermissionRequestStatus, "pending">;
+      sessionKey?: string;
+      resolvedAtMs?: number;
+    };
 
 /** How long a card whose window closed while a change ran stays open after that change failed. */
 const PERMISSION_REQUEST_RETRY_GRACE_MS = 2 * 60 * 1000;
@@ -176,7 +187,7 @@ export type PermissionRequestHost = {
   };
   /** Durable store for pending requests across gateway restarts. */
   store?: PermissionRequestPendingStore;
-  log?: { warn: (message: string) => void; error?: (message: string) => void };
+  log?: { info?: (message: string) => void; warn: (message: string) => void; error?: (message: string) => void };
 };
 
 type State = {
@@ -189,6 +200,10 @@ type State = {
   expiredOnRestore: Set<string>;
   /** Subset of `expiredOnRestore` that crashed mid-apply, so expiry wording tells the chat it was interrupted and to ask again. */
   interruptedOnRestore: Set<string>;
+  /** In-flight raises keyed by requester/target/change: deduplicates parallel identical asks and reserves pending slots. */
+  inFlightRaises: Map<string, { requesterId: string; promise: Promise<RaisePermissionRequestResult> }>;
+  /** Gateway broadcast subscribers notified on raise, answer, and expiry. */
+  listeners: Set<(event: PermissionRequestLifecycleEvent) => void>;
 };
 
 /** On `globalThis`: the plugin loader may evaluate this module twice, and both copies must share one set of requests. */
@@ -198,7 +213,28 @@ const state = resolveGlobalSingleton<State>(Symbol.for("player-one.permission-re
   applying: new Set(),
   expiredOnRestore: new Set(),
   interruptedOnRestore: new Set(),
+  inFlightRaises: new Map(),
+  listeners: new Set(),
 }));
+
+export function subscribePermissionRequestEvents(
+  listener: (event: PermissionRequestLifecycleEvent) => void,
+): () => void {
+  state.listeners.add(listener);
+  return () => {
+    state.listeners.delete(listener);
+  };
+}
+
+function emitPermissionRequestEvent(event: PermissionRequestLifecycleEvent): void {
+  for (const listener of state.listeners) {
+    try {
+      listener(event);
+    } catch (error) {
+      state.host?.log?.warn(`permission request event listener failed: ${String(error)}`);
+    }
+  }
+}
 
 /** Install the gateway's side. Returns an unregister function. */
 export function configurePermissionRequests(host: PermissionRequestHost): () => void {
@@ -219,6 +255,8 @@ export function resetPermissionRequestsForTests(): void {
   state.applying.clear();
   state.expiredOnRestore.clear();
   state.interruptedOnRestore.clear();
+  state.inFlightRaises.clear();
+  state.listeners.clear();
   state.host = undefined;
 }
 
@@ -675,12 +713,37 @@ export async function raisePermissionRequest(
   if (existing) {
     return { ok: true, record: existing, deduplicated: true };
   }
-  if (pending.filter((record) => record.requesterId === requester.id).length >= PERMISSION_REQUEST_PENDING_LIMIT) {
+  const raiseKey = JSON.stringify([requester.id, target.id, change]);
+  const inFlight = state.inFlightRaises.get(raiseKey);
+  if (inFlight) {
+    const shared = await inFlight.promise;
+    return shared.ok ? { ok: true, record: shared.record, deduplicated: true } : shared;
+  }
+  let waitingCount = pending.filter((record) => record.requesterId === requester.id).length;
+  for (const entry of state.inFlightRaises.values()) {
+    if (entry.requesterId === requester.id) {
+      waitingCount += 1;
+    }
+  }
+  if (waitingCount >= PERMISSION_REQUEST_PENDING_LIMIT) {
     return {
       ok: false,
       reason: `${PERMISSION_REQUEST_PENDING_LIMIT} of your requests are already waiting for the operator; wait for their answers first`,
     };
   }
+
+  let finishRaise!: (res: RaisePermissionRequestResult) => void;
+  const pendingRaise = new Promise<RaisePermissionRequestResult>((resolve) => {
+    finishRaise = resolve;
+  });
+  state.inFlightRaises.set(raiseKey, { requesterId: requester.id, promise: pendingRaise });
+  const done = (res: RaisePermissionRequestResult): RaisePermissionRequestResult => {
+    if (state.inFlightRaises.get(raiseKey)?.promise === pendingRaise) {
+      state.inFlightRaises.delete(raiseKey);
+    }
+    finishRaise(res);
+    return res;
+  };
 
   const now = Date.now();
   const { question, asked } = buildQuestionAndAsked(requester, target, change);
@@ -701,17 +764,9 @@ export async function raisePermissionRequest(
     createdAtMs: now,
     expiresAtMs: now + PERMISSION_REQUEST_WINDOW_MS,
   };
-  state.records.set(record.id, record);
-  state.timers.set(record.id, [
-    setTimeout(() => void expire(record.id), PERMISSION_REQUEST_WINDOW_MS),
-    setTimeout(() => void ring(record.id), PERMISSION_REQUEST_BELL_AFTER_MS),
-  ]);
-  persistPending(host);
 
   if (record.sessionKey) {
-    // Not awaited: the append queues behind the asking agent's own turn, which
-    // is the turn running this tool, so waiting on it here would wait forever.
-    void host
+    const wroteCard = await host
       .appendPassive({
         sessionKey: record.sessionKey,
         type: PERMISSION_REQUEST_ENTRY_TYPE,
@@ -724,9 +779,26 @@ export async function raisePermissionRequest(
         data: { ...entryData(record, "requested"), cardOnly: true },
         idempotencyKey: `${rollupKey(record.id)}:requested`,
       })
-      .catch((error: unknown) => host.log?.warn(`permission request card not recorded: ${String(error)}`));
+      .then((res) => !(res && typeof res === "object" && (res as { ok?: unknown }).ok === false))
+      .catch((error: unknown) => {
+        host.log?.warn(`permission request card not recorded: ${String(error)}`);
+        return false;
+      });
+    if (!wroteCard) {
+      return done({ ok: false, reason: "could not write the permission card into this chat" });
+    }
   }
-  return { ok: true, record, deduplicated: false };
+  state.records.set(record.id, record);
+  state.timers.set(record.id, [
+    setTimeout(() => void expire(record.id), PERMISSION_REQUEST_WINDOW_MS),
+    setTimeout(() => void ring(record.id), PERMISSION_REQUEST_BELL_AFTER_MS),
+  ]);
+  persistPending(host);
+  host.log?.info?.(
+    `permission request raised: id=${record.id} kind=${record.change.kind} requester=${record.requesterId} target=${record.targetId}${record.sessionKey ? ` session=${record.sessionKey}` : ""}`,
+  );
+  emitPermissionRequestEvent({ event: "requested", id: record.id, request: record });
+  return done({ ok: true, record, deduplicated: false });
 }
 
 async function quietly(step: (() => Promise<unknown>) | undefined): Promise<void> {
@@ -752,8 +824,33 @@ async function settle(
   if (!options?.alreadyPersisted) {
     persistPending(host, { failClosedOnError: true });
   }
+  host?.log?.info?.(
+    `permission request ${status}: id=${record.id} kind=${record.change.kind}${record.sessionKey ? ` session=${record.sessionKey}` : ""}`,
+  );
+  emitPermissionRequestEvent({
+    event: status,
+    id: record.id,
+    status,
+    ...(record.sessionKey ? { sessionKey: record.sessionKey } : {}),
+    ...(record.resolvedAtMs !== undefined ? { resolvedAtMs: record.resolvedAtMs } : {}),
+  });
   await quietly(host?.clearBell && (() => host.clearBell!(record, status)));
   if (!host || !record.sessionKey) {
+    return;
+  }
+  if (status === "withdrawn") {
+    await host
+      .appendPassive({
+        sessionKey: record.sessionKey,
+        type: PERMISSION_REQUEST_ENTRY_TYPE,
+        text: describePermissionRequestOutcome(parties(record), record.change, "withdrawn"),
+        severity: "info",
+        rollupKey: rollupKey(record.id),
+        modelContextLimit: 1,
+        data: { ...entryData(record, "withdrawn"), cardOnly: true },
+        idempotencyKey: `${rollupKey(record.id)}:withdrawn`,
+      })
+      .catch((error: unknown) => host.log?.warn(`permission request withdrawal not recorded: ${String(error)}`));
     return;
   }
   const baseText = describePermissionRequestOutcome(parties(record), record.change, status, outcomeData);
@@ -825,6 +922,11 @@ async function ring(id: string): Promise<void> {
   const host = state.host;
   if (record?.status === "pending" && host?.ringBell) {
     await quietly(() => host.ringBell!(record));
+    const latest = state.records.get(id);
+    if (latest && latest.status !== "pending" && host.clearBell) {
+      const status = latest.status;
+      await quietly(() => host.clearBell!(latest, status));
+    }
   }
 }
 
@@ -876,6 +978,9 @@ export async function resolvePermissionRequest(params: {
   if (state.applying.has(record.id)) {
     // A long change (emptying the Trash) outlasts the browser's wait; answering again asks how it is going.
     return { ok: false, reason: "This answer is still being applied. Try again in a moment.", record };
+  }
+  if (record.status === "withdrawn") {
+    return { ok: false, reason: "This request was already withdrawn. Nothing was changed.", record };
   }
   if (record.status !== "pending") {
     return { ok: false, reason: `This request was already answered (${record.status}).`, record };
@@ -942,6 +1047,62 @@ export async function resolvePermissionRequest(params: {
     alreadyPersisted,
     resolvedAsOperator: params.resolvedAsOperator === true,
   });
+  return { ok: true, record };
+}
+
+export type WithdrawPermissionRequestReason =
+  | "not_found"
+  | "applying"
+  | "already_approved"
+  | "already_denied"
+  | "already_expired";
+
+export type WithdrawPermissionRequestResult =
+  | { ok: true; record: PermissionRequestRecord; alreadyWithdrawn?: true }
+  | { ok: false; code: WithdrawPermissionRequestReason; reason: string; record?: PermissionRequestRecord };
+
+/** Withdraw a waiting permission request raised by the calling session. */
+export async function withdrawPermissionRequest(params: {
+  id: string;
+  requesterId: string;
+  sessionKey?: string;
+}): Promise<WithdrawPermissionRequestResult> {
+  const fail = (
+    code: WithdrawPermissionRequestReason,
+    reason: string,
+    record?: PermissionRequestRecord,
+  ): WithdrawPermissionRequestResult => ({ ok: false, code, reason, ...(record ? { record } : {}) });
+  const requesterId = params.requesterId.trim();
+  const sessionKey = params.sessionKey?.trim();
+  const record = params.id.trim() ? state.records.get(params.id.trim()) : undefined;
+  if (!record || !requesterId || !sessionKey || record.requesterId !== requesterId) {
+    return fail("not_found", "No matching permission request was found in this chat.");
+  }
+  if (record.sessionKey?.trim() !== sessionKey) {
+    return fail("not_found", "No matching permission request was found in this chat.");
+  }
+  if (state.applying.has(record.id)) {
+    return fail("applying", "This request is already being applied and cannot be withdrawn.", record);
+  }
+  if (record.status === "withdrawn") {
+    return { ok: true, record, alreadyWithdrawn: true };
+  }
+  if (record.status !== "pending") {
+    return fail(
+      `already_${record.status}`,
+      record.status === "expired"
+        ? "This request has already expired and cannot be withdrawn."
+        : `This request was already ${record.status} and cannot be withdrawn.`,
+      record,
+    );
+  }
+  if (state.expiredOnRestore.has(record.id) || Date.now() >= record.expiresAtMs) {
+    state.expiredOnRestore.delete(record.id);
+    await settle(record, "expired");
+    return fail("already_expired", "This request has already expired and cannot be withdrawn.", record);
+  }
+  record.resolvedBy = record.requesterId;
+  await settle(record, "withdrawn");
   return { ok: true, record };
 }
 

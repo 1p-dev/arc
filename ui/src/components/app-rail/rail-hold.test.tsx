@@ -5,13 +5,11 @@ import { AppWindow } from "lucide-react";
 import { MemoryRouter } from "react-router-dom";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAIN_NAV, filterNavTree } from "@/components/nav/nav-tree";
-import {
-  requestChatProjectAdoption,
-  resetChatProjectAdoptionForTests,
-} from "@/lib/chat-project-adoption";
+import { requestChatProjectAdoption, resetChatProjectAdoptionForTests } from "@/lib/chat-project-adoption";
 import { appRailGroups, type AppRailInput } from "./app-rail-entries";
+import { orderAppRail, type SavedRailEntry } from "./app-rail-order";
 import { AppRail, type AppRailProps } from "./AppRail";
-import { holdRailMiddle } from "./rail-hold";
+import { holdRailZone, holdRailZones } from "./rail-hold";
 
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;
@@ -34,36 +32,35 @@ afterAll(() => {
 const project = (id: string, name: string) => ({ id, name, avatar: { kind: "initials" as const } });
 const HARBOUR = project("p-harbour", "Harbour Works");
 const ORCHARD = project("p-orchard", "Orchard");
-const KILN = project("p-kiln", "Kiln");
-const MILL = project("p-mill", "Mill");
+const NOTES = { key: "page-notes", label: "Notes", icon: AppWindow, to: "/pages/notes" };
+const LOG = { key: "page-log", label: "Log", icon: AppWindow, to: "/pages/log" };
 
-function groups(over: Partial<AppRailInput> = {}) {
-  return appRailGroups({
+function groups(over: Partial<AppRailInput> = {}, saved?: readonly SavedRailEntry[]) {
+  const built = appRailGroups({
     nav: filterNavTree(MAIN_NAV, { projects: true, concreteProject: true, advanced: false, development: false, promptCapture: false }),
-    ownPages: [],
+    ownPages: [NOTES],
     pathname: "/",
     chatsTo: "/",
-    searchTo: "/search",
-    projects: { current: KILN, pinned: [HARBOUR, ORCHARD] },
+    projects: { current: HARBOUR, pinned: [HARBOUR, ORCHARD] },
     unreadChats: null,
     inboxBadge: null,
     trashCount: 0,
     ...over,
   });
+  return saved ? orderAppRail(built, saved) : built;
 }
 
-const middleKeys = () =>
-  [...document.querySelectorAll("[data-app-rail-scroller] [data-app-rail-entry]")].map((el) =>
-    el.getAttribute("data-app-rail-entry"),
-  );
+const zoneKeys = (zone: "top" | "bottom") =>
+  [...document.querySelectorAll(`[data-app-rail-zone="${zone}"] [data-app-rail-entry]`)]
+    .map((el) => el.getAttribute("data-app-rail-entry"))
+    .filter((key) => key !== "builtin:settings");
 
 const onPress = vi.fn();
-const onOpenPage = vi.fn();
 
 function rail(props: Partial<AppRailProps> = {}) {
   return (
     <MemoryRouter>
-      <AppRail groups={groups()} onPress={onPress} onOpenPage={onOpenPage} {...props} />
+      <AppRail groups={groups()} onPress={onPress} {...props} />
     </MemoryRouter>
   );
 }
@@ -71,7 +68,6 @@ function rail(props: Partial<AppRailProps> = {}) {
 beforeEach(() => {
   vi.useFakeTimers();
   onPress.mockClear();
-  onOpenPage.mockClear();
   resetChatProjectAdoptionForTests();
   delete document.documentElement.dataset.appRailHoldShield;
 });
@@ -82,163 +78,168 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("holdRailMiddle", () => {
-  const inKiln = groups({ projects: { current: KILN, pinned: [HARBOUR, ORCHARD] } }).middle;
-  const inHarbour = groups({ projects: { current: HARBOUR, pinned: [HARBOUR, ORCHARD] } }).middle;
-  const inMill = groups({ projects: { current: MILL, pinned: [HARBOUR, ORCHARD] } }).middle;
+describe("holdRailZone and holdRailZones", () => {
+  const SAVED_TOP: SavedRailEntry[] = [
+    { kind: "builtin", ref: "inbox", zone: "top" },
+    { kind: "page", ref: "notes", zone: "top" },
+    { kind: "builtin", ref: "chats", zone: "top" },
+    { kind: "project", ref: "p-harbour", zone: "top" },
+    { kind: "builtin", ref: "dashboard", zone: "bottom" },
+  ];
+  const SAVED_BOTTOM: SavedRailEntry[] = [
+    { kind: "builtin", ref: "inbox", zone: "top" },
+    { kind: "builtin", ref: "chats", zone: "top" },
+    { kind: "builtin", ref: "dashboard", zone: "bottom" },
+    { kind: "page", ref: "notes", zone: "bottom" },
+    { kind: "project", ref: "p-harbour", zone: "bottom" },
+  ];
 
-  it("keeps a departing passing project in its slot unlit so pinned projects below never jump up", () => {
-    const held = holdRailMiddle(inKiln, inHarbour);
-    expect(held.map((e) => e.ref)).toEqual(["all", "p-kiln", "p-harbour", "p-orchard"]);
-    expect(held[1]).toMatchObject({ ref: "p-kiln", passing: true, here: false, current: false });
-    expect(held[2]).toMatchObject({ ref: "p-harbour", here: true });
+  it("holds a departing project-scoped page unlit in the top zone so entries below never jump up", () => {
+    const withPage = groups({ ownPages: [NOTES] }, SAVED_TOP).top;
+    const withoutPage = groups({ ownPages: [] }, SAVED_TOP).top;
+    const held = holdRailZone(withPage, withoutPage, false);
+    expect(held.map((e) => e.ref)).toEqual(["inbox", "notes", "chats", "p-harbour"]);
+    expect(held[1]).toMatchObject({ kind: "page", ref: "notes", here: false, current: false });
   });
 
-  it("defers a newly appearing passing project so pinned projects below never jump down", () => {
-    const held = holdRailMiddle(inHarbour, inKiln);
-    expect(held.map((e) => e.ref)).toEqual(["all", "p-harbour", "p-orchard"]);
-    expect(held[1]).toMatchObject({ ref: "p-harbour", here: false });
+  it("defers a project-scoped page appearing above existing entries in top, and shows one appended at the end", () => {
+    const withoutPage = groups({ ownPages: [] }, SAVED_TOP).top;
+    const withPage = groups({ ownPages: [NOTES] }, SAVED_TOP).top;
+    expect(holdRailZone(withoutPage, withPage, false).map((e) => e.ref)).toEqual(["inbox", "chats", "p-harbour"]);
+
+    const appended = groups({ ownPages: [LOG] }, [...SAVED_TOP, { kind: "page", ref: "log", zone: "top" }]).top;
+    expect(holdRailZone(withoutPage, appended, false).map((e) => e.ref)).toEqual(["inbox", "chats", "p-harbour", "log"]);
   });
 
-  it("swaps one passing project for another in place with zero shift", () => {
-    const held = holdRailMiddle(inKiln, inMill);
-    expect(held.map((e) => e.ref)).toEqual(["all", "p-mill", "p-harbour", "p-orchard"]);
-    expect(held[1]).toMatchObject({ ref: "p-mill", passing: true, here: true });
+  it("holds a departing project-scoped page in the bottom zone and defers one that would push entries above it up", () => {
+    const withPage = groups({ ownPages: [NOTES] }, SAVED_BOTTOM).bottom;
+    const withoutPage = groups({ ownPages: [] }, SAVED_BOTTOM).bottom;
+    const held = holdRailZone(withPage, withoutPage, true);
+    expect(held.map((e) => e.ref)).toEqual(["dashboard", "notes", "p-harbour"]);
+    expect(held[1]).toMatchObject({ kind: "page", ref: "notes", here: false, current: false });
+
+    // Re-appearing between Dashboard and Harbour would push Dashboard up: deferred.
+    expect(holdRailZone(withoutPage, withPage, true).map((e) => e.ref)).toEqual(["dashboard", "p-harbour"]);
   });
 
-  it("applies pure reorders immediately", () => {
-    const reordered = [inHarbour[0]!, inHarbour[2]!, inHarbour[1]!];
-    expect(holdRailMiddle(inHarbour, reordered)).toBe(reordered);
-  });
-
-  it("holds a project-scoped page that disappears during a project switch while keeping entries appended at the end", () => {
-    const withPage = groups({
-      projects: { current: HARBOUR, pinned: [HARBOUR, ORCHARD] },
-      ownPages: [{ key: "page-notes", label: "Notes", icon: AppWindow, to: "/pages/notes" }],
-    }).middle;
-    const withoutPage = groups({
-      projects: { current: ORCHARD, pinned: [HARBOUR, ORCHARD] },
-      ownPages: [],
-    }).middle;
-    const held = holdRailMiddle(withPage, withoutPage);
-    expect(held.map((e) => e.ref)).toEqual(["all", "p-harbour", "p-orchard", "notes"]);
+  it("applies pure reorders (within a zone or across zones) immediately", () => {
+    const before = groups({ ownPages: [NOTES] }, SAVED_TOP);
+    const movedAcross = {
+      top: before.top.filter((e) => e.ref !== "notes"),
+      bottom: [before.top.find((e) => e.ref === "notes")!, ...before.bottom],
+    };
+    expect(holdRailZones(before, movedAcross)).toBe(movedAcross);
   });
 });
 
-describe("AppRail middle-group pointer hold", () => {
-  const inKiln = groups({ projects: { current: KILN, pinned: [HARBOUR, ORCHARD] } });
-  const inHarbour = groups({ projects: { current: HARBOUR, pinned: [HARBOUR, ORCHARD] } });
+describe("AppRail pointer hold for project-scoped pages", () => {
+  const SAVED_TOP: SavedRailEntry[] = [
+    { kind: "builtin", ref: "inbox", zone: "top" },
+    { kind: "page", ref: "notes", zone: "top" },
+    { kind: "builtin", ref: "chats", zone: "top" },
+    { kind: "builtin", ref: "dashboard", zone: "bottom" },
+  ];
+  const SAVED_BOTTOM: SavedRailEntry[] = [
+    { kind: "builtin", ref: "inbox", zone: "top" },
+    { kind: "builtin", ref: "chats", zone: "top" },
+    { kind: "page", ref: "notes", zone: "bottom" },
+    { kind: "builtin", ref: "dashboard", zone: "bottom" },
+  ];
 
-  it("holds departing passing project while mouse is on the rail, presses still select it, and settles when pointer leaves", () => {
+  it("holds a departing project page in top while the mouse rests on the ribbon, and settles when the pointer leaves", () => {
+    const withPage = groups({ ownPages: [NOTES] }, SAVED_TOP);
+    const withoutPage = groups({ ownPages: [] }, SAVED_TOP);
     const view = render(
       <div>
-        {rail({ groups: inKiln })}
+        {rail({ groups: withPage })}
         <div data-testid="outside">Outside</div>
       </div>,
     );
     const nav = screen.getByRole("navigation", { name: "Main" });
-    fireEvent.pointerMove(nav, { pointerType: "mouse", clientX: 42, clientY: 200 });
-    // No deferred change yet: iframe shield stays off.
+    fireEvent.pointerMove(nav, { pointerType: "mouse", clientX: 32, clientY: 200 });
     expect(document.documentElement.dataset.appRailHoldShield).toBeUndefined();
 
     view.rerender(
       <div>
-        {rail({ groups: inHarbour })}
+        {rail({ groups: withoutPage })}
         <div data-testid="outside">Outside</div>
       </div>,
     );
-    expect(middleKeys()).toEqual(["builtin:all", "project:p-kiln", "project:p-harbour", "project:p-orchard"]);
+    expect(zoneKeys("top")).toEqual(["builtin:inbox", "page:notes", "builtin:chats"]);
     expect(document.documentElement.dataset.appRailHoldShield).toBe("true");
 
-    // The held departing entry is unlit and still selects Kiln when pressed.
-    const kilnButton = screen.getByRole("button", { name: "Kiln" });
-    expect(kilnButton).not.toHaveAttribute("aria-current");
-    fireEvent.click(kilnButton, { button: 0 });
-    expect(onPress).toHaveBeenCalledWith(expect.objectContaining({ kind: "project", ref: "p-kiln", here: false }), expect.anything());
-
-    // Moving the pointer outside settles the rail and drops the iframe shield immediately.
     fireEvent.pointerMove(screen.getByTestId("outside"), { pointerType: "mouse", clientX: 300, clientY: 200 });
-    expect(middleKeys()).toEqual(["builtin:all", "project:p-harbour", "project:p-orchard"]);
+    expect(zoneKeys("top")).toEqual(["builtin:inbox", "builtin:chats"]);
     expect(document.documentElement.dataset.appRailHoldShield).toBeUndefined();
   });
 
-  it("settles immediately when the pointer leaves onto a tab iframe, a menu closes elsewhere, or the window blurs", () => {
+  it("holds a departing project page in the bottom zone too, and settles on iframe exit, Escape, or blur", () => {
+    const withPage = groups({ ownPages: [NOTES] }, SAVED_BOTTOM);
+    const withoutPage = groups({ ownPages: [] }, SAVED_BOTTOM);
     const view = render(
       <div>
-        {rail({ groups: inKiln })}
-        <div data-testid="frame-host">
-          <iframe title="Tab frame" data-testid="tab-frame" />
-        </div>
+        {rail({ groups: withPage })}
+        <iframe title="Tab frame" data-testid="tab-frame" />
       </div>,
     );
     const nav = screen.getByRole("navigation", { name: "Main" });
-    fireEvent.pointerMove(nav, { pointerType: "mouse", clientX: 42, clientY: 200 });
+    fireEvent.pointerMove(nav, { pointerType: "mouse", clientX: 32, clientY: 700 });
     view.rerender(
       <div>
-        {rail({ groups: inHarbour })}
-        <div data-testid="frame-host">
-          <iframe title="Tab frame" data-testid="tab-frame" />
-        </div>
+        {rail({ groups: withoutPage })}
+        <iframe title="Tab frame" data-testid="tab-frame" />
       </div>,
     );
-    expect(middleKeys()).toEqual(["builtin:all", "project:p-kiln", "project:p-harbour", "project:p-orchard"]);
+    expect(zoneKeys("bottom")).toEqual(["page:notes", "builtin:dashboard"]);
     expect(document.documentElement.dataset.appRailHoldShield).toBe("true");
 
-    // Stepping straight from the rail onto an iframe (or its shielded host) settles immediately.
     fireEvent.pointerOut(nav, { pointerType: "mouse", relatedTarget: screen.getByTestId("tab-frame") });
-    expect(middleKeys()).toEqual(["builtin:all", "project:p-harbour", "project:p-orchard"]);
+    expect(zoneKeys("bottom")).toEqual(["builtin:dashboard"]);
     expect(document.documentElement.dataset.appRailHoldShield).toBeUndefined();
 
-    // Hold again, then verify Escape (e.g. closing a menu elsewhere) settles immediately.
+    // Hold again, then Escape settles immediately.
     view.rerender(
       <div>
-        {rail({ groups: inKiln })}
-        <div data-testid="frame-host">
-          <iframe title="Tab frame" data-testid="tab-frame" />
-        </div>
+        {rail({ groups: withPage })}
+        <iframe title="Tab frame" data-testid="tab-frame" />
       </div>,
     );
-    fireEvent.pointerMove(nav, { pointerType: "mouse", clientX: 42, clientY: 200 });
+    fireEvent.pointerMove(nav, { pointerType: "mouse", clientX: 32, clientY: 700 });
     view.rerender(
       <div>
-        {rail({ groups: inHarbour })}
-        <div data-testid="frame-host">
-          <iframe title="Tab frame" data-testid="tab-frame" />
-        </div>
+        {rail({ groups: withoutPage })}
+        <iframe title="Tab frame" data-testid="tab-frame" />
       </div>,
     );
-    expect(middleKeys()).toContain("project:p-kiln");
+    expect(zoneKeys("bottom")).toContain("page:notes");
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(middleKeys()).toEqual(["builtin:all", "project:p-harbour", "project:p-orchard"]);
+    expect(zoneKeys("bottom")).toEqual(["builtin:dashboard"]);
 
-    // Hold again, then verify window blur also settles immediately.
+    // Hold again, then blur settles immediately.
     view.rerender(
       <div>
-        {rail({ groups: inKiln })}
-        <div data-testid="frame-host">
-          <iframe title="Tab frame" data-testid="tab-frame" />
-        </div>
+        {rail({ groups: withPage })}
+        <iframe title="Tab frame" data-testid="tab-frame" />
       </div>,
     );
-    fireEvent.pointerMove(nav, { pointerType: "mouse", clientX: 42, clientY: 200 });
+    fireEvent.pointerMove(nav, { pointerType: "mouse", clientX: 32, clientY: 700 });
     view.rerender(
       <div>
-        {rail({ groups: inHarbour })}
-        <div data-testid="frame-host">
-          <iframe title="Tab frame" data-testid="tab-frame" />
-        </div>
+        {rail({ groups: withoutPage })}
+        <iframe title="Tab frame" data-testid="tab-frame" />
       </div>,
     );
-    expect(middleKeys()).toContain("project:p-kiln");
+    expect(zoneKeys("bottom")).toContain("page:notes");
     fireEvent.blur(window);
-    expect(middleKeys()).toEqual(["builtin:all", "project:p-harbour", "project:p-orchard"]);
-    expect(document.documentElement.dataset.appRailHoldShield).toBeUndefined();
+    expect(zoneKeys("bottom")).toEqual(["builtin:dashboard"]);
   });
 
-  it("holds while the mouse moves leftward toward the rail after a chat-list press (even across DOM boundaries), and settles when moving away or idle", () => {
+  it("holds while the mouse moves leftward toward the rail after a chat press, and settles when idle or moving right", () => {
+    const withPage = groups({ ownPages: [NOTES] }, SAVED_TOP);
+    const withoutPage = groups({ ownPages: [] }, SAVED_TOP);
     const view = render(
       <div>
-        {rail({ groups: inKiln })}
+        {rail({ groups: withPage })}
         <div data-testid="chat-list">
           <button type="button" data-testid="chat-row">Row</button>
         </div>
@@ -247,33 +248,31 @@ describe("AppRail middle-group pointer hold", () => {
     const list = screen.getByTestId("chat-list");
     const row = screen.getByTestId("chat-row");
     fireEvent.pointerDown(row, { pointerType: "mouse", clientX: 220, clientY: 200 });
+    fireEvent.pointerUp(row, { pointerType: "mouse", clientX: 220, clientY: 200 });
     fireEvent.click(row, { clientX: 220, clientY: 200 });
     act(() => requestChatProjectAdoption("agent:main:aa:chat-1"));
-    // Simulate real browser order when crossing a DOM boundary moving left: pointerover then pointermove at the same X.
     fireEvent.pointerOver(list, { pointerType: "mouse", clientX: 180, clientY: 220 });
     fireEvent.pointerMove(list, { pointerType: "mouse", clientX: 180, clientY: 220 });
 
-    // Adoption removes Kiln while the mouse is still in the chat list heading left toward the rail.
     view.rerender(
       <div>
-        {rail({ groups: inHarbour })}
+        {rail({ groups: withoutPage })}
         <div data-testid="chat-list">
           <button type="button" data-testid="chat-row">Row</button>
         </div>
       </div>,
     );
-    expect(middleKeys()).toEqual(["builtin:all", "project:p-kiln", "project:p-harbour", "project:p-orchard"]);
+    expect(zoneKeys("top")).toEqual(["builtin:inbox", "page:notes", "builtin:chats"]);
 
-    // Stopping outside the rail settles once the short approach grace elapses.
     act(() => {
       vi.advanceTimersByTime(400);
     });
-    expect(middleKeys()).toEqual(["builtin:all", "project:p-harbour", "project:p-orchard"]);
+    expect(zoneKeys("top")).toEqual(["builtin:inbox", "builtin:chats"]);
 
-    // Moving left holds again; moving right (away from the rail) settles immediately.
+    // Moving right settles immediately.
     view.rerender(
       <div>
-        {rail({ groups: inKiln })}
+        {rail({ groups: withPage })}
         <div data-testid="chat-list">
           <button type="button" data-testid="chat-row">Row</button>
         </div>
@@ -282,48 +281,45 @@ describe("AppRail middle-group pointer hold", () => {
     fireEvent.pointerMove(list, { pointerType: "mouse", clientX: 150, clientY: 220 });
     view.rerender(
       <div>
-        {rail({ groups: inHarbour })}
+        {rail({ groups: withoutPage })}
         <div data-testid="chat-list">
           <button type="button" data-testid="chat-row">Row</button>
         </div>
       </div>,
     );
-    expect(middleKeys()).toContain("project:p-kiln");
+    expect(zoneKeys("top")).toContain("page:notes");
     fireEvent.pointerMove(list, { pointerType: "mouse", clientX: 240, clientY: 220 });
-    expect(middleKeys()).toEqual(["builtin:all", "project:p-harbour", "project:p-orchard"]);
+    expect(zoneKeys("top")).toEqual(["builtin:inbox", "builtin:chats"]);
   });
 
-  it("draws everything that arrives while the ribbon is still being read, under a resting pointer, and holds from then on", () => {
-    // As a reload shows it: the person's page is read first, then the projects, whose entries stand above it.
-    const notes = [{ key: "page-notes", label: "Notes", icon: AppWindow, to: "/pages/notes" }];
-    const pageOnly = groups({ projects: null, ownPages: notes });
-    const whole = groups({ projects: { current: HARBOUR, pinned: [HARBOUR, ORCHARD] }, ownPages: notes });
-    const inMill = groups({ projects: { current: MILL, pinned: [HARBOUR, ORCHARD] }, ownPages: notes });
-    const all = ["builtin:all", "project:p-harbour", "project:p-orchard", "page:notes"];
+  it("draws everything that arrives while still loading under a resting pointer, and holds from then on", () => {
+    const pageOnly = groups({ projects: null, ownPages: [NOTES] }, SAVED_TOP);
+    const whole = groups({ projects: { current: HARBOUR, pinned: [HARBOUR, ORCHARD] }, ownPages: [NOTES] }, SAVED_TOP);
+    const withoutPage = groups({ projects: { current: ORCHARD, pinned: [HARBOUR, ORCHARD] }, ownPages: [] }, SAVED_TOP);
 
     const view = render(rail({ groups: pageOnly, loaded: false }));
-    fireEvent.pointerOver(screen.getByRole("navigation", { name: "Main" }), { pointerType: "mouse", clientX: 42, clientY: 200 });
-    // The last thing to arrive comes in the very draw that says everything is read.
+    fireEvent.pointerOver(screen.getByRole("navigation", { name: "Main" }), { pointerType: "mouse", clientX: 32, clientY: 200 });
     view.rerender(rail({ groups: whole, loaded: true }));
-    expect(middleKeys()).toEqual(all);
+    expect(zoneKeys("top")).toEqual(["builtin:inbox", "page:notes", "builtin:chats"]);
     expect(document.documentElement.dataset.appRailHoldShield).toBeUndefined();
 
-    // What the person has now seen stays put under the same resting pointer.
-    view.rerender(rail({ groups: inMill, loaded: true }));
-    expect(middleKeys()).toEqual(all);
+    view.rerender(rail({ groups: withoutPage, loaded: true }));
+    expect(zoneKeys("top")).toEqual(["builtin:inbox", "page:notes", "builtin:chats"]);
     expect(document.documentElement.dataset.appRailHoldShield).toBe("true");
   });
 
   it("does not hold on touch pointers or in the phone drawer", () => {
-    const desktop = render(rail({ groups: inKiln, presentation: "desktop" }));
-    fireEvent.pointerMove(screen.getByRole("navigation", { name: "Main" }), { pointerType: "touch", clientX: 42, clientY: 200 });
-    desktop.rerender(rail({ groups: inHarbour, presentation: "desktop" }));
-    expect(middleKeys()).toEqual(["builtin:all", "project:p-harbour", "project:p-orchard"]);
+    const withPage = groups({ ownPages: [NOTES] }, SAVED_TOP);
+    const withoutPage = groups({ ownPages: [] }, SAVED_TOP);
+    const desktop = render(rail({ groups: withPage, presentation: "desktop" }));
+    fireEvent.pointerMove(screen.getByRole("navigation", { name: "Main" }), { pointerType: "touch", clientX: 32, clientY: 200 });
+    desktop.rerender(rail({ groups: withoutPage, presentation: "desktop" }));
+    expect(zoneKeys("top")).toEqual(["builtin:inbox", "builtin:chats"]);
     cleanup();
 
-    const drawer = render(rail({ groups: inKiln, presentation: "drawer" }));
-    fireEvent.pointerMove(screen.getByRole("navigation", { name: "Main" }), { pointerType: "mouse", clientX: 42, clientY: 200 });
-    drawer.rerender(rail({ groups: inHarbour, presentation: "drawer" }));
-    expect(middleKeys()).toEqual(["builtin:all", "project:p-harbour", "project:p-orchard"]);
+    const drawer = render(rail({ groups: withPage, presentation: "drawer" }));
+    fireEvent.pointerMove(screen.getByRole("navigation", { name: "Main" }), { pointerType: "mouse", clientX: 32, clientY: 200 });
+    drawer.rerender(rail({ groups: withoutPage, presentation: "drawer" }));
+    expect(zoneKeys("top")).toEqual(["builtin:inbox", "builtin:chats"]);
   });
 });

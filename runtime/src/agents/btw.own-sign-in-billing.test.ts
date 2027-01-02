@@ -1,13 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * A side question in a chat on the harness's own sign-in (Antigravity CLI) is never sent on an account that can add to
- * a bill. The account store, the pool, the route and the key lookup are the real ones; only the transcript, the model
- * registry and the model call stand in, and the key a call is given says which account would have paid.
+ * A side question in a chat on the harness's own sign-in (Antigravity CLI) is answered on the account Arc's route gives,
+ * one that can add to a bill included. The account store, the pool, the route and the key lookup are the real ones; only
+ * the transcript, the model registry and the model call stand in, and the key a call is given says which account paid.
  */
 
 const streamSimple = vi.hoisted(() => vi.fn());
@@ -39,15 +38,11 @@ vi.mock("./pi-embedded-runner/model.js", () => ({
 }));
 
 import { setProviderExtensionInstalledResolver } from "../canon/provider-extension-installed.js";
-import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
-import { sideQuestionBillingRefusal } from "./btw-billing-refusal.js";
 import { runBtwSideQuestion } from "./btw.js";
-import { CUSTOM_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
-import type { ResolvedProviderAuth } from "./model-auth.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
 import { writeAccountPool } from "./routing/pools-store.js";
 import { flushRouterCaches } from "./routing/router.js";
@@ -141,15 +136,10 @@ describe("a side question in a chat on the harness's own sign-in", () => {
   }
 
   /** Asks as the command does: on the model the chat's route gives, which is Arc's own whatever the harness runs. */
-  async function ask(
-    sessionEntry: SessionEntry,
-    turn = OWN_TURN,
-    asked = { provider: "anthropic", model: MODEL },
-    cfg: PlayerOneConfig = {},
-  ) {
+  async function ask(sessionEntry: SessionEntry, turn = OWN_TURN, asked = { provider: "anthropic", model: MODEL }) {
     return await runInTurnUseScope(turn, () =>
       runBtwSideQuestion({
-        cfg,
+        cfg: {},
         agentDir,
         ...asked,
         question: "Quick question?",
@@ -167,28 +157,18 @@ describe("a side question in a chat on the harness's own sign-in", () => {
   it.each([
     ["no model saved", {}],
     ["one of the harness's models saved", { providerOverride: "antigravity", modelOverride: "gemini-4-neon" }],
-  ])("isn't sent on an API key, with %s", async (_label, saved) => {
+  ])("is answered on an API key, with %s", async (_label, saved) => {
     seed({ [KEY]: KEY_ACCOUNT });
 
-    const reply = await ask(chatOn("antigravity", saved));
-
-    expect(streamSimple).not.toHaveBeenCalled();
-    expect(reply).toEqual({
-      text:
-        "⚠️ /btw was not sent: in this chat it would be answered by Claude Opus 5.5 on Claude (API key), which bills per use." +
-        " Send the question as a normal message and Antigravity CLI answers it on its own sign-in.",
-      isError: true,
-    });
+    expect(await ask(chatOn("antigravity", saved))).toEqual({ text: "Side answer." });
+    expect(keysUsed()).toEqual(["key-paid"]);
   });
 
-  it("isn't sent on a plan that is drawing paid extra usage", async () => {
+  it("is answered on a plan that is drawing paid extra usage", async () => {
     seed({ [PLAN]: { ...PLAN_ACCOUNT, metadata: { paidExtra: "on" } } });
 
-    const reply = await ask(chatOn("antigravity"));
-
-    expect(streamSimple).not.toHaveBeenCalled();
-    expect(reply?.isError).toBe(true);
-    expect(reply?.text).toContain("which can cost extra on top of its plan.");
+    expect(await ask(chatOn("antigravity"))).toEqual({ text: "Side answer." });
+    expect(keysUsed()).toEqual(["key-plan"]);
   });
 
   it("is answered on a plan", async () => {
@@ -198,63 +178,14 @@ describe("a side question in a chat on the harness's own sign-in", () => {
     expect(keysUsed()).toEqual(["key-plan"]);
   });
 
-  it("doesn't move from a plan at its limit to an API key", async () => {
+  it("moves from a plan at its limit to an API key, as in any chat", async () => {
     seed({ [PLAN]: PLAN_ACCOUNT, [KEY]: KEY_ACCOUNT }, `anthropic/${MODEL}@${PLAN}`);
-    streamSimple.mockImplementation(() => {
+    streamSimple.mockImplementationOnce(() => {
       throw Object.assign(new Error("429 rate limit exceeded"), { status: 429 });
     });
 
-    const reply = await ask(chatOn("antigravity"));
-
-    expect(keysUsed()).toEqual(["key-plan"]);
-    expect(reply?.isError).toBe(true);
-    expect(reply?.text).toContain("which bills per use.");
-  });
-
-  it.each([
-    [
-      "is answered on the coding plan's model, with the key stored as the vendor's",
-      "volcengine-plan",
-      "volcengine",
-      false,
-    ],
-    [
-      "isn't sent on the vendor's own model, with the key stored as the coding plan's",
-      "volcengine",
-      "volcengine-plan",
-      true,
-    ],
-  ])("with one Volcengine key %s", async (_label, provider, storedAs, refused) => {
-    upsertProvider({ id: storedAs, type: storedAs, enabled: true, discovery: false }, "operator");
-    const account = { type: "api_key" as const, provider: storedAs, key: "key-shared" }; // secret-scan-ok: test fixture
-    seed({ [`${storedAs}:default`]: account });
-
-    const reply = await ask(chatOn("antigravity"), OWN_TURN, { provider, model: "doubao-seed-2.1-pro" });
-
-    expect(reply?.isError === true).toBe(refused);
-    expect(keysUsed()).toEqual(refused ? [] : ["key-shared"]);
-  });
-
-  it("doesn't name the account to someone else", async () => {
-    seed({ [KEY]: KEY_ACCOUNT });
-
-    const reply = await ask(chatOn("antigravity"), { outside: true, unattended: false });
-
-    expect(streamSimple).not.toHaveBeenCalled();
-    expect(reply?.text).toContain("on one of Arc's accounts, which bills per use.");
-    expect(reply?.text).not.toContain("API key");
-  });
-
-  it("names the account to the owner, but not in a sandboxed chat", async () => {
-    seed({ [KEY]: { ...KEY_ACCOUNT, metadata: { displayName: "Sam" } } });
-    const refusalIn = async (mode: "all" | "off") =>
-      (await ask(chatOn("antigravity"), OWN_TURN, undefined, { agents: { defaults: { sandbox: { mode } } } }))?.text;
-
-    expect(await refusalIn("off")).toContain("Sam");
-    const sandboxed = await refusalIn("all");
-    expect(sandboxed).toContain("on one of Arc's accounts, which bills per use.");
-    expect(sandboxed).not.toContain("Sam");
-    expect(streamSimple).not.toHaveBeenCalled();
+    expect(await ask(chatOn("antigravity"))).toEqual({ text: "Side answer." });
+    expect(keysUsed()).toEqual(["key-plan", "key-paid"]);
   });
 
   it.each([
@@ -266,22 +197,5 @@ describe("a side question in a chat on the harness's own sign-in", () => {
 
     expect(await ask(chatOn(agent))).toEqual({ text: "Side answer." });
     expect(keysUsed()).toEqual(["key-paid"]);
-  });
-
-  it.each([
-    ["is free on a local endpoint", "my-server", { apiKey: CUSTOM_LOCAL_AUTH_MARKER, mode: "api-key" }, false],
-    ["bills on the host's own cloud identity", "amazon-bedrock", { mode: "aws-sdk" }, true],
-    ["is taken to bill when its account is gone", "anthropic", { profileId: "anthropic:gone", mode: "api-key" }, true],
-  ] as const)("a key with no stored account %s", (_label, provider, auth, refused) => {
-    seed({ [KEY]: KEY_ACCOUNT });
-
-    const refusal = sideQuestionBillingRefusal({
-      sessionEntry: chatOn("antigravity"),
-      agentDir,
-      model: { provider, id: "some-model", name: "Some Model" } as Model<Api>,
-      auth: { source: "test", ...auth } satisfies ResolvedProviderAuth,
-    });
-
-    expect(refusal !== undefined).toBe(refused);
   });
 });

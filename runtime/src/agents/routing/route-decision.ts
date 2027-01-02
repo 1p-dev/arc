@@ -41,6 +41,8 @@ export type TemporaryFallbackNotice = {
   fallbackModel: string;
   reason: string;
   retryAt?: number;
+  /** True when the pinned plan model is no longer on this install (`plan_model_gone`). */
+  pinGone?: true;
 };
 
 export type RepinNotice = {
@@ -48,6 +50,8 @@ export type RepinNotice = {
   newModel: string;
   reason: string;
   at: number;
+  /** Only the picked account was cleared: the model is the same on both sides, and `reason` says it all. */
+  accountOnly?: true;
   /** The chat keeps the choice it had, on another account: its pin still reads as chosen by whoever chose it. */
   keepsChoice?: true;
 };

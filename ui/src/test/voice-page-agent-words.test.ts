@@ -5,10 +5,13 @@ import {
   changedWithProvider,
   clearedWithStandardVoice,
   fastCallProblem,
+  noVoiceAccount,
+  ownVoiceCannotSpeak,
   setByAsking,
   voiceNotesSentence,
   voiceTraits,
 } from "@/components/voice-page/agents/agent-voice-words";
+import { usedFor } from "@/components/voice-page/agents/useAgentVoiceNow";
 import { findVoices, traitOptions, voiceGroups } from "@/components/voice-page/agents/voice-filters";
 import { NOT_VOICED, notVoiced } from "@/components/voice-page/agents/not-voiced";
 import { agentSupportsSpokenReplies } from "@/lib/agent-detail-policy";
@@ -21,6 +24,104 @@ describe("an agent's line in the list", () => {
     expect(agentVoiceLine({ config: {}, ownVoice: false, fastCalls: false })).toBe("Standard voice");
     expect(agentVoiceLine({ config: {}, ownVoice: false, fastCalls: true })).toBe("Standard voice · Fast calls");
     expect(agentVoiceLine({ config: { ttsProvider: "openai" }, ownVoice: true, fastCalls: false })).toBe("Its own, on OpenAI");
+  });
+});
+
+describe("a voice page with no voice account connected", () => {
+  const off = (provider: string, reason: "not-connected" | "switched-off" | "not-in-pool") => ({
+    provider,
+    connected: false as const,
+    reason,
+    message: "",
+  });
+  const services = (known: boolean, connections = [off("elevenlabs", "not-connected"), off("openai", "not-connected")]) => ({
+    known,
+    failed: false,
+    readAgain: () => {},
+    connections,
+  });
+  const guessed = {
+    call: {
+      steps: [
+        { step: "listening", provider: "openai", decidedBy: "list" },
+        { step: "speaking", provider: "elevenlabs", voice: "v1", decidedBy: "list" },
+      ],
+    },
+    "audio-say": {
+      steps: [],
+      refusal: { code: "provider_not_connected", message: "No voice provider is connected. Ask the operator to connect one." },
+    },
+  };
+  const connectFor = "It can’t make audio files until ElevenLabs or OpenAI is connected, under Accounts & Pools.";
+
+  it("is told by the connections, once they are known", () => {
+    expect(noVoiceAccount({ services: services(true), providers: [] })).toBe("unconnected");
+    expect(noVoiceAccount({ services: { known: true, connections: services(true).connections }, providers: [] })).toBe(
+      "unconnected",
+    );
+    expect(noVoiceAccount({ services: services(false), providers: [] })).toBeUndefined();
+    expect(noVoiceAccount({ services: services(true), providers: ["elevenlabs"] })).toBeUndefined();
+  });
+
+  it("goes by each connection's own reason: only plain not-connected is 'unconnected'", () => {
+    const switchedOff = services(true, [off("elevenlabs", "not-connected"), off("openai", "switched-off")]);
+    expect(noVoiceAccount({ services: switchedOff, providers: [] })).toBe("unusable");
+    const outsidePool = services(true, [off("elevenlabs", "not-in-pool"), off("openai", "not-connected")]);
+    expect(noVoiceAccount({ services: outsidePool, providers: [] })).toBe("unusable");
+  });
+
+  it("says no call would start, and names no provider that is not connected", () => {
+    expect(callSentence(guessed, "Nova", names, "unconnected")).toBe(
+      "A call would not start: no voice account is connected.",
+    );
+    expect(callSentence(guessed, "Nova", names, "unusable")).toBe(
+      "A call would not start: no voice account can be used right now.",
+    );
+    // The twin: the same answers with an account connected are worded as before.
+    expect(callSentence(guessed, "Nova", names)).toBe(
+      "OpenAI listens, Nova answers with its own model, and Willow speaks.",
+    );
+  });
+
+  it("names no call provider under the voice, and tells a person where to connect one, by the refusal's code", () => {
+    expect(usedFor(guessed, undefined, true)).toBe(`Used for its spoken replies. ${connectFor}`);
+    expect(usedFor(guessed, undefined, false)).toBe(
+      `Used for its spoken replies. Its calls speak with ElevenLabs. ${connectFor}`,
+    );
+    const reworded = { ...guessed, "audio-say": { steps: [], refusal: { ...guessed["audio-say"].refusal, message: "Something else." } } };
+    expect(usedFor(reworded, undefined, true)).toBe(`Used for its spoken replies. ${connectFor}`);
+  });
+
+  it("says an agent's own voice can't speak until its provider is connected, by that provider's name", () => {
+    const connections = [off("elevenlabs", "not-connected"), off("openai", "not-connected")];
+    expect(ownVoiceCannotSpeak("elevenlabs", connections)).toBe(
+      "It can’t speak with this voice until ElevenLabs is connected, under Accounts & Pools.",
+    );
+    expect(ownVoiceCannotSpeak("openai", connections)).toBe(
+      "It can’t speak with this voice until OpenAI is connected, under Accounts & Pools.",
+    );
+  });
+
+  it("says 'right now' where the provider is there but can't serve: switched off, resting or outside the pool", () => {
+    for (const reason of ["switched-off", "not-in-pool"] as const) {
+      expect(ownVoiceCannotSpeak("elevenlabs", [off("elevenlabs", reason)])).toBe(
+        "It can’t speak with this voice right now.",
+      );
+    }
+  });
+
+  it("leaves an own voice alone when its provider is connected, or has no connection to read", () => {
+    const connected = { provider: "elevenlabs", connected: true as const, liveCalls: true as const };
+    expect(ownVoiceCannotSpeak("elevenlabs", [connected, off("openai", "not-connected")])).toBeUndefined();
+    expect(ownVoiceCannotSpeak("microsoft", [off("elevenlabs", "not-connected")])).toBeUndefined();
+    expect(ownVoiceCannotSpeak(undefined, [])).toBeUndefined();
+  });
+
+  it("keeps the runtime's own words for any other reason audio can't be made", () => {
+    const turnedOff = { ...guessed, "audio-say": { steps: [], refusal: { code: "provider_turned_off", message: "OpenAI is off." } } };
+    expect(usedFor(turnedOff, undefined, false)).toBe(
+      "Used for its spoken replies. Its calls speak with ElevenLabs. It can’t make audio: OpenAI is off.",
+    );
   });
 });
 
@@ -82,6 +183,13 @@ describe("what a call does", () => {
       ),
     ).toBe("Its voice on fast calls is on Grok (xAI), which can’t serve now: its connection cannot serve voice now.");
     expect(fastCallProblem({ call: { steps: [{ step: "speaking", decidedBy: "list" }] } }, false)).toBeUndefined();
+    // With no voice account able to serve, the top line already says no call would start, so fastCallProblem says nothing.
+    const noLive = { call: { steps: [{ step: "speaking", provider: "openai", decidedBy: "list" }] } };
+    expect(fastCallProblem(noLive, true, "unconnected")).toBeUndefined();
+    expect(fastCallProblem(noLive, true, "unusable")).toBeUndefined();
+    expect(fastCallProblem(noLive, true)).toBe(
+      "No live model can serve now, so its calls are standard ones until one can.",
+    );
   });
 });
 

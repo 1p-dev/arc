@@ -1,58 +1,204 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import { scrollParentOf } from "@/hooks/reorder-drag-geometry";
-import { RAIL_STEP_PX } from "./app-rail-measures";
+import { RAIL_ENTRY_PX, RAIL_STEP_PX } from "./app-rail-measures";
 import { canMoveEntry, moveChange, withMove, type AppRailChange } from "./app-rail-order";
-import { appRailEntryKey, type AppRailEntry } from "./app-rail-types";
+import { appRailEntryKey, type AppRailEntry, type AppRailGroups, type AppRailPresentation, type AppRailZone } from "./app-rail-types";
 
 /** How far the mouse goes before a press is a drag. */
 const THRESHOLD_PX = 5;
-/** How near the edge of the scrolling group the group follows, and how far it goes in a frame. */
+/** How near the edge of the scrolling zone the list follows, how far per frame, and the dwell at the lower edge. */
 const SCROLL_EDGE_PX = 40;
 const SCROLL_STEP_PX = 8;
+const BOTTOM_SCROLL_DWELL_MS = 220;
+
+export interface RailDragGeometry {
+  /** Top edge of the first movable entry in the top zone (viewport Y). */
+  topStart: number;
+  /** Bottom edge of the top zone content (including `+`, clamped to top scroller viewport bottom). */
+  topEnd: number;
+  /** Top edge of the bottom zone (first bottom movable entry, or Settings/foot top when bottom has none). */
+  bottomStart: number;
+  /** Pointer Y at pointerdown (adjusted for scroll delta when staying in the same scroller). */
+  startY: number;
+}
+
+export interface RailDragRefs {
+  navRef: RefObject<HTMLElement | null>;
+  roomRef: RefObject<HTMLDivElement | null>;
+  topScrollerRef: RefObject<HTMLDivElement | null>;
+  topListRef: RefObject<HTMLUListElement | null>;
+  bottomListRef: RefObject<HTMLUListElement | null>;
+}
 
 interface Press {
   key: string;
   entry: AppRailEntry;
-  group: AppRailEntry[];
+  sourceZone: AppRailZone;
   startY: number;
+  grabOffsetY: number;
   y: number;
   scroller: HTMLElement | null;
   startScroll: number;
+  bottomEdgeSince: number | null;
   dragging: boolean;
 }
 
-/** The change that letting go at `offset` px from its place would make, and how far every entry stands from its own place until then. */
-export function railDragPreview(group: readonly AppRailEntry[], entry: AppRailEntry, offset: number) {
-  const from = group.indexOf(entry);
-  const to = Math.max(0, Math.min(from + Math.round(offset / RAIL_STEP_PX), group.length - 1));
-  const passed = group.filter((other) => other !== entry).slice(0, to);
-  const change = moveChange(group, entry, passed.filter(canMoveEntry).length);
-  const after = change ? withMove({ top: [...group], middle: [], bottom: [] }, change).top : group;
-  const shifts = new Map(group.map((other, place) => [appRailEntryKey(other), (after.indexOf(other) - place) * RAIL_STEP_PX]));
-  const held = Math.max(-from * RAIL_STEP_PX, Math.min(offset, (group.length - 1 - from) * RAIL_STEP_PX));
-  return { change, shifts: shifts.set(appRailEntryKey(entry), held) };
+export interface RailDragPreview {
+  change: AppRailChange | null;
+  shifts: ReadonlyMap<string, number>;
+  plusShift: number;
+  bottomGrowing: boolean;
 }
 
 /**
- * Dragging an entry up or down in its group, with a mouse. A finger scrolls the rail and its long press opens the
- * entry's menu, where Move up and Move down do the same, so nothing here answers to touch. Every entry is the same
- * height, so places are counted and not measured.
- *
- * `useReorderDrag` is for lists with a handle, which it also drags by touch; here the whole entry is held, and a press
- * that goes nowhere has to stay a press.
+ * The change that letting go at `pointerY` would make across both zones, and how far every other entry (plus the `+`
+ * button) shifts until then. The top zone fills downwards from its top; the bottom zone stands on Settings and fills
+ * upwards, so an entry added there pushes entries above it up and leaves entries below it resting on Settings.
  */
-export function useRailDrag(onMove: ((change: AppRailChange) => void) | undefined) {
+export function railDragPreview(
+  groups: AppRailGroups,
+  entry: AppRailEntry,
+  pointerY: number,
+  geometry: RailDragGeometry,
+  presentation: AppRailPresentation = "desktop",
+): RailDragPreview {
+  const stepPx = RAIL_STEP_PX[presentation];
+  const entryPx = RAIL_ENTRY_PX[presentation];
+  const entryKey = appRailEntryKey(entry);
+  const topMovable = groups.top.filter(canMoveEntry);
+  const bottomMovable = groups.bottom.filter(canMoveEntry);
+  const fromTop = topMovable.findIndex((candidate) => appRailEntryKey(candidate) === entryKey);
+  const fromBottom = fromTop >= 0 ? -1 : bottomMovable.findIndex((candidate) => appRailEntryKey(candidate) === entryKey);
+  if (fromTop < 0 && fromBottom < 0) {
+    return { change: null, shifts: new Map(), plusShift: 0, bottomGrowing: false };
+  }
+  const sourceZone: AppRailZone = fromTop >= 0 ? "top" : "bottom";
+  const sourceIndex = fromTop >= 0 ? fromTop : fromBottom;
+
+  const midpoint = (geometry.topEnd + geometry.bottomStart) / 2;
+  const targetZone: AppRailZone = pointerY < midpoint ? "top" : "bottom";
+
+  let targetIndex: number;
+  if (targetZone === sourceZone) {
+    const othersLen = (targetZone === "top" ? topMovable.length : bottomMovable.length) - 1;
+    targetIndex = Math.max(0, Math.min(sourceIndex + Math.round((pointerY - geometry.startY) / stepPx), othersLen));
+  } else {
+    const othersLen = targetZone === "top" ? topMovable.length : bottomMovable.length;
+    const zoneStart = targetZone === "top" ? geometry.topStart : geometry.bottomStart;
+    const raw = Math.floor((pointerY - (zoneStart + entryPx / 2)) / stepPx) + 1;
+    targetIndex = Math.max(0, Math.min(raw, othersLen));
+  }
+
+  const change = moveChange(groups, entry, targetZone, targetIndex);
+  const after = change ? withMove(groups, change) : groups;
+  const afterTop = after.top.filter(canMoveEntry);
+  const afterBottom = after.bottom.filter(canMoveEntry);
+  const shifts = new Map<string, number>();
+
+  topMovable.forEach((other, index) => {
+    const key = appRailEntryKey(other);
+    if (key === entryKey) return;
+    const next = afterTop.findIndex((candidate) => appRailEntryKey(candidate) === key);
+    shifts.set(key, (next - index) * stepPx);
+  });
+  const bottomDelta = afterBottom.length - bottomMovable.length;
+  bottomMovable.forEach((other, index) => {
+    const key = appRailEntryKey(other);
+    if (key === entryKey) return;
+    const next = afterBottom.findIndex((candidate) => appRailEntryKey(candidate) === key);
+    shifts.set(key, (next - index - bottomDelta) * stepPx);
+  });
+
+  return {
+    change,
+    shifts,
+    plusShift: (afterTop.length - topMovable.length) * stepPx,
+    bottomGrowing: bottomDelta > 0,
+  };
+}
+
+function measureDrag(
+  held: Press,
+  refs: RailDragRefs,
+  groups: AppRailGroups,
+  presentation: AppRailPresentation,
+): { geometry: RailDragGeometry; overlayTop: number } {
+  const stepPx = RAIL_STEP_PX[presentation];
+  const navRect = refs.navRef.current?.getBoundingClientRect();
+  const roomRect = refs.roomRef.current?.getBoundingClientRect();
+  const topScroller = refs.topScrollerRef.current;
+  const topScrollerRect = topScroller?.hasAttribute("data-app-rail-scroller") ? topScroller.getBoundingClientRect() : undefined;
+  const topRect = refs.topListRef.current?.getBoundingClientRect();
+  const bottomRect = refs.bottomListRef.current?.getBoundingClientRect();
+  const hasLayout = Boolean(navRect?.height || topRect?.height || bottomRect?.height);
+  const scrollDelta = held.scroller ? held.scroller.scrollTop - held.startScroll : 0;
+
+  if (!hasLayout) {
+    // Unlaid-out jsdom fallback: stay in the source zone using plain pointer delta.
+    const far = 10_000;
+    const geometry: RailDragGeometry =
+      held.sourceZone === "top"
+        ? { topStart: held.startY, topEnd: held.startY + far, bottomStart: held.startY + far, startY: held.startY - scrollDelta }
+        : { topStart: held.startY - far, topEnd: held.startY - far, bottomStart: held.startY, startY: held.startY - scrollDelta };
+    return { geometry, overlayTop: 0 };
+  }
+
+  const topStart = topRect ? topRect.top : (roomRect?.top ?? navRect?.top ?? 0);
+  const topViewportTop = topScrollerRect?.height ? topScrollerRect.top : (roomRect?.top ?? topStart);
+  const topViewportBottom = topScrollerRect?.height ? topScrollerRect.bottom : (roomRect?.bottom ?? topRect?.bottom ?? topStart);
+  const topEnd = topRect ? Math.min(topRect.bottom, topViewportBottom) : topViewportBottom;
+  const bottomStart = bottomRect ? bottomRect.top : (roomRect?.bottom ?? topEnd);
+  const maxViewportTop = Math.max(topViewportTop, bottomStart + (groups.bottom.filter(canMoveEntry).length - 1) * stepPx);
+  const clampedTop = Math.max(topViewportTop, Math.min(held.y - held.grabOffsetY, maxViewportTop));
+  const overlayTop = navRect ? clampedTop - navRect.top : clampedTop;
+
+  return { geometry: { topStart, topEnd, bottomStart, startY: held.startY - scrollDelta }, overlayTop };
+}
+
+/**
+ * Dragging an entry within its zone or across the two zones, with a mouse. A finger scrolls the rail and its long
+ * press opens the entry's menu, where Move up, Move down and Move to top/bottom do the same, so nothing here answers
+ * to touch. The lifted icon is returned as `overlay` so `AppRail` draws it above both zones, unclipped by the top
+ * zone's scroller.
+ */
+export function useRailDrag(
+  groups: AppRailGroups,
+  refs: RailDragRefs,
+  onMove: ((change: AppRailChange) => void) | undefined,
+  presentation: AppRailPresentation = "desktop",
+) {
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
   const press = useRef<Press | null>(null);
   const swallowClick = useRef(false);
   /** Given up with Escape, while the button is still down. */
   const givenUp = useRef(false);
   const frame = useRef<number | null>(null);
-  const [drag, setDrag] = useState<{ key: string; shifts: ReadonlyMap<string, number> } | null>(null);
+  const [drag, setDrag] = useState<{
+    key: string;
+    entry: AppRailEntry;
+    top: number;
+    shifts: ReadonlyMap<string, number>;
+    plusShift: number;
+    bottomGrowing: boolean;
+  } | null>(null);
 
-  const offsetOf = (held: Press) => held.y - held.startY + (held.scroller ? held.scroller.scrollTop - held.startScroll : 0);
-  const draw = useCallback((held: Press) => {
-    setDrag({ key: held.key, shifts: railDragPreview(held.group, held.entry, offsetOf(held)).shifts });
-  }, []);
+  const draw = useCallback(
+    (held: Press) => {
+      const current = groupsRef.current;
+      const { geometry, overlayTop } = measureDrag(held, refs, current, presentation);
+      const preview = railDragPreview(current, held.entry, held.y, geometry, presentation);
+      setDrag({
+        key: held.key,
+        entry: held.entry,
+        top: overlayTop,
+        shifts: preview.shifts,
+        plusShift: preview.plusShift,
+        bottomGrowing: preview.bottomGrowing,
+      });
+    },
+    [presentation, refs],
+  );
 
   const end = useCallback(() => {
     press.current = null;
@@ -60,26 +206,51 @@ export function useRailDrag(onMove: ((change: AppRailChange) => void) | undefine
     frame.current = null;
     setDrag(null);
   }, []);
-  useEffect(() => () => {
-    if (frame.current !== null) cancelAnimationFrame(frame.current);
-  }, []);
+  useEffect(() => () => { if (frame.current !== null) cancelAnimationFrame(frame.current); }, []);
+
+  // End an active drag if saving becomes unavailable (connection drop) or the lifted entry leaves its source zone.
+  const canDrag = Boolean(onMove);
+  useEffect(() => {
+    const held = press.current;
+    if (!held) return;
+    const source = held.sourceZone === "top" ? groups.top : groups.bottom;
+    const stillInSource = source.some((entry) => canMoveEntry(entry) && appRailEntryKey(entry) === held.key);
+    if (!canDrag || !stillInSource) end();
+  }, [canDrag, end, groups.bottom, groups.top]);
 
   const follow = useCallback(() => {
     const held = press.current;
-    if (!held?.dragging || !held.scroller) return;
-    const view = held.scroller.getBoundingClientRect();
-    const stickyTop = Number(held.scroller.dataset.appRailStickyTop) || 0;
-    const step =
-      held.y < view.top + stickyTop + SCROLL_EDGE_PX
-        ? -SCROLL_STEP_PX
-        : held.y > view.bottom - SCROLL_EDGE_PX
-          ? SCROLL_STEP_PX
-          : 0;
-    const before = held.scroller.scrollTop;
-    held.scroller.scrollTop += step;
-    if (held.scroller.scrollTop !== before) draw(held);
+    if (!held?.dragging) return;
+    const topScroller = refs.topScrollerRef.current;
+    const isTopScroller = Boolean(topScroller && topScroller.hasAttribute("data-app-rail-scroller"));
+    const scroller = isTopScroller ? topScroller : held.scroller;
+    if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) {
+      const view = scroller.getBoundingClientRect();
+      const hasMoreBelow = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > 1;
+      let step = 0;
+      if (held.y < view.top + SCROLL_EDGE_PX) {
+        held.bottomEdgeSince = null;
+        if (scroller.scrollTop > 0) step = -SCROLL_STEP_PX;
+      } else if (held.y > view.bottom - SCROLL_EDGE_PX && held.y <= view.bottom && hasMoreBelow) {
+        // Pause briefly near the top zone's lower edge so dragging straight through to the bottom zone never scrolls it away.
+        if (!isTopScroller) {
+          step = SCROLL_STEP_PX;
+        } else {
+          const now = performance.now();
+          if (held.bottomEdgeSince === null) held.bottomEdgeSince = now;
+          else if (now - held.bottomEdgeSince >= BOTTOM_SCROLL_DWELL_MS) step = SCROLL_STEP_PX;
+        }
+      } else {
+        held.bottomEdgeSince = null;
+      }
+      if (step !== 0) {
+        const before = scroller.scrollTop;
+        scroller.scrollTop += step;
+        if (scroller.scrollTop !== before) draw(held);
+      }
+    }
     frame.current = requestAnimationFrame(follow);
-  }, [draw]);
+  }, [draw, refs]);
 
   const dragging = drag !== null;
   useEffect(() => {
@@ -94,7 +265,7 @@ export function useRailDrag(onMove: ((change: AppRailChange) => void) | undefine
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [dragging, end]);
 
-  const dragProps = (entry: AppRailEntry, group: AppRailEntry[]) => {
+  const dragProps = (entry: AppRailEntry, sourceZone: AppRailZone) => {
     if (!onMove || !canMoveEntry(entry)) return {};
     return {
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
@@ -104,14 +275,18 @@ export function useRailDrag(onMove: ((change: AppRailChange) => void) | undefine
         if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
         if (event.pointerType !== "mouse" || event.button !== 0 || event.ctrlKey) return;
         const scroller = scrollParentOf(event.currentTarget);
+        const rect = event.currentTarget.getBoundingClientRect();
+        const grabOffsetY = rect.height > 0 ? event.clientY - rect.top : RAIL_ENTRY_PX[presentation] / 2;
         press.current = {
           key: appRailEntryKey(entry),
           entry,
-          group,
+          sourceZone,
           startY: event.clientY,
+          grabOffsetY,
           y: event.clientY,
           scroller,
           startScroll: scroller?.scrollTop ?? 0,
+          bottomEdgeSince: null,
           dragging: false,
         };
       },
@@ -124,10 +299,6 @@ export function useRailDrag(onMove: ((change: AppRailChange) => void) | undefine
         if (!held.dragging) {
           if (Math.abs(held.y - held.startY) < THRESHOLD_PX) return;
           held.dragging = true;
-          if (held.scroller && event.currentTarget.hasAttribute("data-app-rail-sticky") && held.scroller.scrollTop > 0) {
-            held.scroller.scrollTop = 0;
-            held.startScroll = 0;
-          }
           // Only now: a captured press would click the place on the rail and not the entry in it.
           event.currentTarget.setPointerCapture?.(event.pointerId);
           frame.current = requestAnimationFrame(follow);
@@ -144,7 +315,9 @@ export function useRailDrag(onMove: ((change: AppRailChange) => void) | undefine
         }
         givenUp.current = false;
         if (!held?.dragging) return;
-        const { change } = railDragPreview(held.group, held.entry, offsetOf(held));
+        const current = groupsRef.current;
+        const { geometry } = measureDrag(held, refs, current, presentation);
+        const { change } = railDragPreview(current, held.entry, held.y, geometry, presentation);
         if (change) onMove(change);
       },
       onPointerCancel: end,
@@ -157,13 +330,19 @@ export function useRailDrag(onMove: ((change: AppRailChange) => void) | undefine
     };
   };
 
-  /** How an entry's place is drawn during a drag. The others glide only then: once dropped, they stand in their new places. */
+  /** How an entry's place is drawn during a drag. The lifted entry hides in place while `overlay` draws it above both zones. */
   const placeProps = (key: string): { style?: CSSProperties; className?: string; "data-lifted"?: "" } => {
     if (!drag) return {};
-    const style = { transform: `translateY(${drag.shifts.get(key) ?? 0}px)` };
-    if (drag.key === key) return { style, className: "relative z-20", "data-lifted": "" };
-    return { style, className: "transition-transform duration-150 motion-reduce:transition-none" };
+    if (drag.key === key) return { className: "opacity-0", "data-lifted": "" };
+    return {
+      style: { transform: `translateY(${drag.shifts.get(key) ?? 0}px)` },
+      className: "transition-transform duration-150 motion-reduce:transition-none",
+    };
   };
 
-  return { dragProps, placeProps };
+  const plusStyle: CSSProperties | undefined = drag ? { transform: `translateY(${drag.plusShift}px)` } : undefined;
+  const overlay = drag ? { entry: drag.entry, top: drag.top } : null;
+  const bottomGrowing = drag?.bottomGrowing ?? false;
+
+  return { dragging, overlay, plusStyle, bottomGrowing, dragProps, placeProps };
 }

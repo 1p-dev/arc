@@ -32,7 +32,8 @@ import type { ConnectParams } from "./protocol/index.js";
  *
  * Who is looking at a chat is read from the live connection table and the
  * message subscriptions (`sessions.messages.open` and `.subscribe`): a
- * connection of a chat client that subscribed to a chat has it on screen. The
+ * connection of a chat client that subscribed to a chat has it on screen,
+ * unless it said that it shows one item of it in a window of its own. The
  * surface-presence registry is not asked, on purpose: it outlives a closed tab
  * by five minutes, and a reply that lands in that time is exactly the one that
  * should alert.
@@ -53,6 +54,8 @@ export type GatewayReplyAlertsParams = {
   connections: () => Iterable<ReplyAlertGatewayConnection>;
   /** The connections subscribed to a chat's messages. */
   messageSubscribersOf: (sessionKey: string) => ReadonlySet<string>;
+  /** The connections that are, or were, only a window with one card or to-do list of the chat: nobody reads the chat there. */
+  itemWindowsOf: (sessionKey: string) => ReadonlySet<string>;
 };
 
 /** The chat clients that have this chat open or are actively running this turn, with the person signed in on each where a browser session says. */
@@ -67,6 +70,7 @@ export function listChatViewers(
     rawSubscribed.size > 0 || !normalizedKey || normalizedKey === sessionKey
       ? rawSubscribed
       : params.messageSubscribersOf(normalizedKey);
+  const itemWindows = params.itemWindowsOf(normalizedKey || sessionKey);
   const initiatorConnId = opts?.initiatorConnId?.trim() || undefined;
   if (subscribed.size === 0 && !initiatorConnId) {
     return [];
@@ -74,11 +78,12 @@ export function listChatViewers(
   const auth = peekProcessPlayerOneAuthService();
   const viewers: ChatViewer[] = [];
   for (const connection of params.connections()) {
+    // An item's window shows one card or list of the chat, also when the turn began with an answer in it.
+    const hasChatOpen =
+      (subscribed.has(connection.connId) || connection.connId === initiatorConnId) &&
+      !itemWindows.has(connection.connId);
     // A person reading: the web UI or a phone app. The runtime's own connection and a CLI are not.
-    if (
-      (!subscribed.has(connection.connId) && connection.connId !== initiatorConnId) ||
-      !isChatUiClient(connection.connect.client)
-    ) {
+    if (!hasChatOpen || !isChatUiClient(connection.connect.client)) {
       continue;
     }
     const deviceId = connection.connect.device?.id?.trim() || null;

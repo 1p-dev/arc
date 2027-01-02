@@ -213,6 +213,28 @@ describe("the deferred universe derived beside the three tiers", () => {
     expect(deferredNames({ senderIsOwner: true })).toEqual(["oc_cron", "read", "web_search"]);
   });
 
+  it("keeps owner-only names in deferred when declareOwnerOnlyDeferred is set, while excluding them from sessionLoaded", () => {
+    const insideNonOwner = resolveToolVisibilityFromInputs(
+      inputs({
+        senderIsOwner: false,
+        declareOwnerOnlyDeferred: true,
+        loadedTools: ["oc_cron", "web_search"],
+      }),
+    );
+    const owner = resolveToolVisibilityFromInputs(
+      inputs({
+        senderIsOwner: true,
+        loadedTools: ["oc_cron", "web_search"],
+      }),
+    );
+
+    expect(insideNonOwner.deferred).toEqual(owner.deferred);
+    expect(insideNonOwner.sessionLoaded.map((tool) => tool.name)).toEqual(["web_search"]);
+    expect(owner.sessionLoaded.map((tool) => tool.name)).toEqual(["oc_cron", "web_search"]);
+    // Sandboxed agent still declares nothing even if the flag is passed.
+    expect(deferredNames({ isSandbox: true, agentId: "jailed", declareOwnerOnlyDeferred: true })).toEqual([]);
+  });
+
   it("takes the owner-only names from the caller when it supplies them", () => {
     // The name authority (owner-only.ts) learns names at dispatch and at the
     // boot probe, so a caller that needs the universe to depend on its inputs

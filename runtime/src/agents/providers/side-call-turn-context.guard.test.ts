@@ -62,6 +62,10 @@ const NO_KEY_TURN_SETTERS: Record<string, string> = {
     "refreshes the discovery cache: models, no key",
   "src/agents/providers/discovery-cache.ts#startProviderDiscovery": "starts discovery at boot",
   "src/agents/providers/discovery-cache.ts#syncRouterProviderBackground": "a router's model sync: models, no key",
+  "src/agents/providers/discovery-cache.ts#waitForProviderList":
+    "waits for a provider's first model list: models, no key",
+  "src/agents/providers/discovery-cache.ts#refreshDiscoveryForVaultItem":
+    "refreshes discovery after a Vault item changes: models, no key",
   "src/agents/providers/discovery-cache.ts#syncRouterProviderDiscoveryNow": "a router's model sync: models, no key",
   "src/commands/models/scan.ts#modelsScanCommand": "the models scan command, the operator's",
   "src/embeddings/probe.ts#probeEmbeddingModel": "the embedding probe's result, no key",

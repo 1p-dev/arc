@@ -361,6 +361,7 @@ export function normalizeCliProxyCredentialsToSnapshots(params: {
   credentials: unknown;
   modelsByRef: Record<string, unknown>;
   modelDefinitions?: Record<string, unknown>;
+  unreadableModelRefs?: readonly string[];
   observedAt: number;
   label: string;
   operatorScoped: boolean;
@@ -370,6 +371,7 @@ export function normalizeCliProxyCredentialsToSnapshots(params: {
     return [];
   }
   const antigravityEfforts = parseAntigravityModelEfforts(params.modelDefinitions?.antigravity);
+  const unreadableModelRefSet = params.unreadableModelRefs ? new Set(params.unreadableModelRefs) : undefined;
   const files = params.credentials.files.filter(isRecord).slice(0, MAX_ACCOUNTS);
 
   const rawPrefixByIndex = new Map<number, string | undefined>();
@@ -448,6 +450,9 @@ export function normalizeCliProxyCredentialsToSnapshots(params: {
     const nextRetryAt = parseIsoMs(entry.next_retry_after);
     const modelCooldowns = parseModelCooldowns(entry.cooldowns, params.observedAt);
 
+    const modelListUnreadable =
+      Boolean(unreadableModelRefSet?.has(ref)) && status !== "disabled_upstream" && status !== "sign_in_failed";
+
     snapshots.push({
       provider: mapped.provider,
       accountKind: mapped.accountKind,
@@ -462,6 +467,7 @@ export function normalizeCliProxyCredentialsToSnapshots(params: {
       observedAt: params.observedAt,
       ...(nextRetryAt !== undefined ? { nextRetryAt } : {}),
       ...(modelCooldowns ? { modelCooldowns } : {}),
+      ...(modelListUnreadable ? { modelListUnreadable: true } : {}),
     });
   }
   return snapshots;

@@ -70,7 +70,7 @@ Four operator-role methods, each needing `operator.write` and each acting on the
 
 | Method | Params | Answer |
 | --- | --- | --- |
-| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview?, voip?, platformDeviceId?, liveActivity? }` | `{ registered: true, refKey }` |
+| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview?, voip?, callKey?, platformDeviceId?, liveActivity? }` | `{ registered: true, refKey }` |
 | `push.unregister` | `{ token }` | `{ unregistered: boolean }` |
 | `push.selfTest` | `{}` | `{ results: [{ kind, appId, ok, transport?, status?, reason? }] }` |
 | `push.declineCall` | `{ chatId, callId, missed? }` | `{ recorded: boolean }` |
@@ -83,7 +83,7 @@ A registration binds the token to the paired device and to the person signed in 
 
 `push.selfTest` sends a test notification to every token the calling device registered and waits for the providers' answers, for a "Send a test notification" button. `reason` is the provider's own word for a refusal, or `not-configured` when the instance has no provider for that kind. The older `push.test` is for a paired node's own APNs registration and takes a `nodeId`.
 
-The registrations are in `devices/push-registrations.json` under the state directory, mode 0600, beside the pairing records (`runtime/src/infra/push-registrations.ts`). A registration goes when its device is removed, forgotten, swept as stale or retired by a reinstall, when either of its device tokens is revoked (`runtime/src/infra/device-pairing.ts` removes it in the same call that changes the pairing), and when Apple or Google says the token is gone: APNs 410 or `Unregistered`, APNs 400 `BadDeviceToken`, FCM `UNREGISTERED` or 404. A relay's refusal of the phone's device (HTTP 410 with `device-ended`, `no-access` or `unknown-device`) drops it the same way, for APNs and FCM alike.
+The registrations are in `devices/push-registrations.json` under the state directory, mode 0600, beside the pairing records (`runtime/src/infra/push-registrations.ts`). A registration goes when its device is removed, forgotten, swept as stale or retired by a reinstall, when either of its device tokens is revoked (`runtime/src/infra/device-pairing.ts` removes it in the same call that changes the pairing), and when Apple or Google says the token is gone: APNs 410 or `Unregistered`, APNs 400 `BadDeviceToken`, FCM `UNREGISTERED` or 404. A relay's refusal of the phone's device (HTTP 410 with `device-ended`, `no-access` or `unknown-device`) refuses that send without dropping the registration, for APNs and FCM alike, so a phone that signs in again keeps receiving notifications without registering again.
 
 ### What is sent
 
@@ -147,7 +147,7 @@ Each provider is used directly when the instance holds its credential, else thro
 | `PLAYER_ONE_FCM_SERVICE_ACCOUNT_JSON` or `PLAYER_ONE_FCM_SERVICE_ACCOUNT_PATH` | FCM, direct: the Firebase service account, inline or as a file |
 | `PLAYER_ONE_APNS_RELAY_BASE_URL` or `gateway.push.apns.relay.baseUrl`; `PLAYER_ONE_APNS_RELAY_TIMEOUT_MS` or `gateway.push.apns.relay.timeoutMs` | APNs through a relay |
 | `PLAYER_ONE_FCM_RELAY_BASE_URL` or `gateway.push.fcm.relay.baseUrl`; `PLAYER_ONE_FCM_RELAY_TIMEOUT_MS` or `gateway.push.fcm.relay.timeoutMs` | FCM through a relay |
-| `PLAYER_ONE_OIDC_ISSUER`, `PLAYER_ONE_OIDC_CLIENT_ID`, `PLAYER_ONE_OIDC_CLIENT_SECRET` | The instance's own client at the platform's auth server (the one sign in with Player One uses), with which the gateway gets its relay token |
+| `PLAYER_ONE_OIDC_ISSUER`, `PLAYER_ONE_OIDC_CLIENT_ID`, `PLAYER_ONE_OIDC_CLIENT_SECRET` | The instance's own client at the platform's auth server (the one sign in with Player One uses; the client secret is reconciled into Vault custody at boot), with which the gateway gets its relay token |
 | `PLAYER_ONE_APNS_RELAY_ALLOW_HTTP`, `PLAYER_ONE_FCM_RELAY_ALLOW_HTTP` | Plain `http` to a relay on loopback, for development |
 | `gateway.push.allowPreviews` | Message previews, off unless `true` |
 
@@ -180,7 +180,7 @@ The relay reads the key from the instance itself, unauthenticated (`#658`): `GET
 }
 ```
 
-`deviceId` is the registration's `platformDeviceId`, first in the body and left out for a phone with none; the relay asks the platform whether that device still holds and its person may still use the instance. `environment` is `production` or `sandbox`. For a run's status `pushType` is `liveactivity`, `topic` carries Apple's `.push-type.liveactivity` suffix, `priority` may be 5, and `collapseId` is left out (see [A run's status on the phone](#a-runs-status-on-the-phone)). The relay sends `payload` as the APNs body to `/3/device/<token>` with `apns-topic`, `apns-push-type`, `apns-priority`, `apns-collapse-id` and `apns-expiration` from the fields beside it. This is the path and the signature of the node relay send, whose body names a `relayHandle` where this one names `token`, `topic` and `environment`; a relay tells the two apart by which is present.
+`deviceId` is the phone's platform device id from its pairing record (`platformSignIn.deviceId`), resolved at send time (falling back to the registration's `platformDeviceId` only when no pairing record is present), first in the body and left out for a phone paired on the instance itself; the relay asks the platform whether that device still holds and its person may still use the instance. `environment` is `production` or `sandbox`. For a run's status `pushType` is `liveactivity`, `topic` carries Apple's `.push-type.liveactivity` suffix, `priority` may be 5, and `collapseId` is left out (see [A run's status on the phone](#a-runs-status-on-the-phone)). The relay sends `payload` as the APNs body to `/3/device/<token>` with `apns-topic`, `apns-push-type`, `apns-priority`, `apns-collapse-id` and `apns-expiration` from the fields beside it. This is the path and the signature of the node relay send, whose body names a `relayHandle` where this one names `token`, `topic` and `environment`; a relay tells the two apart by which is present.
 
 `POST /v1/push/fcm/send`, for FCM:
 
@@ -190,7 +190,7 @@ The relay reads the key from the instance itself, unauthenticated (`#658`): `GET
 
 `deviceId` is as for APNs, beside `message`. `message` is the whole HTTP v1 message; the relay posts `{ "message": ... }` unchanged to `projects/<its project>/messages:send` with its own access token.
 
-Both answer with JSON: `{ "ok": boolean, "status": number, "reason"?: string }`, plus `apnsId` or `messageName` on success. `status` is the provider's HTTP status and `reason` the provider's own reason (`Unregistered`, `BadDeviceToken`, `UNREGISTERED`), passed on unchanged, because the instance drops a registration on them. The relay's own refusal of the phone's device is HTTP 410 with `reason` `device-ended`, `no-access` or `unknown-device`, never a provider's word, and drops the registration too. A field left out is read from the relay's own HTTP status. A redirect is never followed, and each send waits at most the configured timeout, 10 seconds by default.
+Both answer with JSON: `{ "ok": boolean, "status": number, "reason"?: string }`, plus `apnsId` or `messageName` on success. `status` is the provider's HTTP status and `reason` the provider's own reason (`Unregistered`, `BadDeviceToken`, `UNREGISTERED`), passed on unchanged, because the instance drops a registration on them. The relay's own refusal of the phone's device is HTTP 410 with `reason` `device-ended`, `no-access` or `unknown-device`, never a provider's word; it refuses the send without dropping the registration, so a phone that signs in again keeps receiving notifications without registering again. A field left out is read from the relay's own HTTP status. A redirect is never followed, and each send waits at most the configured timeout, 10 seconds by default.
 
 ### Incoming calls
 
@@ -201,7 +201,7 @@ The phone rings like a phone call, even locked, for an Urgent item the person's 
 
 It then sends the ordinary notification as well, and calls `ring` in `runtime/src/push/incoming-call.ts`, which sends, in parallel:
 
-- to every iPhone that registered a PushKit VoIP token (`push.register` with `voip: true`, APNs only, kept in `devices/push-voip-tokens.json` apart from the phone's own token, removed with its pairing, and a secret path for backups) and also holds its own APNs registration for the app: an APNs push with `apns-push-type: voip` on the topic `playerone.sidekick.voip`, priority 10, expiring after 30 seconds, no `aps` and no collapse id. Through the relay it is the same `POST /v1/push/send` with `"pushType": "voip"`, that topic and the phone's `deviceId`, which the relay must accept. A VoIP token whose phone has no APNs registration for the app is not rung: there is no `refKey` to name the chat by;
+- to every iPhone that registered a PushKit VoIP token (`push.register` with `voip: true`, APNs only, kept in `devices/push-voip-tokens.json` apart from the phone's own token, removed with its pairing, and a secret path for backups) and either also holds its own APNs registration for the app or asked for a key with `callKey: true` (`push.register`, so it is rung with notifications off): an APNs push with `apns-push-type: voip` on the topic `playerone.sidekick.voip`, priority 10, expiring after 30 seconds, no `aps` and no collapse id. Through the relay it is the same `POST /v1/push/send` with `"pushType": "voip"`, that topic and the phone's `deviceId`, which the relay must accept. A VoIP token with neither is not rung: there is no `refKey` to name the chat by. With both, the phone is rung once, under its own registration's key;
 - to every Android phone's own FCM token: a data-only message with `android.priority` `HIGH` and a `ttl` of `30s`.
 
 Both carry, all as strings: `kind: "call"`, `instance` (when a public origin is configured), `chatRef` (the chat, as in every notification: under the phone's own `refKey`, the one its APNs or FCM registration answered with; never the session key), `callId`, `itemId` (the inbox item), `level: "urgent"`, `agentId`, `agentName`, and `reason` only when previews are on for the instance and the phone (its first line, as for any push). An iPhone has one preview choice: registering either of its tokens sets `preview` on the other, and a ring needs both to be on. The phones ring for 30 seconds.

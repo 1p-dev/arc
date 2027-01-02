@@ -16,12 +16,7 @@
 
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
-import {
-  billingPhraseOfStoredProfile,
-  everyUseWaits,
-  isPlaceStepOpen,
-  readAccountPlace,
-} from "../../agents/auth-profiles/routability.js";
+import { accountIsOnFor, billingPhraseOfStoredProfile, everyUseWaits } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { harnessProviderOf } from "../../agents/harness-model.js";
 import {
@@ -137,7 +132,7 @@ export type EffectiveHarnessPoolDeps = {
  * Whether an account in a harness's bound Account Pool has operator consent to bill.
  * Plan/free accounts that cannot bill pass unless every use of them waits for the operator, or the operator corrected
  * the account to be on a plan and left Chat off (`waitsSincePlanCorrection`); billable accounts require
- * either an explicit chat-routable placement (`readAccountPlace` + not awaiting step finish)
+ * either to be on for chat (`accountIsOnFor`)
  * or a still-valid harness-list `yes` matching the current billing phrase and credential fingerprint.
  */
 export function accountConsentedForHarnessPool(params: {
@@ -157,8 +152,7 @@ export function accountConsentedForHarnessPool(params: {
   if (!phraseCanBill(phrase)) {
     return !everyUseWaits(store, profileId) && !waitsSincePlanCorrection(store, profileId, entry?.yes);
   }
-  const chatPlace = readAccountPlace(store, profileId, "chat", undefined, provider);
-  if (!isPlaceStepOpen(store, profileId) && chatPlace === "routable") {
+  if (accountIsOnFor(store, profileId, "chat", provider)) {
     return true;
   }
   if (entry?.yes) {
@@ -653,7 +647,6 @@ export function listedAccountsFromPool(params: {
       canBill,
       family,
       ...(entry?.yes ? { yes: entry.yes } : {}),
-      yesIsChatPlace: true as const,
       ...(!consented ? { needsOk: true as const } : {}),
       ...(keptForPick(store, profileId) ? { onlyWhenPicked: true as const } : {}),
       ...(canBill ? { fingerprint: credentialIdentity(store, profileId) } : {}),

@@ -68,12 +68,17 @@ export async function buildToolsPhaseResult(params: {
     // file-backed agents like a jailed `test` are NOT in the raw
     // ctx.config.agents.list, so agentEntry?.sandbox is undefined there.
     const isSandbox = isAgentJailed(agentId, { sessionKey });
+    const allowlistTurn =
+      ctx?.senderIsOwner === true && typeof ctx?.runId === "string"
+        ? { sessionKey, senderIsOwner: true, runId: ctx.runId }
+        : undefined;
     const visibilityInputs = gatherToolVisibilityTurnInputs(
       promptConfig,
       agentId,
       sessionKey,
       isSandbox,
       runtimeConfig,
+      allowlistTurn,
     );
     // Handed to the ONE decider, which clamps the jail's list to the open
     // allow-list -- and gives the turn no tool at all when the agent has left

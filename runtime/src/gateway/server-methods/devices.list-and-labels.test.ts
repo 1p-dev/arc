@@ -88,6 +88,7 @@ async function callDeviceHandler(
   method: keyof typeof deviceHandlers,
   params: Record<string, unknown>,
   connectedDeviceIds: string[] = [],
+  client: unknown = null,
 ) {
   const respond = vi.fn();
   const context = createContext(connectedDeviceIds);
@@ -95,7 +96,7 @@ async function callDeviceHandler(
     params,
     respond: respond as never,
     context: context as never,
-    client: null,
+    client: client as never,
     req: { id: "req-1", type: "req", method },
     isWebchatConnect: () => false,
   });
@@ -157,7 +158,37 @@ describe("device.pair.list rows", () => {
 
     expect(byId.get("live-device")).toMatchObject({ connected: true, stale: false });
     expect(byId.get("twin-device")).toMatchObject({ connected: false, stale: false });
-    expect(byId.get("old-device")).toMatchObject({ connected: false, stale: true });
+    expect(byId.get("old-device")).toMatchObject({ connected: false, stale: true, signInMethod: "unknown" });
+  });
+
+  it("exposes recorded signInMethod, clientVersion and surface on ordinary devices and defaults absent provenance to unknown", async () => {
+    mocks.listDevicePairing.mockResolvedValue({
+      pending: [],
+      paired: [
+        pairedRow({
+          deviceId: "ext-1",
+          displayName: "Brave on Windows",
+          signInMethod: "extension-page",
+          clientVersion: "1.1.0",
+          surface: "browser",
+        }),
+        pairedRow({
+          deviceId: "legacy-1",
+          displayName: "Older Computer",
+        }),
+      ],
+    });
+
+    const { respond } = await callDeviceHandler("device.pair.list", {});
+    const rows = respondedPayload(respond).paired as Array<Record<string, unknown>>;
+    const byId = new Map(rows.map((row) => [row.deviceId, row]));
+
+    expect(byId.get("ext-1")).toMatchObject({
+      signInMethod: "extension-page",
+      clientVersion: "1.1.0",
+      surface: "browser",
+    });
+    expect(byId.get("legacy-1")?.signInMethod).toBe("unknown");
   });
 
   it("carries the stamps and the label the record stores", async () => {
@@ -269,6 +300,7 @@ describe("device.pair.approve replace", () => {
       callerScopes: [],
       replace: undefined,
       connectedDeviceIds: new Set(),
+      signInMethod: "manual",
     });
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith("old-device");
     expect(mocks.revokeDevice).toHaveBeenCalledWith("old-device");
@@ -298,6 +330,7 @@ describe("device.pair.approve replace", () => {
       callerScopes: [],
       replace: false,
       connectedDeviceIds: new Set(),
+      signInMethod: "manual",
     });
     expect(mocks.revokeCompanionKeysForDevice).not.toHaveBeenCalled();
     expect(context.closeDeviceConnections).not.toHaveBeenCalled();
@@ -308,6 +341,63 @@ describe("device.pair.approve replace", () => {
     const { respond } = await callDeviceHandler("device.pair.approve", { requestId: "req-1", replace: "yes" });
     expect(respond.mock.calls[0]?.[0]).toBe(false);
     expect(mocks.approveDevicePairing).not.toHaveBeenCalled();
+  });
+
+  it("propagates signInMethod from the approving operator device onto newly approved devices", async () => {
+    mocks.approveDevicePairing.mockResolvedValue(approvedWith([]));
+
+    mocks.getPairedDevice.mockResolvedValueOnce({
+      deviceId: "op-ext",
+      signInMethod: "extension-address",
+      signedInUserId: "user-ann",
+    });
+    await callDeviceHandler("device.pair.approve", { requestId: "req-1" }, [], {
+      connect: { device: { id: "op-ext" }, scopes: ["operator.pairing"] },
+    });
+    expect(mocks.approveDevicePairing).toHaveBeenLastCalledWith(
+      "req-1",
+      expect.objectContaining({ signInMethod: "extension-address", signedInUserId: "user-ann" }),
+    );
+
+    mocks.getPairedDevice.mockResolvedValueOnce({ deviceId: "op-legacy" });
+    await callDeviceHandler("device.pair.approve", { requestId: "req-1" }, [], {
+      connect: { device: { id: "op-legacy" }, scopes: ["operator.pairing"] },
+    });
+    expect(mocks.approveDevicePairing).toHaveBeenLastCalledWith(
+      "req-1",
+      expect.objectContaining({ signInMethod: "unknown" }),
+    );
+
+    mocks.getPairedDevice.mockResolvedValueOnce({ deviceId: "op-unknown", signInMethod: "unknown" });
+    await callDeviceHandler("device.pair.approve", { requestId: "req-1" }, [], {
+      connect: { device: { id: "op-unknown" }, scopes: ["operator.pairing"] },
+    });
+    expect(mocks.approveDevicePairing).toHaveBeenLastCalledWith(
+      "req-1",
+      expect.objectContaining({ signInMethod: "unknown" }),
+    );
+
+    mocks.getPairedDevice.mockResolvedValueOnce({
+      deviceId: "op-oidc",
+      signInMethod: "oidc",
+      signedInUserId: "user-ann",
+    });
+    await callDeviceHandler("device.pair.approve", { requestId: "req-1" }, [], {
+      connect: { device: { id: "op-oidc" }, scopes: ["operator.pairing"] },
+    });
+    expect(mocks.approveDevicePairing).toHaveBeenLastCalledWith(
+      "req-1",
+      expect.objectContaining({ signInMethod: "manual", signedInUserId: "user-ann" }),
+    );
+
+    await callDeviceHandler("device.pair.approve", { requestId: "req-1" }, [], {
+      connect: { device: { id: RESERVED_DEVICE_ID }, scopes: ["operator.pairing"] },
+    });
+    expect(mocks.approveDevicePairing).toHaveBeenLastCalledWith(
+      "req-1",
+      expect.objectContaining({ signInMethod: "manual" }),
+    );
+    expect(mocks.approveDevicePairing.mock.calls.at(-1)?.[1]).not.toHaveProperty("signedInUserId");
   });
 });
 

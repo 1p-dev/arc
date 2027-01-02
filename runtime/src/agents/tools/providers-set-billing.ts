@@ -8,7 +8,7 @@
  *   or dropping per-model settings under such a default) clears approval cards and billing holds, so it is the
  *   operator's yes: it raises the `account-billing` card in the chat, with Allow and Not now, and nothing is written
  *   before Allow (`gateway/owner-billing/request.ts`). The agent's own confirm token never stands in for it.
- * - Pay per use and Not set only add holds: the first call answers `confirm_required` with a token bound to this call
+ * - Pay per use and Not set only add holds (one model set to Pay per use follows its account while that is on): the first call answers `confirm_required` with a token bound to this call
  *   and to the account's whole billing setting as it stands, so a change made in between asks again. The same call
  *   with `confirm` and `reason` sets it ("by an agent, confirmed").
  * - Refused for a sandboxed session.
@@ -107,7 +107,7 @@ function effectOf(mode: OwnerBillingMode | "not_set"): string {
     case "free":
       return "Free costs nothing: no approval cards or billing holds for it, it can lead a chain, and its recorded cost is zero";
     case "pay_per_use":
-      return "Pay per use bills per use: approval cards and billing holds apply";
+      return "Pay per use bills per use: approval cards and billing holds apply, but one model set to it is used while its account is on";
     case "not_set":
       return "Not set is treated as Pay per use: approval cards and billing holds still apply";
   }

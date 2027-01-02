@@ -103,6 +103,7 @@ type StartupCatchupCandidate = {
 type StartupCatchupPlan = {
   candidates: StartupCatchupCandidate[];
   deferredJobIds: string[];
+  plannedAtMs: number;
 };
 
 /**
@@ -619,6 +620,7 @@ export function applyJobResult(
   // Read before anything else changes: a one-time run that may already have done part of its work is not run again.
   const acted = typeof job.state.actedAtMs === "number";
   job.state.actedAtMs = undefined;
+  job.state.resumedAtMs = undefined;
   job.state.stoppedAfterActing = undefined;
   let stoppedAfterActing = false;
   // Refused before anything of it started, only because its agent's settings could not be read: tried again below.
@@ -1553,7 +1555,11 @@ function isRunnableJob(params: {
     // Only replay a "missed slot" when there is concrete run history.
     return false;
   }
-  return previousRunAtMs > lastRunAtMs;
+  const latestHandledAtMs =
+    typeof job.state.resumedAtMs === "number" && Number.isFinite(job.state.resumedAtMs)
+      ? Math.max(lastRunAtMs, job.state.resumedAtMs)
+      : lastRunAtMs;
+  return previousRunAtMs > latestHandledAtMs;
 }
 
 function isErrorBackoffPending(job: CronJob, nowMs: number): boolean {
@@ -1617,11 +1623,11 @@ async function planStartupCatchup(
   const maxImmediate = Math.max(0, state.deps.maxMissedJobsPerRestart ?? DEFAULT_MAX_MISSED_JOBS_PER_RESTART);
   return locked(state, async () => {
     if (state.stopped) {
-      return { candidates: [], deferredJobIds: [] };
+      return { candidates: [], deferredJobIds: [], plannedAtMs: 0 };
     }
     await ensureLoaded(state, { skipRecompute: true });
     if (state.stopped || !state.store) {
-      return { candidates: [], deferredJobIds: [] };
+      return { candidates: [], deferredJobIds: [], plannedAtMs: 0 };
     }
 
     const now = state.deps.nowMs();
@@ -1631,7 +1637,7 @@ async function planStartupCatchup(
       allowCronMissedRunByLastRun: true,
     });
     if (missed.length === 0) {
-      return { candidates: [], deferredJobIds: [] };
+      return { candidates: [], deferredJobIds: [], plannedAtMs: now };
     }
     const sorted = missed.toSorted((a, b) => (a.state.nextRunAtMs ?? 0) - (b.state.nextRunAtMs ?? 0));
     const startupCandidates = sorted.slice(0, maxImmediate);
@@ -1661,6 +1667,7 @@ async function planStartupCatchup(
     return {
       candidates: startupCandidates.map((job) => ({ jobId: job.id, job })),
       deferredJobIds: deferred.map((job) => job.id),
+      plannedAtMs: now,
     };
   });
 }
@@ -1766,7 +1773,13 @@ async function applyStartupCatchupOutcomes(
       let offset = staggerMs;
       for (const jobId of plan.deferredJobIds) {
         const job = state.store.jobs.find((entry) => entry.id === jobId);
-        if (!job || !job.enabled) {
+        if (
+          !job ||
+          !job.enabled ||
+          typeof job.state.runningAtMs === "number" ||
+          hasLiveRunForJob(state, job.id) ||
+          (typeof job.state.lastRunAtMs === "number" && job.state.lastRunAtMs >= plan.plannedAtMs)
+        ) {
           continue;
         }
         job.state.nextRunAtMs = baseNow + offset;

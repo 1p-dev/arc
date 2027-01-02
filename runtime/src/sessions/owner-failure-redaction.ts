@@ -6,7 +6,12 @@
 import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { OWNER_FAILURE_LEAD, shortenOwnerFailureIn } from "./owner-failure-text.js";
-import { isCardOnlySystemEntry, isTypedSystemEntry, readSystemEntryType } from "./system-entry-reader.js";
+import {
+  isCardOnlySystemEntry,
+  isTypedSystemEntry,
+  readSystemEntryMeta,
+  readSystemEntryType,
+} from "./system-entry-reader.js";
 import { formatSystemEntryText } from "./system-entry.js";
 
 const NEUTRAL_FAILURE_TITLE = "Couldn't answer right now";
@@ -388,23 +393,48 @@ export function isNonSandboxedAccountFailoverEntry(message: unknown): boolean {
   return false;
 }
 
+/** Whether a transcript system entry is withheld from outside-turn model context and tool reads. */
+export function isOutsideTurnHiddenSystemEntry(message: unknown): boolean {
+  const meta = readSystemEntryMeta(message);
+  return (
+    meta?.type === "model-fallback" ||
+    (meta?.type === "system-notice" && asRecord(meta.data)?.source === "account-pools")
+  );
+}
+
 /** Filters a single transcript row for a non-owner reader: omits `cardOnly` rows and neutralizes `noAnswer` rows. */
 export function filterTranscriptMessageForNonOwner(
   message: unknown,
+  opts?: { omitOutsideTurnNotices?: boolean },
 ): { drop: true } | { drop: false; message: unknown; changed: boolean } {
-  if (isCardOnlySystemEntry(message) || isNonOwnerHiddenSystemEntry(message) || isAccountFailoverSystemEntry(message)) {
+  if (
+    isCardOnlySystemEntry(message) ||
+    isNonOwnerHiddenSystemEntry(message) ||
+    isAccountFailoverSystemEntry(message) ||
+    (opts?.omitOutsideTurnNotices === true && isOutsideTurnHiddenSystemEntry(message))
+  ) {
     return { drop: true };
   }
   const redacted = shortenOwnerFailureIn(redactFailureMessageForNonOwner(message));
   return { drop: false, message: redacted, changed: redacted !== message };
 }
 
+/** Filters a single transcript row for a non-owner agent tool reader, also dropping outside-turn notices. */
+export function filterTranscriptMessageForOutsideReader(
+  message: unknown,
+): { drop: true } | { drop: false; message: unknown; changed: boolean } {
+  return filterTranscriptMessageForNonOwner(message, { omitOutsideTurnNotices: true });
+}
+
 /** Filters a list of transcript rows for a non-owner reader, preserving reference identity when nothing changes. */
-export function filterTranscriptMessagesForNonOwner(messages: readonly unknown[]): unknown[] {
+export function filterTranscriptMessagesForNonOwner(
+  messages: readonly unknown[],
+  opts?: { omitOutsideTurnNotices?: boolean },
+): unknown[] {
   let changed = false;
   const out: unknown[] = [];
   for (const message of messages) {
-    const result = filterTranscriptMessageForNonOwner(message);
+    const result = filterTranscriptMessageForNonOwner(message, opts);
     if (result.drop) {
       changed = true;
       continue;

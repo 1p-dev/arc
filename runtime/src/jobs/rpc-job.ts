@@ -37,6 +37,7 @@ import { buildJobResumePrompt } from "./model/prompt.js";
 import { orderJobRuns } from "./model/run-order.js";
 import { clearOperatorAttention, deriveRunStatus, resumeBudgetExhausted } from "./model/safety.js";
 import type { SessionInputDeliver } from "./orchestrator/completion-turn.js";
+import { withdrawJobInboxEntrySafely } from "./orchestrator/job-inbox-entry.js";
 import { withJobLock } from "./orchestrator/job-mutex.js";
 import { resumeJob } from "./orchestrator/orchestrator.js";
 import { sendTaskResumeNudges } from "./orchestrator/task-resume-nudge.js";
@@ -396,6 +397,7 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
       job.updatedAt = nowIso;
       await saveJob(job);
       emitJobUpdated(jobId, { field: "status", status: "completed" });
+      await withdrawJobInboxEntrySafely(jobId, "job_closed");
       respond(true, { ok: true, status: "completed" });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to close job" });
@@ -571,7 +573,10 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
 
       job.workspaces = resolvedWorkspaces;
       job.updatedAt = new Date().toISOString();
-      await saveJob(job);
+      if ((await saveJob(job)) === false) {
+        respond(false, { error: "invalid_status", message: "Job has ended; workspaces were not changed." });
+        return;
+      }
       emitJobUpdated(jobId, { field: "workspaces" });
       respond(true, { ok: true, workspaces: job.workspaces });
     } catch (err: any) {
@@ -1449,7 +1454,9 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
           ),
         };
         job.updatedAt = new Date().toISOString();
-        await saveJob(job);
+        if ((await saveJob(job)) === false) {
+          continue;
+        }
         nudgeSends.push(() => sendTaskResumeNudges(job, pendingNudges, (p) => api.runtime.subagent.run(p), healthLog));
       }
 

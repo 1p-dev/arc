@@ -5,8 +5,9 @@ import { type CanvasHostHandler, createCanvasHostHandler } from "../canvas-host/
 import { CANVAS_HOST_PATH } from "../canvas-host/surface.js";
 import type { CliDeps } from "../cli/deps.js";
 import { resolveCanonicalGatewayDeviceIdentity } from "../infra/canonical-gateway-device.js";
-import { rotateDeviceToken } from "../infra/device-pairing.js";
+import { rotateDeviceToken, setPlatformDeviceTokensUnretired } from "../infra/device-pairing.js";
 import { retireAllPlatformDeviceTokens } from "../infra/platform-device-binding.js";
+import { markStartupDegraded } from "../infra/startup-degraded.js";
 import type { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginRegistry } from "../plugins/registry.js";
 import {
@@ -22,7 +23,7 @@ import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ControlUiRootState } from "./control-ui.js";
-import { endDeviceAccess } from "./device-access-endings.js";
+import { endDeviceAccess, recordDeviceAccessEnded } from "./device-access-endings.js";
 import type { HooksConfigResolved } from "./hooks.js";
 import { getBearerToken } from "./http-utils.js";
 import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
@@ -37,7 +38,7 @@ import {
   resolveLoginClient,
 } from "./player-one-auth-login-throttle.js";
 import { getProcessPlayerOneAuthService } from "./player-one-auth-process.js";
-import { createPlayerOneOidcClientFromEnv } from "./player-one-oidc.js";
+import { createPlayerOneOidcClientFromVault } from "./player-one-oidc.js";
 import {
   createGatewayBroadcaster,
   type GatewayBroadcastFn,
@@ -193,10 +194,10 @@ export async function createGatewayRuntimeState(params: {
       log: params.logPlugins,
     });
     const playerOneAuthService = await getProcessPlayerOneAuthService();
-    // Sign in with Player One, when the environment configures it. Null keeps
-    // the password form; the service made the same reading of the environment
-    // when it decided whether to create the seed user.
-    const playerOneOidc = createPlayerOneOidcClientFromEnv();
+    // Sign in with Player One, when configured (with the client secret in
+    // Vault custody or the environment). Null keeps the password form; the
+    // auth service made the same reading when deciding whether to seed a user.
+    const playerOneOidc = await createPlayerOneOidcClientFromVault();
     // The same client checks the instance tokens devices signed in to the platform connect with, while
     // `gateway.auth.platformDeviceSignIn` lets it: by default whenever sign-in with Player One is configured. Without
     // a check (self-hosted Arc, or the owner turned it off) the gateway refuses them and devices pair the old way.
@@ -215,10 +216,13 @@ export async function createGatewayRuntimeState(params: {
     // runs with the setting off too: a record bound to a platform device keeps no working token across a restart.
     try {
       const retired = await retireAllPlatformDeviceTokens();
+      setPlatformDeviceTokensUnretired(false);
       if (retired > 0) {
         params.log.info(`gateway: retired the device tokens of ${retired} devices signed in to the platform`);
       }
     } catch (err) {
+      setPlatformDeviceTokensUnretired(true);
+      markStartupDegraded({ code: "CREDENTIAL_UNRESOLVED", message: "Platform device tokens not retired at startup" });
       params.log.warn(`gateway: retiring platform devices' tokens failed: ${String(err)}`);
     }
     // A platform-backed session that ended without a sign-out leaves the
@@ -236,6 +240,7 @@ export async function createGatewayRuntimeState(params: {
         }
         // The apps that device's page opened end with its sign-in, and their sockets close (`app-connections.ts`).
         getAppCredentialStore().revokeForDevice(deviceId);
+        recordDeviceAccessEnded(deviceId);
         try {
           const rotated = await rotateDeviceToken({ deviceId, role: "operator" });
           if (!rotated.ok) {
@@ -244,6 +249,7 @@ export async function createGatewayRuntimeState(params: {
         } catch (err) {
           params.log.warn(`gateway: device token rotation failed for device ${deviceId}: ${String(err)}`);
         }
+        recordDeviceAccessEnded(deviceId);
         for (const gatewayClient of clients) {
           if (gatewayClient.connect.device?.id === deviceId) {
             try {

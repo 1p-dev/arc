@@ -368,6 +368,7 @@ function withoutAmbientTrustedRunAuthority(client: GatewayRequestOptions["client
     !client?.internal?.ownerTurnAuthority &&
     !client?.internal?.allowPoolOverride &&
     !client?.internal?.operatorQueuedMessage &&
+    !client?.internal?.primaryOperatorQueued &&
     !client?.internal?.inboundReadGrants &&
     !client?.internal?.harnessReplyNote &&
     !client?.internal?.queuedCardPress &&
@@ -384,6 +385,7 @@ function withoutAmbientTrustedRunAuthority(client: GatewayRequestOptions["client
     ownerTurnAuthority: _ownerTurnAuthority,
     allowPoolOverride: _allowPoolOverride,
     operatorQueuedMessage: _operatorQueuedMessage,
+    primaryOperatorQueued: _primaryOperatorQueued,
     inboundReadGrants: _inboundReadGrants,
     harnessReplyNote: _harnessReplyNote,
     queuedCardPress: _queuedCardPress,
@@ -429,6 +431,7 @@ async function dispatchGatewayMethod<T>(
     allowPoolOverride?: true;
     /** Only for a durable row's own dispatch of a message the operator's connection queued. */
     operatorQueuedMessage?: true;
+    primaryOperatorQueued?: true;
     /** Only for a durable row's own dispatch carrying re-verified turn-scoped file read grants. */
     inboundReadGrants?: readonly VerifiedInboundFileReadGrant[];
     /** Only for a durable row's own dispatch carrying runtime-authored Inbox/attachment lines for a coding app. */
@@ -476,6 +479,7 @@ async function dispatchGatewayMethod<T>(
     options?.ownerTurnAuthority !== undefined ||
     options?.allowPoolOverride === true ||
     options?.operatorQueuedMessage === true ||
+    options?.primaryOperatorQueued === true ||
     Boolean(options?.inboundReadGrants?.length) ||
     Boolean(options?.harnessReplyNote) ||
     options?.queuedCardPress !== undefined ||
@@ -496,6 +500,7 @@ async function dispatchGatewayMethod<T>(
             ...(options?.ownerTurnAuthority ? { ownerTurnAuthority: options.ownerTurnAuthority } : {}),
             ...(options?.allowPoolOverride ? { allowPoolOverride: true as const } : {}),
             ...(options?.operatorQueuedMessage ? { operatorQueuedMessage: true as const } : {}),
+            ...(options?.primaryOperatorQueued ? { primaryOperatorQueued: true as const } : {}),
             ...(options?.inboundReadGrants?.length ? { inboundReadGrants: options.inboundReadGrants } : {}),
             ...(options?.harnessReplyNote ? { harnessReplyNote: options.harnessReplyNote } : {}),
             ...(options?.queuedCardPress ? { queuedCardPress: options.queuedCardPress } : {}),
@@ -698,6 +703,7 @@ function createGatewaySubagentRuntime(options?: {
     poolOverrideAuthorized?: true;
     /** The operator's own connection queued the row's message (`isOperatorQueuedMessage`). */
     operatorQueuedMessage?: true;
+    primaryOperatorQueued?: true;
     /** When the row was queued: a harness turn it starts cuts only an older turn (`AcpRunTurnInput.queuedAt`). */
     queuedAt?: number;
     /** Queued UI card press payload (`uiResponse`) from the server-held composer queue (T-1214). */
@@ -968,6 +974,7 @@ function createGatewaySubagentRuntime(options?: {
           ownerTurnAuthority: options?.sessionInputRow?.ownerTurnAuthorized,
           ...(storedPoolOverrideAllowed ? { allowPoolOverride: true as const } : {}),
           ...(options?.sessionInputRow?.operatorQueuedMessage ? { operatorQueuedMessage: true as const } : {}),
+          ...(options?.sessionInputRow?.primaryOperatorQueued ? { primaryOperatorQueued: true as const } : {}),
           ...(options?.sessionInputRow?.inboundReadGrants?.length
             ? { inboundReadGrants: options.sessionInputRow.inboundReadGrants }
             : {}),
@@ -1047,6 +1054,7 @@ export async function runGatewaySubagentFromSessionInput(
   harnessReplyNote?: string,
   queuedCardPress?: { uiId: string; pressKey: string },
   withdrawSignal?: AbortSignal,
+  primaryOperatorQueued?: true,
 ): Promise<SubagentRunResult> {
   const sessionInputRow = {
     ...(runAuthority ? { runAuthority } : {}),
@@ -1054,6 +1062,7 @@ export async function runGatewaySubagentFromSessionInput(
     ...(ownerTurnAuthorized ? { ownerTurnAuthorized: true as const } : {}),
     ...(poolOverrideAuthorized ? { poolOverrideAuthorized: true as const } : {}),
     ...(operatorQueuedMessage ? { operatorQueuedMessage: true as const } : {}),
+    ...(primaryOperatorQueued ? { primaryOperatorQueued: true as const } : {}),
     ...(queuedAt !== undefined ? { queuedAt } : {}),
     ...(uiResponse !== undefined ? { uiResponse } : {}),
     ...(inboundReadGrants?.length ? { inboundReadGrants } : {}),

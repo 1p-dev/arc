@@ -567,6 +567,100 @@ describe("context connections service", () => {
     expect(preview.automatic.map((item) => item.sourceId)).toEqual(["project-fold"]);
   });
 
+  it("fills on-demand and unavailable repository and connected memory rows with title, owner/repo and description", async () => {
+    const repoSourceId = "00000000-0000-4000-8000-000000000001";
+    const alreadySluggedSourceId = "00000000-0000-4000-8000-000000000002";
+    const { deps, state } = makeHarness({
+      withConnectedMemory: true,
+      resolveSources(_agentId, _projectId, _sources, selection) {
+        if (selection.kind === "automatic") {
+          return resolution(["source-1"]);
+        }
+        return resolution(
+          ["source-1", repoSourceId, alreadySluggedSourceId, "conn-source"],
+          [{ sourceId: repoSourceId, reason: "memory_read_access_denied", projectRelations: ["direct"] }],
+        );
+      },
+    });
+    const service = createContextConnectionsService({
+      ...deps,
+      async listSources() {
+        return [
+          ...(await deps.listSources()),
+          {
+            id: repoSourceId,
+            type: "fold" as const,
+            name: repoSourceId,
+            description: null,
+            custom: false,
+            resourceDerived: true,
+            instanceEndpoint: false,
+          },
+        ];
+      },
+    });
+    state.memories.set("repo-core", {
+      id: "repo-core",
+      kind: "repository",
+      name: "Platform Core",
+      repository: { owner: "Acme", repo: "Platform.Core" },
+      description: "Core platform services repository.",
+      spaceKind: "shared",
+      ownerAgentId: null,
+      audience: "internal",
+      access: access(),
+      sourceId: repoSourceId,
+    });
+    state.memories.set("repo-named", {
+      id: "repo-named",
+      kind: "repository",
+      name: "Acme/Web.App",
+      repository: { owner: "Acme", repo: "Web.App" },
+      description: "Web application repository.",
+      spaceKind: "shared",
+      ownerAgentId: null,
+      audience: "internal",
+      access: access(),
+      sourceId: alreadySluggedSourceId,
+    });
+    state.memberships.set("memory:repo-core", ["p1"]);
+    state.memberships.set("memory:repo-named", ["p1"]);
+    state.memberships.set("memory:conn", ["p1"]);
+
+    const preview = await service.preview({ project: "p1", agentId: "main" }, { actor: "ui" });
+
+    expect(preview.onDemand).toContainEqual(
+      expect.objectContaining({
+        sourceId: repoSourceId,
+        name: "Platform Core (Acme/Platform.Core)",
+        description: "Core platform services repository.",
+        resources: [{ entityType: "memory", entityId: "repo-core" }],
+      }),
+    );
+    expect(preview.onDemand).toContainEqual(
+      expect.objectContaining({
+        sourceId: alreadySluggedSourceId,
+        name: "Acme/Web.App",
+        description: "Web application repository.",
+      }),
+    );
+    expect(preview.onDemand).toContainEqual(
+      expect.objectContaining({
+        sourceId: "conn-source",
+        name: "Launch notes",
+        description: "Launch notes, kept at Fold",
+      }),
+    );
+    expect(preview.unavailable).toContainEqual(
+      expect.objectContaining({
+        sourceId: repoSourceId,
+        name: "Platform Core (Acme/Platform.Core)",
+        description: "Core platform services repository.",
+        reason: "memory_read_access_denied",
+      }),
+    );
+  });
+
   it("previews only project candidates, applies the shared source cap and explains non-Fold context", async () => {
     const explicitSelections: string[][] = [];
     const { service } = makeHarness({

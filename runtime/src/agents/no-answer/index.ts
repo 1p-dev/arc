@@ -14,9 +14,13 @@ import {
   EXTENSION_STATE_UNREADABLE_ERROR_CODE,
 } from "../auth-profiles/extension-ready.js";
 import { storedProfileBill } from "../auth-profiles/may-bill.js";
-import { attemptReason } from "../model-fallback-failure.js";
+import { attemptReason, endsOnProviderOff } from "../model-fallback-failure.js";
 import { resolveKeysThatCouldServe } from "../model-fallback-routable.js";
-import { CLI_BACKEND_WITH_POOLS_CODE, ROUTER_MODEL_NOT_PICKED_CODE } from "../model-fallback.types.js";
+import {
+  CLI_BACKEND_WITH_POOLS_CODE,
+  PROVIDER_SWITCHED_OFF_CODE,
+  ROUTER_MODEL_NOT_PICKED_CODE,
+} from "../model-fallback.types.js";
 import { modelKey } from "../model-key.js";
 import { isLikelyContextOverflowError } from "../pi-embedded-helpers/errors.js";
 import { DEFAULT_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
@@ -45,6 +49,7 @@ const NOT_ABOUT_ACCOUNTS: ReadonlySet<FailoverReason> = new Set([
   "context_too_small",
   "gateway_restarting",
   "invalid_config",
+  "own_fault",
 ]);
 /** Refusals about the way a model runs, whose own sentence says what to do. */
 const OWN_WORDS_ONLY: ReadonlySet<string> = new Set([CLI_BACKEND_WITH_POOLS_CODE, ROUTER_MODEL_NOT_PICKED_CODE]);
@@ -68,7 +73,11 @@ function stepsOf(params: Asked, why: Why): Pick<NoAnswerCard, "use" | "again" | 
     asked,
     tried: new Set(params.attempts.map((attempt) => modelKey(attempt.provider, attempt.model))),
     carries: params.carries,
-    keys: resolveKeysThatCouldServe({ store, attempts: params.attempts, now }),
+    keys: resolveKeysThatCouldServe({
+      store,
+      attempts: params.attempts.filter((attempt) => attempt.code !== PROVIDER_SWITCHED_OFF_CODE),
+      now,
+    }),
     context: params.context,
     now,
   };
@@ -144,7 +153,10 @@ function describe(params: NoAnswerParams): NoAnswer | undefined {
     mayHaveActed: params.mayHaveActed,
     ownMessage: params.ownMessage,
   };
-  const keeps = (attempt.code && KEEPS_ITS_SENTENCE.has(attempt.code)) || why.cause?.reason === "pools_unreadable";
+  const keeps =
+    (attempt.code && KEEPS_ITS_SENTENCE.has(attempt.code)) ||
+    why.cause?.reason === "pools_unreadable" ||
+    endsOnProviderOff(attempts);
   if (keeps) {
     return { card };
   }

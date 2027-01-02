@@ -32,7 +32,7 @@ const Trigger = forwardRef<
       className={cn(
         // Icon-only 28px trigger beside the model picker so the pool name never crowds a narrow composer.
         "relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] transition-colors",
-        "hover:bg-accent aria-expanded:bg-accent dark:hover:bg-sidebar-primary dark:aria-expanded:bg-sidebar-primary",
+        "hover:bg-accent aria-expanded:bg-accent",
         danger ? WARN_TEXT : quiet ? "text-muted-foreground" : "text-foreground",
         !ready && "invisible",
         className,

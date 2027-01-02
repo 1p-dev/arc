@@ -330,6 +330,42 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       update: {
         type: "object",
         properties: {
+          arc: {
+            anyOf: [
+              {
+                type: "string",
+                const: "auto",
+              },
+              {
+                type: "string",
+                const: "notify",
+              },
+              {
+                type: "string",
+                const: "off",
+              },
+            ],
+          },
+          models: {
+            anyOf: [
+              {
+                type: "string",
+                const: "auto",
+              },
+              {
+                type: "string",
+                const: "notify",
+              },
+              {
+                type: "string",
+                const: "off",
+              },
+            ],
+          },
+          choiceSetAt: {
+            type: "string",
+            minLength: 1,
+          },
           channel: {
             anyOf: [
               {
@@ -10912,7 +10948,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Updates",
       group: "Update",
       order: 25,
-      help: "Update-channel and startup-check behavior for keeping Arc runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
+      help: "Controls owner preferences for checking the signed updates.1p.dev/latest.json feed for new Arc versions and model lists. By default, model lists update automatically unless turned off by PLAYER_ONE_MODEL_CATALOGUE_REFRESH=off, while new Arc versions and notices wait until the owner chooses.",
       tags: ["advanced"],
     },
     cli: {
@@ -11198,6 +11234,21 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "cli.banner.taglineMode": {
       label: "CLI Banner Tagline Mode",
       help: 'Controls tagline style in the CLI startup banner: "random" (default) picks from the rotating tagline pool, "default" always shows the neutral default tagline, and "off" hides tagline text while keeping the banner version line.',
+      tags: ["advanced"],
+    },
+    "update.arc": {
+      label: "Arc Version Updates",
+      help: 'How a self-hosted installation handles new signed Arc releases: "notify" tells the owner before upgrading, "off" disables Arc version checks, and "auto" uses the host updater helper when installed (degrading safely to "notify" without it). Unset until the owner chooses.',
+      tags: ["advanced"],
+    },
+    "update.models": {
+      label: "Model List Updates",
+      help: 'How a self-hosted installation handles new signed model lists: "auto" (default) updates automatically without restarting, "notify" asks the owner to review before applying, and "off" disables automatic model list checks. Unset until the owner chooses.',
+      tags: ["models"],
+    },
+    "update.choiceSetAt": {
+      label: "Update Choice Recorded At",
+      help: "ISO-8601 timestamp recorded when the owner first saved their update choices in Admin > Installation > Runtime > Updates. Absent until the owner explicitly chooses.",
       tags: ["advanced"],
     },
     "update.channel": {
@@ -12773,12 +12824,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "auth.placement.strategy": {
       label: "Account Placement Strategy",
-      help: 'Placement strategy: "spread" (default) takes the account with the most room left in its 5-hour window, weighted by its plan; "fill" takes the first account in the order; "reserve" is spread, keeping the account named in auth.placement.reserve for managers and the operator\'s chats while the others have room.',
+      help: 'Placement strategy: "spread" (default) takes the account with the most room left in its 5-hour window, weighted by its plan; "fill" takes the first account in the order; "reserve" is spread, keeping the account named in auth.placement.reserve for managers\' sessions while the others have room.',
       tags: ["auth", "access"],
     },
     "auth.placement.reserve": {
       label: "Reserved Account",
-      help: "Auth profile ID kept back under the \"reserve\" strategy for managers' sessions and the operator's chats, while the other accounts have room.",
+      help: 'Auth profile ID kept back under the "reserve" strategy for managers\' sessions, while the other accounts have room.',
       tags: ["auth", "access"],
     },
     "auth.placement.stopPercentLeft": {

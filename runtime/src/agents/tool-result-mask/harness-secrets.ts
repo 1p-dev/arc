@@ -37,7 +37,7 @@ export async function harnessSecretValues(
 }
 
 /**
- * `text` masked of every stored secret and `sessionKey`'s own credentials, exact values first and then shapes
+ * `text` masked of the exact values of every stored secret and `sessionKey`'s own credentials
  * (`harness-text.ts`): the one call a route makes for a string a harness wrote that leaves its session.
  */
 export async function scrubHarnessTextFor(

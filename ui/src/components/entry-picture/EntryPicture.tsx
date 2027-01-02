@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { getProjectIconOption } from "@/components/projects/project-icons";
-import { getProjectIconAssetUrl, getProjectInitialsColor } from "@/lib/project-avatar";
+import { resolveInitialsDisplay } from "@/lib/initials-avatar";
+import { getProjectIconAssetUrl } from "@/lib/project-avatar";
 import { cn } from "@/lib/utils";
 import { entryLetters, type EntryPictureSource } from "./entry-picture";
 
@@ -41,6 +42,8 @@ export interface EntryPictureProps {
   /** The icon's own size inside its tile; by the picture's size when not given. */
   iconPx?: number;
   iconStroke?: number;
+  flash?: boolean;
+  flashKey?: number;
   className?: string;
 }
 
@@ -61,6 +64,8 @@ export function EntryPicture({
   iconTone = "brand",
   iconPx,
   iconStroke = 2,
+  flash = false,
+  flashKey = 0,
   className,
 }: EntryPictureProps) {
   // The address that failed, not a flag: a new address is tried without waiting for a reset.
@@ -86,11 +91,14 @@ export function EntryPicture({
     );
   }
 
-  const iconTile = (Icon: LucideIcon) => (
-    <span aria-hidden="true" data-entry-picture="icon" className={cn(box, TILE)}>
-      <Icon className={cn(glyph, ICON_TONES[iconTone].text)} style={glyphSize} strokeWidth={iconStroke} />
-    </span>
-  );
+  const iconTile = (Icon: LucideIcon) => {
+    const icon = <Icon className={cn(glyph, ICON_TONES[iconTone].text)} style={glyphSize} strokeWidth={iconStroke} />;
+    return (
+      <span aria-hidden="true" data-entry-picture="icon" className={cn(box, TILE)}>
+        {flash ? <span key={flashKey} className="inline-flex alert-bell-icon-flash">{icon}</span> : icon}
+      </span>
+    );
+  };
 
   if (source.kind === "icon") return iconTile(source.icon);
   if (source.kind === "icon-ref") {
@@ -108,16 +116,22 @@ export function EntryPicture({
     }
   }
 
-  const letters = entryLetters(name);
-  if (!letters) return iconTile(fallbackIcon);
+  const fallbackLetters = entryLetters(name);
+  const display = resolveInitialsDisplay({
+    value: source.kind === "letters" ? source.value : undefined,
+    seed,
+    fallbackText: fallbackLetters ?? "",
+  });
+  if (!display.text) return iconTile(fallbackIcon);
   return (
     <span
       aria-hidden="true"
       data-entry-picture="letters"
       translate="no"
-      className={cn(box, measures.letters, "font-semibold leading-none", getProjectInitialsColor(seed))}
+      className={cn(box, measures.letters, "font-semibold leading-none", display.className)}
+      style={display.style}
     >
-      {letters}
+      {display.text}
     </span>
   );
 }

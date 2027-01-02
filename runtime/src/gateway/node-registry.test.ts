@@ -332,3 +332,28 @@ describe("NodeRegistry waitForNode", () => {
     expect(deps.facts("workstation1")).toMatchObject({ connected: true, displayName: "WSL PC" });
   });
 });
+
+describe("NodeRegistry invoke timeout", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("names the paired computer and wait time instead of a bare node invoke timeout", async () => {
+    const registry = new NodeRegistry();
+    registry.register(nodeClient({ connId: "conn-1", deviceId: "laptop-1" }), { label: "Studio Laptop" });
+
+    const pending = registry.invoke({ nodeId: "laptop-1", command: "shell.run", timeoutMs: 10_000 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const result = await pending;
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe("TIMEOUT");
+    expect(result.error?.message).toBe(
+      "Studio Laptop did not answer within 10s. " +
+        "It may be asleep, offline, or busy; check Studio Laptop before sending again.",
+    );
+  });
+});

@@ -68,6 +68,10 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function hasModelId(entry: unknown): boolean {
+  return isRecord(entry) && Boolean(text(entry.id));
+}
+
 async function readAll(ctx: ProviderReadRouterManagementContext, signal: AbortSignal): Promise<RouterManagementRead> {
   const root = resolveCliProxyManagementRoot(ctx.routerRoot);
   if (!root) {
@@ -100,22 +104,52 @@ async function readAll(ctx: ProviderReadRouterManagementContext, signal: AbortSi
   // The models query takes the account's file name (or its id); the answer is filed under the account's ref.
   const listedAccounts = credentials.files.filter(isRecord).slice(0, MAX_ACCOUNTS);
   const accounts = listedAccounts
-    .map((entry) => ({ ref: text(entry.auth_index), name: text(entry.name) ?? text(entry.id) }))
-    .filter((account): account is { ref: string; name: string } => Boolean(account.ref && account.name));
+    .map((entry) => ({
+      ref: text(entry.auth_index),
+      name: text(entry.name) ?? text(entry.id),
+      enabled: entry.disabled !== true && entry.requires_sign_in !== true,
+    }))
+    .filter((account): account is { ref: string; name: string; enabled: boolean } =>
+      Boolean(account.ref && account.name),
+    );
   const modelsByRef: Record<string, unknown> = {};
+  const unreadableModelRefs = new Set<string>();
+  const enabledRefs: string[] = [];
+  let enabledWithModels = 0;
   // One account at a time: a refusal mid-way stops the rest (the guarded fetch holds the key from then on).
   for (const account of accounts) {
     const res = await request("credentialModels", { name: account.name });
     if (!res.ok) {
       return statusFailure("Models read", res.status);
     }
-    modelsByRef[account.ref] = (await res.json().catch(() => null)) as unknown;
+    if (isHtmlAnswer(res)) {
+      return SIGN_IN_PAGE;
+    }
+    const body = (await res.json().catch(() => null)) as unknown;
+    const models = isRecord(body) && Array.isArray(body.models) ? body.models : undefined;
+    if (!models || (models.length > 0 && !models.some(hasModelId))) {
+      unreadableModelRefs.add(account.ref);
+      continue;
+    }
+    modelsByRef[account.ref] = body;
+    if (account.enabled) {
+      enabledRefs.push(account.ref);
+      if (models.length > 0) {
+        enabledWithModels += 1;
+      }
+    }
   }
+  if (enabledRefs.length > 0 && enabledWithModels === 0) {
+    for (const ref of enabledRefs) {
+      unreadableModelRefs.add(ref);
+    }
+  }
+  const unreadable = unreadableModelRefs.size > 0 ? [...unreadableModelRefs] : undefined;
   const antigravity = listedAccounts.some(
     (entry) => (text(entry.provider) ?? text(entry.type))?.toLowerCase() === ANTIGRAVITY_CHANNEL,
   );
   if (!antigravity) {
-    return { ok: true, credentials, modelsByRef };
+    return { ok: true, credentials, modelsByRef, ...(unreadable ? { unreadableModelRefs: unreadable } : {}) };
   }
   const definitions = await request("antigravityModelDefinitions");
   if (definitions.status === 401 || definitions.status === 403) {
@@ -128,6 +162,7 @@ async function readAll(ctx: ProviderReadRouterManagementContext, signal: AbortSi
     ok: true,
     credentials,
     modelsByRef,
+    ...(unreadable ? { unreadableModelRefs: unreadable } : {}),
     ...(answer !== undefined && answer !== null ? { modelDefinitions: { [ANTIGRAVITY_CHANNEL]: answer } } : {}),
   };
 }

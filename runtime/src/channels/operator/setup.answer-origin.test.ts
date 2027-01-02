@@ -31,6 +31,8 @@ vi.mock("../runtime-channel-send.js", async (importOriginal) => ({
 
 import { withholdsOperatorFacts } from "../../agents/prompt/operator-section.js";
 import { registerChannelChatOwnerCheck } from "../../agents/tools/policy/inside-session.js";
+import type { FinalizedMsgContext } from "../../auto-reply/templating.js";
+import { deriveInboundMessageHookContext, toPluginInboundClaimEvent } from "../../hooks/message-hook-mappers.js";
 import { resetOperatorChannelTargetCheckForTests } from "../../infra/operator-card-facts.js";
 import { clearNotificationChannelsForTests, registerMessagingNotificationChannels } from "../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
@@ -39,6 +41,7 @@ import {
   clearPluginInteractiveHandlers,
   dispatchPluginInteractiveHandler,
 } from "../../plugins/interactive.js";
+import { acquireConversationLock } from "../flow-conversation-locks.js";
 import { OPERATOR_CHOICE_PREFIX } from "./choices.js";
 import { channelCanAnswerAsOperator } from "./inbound-authority.js";
 import {
@@ -46,11 +49,18 @@ import {
   clearOperatorChannelAdapters,
   getOperatorRequest,
   recordOperatorRequestDelivery,
+  registerOperatorSourceCallback,
+  respondToOperatorRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
   stopOperatorDeadlineTimer,
 } from "./registry.js";
-import { installOperatorChatBridge, type OperatorChatBridge, operatorRequestTurnInput } from "./request-entries.js";
+import {
+  installOperatorChatBridge,
+  type OperatorChatBridge,
+  operatorRequestTurnInput,
+  relayOperatorReplyToChat,
+} from "./request-entries.js";
 import { setupOperatorChannel, stopOperatorTimeoutSweep } from "./setup.js";
 
 type Delivered = Parameters<OperatorChatBridge["deliverTurn"]>[0];
@@ -541,14 +551,14 @@ describe("operator channel reply and button press origin stamping", () => {
     registerChannelChatOwnerCheck((chat) => chat.channel === "telegram" && chat.peerId === "owner-tg");
     installChannel({
       channels: {
-        whatsapp: [{ phone: "+35699000001" }],
+        whatsapp: [{ phone: "+15550000001" }],
         email: [{ address: "owner@example.com" }],
         irc: [{ address: "owner-nick" }],
       },
       routing: { normal: ["whatsapp"] },
     });
 
-    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: "agent:main:whatsapp:direct:+35699000001" })).toBe(
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: "agent:main:whatsapp:direct:+15550000001" })).toBe(
       false,
     );
     expect(withholdsOperatorFacts({ agentId: "main", sessionKey: "agent:main:whatsapp:direct:+15550009999" })).toBe(
@@ -558,5 +568,442 @@ describe("operator channel reply and button press origin stamping", () => {
       true,
     );
     expect(withholdsOperatorFacts({ agentId: "main", sessionKey: "agent:main:irc:direct:owner-nick" })).toBe(true);
+  });
+
+  describe("WhatsApp and private-chat operator identity checks", () => {
+    const OWNER_PHONE = "+15550000001";
+    const BOT_PHONE = "+15550001111";
+    const OTHER_PHONE = "+447700900111";
+    const GROUP_JID = "120363000000000001@g.us";
+
+    function whatsappClaimEvent(params: {
+      from: string;
+      to: string;
+      senderId: string;
+      body: string;
+      chatType?: "direct" | "group";
+      groupSubject?: string;
+      replyToId?: string;
+      messageId?: string;
+    }) {
+      const canonical = deriveInboundMessageHookContext({
+        Provider: "whatsapp",
+        Surface: "whatsapp",
+        OriginatingChannel: "whatsapp",
+        AccountId: "default",
+        From: params.from,
+        To: params.to,
+        OriginatingTo: params.from,
+        SenderId: params.senderId,
+        SenderE164: params.senderId,
+        ChatType: params.chatType ?? "direct",
+        GroupSubject: params.groupSubject,
+        Body: params.body,
+        RawBody: params.body,
+        BodyForCommands: params.body,
+        MessageSid: params.messageId ?? `wa-${Math.random()}`,
+        ReplyToId: params.replyToId,
+      } as FinalizedMsgContext);
+      return toPluginInboundClaimEvent(canonical) as unknown as Record<string, unknown>;
+    }
+
+    it("ignores another allowed person's plain WhatsApp message when one question is open", async () => {
+      installChannel({
+        channels: { whatsapp: [{ phone: OWNER_PHONE, account: "default" }] },
+        routing: { normal: ["whatsapp"] },
+      });
+      setOperatorOutboundSender(async () => ({
+        ok: true,
+        messageId: "wa-out-1",
+        conversationId: OWNER_PHONE,
+        accountId: "default",
+      }));
+
+      const { requestId } = await askOperator({
+        question: "Proceed with release?",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      });
+
+      await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: OTHER_PHONE,
+          to: OWNER_PHONE,
+          senderId: OTHER_PHONE,
+          body: "Yes",
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:default:direct:${OTHER_PHONE}` },
+      );
+
+      expect(getOperatorRequest(requestId)?.status).toBe("pending");
+      expect(delivered).toHaveLength(0);
+    });
+
+    it("answers with operator origin when the owner replies in their own WhatsApp chat", async () => {
+      installChannel({
+        channels: { whatsapp: [{ phone: OWNER_PHONE, account: "default" }] },
+        routing: { normal: ["whatsapp"] },
+      });
+      setOperatorOutboundSender(async () => ({
+        ok: true,
+        messageId: "wa-out-self",
+        conversationId: OWNER_PHONE,
+        accountId: "default",
+      }));
+
+      const { requestId } = await askOperator({
+        question: "Proceed with release?",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      });
+
+      await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: OWNER_PHONE,
+          to: OWNER_PHONE,
+          senderId: OWNER_PHONE,
+          body: "Yes",
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:default:direct:${OWNER_PHONE}` },
+      );
+
+      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Yes" });
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0].input.origin).toBe("operator");
+    });
+
+    it("answers with operator origin when the owner replies to a separate Arc WhatsApp number", async () => {
+      installChannel({
+        channels: { whatsapp: [{ phone: OWNER_PHONE, account: "default" }] },
+        routing: { normal: ["whatsapp"] },
+      });
+      setOperatorOutboundSender(async () => ({
+        ok: true,
+        messageId: "wa-out-sep",
+        conversationId: OWNER_PHONE,
+        accountId: "default",
+      }));
+
+      const { requestId } = await askOperator({
+        question: "Ship to staging?",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      });
+
+      await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: OWNER_PHONE,
+          to: BOT_PHONE,
+          senderId: OWNER_PHONE,
+          body: "Ship it",
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:default:direct:${OWNER_PHONE}` },
+      );
+
+      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Ship it" });
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0].input.origin).toBe("operator");
+    });
+
+    it("verifies sender identity and stamps contact origin in a configured WhatsApp group", async () => {
+      installChannel({
+        channels: {
+          whatsapp: [
+            { jid: GROUP_JID, account: "default" },
+            { phone: OWNER_PHONE, account: "default" },
+          ],
+        },
+        routing: { normal: ["whatsapp"] },
+      });
+      setOperatorOutboundSender(async ({ target }) => ({
+        ok: true,
+        messageId: target.jid ? "wa-grp-msg" : "wa-dm-msg",
+        conversationId: target.jid ?? target.phone,
+        accountId: "default",
+      }));
+
+      const { requestId } = await askOperator({
+        question: "Deploy group build?",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      });
+
+      await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: GROUP_JID,
+          to: OWNER_PHONE,
+          senderId: OTHER_PHONE,
+          chatType: "group",
+          groupSubject: "Release",
+          replyToId: "wa-grp-msg",
+          body: "Yes",
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:group:${GROUP_JID}` },
+      );
+      expect(getOperatorRequest(requestId)?.status).toBe("pending");
+      expect(delivered).toHaveLength(0);
+
+      await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: GROUP_JID,
+          to: OWNER_PHONE,
+          senderId: OWNER_PHONE,
+          chatType: "group",
+          groupSubject: "Release",
+          replyToId: "wa-grp-msg",
+          body: "Yes",
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:group:${GROUP_JID}` },
+      );
+      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Yes" });
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0].input.origin).toBe("contact");
+    });
+
+    it("routes private-chat native replies only from the operator's own WhatsApp conversation", async () => {
+      installChannel({
+        channels: { whatsapp: [{ phone: OWNER_PHONE, account: "default" }] },
+        routing: { normal: ["whatsapp"] },
+      });
+      setOperatorOutboundSender(async () => ({
+        ok: true,
+        messageId: "wa-native-1",
+        conversationId: OWNER_PHONE,
+        accountId: "default",
+      }));
+
+      const { requestId } = await askOperator({
+        question: "Deploy finished",
+        expectReply: false,
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      });
+
+      await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: OTHER_PHONE,
+          to: OWNER_PHONE,
+          senderId: OTHER_PHONE,
+          replyToId: "wa-native-1",
+          body: "Run follow-up",
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:default:direct:${OTHER_PHONE}` },
+      );
+      expect(delivered).toHaveLength(0);
+
+      await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: OWNER_PHONE,
+          to: BOT_PHONE,
+          senderId: OWNER_PHONE,
+          replyToId: "wa-native-1",
+          body: "Run follow-up",
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:default:direct:${OWNER_PHONE}` },
+      );
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0].input.data?.event).toBe("reply");
+      expect(getOperatorRequest(requestId)?.status).toBe("pending");
+    });
+
+    it("routes private-chat typed choice values only from the operator's own WhatsApp conversation", async () => {
+      installChannel({
+        channels: { whatsapp: [{ phone: OWNER_PHONE, account: "default" }] },
+        routing: { normal: ["whatsapp"] },
+      });
+      setOperatorOutboundSender(async () => ({
+        ok: true,
+        messageId: "wa-choice-1",
+        conversationId: OWNER_PHONE,
+        accountId: "default",
+      }));
+
+      const { requestId } = await askOperator({
+        question: "Choose target",
+        options: ["Staging", "Hold"],
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      });
+
+      await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: OTHER_PHONE,
+          to: OWNER_PHONE,
+          senderId: OTHER_PHONE,
+          body: `${OPERATOR_CHOICE_PREFIX}:${requestId}:0`,
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:default:direct:${OTHER_PHONE}` },
+      );
+      expect(getOperatorRequest(requestId)?.status).toBe("pending");
+      expect(delivered).toHaveLength(0);
+
+      await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: OWNER_PHONE,
+          to: BOT_PHONE,
+          senderId: OWNER_PHONE,
+          body: `${OPERATOR_CHOICE_PREFIX}:${requestId}:0`,
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:default:direct:${OWNER_PHONE}` },
+      );
+      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Staging" });
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0].input.origin).toBe("operator");
+    });
+
+    it("keeps a flow-locked WhatsApp contact chat separate from the owner's own chat", async () => {
+      installChannel({
+        channels: { whatsapp: [{ phone: OWNER_PHONE, account: "default" }] },
+        routing: { normal: ["whatsapp"] },
+      });
+      setOperatorOutboundSender(async () => ({
+        ok: true,
+        messageId: "wa-owner-q",
+        conversationId: OWNER_PHONE,
+        accountId: "default",
+      }));
+
+      acquireConversationLock({
+        channel: "whatsapp",
+        accountId: "default",
+        conversationId: OTHER_PHONE,
+        flowName: "support-flow",
+        runId: "run-1",
+      });
+
+      const { requestId } = await askOperator({
+        question: "Approve invoice?",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      });
+
+      const contactClaim = await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: OTHER_PHONE,
+          to: OWNER_PHONE,
+          senderId: OTHER_PHONE,
+          body: "Confirming delivery",
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:default:direct:${OTHER_PHONE}` },
+      );
+      expect(contactClaim).toEqual({ handled: true });
+      expect(getOperatorRequest(requestId)?.status).toBe("pending");
+      expect(delivered).toHaveLength(0);
+
+      const ownerClaim = await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: OWNER_PHONE,
+          to: OWNER_PHONE,
+          senderId: OWNER_PHONE,
+          body: "Approved",
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:default:direct:${OWNER_PHONE}` },
+      );
+      expect(ownerClaim).toEqual({ handled: false });
+      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Approved" });
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0].input.origin).toBe("operator");
+    });
+
+    it("delivers a contact's WhatsApp answer to a flow waiting on a pre-existing delivery and lock", async () => {
+      installChannel({
+        channels: { whatsapp: [{ phone: OWNER_PHONE, account: "default" }] },
+        routing: { normal: ["whatsapp"] },
+      });
+      const flowAnswers: Array<{ requestId: string; answer?: string }> = [];
+      registerOperatorSourceCallback("flow", async (_source, request) => {
+        flowAnswers.push({ requestId: request.id, answer: request.answer });
+        return { handled: true };
+      });
+
+      const { requestId } = await askOperator({
+        question: "Please confirm your booking",
+        channels: ["whatsapp"],
+        recipientContactId: "contact-customer-1",
+        source: { kind: "flow", runId: "run-existing", dispatchId: "disp-1", stepName: "ask_human" },
+      });
+      // Stored delivery and conversation lock written under the contact's number.
+      recordOperatorRequestDelivery({
+        requestId,
+        channel: "whatsapp",
+        accountId: "default",
+        conversationId: OTHER_PHONE,
+        messageId: "wa-contact-existing-1",
+      });
+      acquireConversationLock({
+        channel: "whatsapp",
+        accountId: "default",
+        conversationId: OTHER_PHONE,
+        flowName: "booking-flow",
+        runId: "run-existing",
+      });
+
+      const claim = await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: OTHER_PHONE,
+          to: OWNER_PHONE,
+          senderId: OTHER_PHONE,
+          replyToId: "wa-contact-existing-1",
+          body: "Confirmed for Tuesday",
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:default:direct:${OTHER_PHONE}` },
+      );
+
+      expect(claim).toEqual({ handled: true });
+      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Confirmed for Tuesday" });
+      expect(flowAnswers).toEqual([{ requestId, answer: "Confirmed for Tuesday" }]);
+    });
+
+    it("does not relay an outside contact's native reply to a settled entry into an operator chat", async () => {
+      installChannel({
+        channels: { whatsapp: [{ phone: OWNER_PHONE, account: "default" }] },
+        routing: { normal: ["whatsapp"] },
+      });
+
+      const { requestId } = await askOperator({
+        question: "Confirm appointment?",
+        channels: ["whatsapp"],
+        recipientContactId: "contact-customer-3",
+        replyTo: ASKING_CHAT,
+        source: {
+          kind: "flow",
+          runId: "run-other-2",
+          dispatchId: "disp-other-2",
+          stepName: "ask_human",
+          ownerAgentId: "main",
+        },
+      });
+      recordOperatorRequestDelivery({
+        requestId,
+        channel: "whatsapp",
+        accountId: "default",
+        conversationId: OTHER_PHONE,
+        messageId: "wa-other-settled-1",
+      });
+      await respondToOperatorRequest({
+        requestId,
+        answer: "Confirmed",
+        via: "whatsapp",
+      });
+      delivered.length = 0;
+
+      await inboundClaimHandler!(
+        whatsappClaimEvent({
+          from: OTHER_PHONE,
+          to: OWNER_PHONE,
+          senderId: OTHER_PHONE,
+          replyToId: "wa-other-settled-1",
+          body: "Follow-up message",
+        }),
+        { channelId: "whatsapp", sessionKey: `agent:main:whatsapp:default:direct:${OTHER_PHONE}` },
+      );
+
+      expect(delivered).toHaveLength(0);
+
+      const settled = getOperatorRequest(requestId);
+      expect(settled).not.toBeNull();
+      const relayed = await relayOperatorReplyToChat({
+        request: settled!,
+        text: "Follow-up message",
+        via: "whatsapp",
+        replySessionKey: `agent:main:whatsapp:default:direct:${OTHER_PHONE}`,
+        replyMessageId: "wa-direct-relay-1",
+      });
+      expect(relayed).toBe(false);
+      expect(delivered).toHaveLength(0);
+    });
   });
 });

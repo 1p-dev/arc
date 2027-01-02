@@ -1,4 +1,3 @@
-import { isFlowRuntimePrincipalId } from "../flowdown/runtime/principal-id.js";
 import type { ConnectionClientRegistration } from "../plugins/types.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultService } from "../vault/service.js";
@@ -130,19 +129,16 @@ function agentContext(caller: ConnectionCallerContext, consumer: string, purpose
 }
 
 /**
- * Who is given a connection of their own project without asking: the installation's owner agent,
- * and a flow the operator runs there. The grant is theirs alone. A grant to the project would let
- * every agent in it use the account, and any other agent asks for one through Vault, where a
- * person approves it.
+ * Who is given a connection of their own project without asking: the installation's owner agent
+ * alone. The grant is theirs alone. A grant to the project would let every agent in it use the
+ * account, and every other agent and flow principal waits for a grant in Vault, where a person
+ * approves it.
  */
 function unaskedGrantPrincipal(
   context: VaultAuthorizationContext,
 ): { principalType: VaultPrincipalType; principalId?: string } | undefined {
   if (context.mainAgent === true) {
     return { principalType: "main-agent" };
-  }
-  if (isFlowRuntimePrincipalId(context.agentId)) {
-    return { principalType: "agent", principalId: context.agentId };
   }
   return undefined;
 }
@@ -159,7 +155,7 @@ function normalizeUseError(error: unknown, adapterId: string): ConnectionFailure
 
 type DiscoveredConnectionItem = {
   item: ConnectionItemView;
-  /** Writes the owner/flow discover and use grant once every adapter check passes. */
+  /** Writes the owner discover and use grant once every adapter check passes. */
   grant?: () => Promise<ConnectionItemView>;
 };
 
@@ -179,7 +175,7 @@ async function discoverConnectionItem(params: {
     if (access.allowed) {
       return { item: access.item };
     }
-    accessError = new VaultAccessDeniedError();
+    accessError = new VaultAccessDeniedError("policy_denied");
   } catch (error) {
     accessError = error;
   }
@@ -484,7 +480,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         mode: "use",
       });
       if (!access.allowed) {
-        throw new VaultAccessDeniedError();
+        throw new VaultAccessDeniedError("policy_denied");
       }
       if (!adapter.requestToken) {
         throw new ConnectionFailure(

@@ -69,7 +69,8 @@ import {
 } from "./import-background.js";
 import { discardImport } from "./import-discard.js";
 import { importStagingPath } from "./import-staging-dir.js";
-import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
+import { createImportRecord, importStagingDir, listStagedPartPaths, onPartUploaded } from "./import-staging.js";
+import { subscribeImportEvents, type ImportJobEvent } from "./job-events.js";
 import { putPull } from "./move/store.js";
 import { flowArchiveSegment } from "./pack.js";
 import {
@@ -83,7 +84,7 @@ import { goLive } from "./restore-golive.js";
 import { RestoreHoldCollector, heldCodeStagingDir } from "./restore-hold.js";
 import { reconcileRestoreAfterBoot, settleInterruptedImports } from "./restore-reconcile.js";
 import { RESTORE_HOLD_MARKER_PATH } from "./restore-roots.js";
-import { buildImportStatusResponse, patchRestoreState } from "./restore-state.js";
+import { buildImportStatusResponse, patchRestoreState, readRestoreState } from "./restore-state.js";
 import { configureScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
 import { createBackupStatusTool } from "./status-tool.js";
 import { ZipPartWriter } from "./zip-stream.js";
@@ -459,6 +460,254 @@ describe("background preview", () => {
       findings: [{ area: { kind: "entity", entityType: "chat" }, count: 1 }],
     });
     expect(() => planImportV7(id, everything)).toThrow("the restore is blocked: not_fresh");
+  });
+
+  it("stays previewing between diff and summary, then publishes previewed and summary together before settled", async () => {
+    const rec = createImportRecord("operator");
+    await stageArchive(rec.id);
+    let enteredSummary!: () => void;
+    const summaryEntered = new Promise<void>((resolve) => {
+      enteredSummary = resolve;
+    });
+    let releaseSummary!: () => void;
+    const summaryGate = new Promise<void>((resolve) => {
+      releaseSummary = resolve;
+    });
+    const observed: Array<{
+      event: ImportJobEvent;
+      status: string | undefined;
+      hasDiff: boolean;
+      fullRestore: boolean | undefined;
+    }> = [];
+    const unsubscribe = subscribeImportEvents((event) => {
+      if (event.importId !== rec.id) {
+        return;
+      }
+      const current = getImport(rec.id);
+      observed.push({
+        event,
+        status: current?.status,
+        hasDiff: Boolean(current?.diffJson),
+        fullRestore: current ? readRestoreState(current).preview?.fullRestore : undefined,
+      });
+    });
+    try {
+      startPreview(rec.id, {
+        ...previewOptions(),
+        freshSources: {
+          ...world(),
+          dynamicTools: async () => {
+            enteredSummary();
+            await summaryGate;
+            return [];
+          },
+        },
+      });
+      await summaryEntered;
+      // Between previewImport finishing and buildPreviewSummary saving the
+      // summary, the import must still report previewing (never previewed
+      // without a preview).
+      const midStatus = await buildImportStatusResponse(getImport(rec.id)!);
+      expect(midStatus).toMatchObject({
+        status: "previewing",
+        phase: "previewing",
+        preview: null,
+      });
+      expect(() => planImportV7(rec.id, everything)).toThrow("import not previewed: previewing");
+      expect(listAudit(10, 0, { action: "import.preview", targetId: rec.id })).toHaveLength(0);
+      expect(observed.filter((entry) => entry.event.kind === "settled")).toHaveLength(0);
+
+      // Concurrent unlock metadata written while preview runs must survive commit.
+      patchRestoreState(rec.id, { unlockedAt: "2026-09-30T12:00:00.000Z", unlockVaultItemId: "v-unlock-concurrent" });
+
+      releaseSummary();
+      await settledBackgroundWork(rec.id);
+
+      const settledEvents = observed.filter((entry) => entry.event.kind === "settled");
+      expect(settledEvents).toHaveLength(1);
+      expect(settledEvents[0]).toMatchObject({
+        event: { kind: "settled", importId: rec.id, status: "previewed", phase: "previewing" },
+        status: "previewed",
+        hasDiff: true,
+        fullRestore: true,
+      });
+      const finalRec = getImport(rec.id)!;
+      expect(readRestoreState(finalRec)).toMatchObject({
+        unlockedAt: "2026-09-30T12:00:00.000Z",
+        unlockVaultItemId: "v-unlock-concurrent",
+      });
+      expect(listAudit(10, 0, { action: "import.preview", targetId: rec.id })).toHaveLength(1);
+      expect(planImportV7(rec.id, everything).counts.create).toBe(2);
+    } finally {
+      unsubscribe();
+      releaseSummary();
+    }
+  });
+
+  it("settles an import interrupted between diff and summary as staged on restart", async () => {
+    const rec = createImportRecord("operator");
+    await stageArchive(rec.id);
+    let enteredSummary!: () => void;
+    const summaryEntered = new Promise<void>((resolve) => {
+      enteredSummary = resolve;
+    });
+    let releaseSummary!: () => void;
+    const summaryGate = new Promise<void>((resolve) => {
+      releaseSummary = resolve;
+    });
+    startPreview(rec.id, {
+      ...previewOptions(),
+      freshSources: {
+        ...world(),
+        dynamicTools: async () => {
+          enteredSummary();
+          await summaryGate;
+          return [];
+        },
+      },
+    });
+    try {
+      await summaryEntered;
+      expect(settleInterruptedImports()).toBe(1);
+      const afterBoot = await buildImportStatusResponse(getImport(rec.id)!);
+      expect(afterBoot).toMatchObject({
+        status: "staged",
+        phase: "checking",
+        preview: null,
+        error: "A restart interrupted the preview; preview again.",
+      });
+    } finally {
+      releaseSummary();
+      await settledBackgroundWork(rec.id);
+    }
+    // The superseded background run must not overwrite the settled state.
+    expect(getImport(rec.id)?.status).toBe("staged");
+    // Previewing again works cleanly.
+    startPreview(rec.id, previewOptions());
+    await settledBackgroundWork(rec.id);
+    const retried = await buildImportStatusResponse(getImport(rec.id)!);
+    expect(retried.status).toBe("previewed");
+    expect(retried.preview?.fullRestore).toBe(true);
+  });
+
+  it("falls back to staged with its error when summary building fails after diff", async () => {
+    const rec = createImportRecord("operator");
+    await stageArchive(rec.id);
+    const settledSnapshots: Array<{ status: string | undefined; error: string | null | undefined }> = [];
+    const unsubscribe = subscribeImportEvents((event) => {
+      if (event.importId === rec.id && event.kind === "settled") {
+        const current = getImport(rec.id);
+        settledSnapshots.push({ status: current?.status, error: current?.error });
+      }
+    });
+    try {
+      startPreview(rec.id, {
+        ...previewOptions(),
+        freshSources: {
+          ...world(),
+          dynamicTools: async () => {
+            // Corrupt the staged archive after previewImport has finished so
+            // readRestoreBrings inside buildPreviewSummary throws.
+            const part = listStagedPartPaths(rec.id)[0];
+            if (part) {
+              writeFileSync(part.path, "corrupted-after-diff");
+            }
+            return [];
+          },
+        },
+      });
+      await settledBackgroundWork(rec.id);
+      const status = await buildImportStatusResponse(getImport(rec.id)!);
+      expect(status.status).toBe("staged");
+      expect(status.phase).toBe("checking");
+      expect(status.preview).toBeNull();
+      expect(status.error).toBeTruthy();
+      expect(settledSnapshots).toHaveLength(1);
+      expect(settledSnapshots[0]?.status).toBe("staged");
+      expect(settledSnapshots[0]?.error).toBeTruthy();
+      expect(listAudit(10, 0, { action: "import.preview", targetId: rec.id })).toHaveLength(0);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("clears a prior finished preview atomically on re-preview and keeps it hidden until the new summary lands", async () => {
+    const id = await previewed();
+    planImportV7(id, everything);
+    let enteredSummary!: () => void;
+    const summaryEntered = new Promise<void>((resolve) => {
+      enteredSummary = resolve;
+    });
+    let releaseSummary!: () => void;
+    const summaryGate = new Promise<void>((resolve) => {
+      releaseSummary = resolve;
+    });
+    startPreview(id, {
+      ...previewOptions(true),
+      freshSources: {
+        ...world({ inUse: true }),
+        dynamicTools: async () => {
+          enteredSummary();
+          await summaryGate;
+          return [];
+        },
+      },
+    });
+    try {
+      await summaryEntered;
+      const current = getImport(id)!;
+      expect(current.status).toBe("previewing");
+      expect(current.diffJson).toBeNull();
+      expect(readRestoreState(current)).toMatchObject({ preview: null, plan: null });
+    } finally {
+      releaseSummary();
+      await settledBackgroundWork(id);
+    }
+    const after = await buildImportStatusResponse(getImport(id)!);
+    expect(after.status).toBe("previewed");
+    expect(after.preview?.blockers.map((blocker) => blocker.code)).toEqual(["not_fresh"]);
+  });
+
+  it("stays cancelled and emits no settled event when discarded mid-preview", async () => {
+    const rec = createImportRecord("operator");
+    await stageArchive(rec.id);
+    let enteredSummary!: () => void;
+    const summaryEntered = new Promise<void>((resolve) => {
+      enteredSummary = resolve;
+    });
+    let releaseSummary!: () => void;
+    const summaryGate = new Promise<void>((resolve) => {
+      releaseSummary = resolve;
+    });
+    const events: ImportJobEvent[] = [];
+    const unsubscribe = subscribeImportEvents((event) => {
+      if (event.importId === rec.id) {
+        events.push(event);
+      }
+    });
+    startPreview(rec.id, {
+      ...previewOptions(),
+      freshSources: {
+        ...world(),
+        dynamicTools: async () => {
+          enteredSummary();
+          await summaryGate;
+          return [];
+        },
+      },
+    });
+    try {
+      await summaryEntered;
+      expect(await discardImport({ importId: rec.id, actor: "operator" })).toEqual({ ok: true });
+    } finally {
+      releaseSummary();
+      await settledBackgroundWork(rec.id);
+      unsubscribe();
+    }
+    expect(getImport(rec.id)?.status).toBe("cancelled");
+    expect(events.filter((event) => event.kind === "discarded")).toHaveLength(1);
+    expect(events.filter((event) => event.kind === "settled")).toHaveLength(0);
+    expect(listAudit(10, 0, { action: "import.preview", targetId: rec.id })).toHaveLength(0);
   });
 });
 
@@ -1557,7 +1806,7 @@ describe("an agent's import of a full backup", () => {
     const failed = Object.assign(new Error("import not previewed: failed"), { code: "not_previewed" });
     const failedRemedy = remedyFor(failed);
     expect(failedRemedy).toBe(
-      "The import is failed, not previewed, so it cannot be planned: read it with backup_status first. If stoppedRestoreLeft is set, this Arc refuses the whole backup, and a new Arc may refuse it too in this version. If the old Arc still exists, tell the user to stop this one and go on with the old one, without deleting this one. If only the backup file is left, tell them to keep the file and its passphrase outside this Arc, not to delete this Arc, and to contact support. If stoppedRestoreLeft is not set, stage the backup again with import_archive if it is still wanted.",
+      "The import is failed, not previewed, so it cannot be planned: read it with backup_status first. If stoppedRestoreLeft is set, this Arc refuses the whole backup, so tell the user it needs a new, empty Arc. If not, stage the backup again with import_archive if it is still wanted.",
     );
     expect(failedRemedy).not.toMatch(/page|\/|http/i);
   });

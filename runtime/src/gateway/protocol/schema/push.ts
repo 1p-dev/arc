@@ -64,6 +64,12 @@ export const PushRegisterParamsSchema = Type.Object(
      */
     voip: Type.Optional(Type.Boolean()),
     /**
+     * Only with `voip: true`: the app keeps the answer's `refKey` and names calls by it. The answer then carries the
+     * phone's one key, and the iPhone is rung for calls with no notification registration of its own. Without it the
+     * answer has none, and the iPhone is rung only beside its own registration.
+     */
+    callKey: Type.Optional(Type.Boolean()),
+    /**
      * The phone's device on the platform (the `device_id` of its platform
      * token), for a phone signed in through the platform. A relayed send names
      * it so the platform's relay refuses a device it ended.

@@ -35,7 +35,7 @@ const APP_PAGE_ASSIST_DEF = defineAssist({
       "Opening an app is the operator's: the assistant can say where it is, not open it for them.",
   },
   summary:
-    "An Arc app opened as a page from the ribbon or Manage > Apps: a small web app shown in a sandboxed frame. Arc's own apps reach " +
+    "An Arc app opened as a page from the ribbon or Settings > Apps: a small web app shown in a sandboxed frame. Arc's own apps reach " +
     "Arc as the operator through a short-lived session of their own, never the browser's sign-in, within one project, " +
     "and close when the page is left. The live arc app shows an arc as it runs: what waits on the operator, its " +
     "divisions as lanes over the last half hour, what runs and the journal, and opens the chat, agent or job behind an " +

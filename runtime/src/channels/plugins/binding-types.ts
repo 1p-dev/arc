@@ -53,3 +53,10 @@ export type ConfiguredBindingResolution = ConfiguredBindingRecordResolution & {
   compiledBinding: CompiledConfiguredBinding;
   match: ChannelConfiguredBindingMatch;
 };
+
+export type ConfiguredBindingInboundSender = {
+  channel: string;
+  accountId?: string;
+  senderId?: string;
+  isGroup?: boolean;
+};

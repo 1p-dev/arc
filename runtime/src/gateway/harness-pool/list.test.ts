@@ -4,7 +4,7 @@ import { credentialIdentity } from "./credential-identity.js";
 import { harnessPoolList, parseHarnessPoolRecord, usableListedAccounts, type HarnessPoolRecord } from "./list.js";
 
 // A harness's own list of accounts (Frank, 2026-11-17): its family's plan accounts join by themselves, a later sign-in
-// too; nothing else is in it until someone adds it; an account that bills only with a yes that holds; the list's order
+// too, and its keys that bill while they are on for chat; nothing else is in it until someone adds it; the list's order
 // is the try order. The family is the provider plugin's word, doubled here as Anthropic's and the ChatGPT sign-in's.
 
 const NOW = 1_800_000_000_000;
@@ -152,7 +152,58 @@ describe("a harness's list of accounts", () => {
     expect(ids(list("claude", s, record))).toEqual(["anthropic:b", "anthropic:a"]);
   });
 
-  it("never uses an account that bills without a yes that holds for how it bills now", () => {
+  it("takes in the family's key that bills while it is on for chat, behind the plans, until someone takes it out", () => {
+    const profiles = {
+      "anthropic:key": key("anthropic"),
+      "anthropic:work": signIn("anthropic", "work"),
+      "openai:key": key("openai"),
+    };
+    const on = store(profiles, { accountPlace: { "anthropic:key": "routable", "openai:key": "routable" } });
+    expect(ids(list("claude", on))).toEqual(["anthropic:work", "anthropic:key"]);
+    expect(list("claude", on)[1]).toMatchObject({ canBill: true, joined: true });
+    expect(list("claude", on)[1]?.needsOk).toBeUndefined();
+    // Another maker's key stays out, on for chat or not.
+    expect(ids(list("gemini", on))).toEqual([]);
+    expect(ids(list("claude", on, { accounts: [], out: ["anthropic:key"] }))).toEqual(["anthropic:work"]);
+    // The order set on Accounts decides, a key first included.
+    const ordered = { ...on, order: { anthropic: ["anthropic:key", "anthropic:work"] } };
+    expect(ids(list("claude", ordered))).toEqual(["anthropic:key", "anthropic:work"]);
+    // Beside an order someone set in the list, it comes last.
+    const own = { accounts: [{ profileId: "openai:key" }, { profileId: "anthropic:work" }] };
+    expect(ids(list("claude", on, own))).toEqual(["openai:key", "anthropic:work", "anthropic:key"]);
+    const step = { accountKindPlaces: { "anthropic:key": { places: {}, stepOpenAt: NOW } } };
+    for (const off of [store(profiles), store(profiles, { accountPlace: { "anthropic:key": "not_routable" } })]) {
+      expect(ids(list("claude", off))).toEqual(["anthropic:work"]);
+    }
+    expect(ids(list("claude", { ...on, ...step }))).toEqual(["anthropic:work"]);
+  });
+
+  it.each(["flat_rate", "free"] as const)(
+    "takes in the family's key only while it is on for chat, also one its owner set to %s",
+    (mode) => {
+      const id = "anthropic:via:cliproxy:k1";
+      const copy = { ...routerCopy("k1"), provider: "anthropic", accountKind: "api", servedModels: ["claude-x"] };
+      const setting = { default: { mode, by: "operator" as const, at: "2026-12-01T00:00:00.000Z" } };
+      const placed = (place?: "routable" | "not_routable") =>
+        store(
+          { [id]: copy },
+          { accountYesSince: 1, ownerBilling: { [id]: setting }, ...(place ? { accountPlace: { [id]: place } } : {}) },
+        );
+      expect(ids(list("claude", placed("routable")))).toEqual([id]);
+      expect(ids(list("claude", placed("not_routable")))).toEqual([]);
+      expect(ids(list("claude", placed()))).toEqual([]);
+    },
+  );
+
+  it("uses a listed account that bills with no yes of its own while it is on for chat", () => {
+    const s = store({ "openai:key": key("openai") }, { accountPlace: { "openai:key": "routable" } });
+    const record = { accounts: [{ profileId: "openai:key" }] };
+    expect(usableListedAccounts(list("claude", s, record), "openai", s)).toEqual(["openai:key"]);
+    const off = { ...s, accountPlace: { "openai:key": "not_routable" as const } };
+    expect(usableListedAccounts(list("claude", off, record), "openai", off)).toEqual([]);
+  });
+
+  it("never uses an account that bills and is not on for chat without a yes that holds for how it bills now", () => {
     const s = store({ "anthropic:key": key("anthropic"), "anthropic:work": signIn("anthropic", "work") });
     const withYes = list("claude", s, {
       accounts: [

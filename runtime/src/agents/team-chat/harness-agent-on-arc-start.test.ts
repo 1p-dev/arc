@@ -23,6 +23,8 @@ import {
 } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { NATIVE_TARGET_NOT_STATED, readSessionTarget } from "../../sessions/session-target.js";
+import { __testing as turnChainTesting, recordTeamChatStart } from "../../sessions/team-chat-turn-chain.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { holdPhoneLineCall } from "../../voice/phone-line-calls.js";
 import type { StartAutoAnswer } from "../agent-harness/auto-before-start.js";
 import { resolveSessionStartTarget } from "../agent-harness/session-target-decision.js";
@@ -231,6 +233,7 @@ beforeEach(async () => {
 afterEach(() => {
   clearGatewaySessionInputRuntime();
   setTeamChatDbPathForTests(null);
+  turnChainTesting.reset();
   closeRoutingStore();
   setRoutingDbPathForTests(null);
   closeChatCatalogDbForTests();
@@ -572,6 +575,14 @@ describe("whether a start may ask Auto before its place is settled", () => {
     expect(await may({ auto: true, effort: "high" })).toBe(false);
     expect(await may({}, "nobody")).toBe(false);
     expect(await may({ project: createProject({ name: "Elsewhere" }).id })).toBe(false);
+  });
+
+  it("keeps Auto on past chain hop 500, and turns it off at 500 starts from the starter", async () => {
+    expect(await may({}, "planner", { teamChatChain: { id: "c1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS + 20 } })).toBe(true);
+    for (let i = 1; i <= TEAM_CHAT_MAX_CAUSAL_HOPS; i++) {
+      recordTeamChatStart(STARTER, `agent:planner:subagent:auto-cap-${i}`);
+    }
+    expect(await may()).toBe(false);
   });
 });
 

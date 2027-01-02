@@ -48,32 +48,30 @@
 
 import * as fs from "node:fs";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { agentsDirFingerprint } from "./agent-files.js";
+import {
+  agentsDirFingerprint,
+  type ConfigCommittedOptions,
+  getConfigSourcesGeneration,
+  hasConfigCommittedListeners,
+  noteConfigSourcesChanged,
+  notifyConfigCommitted,
+  onConfigCommitted,
+} from "./agent-files.js";
 
-const CONFIG_SOURCE_GENERATION_KEY = Symbol.for("player-one.config.source-generation");
+export {
+  type ConfigCommittedOptions,
+  getConfigSourcesGeneration,
+  hasConfigCommittedListeners,
+  noteConfigSourcesChanged,
+  notifyConfigCommitted,
+  onConfigCommitted,
+};
+
 const CONFIG_CACHE_GENERATION_KEY = Symbol.for("player-one.config.cache-generation");
-
-const state = resolveGlobalSingleton<{ generation: number }>(CONFIG_SOURCE_GENERATION_KEY, () => ({
-  generation: 0,
-}));
 
 const cacheState = resolveGlobalSingleton<{ generation: number }>(CONFIG_CACHE_GENERATION_KEY, () => ({
   generation: 0,
 }));
-
-/**
- * Record that this process committed a config write. Called from
- * `clearConfigSnapshotCache()` so every writer is covered by the one signal
- * that already exists, rather than by a call each writer has to remember.
- */
-export function noteConfigSourcesChanged(): void {
-  state.generation += 1;
-}
-
-/** Process-wide monotonic counter bumped on every committed config write. */
-export function getConfigSourcesGeneration(): number {
-  return state.generation;
-}
 
 /**
  * Record that the in-process config cache or runtime config snapshot was
@@ -101,5 +99,5 @@ export function configSourceCacheKey(configPath: string): string | null {
   } catch {
     return null;
   }
-  return `${stat.mtimeMs}:${stat.size}:${agentsDirFingerprint() ?? "-"}:${state.generation}`;
+  return `${stat.mtimeMs}:${stat.size}:${agentsDirFingerprint() ?? "-"}:${getConfigSourcesGeneration()}`;
 }

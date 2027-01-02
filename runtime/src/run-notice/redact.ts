@@ -1,11 +1,13 @@
 /**
  * Narrow redaction for `run_notice` one-use callback URLs (`run-notice/mint.ts`).
  *
- * A `run_notice` URL is a path-authenticated one-use credential delivered to the
- * caller in the creating turn so it can pass the URL to a remote runner via its
- * environment (`RUN_ON_NOTIFY_URL` / `LOCK_NOTIFY_URL`). After that creating turn,
- * transcripts, history readers, search feeds, debug views, model-copy captures,
- * logs, and backup exports must retain redacted metadata only.
+ * A `run_notice` URL is a path-authenticated one-use credential. The tool now
+ * writes it to a private file and returns only the path (`url-file.ts`), so no
+ * new result carries it; until then it was delivered to the caller in the
+ * creating turn. These redactors stay for transcripts from that time, and for
+ * a URL an agent read out of its file or passed in `RUN_ON_NOTIFY_URL` /
+ * `LOCK_NOTIFY_URL` anyway: transcripts, history readers, search feeds, debug
+ * views, model-copy captures, logs, and backup exports keep redacted metadata only.
  *
  * Scope is deliberately narrow: newly minted `session_notice` endpoints carry the
  * `rn_` path prefix, env redaction matches only `RUN_ON_NOTIFY_URL` /
@@ -25,7 +27,7 @@ export { NOTIFY_URL_ENV_PATTERN, RUN_NOTICE_URL_PATTERN };
 const RUN_NOTICE_URL_RE = new RegExp(RUN_NOTICE_URL_PATTERN, "gi");
 const NOTIFY_URL_ENV_RE = new RegExp(NOTIFY_URL_ENV_PATTERN, "gi");
 
-/** Exact sentence from `run-notice-tool.ts` that identifies historical pre-`rn_` payloads even under ACP `harness_*` tool names. */
+/** Exact sentence the `run_notice` result carried while it held the URL (before the URL moved to a file); identifies historical pre-`rn_` payloads even under ACP `harness_*` tool names. */
 export const RUN_NOTICE_RESULT_MESSAGE_MARKER = "Give the URL to the run in its environment only";
 
 const RUN_NOTICE_TOOL_NAME = "run_notice";

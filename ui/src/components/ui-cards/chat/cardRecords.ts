@@ -120,18 +120,25 @@ async function read(gateway: Requester, uiId: string, sessionKey: string): Promi
   const entry = entryFor(uiId);
   entry.inflight = true;
   entry.sessionKey ??= sessionKey;
+  // A card on the page stays as it was last read, with what is being typed into it, and is read again when next drawn
+  // or once the connection is back.
+  const fail = (message: string) => {
+    if (entry.load.status === "ready") entry.stale = true;
+    else publish(entry, { status: "error", message });
+  };
   try {
     const res = await gateway.request("ui.cards.get", { uiId, sessionKey });
     if (!res.ok) {
-      publish(entry, { status: "error", message: "This card could not be loaded." });
+      fail("This card could not be loaded.");
     } else if (res.payload && typeof res.payload === "object" && "card" in res.payload && (res.payload as { card: unknown }).card === null) {
       publish(entry, { status: "missing" });
     } else {
       const record = readCardRecord(res.payload);
-      publish(entry, record ? { status: "ready", record } : { status: "error", message: "This card's record could not be read." });
+      if (record) publish(entry, { status: "ready", record });
+      else fail("This card's record could not be read.");
     }
   } catch {
-    publish(entry, { status: "error", message: "This card could not be loaded." });
+    fail("This card could not be loaded.");
   } finally {
     entry.inflight = false;
     // One more read when one was asked for outright, or when a move announced during this read is not what it found.

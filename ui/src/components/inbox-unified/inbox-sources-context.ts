@@ -27,7 +27,7 @@ export type InboxSourcesValue = {
   sound: boolean;
   setSound: (on: boolean) => void;
   mode: ModeSwitchModel | null;
-  switchMode: (modeId: string) => Promise<void>;
+  switchMode: (modeId: string) => Promise<boolean>;
   agentNameOf: (agentId: string | null | undefined) => string | undefined;
   approvals: ReturnType<typeof useExecApprovals>;
   refreshShares: () => void;

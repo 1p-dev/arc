@@ -109,6 +109,7 @@ type SpawnBaseInput = {
    */
   onStdoutBytes?: (chunk: Buffer) => void;
   onStderr?: (chunk: string) => void;
+  onCancel?: (reason: TerminationReason) => void;
 };
 
 type SpawnChildInput = SpawnBaseInput & {

@@ -121,6 +121,8 @@ const state = resolveGlobalSingleton(ARMED_STEER_STATE_KEY, () => ({
   quietSweeps: 0,
   /** Times the queue offered each steer to a run, for the line it leaves with. */
   offers: new WeakMap<ArmedSteer, number>(),
+  /** The head entry currently firing `max_wait`, so a synchronous re-offer keeps its place at the front. */
+  rearmingHead: undefined as { sessionId: string; steerId: string } | undefined,
   stopListening: undefined as (() => void) | undefined,
 }));
 
@@ -214,10 +216,16 @@ function expire(entry: ArmedSteer, reason: string, now: number): void {
   diag.debug(
     `armed steer expired: steerId=${entry.steerId} sessionId=${entry.sessionId} reason=${reason} ${waitSummary(entry, now)}`,
   );
+  const previousRearming = state.rearmingHead;
+  if (reason === "max_wait") {
+    state.rearmingHead = { sessionId: entry.sessionId, steerId: entry.steerId };
+  }
   try {
     entry.onExpired?.();
   } catch (err) {
     diag.debug(`armed steer expiry callback failed: steerId=${entry.steerId} ${String(err)}`);
+  } finally {
+    state.rearmingHead = previousRearming;
   }
 }
 
@@ -227,7 +235,11 @@ function expire(entry: ArmedSteer, reason: string, now: number): void {
  */
 export function armSteerForNextRun(entry: ArmedSteer): void {
   const entries = state.bySession.get(entry.sessionId) ?? [];
-  entries.push(entry);
+  if (state.rearmingHead?.sessionId === entry.sessionId && state.rearmingHead.steerId === entry.steerId) {
+    entries.unshift(entry);
+  } else {
+    entries.push(entry);
+  }
   state.bySession.set(entry.sessionId, entries);
   state.byId.set(entry.steerId, entry.sessionId);
   startSweeper(Date.now());
@@ -354,6 +366,9 @@ export function sweepArmedSteers(now = Date.now()): void {
       }
       if (now - entry.armedAt >= ARMED_STEER_MAX_WAIT_MS) {
         expire(entry, "max_wait", now);
+        if (state.bySession.get(sessionId)?.[0]?.steerId === entry.steerId) {
+          break;
+        }
         continue;
       }
       let busy = false;
@@ -382,6 +397,7 @@ export const __testingArmedSteers = {
   reset(): void {
     state.bySession.clear();
     state.byId.clear();
+    state.rearmingHead = undefined;
     stopSweeperIfIdle();
   },
   size(): number {

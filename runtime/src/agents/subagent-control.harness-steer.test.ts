@@ -26,6 +26,7 @@ vi.mock("./pi-embedded.js", async (importOriginal) => ({
 const { __testing: subagentControlTesting, steerControlledSubagentRun } = await import("./subagent-control.js");
 const { resetSubagentRegistryForTests } = await import("./subagent-registry.js");
 const { fencedSessions, liftHaltFence } = await import("./halt-fence.js");
+const { registerSessionStopper } = await import("../gateway/session-run-stop.js");
 const { emitAgentEvent } = await import("../infra/agent-events.js");
 const { enqueueCommandInLane, isLaneClearedForRestart } = await import("../process/command-queue.js");
 
@@ -164,5 +165,34 @@ describe("a steer of a coding harness", () => {
 
     expect(result).toMatchObject({ status: "error", error: "gateway busy" });
     expect(fencedSessions()).toEqual([]);
+  });
+
+  it("does not call the gateway stopper when restarting a harness session", async () => {
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("unsupported");
+    fs.writeFileSync(
+      path.join(directory, "sessions.json"),
+      JSON.stringify({
+        [HARNESS]: {
+          sessionId: "sess-harness",
+          updatedAt: 1,
+          acp: { agent: "claude", mode: "persistent", state: "running" },
+        },
+      }),
+      "utf-8",
+    );
+    const stopRuns = vi.fn(() => []);
+    const release = registerSessionStopper({
+      stopRuns,
+      cancelHarnessTurn: () => false,
+      quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+      recordStop: async () => {},
+    });
+    try {
+      const result = await steerControlledSubagentRun({ cfg, controller, entry, message: "stop the roll" });
+      expect(result).toMatchObject({ status: "accepted", mode: "restart", runId: "run-next" });
+      expect(stopRuns).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
   });
 });

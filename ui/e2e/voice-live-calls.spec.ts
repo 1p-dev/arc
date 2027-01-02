@@ -12,7 +12,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const GALLERY = "/dev-cards/gallery-voice.html";
-const SENTENCE = /live calls reach OpenAI only at its public address/;
+const SENTENCE = /live calls work only at OpenAI's public address/;
 
 async function open(page: Page, query: Record<string, string>) {
   await page.goto(`${GALLERY}?${new URLSearchParams(query)}`);

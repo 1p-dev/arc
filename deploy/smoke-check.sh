@@ -354,7 +354,9 @@ fold_expected_env_names() {
 }
 
 EFFECTIVE_HTTP_PORT="${ENV_HTTP_PORT:-${HTTP_PORT:-8080}}"
-BASE_URL="${1:-${BASE_URL:-http://localhost:${EFFECTIVE_HTTP_PORT}}}"
+SMOKE_HOST="localhost"
+[[ "${ARC_IN_CONTAINER:-0}" == "1" ]] && SMOKE_HOST="host.docker.internal"
+BASE_URL="${1:-${BASE_URL:-http://${SMOKE_HOST}:${EFFECTIVE_HTTP_PORT}}}"
 BASE_URL="${BASE_URL%/}"
 TIMEOUT_S="${SMOKE_TIMEOUT_S:-180}"
 CHECK_DOCKER="${SMOKE_CHECK_DOCKER:-1}"
@@ -469,7 +471,7 @@ function unquote(v,   n, i, ch, nx, hex, out) {
       else if (nx == "b" || nx == "f") continue
       else if (nx == "u" && i + 4 < n) {
         hex = substr(v, i + 1, 4)
-        if (hex ~ /^[0-9a-fA-F]{4}$/) {
+        if (hex ~ /^[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]$/) {
           i += 4
           if (hex ~ /^00[01][0-9a-fA-F]$/ || hex ~ /^007[fF]$/) continue
           out = out "\\u" hex
@@ -629,8 +631,10 @@ for route in "/api/auth/status" "/mcp"; do
 done
 
 # 4. Verify Traefik's insecure dashboard is not exposed on port 8081 by default.
-if curl -sS --max-time 2 "http://127.0.0.1:8081/api/rawdata" >/dev/null 2>&1; then
-  fail "Traefik insecure dashboard appears reachable on 127.0.0.1:8081"
+DASH_HOST="127.0.0.1"
+[[ "${ARC_IN_CONTAINER:-0}" == "1" ]] && DASH_HOST="host.docker.internal"
+if curl -sS --max-time 2 "http://${DASH_HOST}:8081/api/rawdata" >/dev/null 2>&1; then
+  fail "Traefik insecure dashboard appears reachable on ${DASH_HOST}:8081"
 else
   ok "Traefik insecure dashboard is not exposed on 8081"
 fi

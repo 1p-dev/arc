@@ -51,6 +51,16 @@ export type LockRow = LockHolder & {
   /** Held: when the claim times out. Waiting: when the waiter stops waiting. */
   expiresAt: number;
   grantedAt?: number;
+  /**
+   * Held, granted from the queue, and its session's turn has not started yet: when the lock may go to the next in line.
+   * Its time (`ttlMs`) has not begun. Absent once the turn has started, and on a claim taken at once.
+   */
+  startBy?: number;
+  /** Held, not started: when its session stops waiting, for its place in the queue if the lock goes on. */
+  waitUntil?: number;
+  /** How often the lock went to the next in line because this session's turn had not started, and when last. */
+  passedOver?: number;
+  passedOverAt?: number;
   endedAt?: number;
   endReason?: LockEndReason;
   endNote?: string;

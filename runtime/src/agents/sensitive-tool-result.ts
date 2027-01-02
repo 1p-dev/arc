@@ -51,7 +51,7 @@ function readSensitiveMarker(value: unknown): SensitiveMarker | undefined {
   return marker?.version === 1 ? marker : undefined;
 }
 
-/** Did the tool mark this result as a value it hands over on purpose (an `oc_vault` read or `run_notice` URL)? */
+/** Did the tool mark this result as a value it hands over on purpose (an `oc_vault` read)? */
 export function hasSensitiveMarker(value: unknown): boolean {
   return readSensitiveMarker(value) !== undefined;
 }

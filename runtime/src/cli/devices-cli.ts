@@ -165,8 +165,8 @@ async function approvePairingWithFallback(
     if (opts.json !== true) {
       defaultRuntime.log(theme.warn(FALLBACK_NOTICE));
     }
-    const approved = await approveDevicePairing(requestId);
-    if (!approved) {
+    const approved = await approveDevicePairing(requestId, { signInMethod: "manual" });
+    if (!approved || approved.status === "forbidden") {
       return null;
     }
     return {

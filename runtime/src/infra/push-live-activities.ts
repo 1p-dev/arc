@@ -8,6 +8,7 @@ import {
   storedRefKey,
   withPushStoreLock,
 } from "./push-registrations.js";
+import { voipRefKeyOf } from "./push-voip-tokens.js";
 
 /**
  * The push tokens of the Sidekick iPhone app's Live Activities: the run
@@ -172,6 +173,7 @@ export async function registerLiveActivityToken(params: RegisterLiveActivityPara
       phone?.refKey ??
       fresh.find((row) => row.deviceId === deviceId && row.kind === params.kind && row.appId === params.appId)
         ?.refKey ??
+      (await voipRefKeyOf({ deviceId, appId: params.appId, baseDir: params.baseDir })) ??
       newRefKey();
     const platformDeviceId = platformDeviceIdOf(params.platformDeviceId) ?? phone?.platformDeviceId;
     const next: LiveActivityRegistration = {

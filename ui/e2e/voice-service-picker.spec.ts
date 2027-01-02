@@ -141,13 +141,11 @@ async function addKeyAccount(page: Page, providerCard: string, fakeKey: string):
   const lastStep = dialog.locator("[data-last-step]");
   await expect(lastStep).toBeVisible({ timeout: 60_000 });
   const useAuto = lastStep.getByRole("button", { name: "Use automatically" });
-  if ((await useAuto.isVisible()) && (await useAuto.isEnabled())) {
-    await useAuto.click();
-    const confirm = page.getByRole("alertdialog").getByRole("button", { name: /^(allow|yes|confirm|use)/i });
-    if (await confirm.first().isVisible({ timeout: 2_000 }).catch(() => false)) await confirm.first().click();
-  } else {
-    await dialog.locator("[data-add-account-close]").click();
-  }
+  // The button is enabled only once the account has loaded, so wait for it.
+  await expect(useAuto).toBeEnabled({ timeout: 30_000 });
+  await useAuto.click();
+  const confirm = page.getByRole("alertdialog").getByRole("button", { name: /^(allow|yes|confirm|use)/i });
+  if (await confirm.first().isVisible({ timeout: 2_000 }).catch(() => false)) await confirm.first().click();
   await expect(dialog).toBeHidden({ timeout: 30_000 });
 }
 

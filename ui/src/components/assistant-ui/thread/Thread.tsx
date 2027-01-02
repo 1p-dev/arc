@@ -19,7 +19,6 @@ import { CompactionDivider } from "@/components/chat/CompactionDivider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { usePresentation } from "@/contexts/PresentationContext";
-import { useSidebarLayoutValue } from "@/hooks/useSidebarLayoutValue";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurface } from "@/hooks/use-surface";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
@@ -65,6 +64,9 @@ import { TeamChatFold, TeamChatRunsProvider } from "@/components/chat/TeamChatRu
 import { InlineSystemTimeline, SystemMessage } from "./SystemMessage";
 import { ThreadMessageList, type ThreadRowComponents } from "./ThreadMessageList";
 import { WaitingApprovalCards } from "@/components/chat/WaitingApprovalCards";
+import { PinnedPermissionsContext } from "@/components/permissions/PermissionRequestCard";
+import { WaitingPermissionCards } from "@/components/permissions/WaitingPermissionCards";
+import { usePendingPermissionRequests } from "@/gateway/permissionRequests";
 import {
   attachThreadNavigationGestureForwarding,
   captureThreadReaderAnchor,
@@ -763,7 +765,6 @@ const Thread = ({
   entryAlign = "center",
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
-  const sidebarLayout = useSidebarLayoutValue();
   const isMobile = useIsMobile();
   const { sidekickPanel } = useSurface();
   // This is the same focus signal Layout uses to slide the mobile tab bar out.
@@ -1033,8 +1034,10 @@ const Thread = ({
   // Kept once a wait has shown, so its line can close.
   const [hadCooldownWait, setHadCooldownWait] = useState(hasCooldownWait);
   if (hasCooldownWait && !hadCooldownWait) setHadCooldownWait(true);
+  const { waiting: waitingPermissionRequests, pinned: pinnedPermissions, markResolved: markPermissionRequestResolved } =
+    usePendingPermissionRequests(!readOnly ? runtimeSessionKey : undefined);
   const hasAboveComposerSlot = !readOnly
-    ? aboveComposer != null || hasCooldownWait || hadCooldownWait
+    ? aboveComposer != null || hasCooldownWait || hadCooldownWait || waitingPermissionRequests.length > 0
     : inboxEntry === true && (hasCooldownWait || hadCooldownWait);
   const aboveComposerRef = useRef<HTMLDivElement>(null);
   // The scroll lock: true while there are <= SCROLL_LOCK_PX of content hidden
@@ -1783,7 +1786,7 @@ const Thread = ({
   const squeezedBand = !!squeezed && !isMobile && !sidekickPanel && !centered && (topLeft != null || topRight != null);
   const desktopWindow = Boolean(usePresentation().desktop);
   const floatingCorners = !isMobile && !sidekickPanel && !centered && !squeezedBand && (topLeft != null || topRight != null);
-  const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && sidebarLayout === "compact" && (sidebarOff || sidebarHidden);
+  const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && (sidebarOff || sidebarHidden);
   // The composer's column, by composer.tsx's own rule: edge to edge (flat) on a phone, beside tabs, in the sidebar-
   // hidden embed and in the side panel once its chat has started; otherwise the centred 795px column. An Inbox entry
   // stays in its own column on desktop even when preview tabs hide the sidebar behind the Inbox modal.
@@ -1826,6 +1829,7 @@ const Thread = ({
       })}
     >
     <WaitingCardContext.Provider value={waitingCard}>
+    <PinnedPermissionsContext.Provider value={pinnedPermissions}>
     <NowProvider>
     <TeamChatRunsProvider sessionKey={runtimeSessionKey} agentId={composerAgentId || agentName}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
@@ -1892,11 +1896,12 @@ const Thread = ({
             // button inside (pointer-events-auto) is clickable.
             <div
               data-thread-top-left
+              data-clears-sidebar-icon={topLeftClearsSidebarIcon ? "" : undefined}
               data-sidekick-no-drag={desktopWindow ? "" : undefined}
               className={cn(
                 "pointer-events-none absolute top-2.5",
                 // Beside tabs the chat is a narrow column: its controls sit at the column's centre, clear of the
-                // sidebar icon. In Compact Sidebar with the sidebar hidden, move right of the top-left toggle icon.
+                // sidebar icon. With the sidebar hidden (ribbon or Compact Sidebar), move right of the top-left toggle icon.
                 squeezed ? "left-1/2 -translate-x-1/2" : topLeftClearsSidebarIcon ? "left-[50px]" : "left-4",
                 "z-[60] flex items-center gap-2",
               )}
@@ -2157,6 +2162,13 @@ const Thread = ({
             aria-hidden={openedChatPending}
           >
             {!readOnly ? aboveComposer : null}
+            {!readOnly && runtimeSessionKey ? (
+              <WaitingPermissionCards
+                waiting={waitingPermissionRequests}
+                onResolved={markPermissionRequestResolved}
+                flat={composerFlat}
+              />
+            ) : null}
             <ChatWaitingForResetLine />
           </div>
         )}
@@ -2267,6 +2279,7 @@ const Thread = ({
     </ThreadPrimitive.Root>
     </TeamChatRunsProvider>
     </NowProvider>
+    </PinnedPermissionsContext.Provider>
     </WaitingCardContext.Provider>
     </CardActionSessionContext.Provider>
     </HiddenSystemNoticesContext.Provider>

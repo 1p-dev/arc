@@ -16,6 +16,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
+import {
+  findOpenOperatorEntryByDedupeKey,
+  getOperatorRequest,
+  markOperatorNoticesRead,
+} from "../../channels/operator/registry.js";
 import { createTaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, Run, Task } from "../../orchestration/types.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
@@ -24,6 +29,7 @@ import { listMessages } from "../store/mailbox.js";
 import { saveRuns } from "../store/runs.js";
 import { saveTasks } from "../store/tasks.js";
 import { checkJob } from "./health-check.js";
+import { jobInboxDedupeKey } from "./job-inbox-entry.js";
 import { DIRTY_TERMINAL_REMINDER_MS, POLL_INTERVAL_MS } from "./timings.js";
 import type { SubagentRun } from "./timings.js";
 
@@ -139,6 +145,20 @@ describe("a job parked on a dirty terminal board", () => {
     expect(dirtyLines(base.warn)).toHaveLength(1);
     expect(subagentRun).toHaveBeenCalledTimes(1);
     expect((await listMessages(JOB_ID)).filter((m) => m.toAgentId === "operator")).toHaveLength(1);
+
+    // The review alert is posted as a pending ask so reading it keeps it in Waiting until the job is acted on.
+    const open = findOpenOperatorEntryByDedupeKey(jobInboxDedupeKey(JOB_ID));
+    expect(open?.kind).toBe("waiting");
+    const entry = open ? getOperatorRequest(open.id) : undefined;
+    expect(entry).toMatchObject({
+      status: "pending",
+      unread: true,
+      action: { kind: "open_path", path: `/jobs/${JOB_ID}` },
+    });
+    markOperatorNoticesRead([open!.id]);
+    const afterRead = getOperatorRequest(open!.id);
+    expect(afterRead).toMatchObject({ status: "pending" });
+    expect(afterRead?.unread).toBeUndefined();
 
     for (let pass = 1; pass <= 12; pass += 1) {
       vi.setSystemTime(new Date(T0.getTime() + pass * POLL_INTERVAL_MS));

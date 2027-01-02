@@ -12,7 +12,7 @@ import {
   type HarnessComputerCheck,
   type HarnessComputerCheckDeps,
 } from "./setup-computer-check.js";
-import { harnessSetupOptions, type HarnessSetupOption } from "./setup-options.js";
+import { harnessSetupOptions, type HarnessSetupOption, providerHasSignIn } from "./setup-options.js";
 import {
   type OwnSignInSetup,
   type OwnSignInSetupDeps,
@@ -90,6 +90,7 @@ export async function reportHarnessSetup(params: {
       : undefined;
   const computer =
     allowed && row && deps.computer ? await checkHarnessAgentComputer(harness, row, deps.computer) : undefined;
+  const canSignIn = (provider: string) => (deps.readiness.providerHasSignIn ?? providerHasSignIn)(provider, cfg);
   const readiness = decideHarnessReadiness({
     harness,
     cli,
@@ -97,6 +98,7 @@ export async function reportHarnessSetup(params: {
     agent,
     ...(arc ? { arc } : {}),
     ...(ownSignIn ? { ownSignIn } : {}),
+    providerHasSignIn: canSignIn,
   });
   const checks = [...readiness.checks, ...(computer ? [computer] : [])];
   const ready = checks.every((check) => check.ok);
@@ -108,7 +110,7 @@ export async function reportHarnessSetup(params: {
     ...(ownSignIn ? { ownSignIn } : {}),
     ready,
     checks,
-    options: harnessSetupOptions(harness),
+    options: harnessSetupOptions(harness, { providerHasSignIn: canSignIn }),
     nextStep: ready
       ? `Ready. Start a one-line session of ${row?.agentId ?? "its harness agent"} with teammate to confirm it answers.`
       : (next?.step ?? checks.find((check) => !check.ok)?.says ?? ""),

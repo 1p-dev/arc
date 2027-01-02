@@ -13,6 +13,8 @@ vi.mock("../agent-scope.js", async (importOriginal) => ({
   resolveSessionAgentId: () => "agent-123",
 }));
 
+import { sanitizeChatHistoryMessages } from "../../gateway/chat-history-policy.js";
+import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import {
   AGENT_FIRST,
   AGENT_SECOND,
@@ -767,6 +769,32 @@ describe("cron tool", () => {
       `- User: ${OPERATOR_SECOND}`,
       `- Assistant: ${AGENT_SECOND}`,
     ]);
+  });
+
+  it("keeps the saved audio transcript path and size in a reminder's context when chat.history stripped the prose", async () => {
+    const voiceRef = {
+      workspaceId: "ws-main",
+      path: "voice/recording.webm",
+      fileName: "recording.webm",
+      mimeType: "audio/webm",
+      size: 64_000,
+      origin: "voice-recorder" as const,
+    };
+    const transcriptPath = "attachments/transcripts/audio-transcript-cron-1.txt";
+    const base = appendAttachmentManifestToText("Remind me about the vendor call.", [voiceRef]);
+    const stored =
+      `${base}\n\n` +
+      `The attached audio transcript is saved at \`${transcriptPath}\` (14,800 UTF-8 bytes).\n\n` +
+      "Use that file as the source for this request. For a summary or analysis, use `summarise_file` with the path instead of loading the whole transcript into this chat.";
+    const messages = sanitizeChatHistoryMessages([{ role: "user", content: [{ type: "text", text: stored }] }]);
+    callGatewayMock.mockResolvedValueOnce({ messages }).mockResolvedValueOnce({ ok: true });
+
+    await executeAddWithContextMessages("call-long-voice", 5);
+
+    const text = readCronPayloadText(1);
+    expect(text).toContain("Recent context:");
+    expect(text).toContain("Remind me about the vendor call.");
+    expect(text).toContain(`\`${transcriptPath}\` (14,800 UTF-8 bytes)`);
   });
 
   it("caps contextMessages at 10", async () => {

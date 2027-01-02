@@ -385,7 +385,11 @@ async function downloadImage(url: string, maxBytes: number): Promise<Buffer> {
   return fetched.buffer;
 }
 
-async function resolveUploadInput(
+// Not allowed: a first character outside base64, any character outside it and "=", or a "=" before another character.
+// One bad character is looked for, with no loop: a pattern with a minimum of one over 4 million characters can overflow.
+const NOT_BASE64_THEN_PADDING = /^(?![A-Za-z0-9+/])|[^A-Za-z0-9+/=]|=[^=]/;
+
+export async function resolveUploadInput(
   session: DocUploadSession,
   url: string | undefined,
   filePath: string | undefined,
@@ -418,7 +422,7 @@ async function resolveUploadInput(
     // Validate the payload is actually base64 before decoding; Node's decoder
     // is permissive and would silently accept garbage bytes otherwise.
     const trimmedData = data.trim();
-    if (trimmedData.length === 0 || !/^[A-Za-z0-9+/]+=*$/.test(trimmedData)) {
+    if (trimmedData.length === 0 || NOT_BASE64_THEN_PADDING.test(trimmedData)) {
       throw new Error(`Invalid data URI: base64 payload contains characters outside the standard alphabet.`);
     }
     const mimeMatch = header.match(/data:([^;]+)/);
@@ -451,7 +455,7 @@ async function resolveUploadInput(
     const trimmed = imageInput.trim();
     // Node's Buffer.from is permissive and silently ignores out-of-alphabet chars,
     // which would decode malformed strings into arbitrary bytes. Reject early.
-    if (trimmed.length === 0 || !/^[A-Za-z0-9+/]+=*$/.test(trimmed)) {
+    if (trimmed.length === 0 || NOT_BASE64_THEN_PADDING.test(trimmed)) {
       throw new Error(
         `Invalid base64: image input contains characters outside the standard base64 alphabet. ` +
           `Use a data URI (data:image/png;base64,...) or a local file path instead.`,

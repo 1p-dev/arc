@@ -2,13 +2,23 @@ import syncFs from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { playerOneWorkspaceStatePath, resolvePlayerOneConfigHome } from "../canon/paths.js";
+import {
+  isSamePath,
+  playerOneWorkspaceStatePath,
+  resolvePlayerOneConfigHome,
+  resolvePlayerOneConfigPath,
+} from "../canon/paths.js";
+import { agentFilesEnabled, listAgentEntryFiles } from "../config/agent-files.js";
+import { readConfigSourceForProjection } from "../config/io.js";
+import type { PlayerOneConfig } from "../config/types.js";
 import { FALLBACK_AGENT_ID } from "../gateway/http-utils.js";
 import { openBoundaryFile } from "../infra/boundary-file-read.js";
 import { runCommandWithTimeout } from "../process/exec.js";
-import { isCronSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
+import { isCronSessionKey, isSubagentSessionKey, normalizeAgentId } from "../routing/session-key.js";
 import { resolveUserPath } from "../utils.js";
 import { readHarnessAgentState } from "./agent-harness/execution-kind.js";
+import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "./agent-scope.js";
+import { removeWorkspaceBootstrapFile } from "./workspace-bootstrap-file.js";
 import { resolveWorkspaceTemplateDir } from "./workspace-templates.js";
 
 export function resolveDefaultAgentWorkspaceDir(
@@ -379,6 +389,24 @@ async function ensureGitRepo(dir: string, isBrandNewWorkspace: boolean) {
 // the bootstrap->seeded->completed state machine keeps advancing each turn.
 const workspaceBootstrapEnsured = new Set<string>();
 
+function readMainAgentTarget(): { id: string; workspace: string } | null {
+  const configPath = resolvePlayerOneConfigPath();
+  let cfg: PlayerOneConfig = {};
+  try {
+    syncFs.statSync(configPath);
+    cfg = readConfigSourceForProjection(configPath) as PlayerOneConfig;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT" || syncFs.existsSync(configPath)) {
+      return null;
+    }
+  }
+  if (agentFilesEnabled() && listAgentEntryFiles().issues.length > 0) {
+    return null;
+  }
+  const id = resolveDefaultAgentId(cfg);
+  return { id, workspace: resolveAgentWorkspaceDir(cfg, id) };
+}
+
 export async function ensureAgentWorkspace(params: {
   dir?: string;
   ensureBootstrapFiles?: boolean;
@@ -445,6 +473,15 @@ export async function ensureAgentWorkspace(params: {
     };
   }
 
+  // Only the install's main agent runs first-run onboarding (BOOTSTRAP.md).
+  // When config cannot be read or another agent shares main's folder, skip only
+  // BOOTSTRAP.md and setup-state handling so AGENTS.md and SENTRY.md still seed.
+  const mainTarget = readMainAgentTarget();
+  const trimmedAgentId = params.agentId.trim();
+  const isMainAgent =
+    mainTarget !== null && trimmedAgentId.length > 0 && normalizeAgentId(trimmedAgentId) === mainTarget.id;
+  const skipBootstrapHandling = mainTarget === null || (!isMainAgent && isSamePath(dir, mainTarget.workspace));
+
   const isBrandNewWorkspace = await (async () => {
     const templatePaths = [agentsPath, userPath, heartbeatPath];
     const userContentPaths = [
@@ -474,83 +511,104 @@ export async function ensureAgentWorkspace(params: {
   await writeFileIfMissing(agentsPath, agentsTemplate);
   await writeFileIfMissing(heartbeatPath, heartbeatTemplate);
 
-  let state = await readWorkspaceSetupState(statePath);
+  let state: WorkspaceSetupState = { version: WORKSPACE_STATE_VERSION };
   let stateDirty = false;
-  const markState = (next: Partial<WorkspaceSetupState>) => {
-    state = { ...state, ...next };
-    stateDirty = true;
-  };
-  const nowIso = () => new Date().toISOString();
+  if (!skipBootstrapHandling) {
+    state = await readWorkspaceSetupState(statePath);
+    const markState = (next: Partial<WorkspaceSetupState>) => {
+      state = { ...state, ...next };
+      stateDirty = true;
+    };
+    const nowIso = () => new Date().toISOString();
 
-  let bootstrapExists = await fileExists(bootstrapPath);
-  if (!state.bootstrapSeededAt && bootstrapExists) {
-    markState({ bootstrapSeededAt: nowIso() });
-  }
-
-  if (!state.setupCompletedAt && state.bootstrapSeededAt && !bootstrapExists) {
-    markState({ setupCompletedAt: nowIso() });
-  }
-
-  if (!state.bootstrapSeededAt && !state.setupCompletedAt && !bootstrapExists) {
-    // Legacy migration path: if user-content indicators exist, treat setup as
-    // complete and avoid recreating BOOTSTRAP for already-configured
-    // workspaces. A USER.md is one of them: nothing seeds it any more, so one
-    // present was left by an install that had set this workspace up.
-    const hasUserContent = await (async () => {
-      const indicators = [
-        path.join(dir, "memory"),
-        path.join(dir, DEFAULT_MEMORY_FILENAME),
-        path.join(dir, ".git"),
-        userPath,
-      ];
-      for (const indicator of indicators) {
-        try {
-          await fs.access(indicator);
-          return true;
-        } catch {
-          // continue
-        }
-      }
-      return false;
-    })();
-    if (hasUserContent) {
-      markState({ setupCompletedAt: nowIso() });
-    } else {
-      // BOOTSTRAP.md is generated from deploy/templates at build (and seeded by
-      // docker-setup on the container). If the packaged template is absent --
-      // e.g. a source/dev build that never ran the generate step -- skip seeding
-      // it rather than crash; the onboarding gate still shows, there's just no
-      // playbook file until one is provided.
-      let bootstrapTemplate: string | null = null;
-      try {
-        bootstrapTemplate = await loadTemplate(DEFAULT_BOOTSTRAP_FILENAME);
-      } catch (err) {
-        console.warn(
-          `[workspace] BOOTSTRAP template unavailable; skipping bootstrap seed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-      if (bootstrapTemplate != null) {
-        const wroteBootstrap = await writeFileIfMissing(bootstrapPath, bootstrapTemplate);
-        if (!wroteBootstrap) {
-          bootstrapExists = await fileExists(bootstrapPath);
+    let bootstrapExists = await fileExists(bootstrapPath);
+    if (!isMainAgent) {
+      if (!state.setupCompletedAt) {
+        if (bootstrapExists && state.bootstrapSeededAt) {
+          try {
+            await removeWorkspaceBootstrapFile(dir);
+            workspaceFileCache.delete(bootstrapPath);
+            markState({ setupCompletedAt: nowIso() });
+          } catch (err) {
+            console.warn(
+              `[workspace] could not remove seeded BOOTSTRAP.md: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
         } else {
-          bootstrapExists = true;
+          markState({ setupCompletedAt: nowIso() });
         }
-        if (bootstrapExists && !state.bootstrapSeededAt) {
-          markState({ bootstrapSeededAt: nowIso() });
+      }
+    } else {
+      if (!state.bootstrapSeededAt && bootstrapExists) {
+        markState({ bootstrapSeededAt: nowIso() });
+      }
+
+      if (!state.setupCompletedAt && state.bootstrapSeededAt && !bootstrapExists) {
+        markState({ setupCompletedAt: nowIso() });
+      }
+
+      if (!state.bootstrapSeededAt && !state.setupCompletedAt && !bootstrapExists) {
+        // Legacy migration path: if user-content indicators exist, treat setup as
+        // complete and avoid recreating BOOTSTRAP for already-configured
+        // workspaces. A USER.md is one of them: nothing seeds it any more, so one
+        // present was left by an install that had set this workspace up.
+        const hasUserContent = await (async () => {
+          const indicators = [
+            path.join(dir, "memory"),
+            path.join(dir, DEFAULT_MEMORY_FILENAME),
+            path.join(dir, ".git"),
+            userPath,
+          ];
+          for (const indicator of indicators) {
+            try {
+              await fs.access(indicator);
+              return true;
+            } catch {
+              // continue
+            }
+          }
+          return false;
+        })();
+        if (hasUserContent) {
+          markState({ setupCompletedAt: nowIso() });
+        } else {
+          // BOOTSTRAP.md is generated from deploy/templates at build (and seeded by
+          // docker-setup on the container). If the packaged template is absent --
+          // e.g. a source/dev build that never ran the generate step -- skip seeding
+          // it rather than crash; the onboarding gate still shows, there's just no
+          // playbook file until one is provided.
+          let bootstrapTemplate: string | null = null;
+          try {
+            bootstrapTemplate = await loadTemplate(DEFAULT_BOOTSTRAP_FILENAME);
+          } catch (err) {
+            console.warn(
+              `[workspace] BOOTSTRAP template unavailable; skipping bootstrap seed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+          if (bootstrapTemplate != null) {
+            const wroteBootstrap = await writeFileIfMissing(bootstrapPath, bootstrapTemplate);
+            if (!wroteBootstrap) {
+              bootstrapExists = await fileExists(bootstrapPath);
+            } else {
+              bootstrapExists = true;
+            }
+            if (bootstrapExists && !state.bootstrapSeededAt) {
+              markState({ bootstrapSeededAt: nowIso() });
+            }
+          }
         }
+      }
+
+      if (!state.setupCompletedAt && bootstrapExists) {
+        await refreshUnfinishedBootstrap(bootstrapPath);
       }
     }
-  }
-
-  if (!state.setupCompletedAt && bootstrapExists) {
-    await refreshUnfinishedBootstrap(bootstrapPath);
   }
 
   if (stateDirty) {
     await writeWorkspaceSetupState(statePath, state);
   }
-  await ensureGitRepo(dir, isBrandNewWorkspace);
+  await ensureGitRepo(dir, isBrandNewWorkspace && !skipBootstrapHandling);
 
   // Memoise only terminal-state workspaces: once setup is complete the ensure block
   // is pure waste on every subsequent turn. Pre-terminal workspaces stay un-memoised

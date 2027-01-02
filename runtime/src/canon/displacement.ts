@@ -243,6 +243,8 @@ export function describeTraceReason(
       return "this instance is restarting";
     case "invalid_config":
       return "this instance is misconfigured";
+    case "own_fault":
+      return "a fault in Arc itself";
     case "billing":
       return "billing problem on the account";
     case "rate_limit":
@@ -331,6 +333,8 @@ function describeSelectedModelReason(
       return "This instance is restarting";
     case "invalid_config":
       return "This instance is misconfigured";
+    case "own_fault":
+      return "Arc couldn't finish this message";
     case "billing":
       return "Selected model has a billing problem on the account";
     case "rate_limit":

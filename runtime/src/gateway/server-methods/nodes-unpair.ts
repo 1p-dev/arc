@@ -1,6 +1,7 @@
 import { revokeOrdinaryHarnessComputerConsentForComputer } from "../../agents/agent-harness/ordinary-computer-consent.js";
 import { removePairedDevice } from "../../infra/device-pairing.js";
 import { removePushRegistrationsForDevices } from "../../infra/push-registrations.js";
+import { recordDeviceAccessEnded } from "../device-access-endings.js";
 import { revokeCompanionKeysForRemovedDevice } from "../device-companion-keys.js";
 import { teardownNodeConnection } from "../node-connection-teardown.js";
 import { ErrorCodes, errorShape, validateNodeListParams } from "../protocol/index.js";
@@ -44,6 +45,7 @@ export const nodeUnpairHandlers: GatewayRequestHandlers = {
       return;
     }
     const removed = await removePairedDevice(deviceId, undefined, { revoke: false });
+    recordDeviceAccessEnded(deviceId);
     if (!removed) {
       await removePushRegistrationsForDevices([deviceId]);
       revokeOrdinaryHarnessComputerConsentForComputer({ nodeId: deviceId });

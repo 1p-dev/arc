@@ -64,10 +64,12 @@ export type NoAnswerCauseReason =
   | "pools_unreadable"
   | "nothing_connected"
   | "all_only_when_picked"
+  | "all_off_in_arc"
   | "picked_account_removed"
   | "route_account_removed"
   | "trial_busy"
-  | "trial_unknown";
+  | "trial_unknown"
+  | "trial_ended";
 
 /** What the person can do for one account. */
 export type NoAnswerFix =
@@ -141,6 +143,10 @@ export type NoAnswerCause = {
   /** True only when the viewer is the owner who may connect their own AI under Accounts. */
   canConnectOwnAi?: true;
 };
+
+/** Free-trial no-answer cards: busy, unknown, or ended. */
+export const isTrialNoAnswerCause = (cause: NoAnswerCause | undefined): boolean =>
+  cause?.reason === "trial_busy" || cause?.reason === "trial_unknown" || cause?.reason === "trial_ended";
 
 export type NoAnswerCard = {
   /** The model that was asked for. */

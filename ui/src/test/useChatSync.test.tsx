@@ -7841,3 +7841,50 @@ describe("useChatSync keeps the chat's model settings live", () => {
     expect(result.current.sessionModelFallback).toEqual(notice);
   });
 });
+
+describe("useChatSync in a window that shows one item of the chat", () => {
+  const sessionKey = "agent:test:aa:item-window";
+  const calls = (gateway: MockGatewayClient, method: string) => gateway.request.mock.calls.filter(([name]) => name === method).map(([, params]) => params);
+  const mountWindow = (gateway: MockGatewayClient) => {
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    return renderHook(() => useChatSync(sessionKey, { agentId: "test", itemWindow: true }), { wrapper: createWrapper(gateway) });
+  };
+
+  it("never opens the chat, which would count as reading it: it subscribes with its mark, also after a lost connection", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.historyPayload = { messages: [{ role: "assistant", content: "Two of five are done.", __playerOne: { id: "a-1", seq: 1 } }], status: null, activeRunId: null };
+    const { result } = mountWindow(gateway);
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    expect(JSON.stringify(result.current.messages)).toContain("Two of five are done.");
+    expect(calls(gateway, "sessions.messages.subscribe")).toEqual([{ key: sessionKey, itemWindow: true }]);
+
+    act(() => {
+      gateway.emitStatus("disconnected");
+      gateway.emitStatus("connected");
+    });
+    await waitFor(() => expect(calls(gateway, "sessions.messages.subscribe")).toHaveLength(2));
+    expect(calls(gateway, "sessions.messages.subscribe")[1]).toEqual({ key: sessionKey, itemWindow: true });
+    expect(calls(gateway, "sessions.messages.open")).toEqual([]);
+  });
+
+  it("subscribes without the mark where an older runtime refuses it, and only for that refusal", async () => {
+    const refusing = (message: string) => {
+      const gateway = new MockGatewayClient();
+      const answer = gateway.request.getMockImplementation()!;
+      gateway.request.mockImplementation(async (method: string, params: Record<string, unknown>) =>
+        method === "sessions.messages.subscribe" && params.itemWindow ? { ok: false, error: { code: "INVALID_REQUEST", message } } : answer(method, params),
+      );
+      return gateway;
+    };
+    const older = refusing("invalid sessions.messages.subscribe params: at root: unexpected property 'itemWindow'");
+    const first = mountWindow(older);
+    await waitFor(() => expect(first.result.current.isLoadingHistory).toBe(false));
+    expect(calls(older, "sessions.messages.subscribe")).toEqual([{ key: sessionKey, itemWindow: true }, { key: sessionKey }]);
+    expect(calls(older, "sessions.messages.open")).toEqual([]);
+
+    const other = refusing("invalid sessions.messages.subscribe params: at /key: must NOT have fewer than 1 characters");
+    const second = mountWindow(other);
+    await waitFor(() => expect(second.result.current.isLoadingHistory).toBe(false));
+    expect(calls(other, "sessions.messages.subscribe")).toEqual([{ key: sessionKey, itemWindow: true }]);
+  });
+});

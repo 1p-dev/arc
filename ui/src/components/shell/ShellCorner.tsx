@@ -43,7 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import OperatorInbox from "@/components/OperatorInbox";
-import { setCornerPageSlot } from "./corner-page-slot";
+import { setCornerPageSlot, useCornerInbox } from "./corner-page-slot";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useWindowAtMost } from "@/hooks/useWindowAtMost";
 import { sessionKeyFromChatPath } from "@/lib/chat-routes";
@@ -89,13 +89,20 @@ export function ShellCorner(props: ShellCornerProps) {
   return isMobile ? <PhoneCorner activeJobs={props.activeJobs} scheduledTasks={props.scheduledTasks} /> : <DesktopCorner {...props} />;
 }
 
+/** True when the desktop corner actually draws at least one control (excluding an empty page slot). */
+const cornerHasContent = (root: HTMLElement) =>
+  Array.from(root.children).some((el) => !el.hasAttribute("data-shell-corner-page-slot") || el.childElementCount > 0);
+
 function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProps) {
   const { pathname } = useLocation();
   const { previewActive } = useSidebarCollapse();
   const desktopWindow = Boolean(usePresentation().desktop);
-  // Tabs open beside the chat shrink the corner to the bell (private-repo/1p/plans/panels/ ruling 9).
+  const showInbox = useCornerInbox();
+  // Tabs open beside the chat shrink the corner (private-repo/1p/plans/panels/ ruling 9).
   // `previewActive` is there from the first render of a chat this browser last saw with tabs.
   const panelsOpen = usePanelsOpen() || previewActive;
+  const fullRoute = isFullCornerRoute(pathname);
+  const showSearch = Boolean(fullRoute && onSearch);
   const widgets = useCornerWidgets();
   const { items, enabled, toggle, reset } = useShellCorner();
   const picked = items
@@ -104,11 +111,11 @@ function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProp
   const rootRef = useRef<HTMLDivElement>(null);
   const suffixes = !useWindowAtMost(CORNER_SUFFIXES_HIDDEN_MAX_PX);
   const liveCall = useLiveTelephoneCall(sessionKeyFromChatPath(pathname) ?? undefined) !== null;
-  const fits = useCornerFits(rootRef, fullCornerNeedPx(picked, { suffixes, liveCall }));
+  const fits = useCornerFits(rootRef, fullCornerNeedPx(picked, { suffixes, liveCall, hasBell: showInbox }));
   const [menuOpen, setMenuOpen] = useState(false);
   // Its own menu keeps the corner full while it is open: a widget ticked there can ask for more room than there is, and
   // the menu would go from under the pointer that could untick it. The corner gives way when the menu closes.
-  const full = isFullCornerRoute(pathname) && !panelsOpen && (fits || menuOpen);
+  const full = fullRoute && !panelsOpen && (fits || menuOpen);
   const showReadouts = full;
   // A menu taken away while open (another page, tabs) never says that it closed.
   useEffect(() => {
@@ -148,21 +155,28 @@ function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProp
     const column = root?.closest<HTMLElement>("[data-shell-page-column]");
     if (!root || !column) return;
     const apply = () => {
-      const inset = shellCornerRightInsetPx(SHELL_CORNER_INSET_PX, root.ownerDocument);
-      column.style.setProperty("--shell-corner-w", `${Math.ceil(root.offsetWidth) + inset}px`);
+      const w = cornerHasContent(root)
+        ? Math.ceil(root.offsetWidth) + shellCornerRightInsetPx(SHELL_CORNER_INSET_PX, root.ownerDocument)
+        : shellCornerRightInsetPx(0, root.ownerDocument);
+      column.style.setProperty("--shell-corner-w", `${w}px`);
     };
     apply();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
     observer?.observe(root);
+    const slot = root.querySelector<HTMLElement>("[data-shell-corner-page-slot]");
+    const mutations = typeof MutationObserver === "undefined" ? null : new MutationObserver(apply);
+    mutations?.observe(root, { childList: true });
+    if (slot) mutations?.observe(slot, { childList: true });
     const win = root.ownerDocument.defaultView;
     win?.addEventListener(SIDEKICK_WINDOW_STATE_EVENT, apply);
     return () => {
       observer?.disconnect();
+      mutations?.disconnect();
       win?.removeEventListener(SIDEKICK_WINDOW_STATE_EVENT, apply);
       column.style.removeProperty("--shell-corner-w");
     };
     // Written anew with each change of form, so that the search pill makes room in the same frame.
-  }, [full]);
+  }, [full, showSearch, showInbox, readouts.length, icons.length]);
 
   return (
     <div
@@ -175,8 +189,8 @@ function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProp
       // .shell-float rounds the surfaced ones, and this the bare chevron.
       className="pointer-events-auto flex items-center gap-2 overflow-visible"
     >
-      {/* Search leads the row on a desktop (B75); the phone keeps it in the drawer's title row. */}
-      {onSearch ? <CornerSearchButton onOpen={onSearch} /> : null}
+      {/* Search leads the row on full-corner desktop routes (B75); other pages omit it (Ctrl K still works). */}
+      {showSearch && onSearch ? <CornerSearchButton onOpen={onSearch} /> : null}
       {readouts.length > 0 ? (
         // One pill for every readout; hidden while none of them has a figure
         // to show yet, so an empty pill never floats on its own.
@@ -189,10 +203,10 @@ function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProp
       {icons.map((widget) => (
         <Fragment key={widget.key}>{widget.render(ctx)}</Fragment>
       ))}
-      {/* The page's own control, if it has one (corner-page-slot.ts): an app page's menu, before the bell. */}
+      {/* The page's own control, if it has one (corner-page-slot.ts): an app page's menu, before the Inbox icon. */}
       <div ref={setCornerPageSlot} data-shell-corner-page-slot className="contents" />
-      {/* The bell, always, at the right end (B35). */}
-      <OperatorInbox />
+      {/* Shown on desktop only while neither the app rail nor Compact Sidebar shows the Inbox count. */}
+      {showInbox ? <OperatorInbox /> : null}
       {full ? (
         <DropdownMenu onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
@@ -222,12 +236,14 @@ function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProp
             sideOffset={CORNER_POPUP_PLACEMENT.sideOffset + CHEVRON_ROW_INSET_PX}
             data-shell-corner=""
             onCloseAutoFocus={(event) => {
-              // Where the corner gave way as the menu closed, the chevron is gone: the focus goes to the bell, unless
-              // something else has taken it.
+              // Where the corner gave way as the menu closed, the chevron is gone: the focus goes to the Inbox icon
+              // where it is drawn, else to search, unless something else has taken it.
               const root = rootRef.current;
               if (!root || root.querySelector("[data-shell-corner-chevron]")) return;
               event.preventDefault();
-              if (document.activeElement === document.body) root.querySelector<HTMLElement>("[data-shell-bell]")?.focus();
+              if (document.activeElement === document.body) {
+                (root.querySelector<HTMLElement>("[data-shell-bell]") ?? root.querySelector<HTMLElement>("[data-shell-corner-search]"))?.focus();
+              }
             }}
             className="w-[248px] rounded-[14px] border-0 bg-popover p-1.5 shadow-floating"
           >
@@ -292,7 +308,7 @@ function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProp
               );
             })}
             <p className="mt-1 border-t border-input px-2.5 pb-1.5 pt-2 text-[11px] leading-[1.45] text-muted-foreground">
-              Pick what you want to glance at. Everything else stays one click away under the bell or in Admin.
+              Pick what you want to glance at. Everything else stays one click away in Admin.
             </p>
           </DropdownMenuContent>
         </DropdownMenu>

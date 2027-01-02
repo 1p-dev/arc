@@ -118,6 +118,7 @@ vi.mock("@/gateway/hooks", () => {
   return {
     useGateway: () => gateway,
     useGatewayStatus: () => ({ status: "connected" as const }),
+    useFeatures: () => gateway.features,
   };
 });
 vi.mock("@/gateway/jobsApi", () => ({
@@ -126,7 +127,6 @@ vi.mock("@/gateway/jobsApi", () => ({
     findWorkspace: vi.fn(async () => null),
   }),
 }));
-vi.mock("@/components/HomeAnnouncementModal", () => ({ default: () => null }));
 vi.mock("@/components/chat-home/notices/HomeNotices", () => ({ HomeNotices: () => null }));
 vi.mock("@/components/PlayerOneInlineMark", () => ({ PlayerOneInlineMark: () => null }));
 vi.mock("@/components/chat/NewChatAgentNote", () => ({ NewChatAgentNote: () => null }));

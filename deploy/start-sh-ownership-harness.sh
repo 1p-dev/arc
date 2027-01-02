@@ -25,7 +25,7 @@ set -u
 
 [ "$(id -u)" = 0 ] || { echo "FATAL: must run as root (it chowns fixtures)." >&2; exit 1; }
 
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 START_SH="$SCRIPT_DIR/start.sh"
 [ -f "$START_SH" ] || { echo "FATAL: cannot find $START_SH" >&2; exit 1; }
 
@@ -78,6 +78,7 @@ run_suite() {
     build_fixture
     (
         PLAYER_ONE_VAULT_UID="$vault"
+        # shellcheck disable=SC1091  # generated in mktemp work dir
         . "$WORK/under-test.sh"
         reclaim_npm_global_packages "$NM"
     )
@@ -100,6 +101,7 @@ run_suite() {
     before="$(find "$NM" -printf '%p:%U\n' | sort)"
     (
         PLAYER_ONE_VAULT_UID="$vault"
+        # shellcheck disable=SC1091  # generated in mktemp work dir
         . "$WORK/under-test.sh"
         reclaim_npm_global_packages "$NM"
     )
@@ -115,8 +117,10 @@ run_suite 1500
 
 echo
 echo "== missing directory is a clean no-op =="
+# shellcheck disable=SC2015  # echo does not fail here, so || runs only when the check fails
 (
     PLAYER_ONE_VAULT_UID=""
+    # shellcheck disable=SC1091  # generated in mktemp work dir
     . "$WORK/under-test.sh"
     reclaim_npm_global_packages "$WORK/does-not-exist"
 ) && echo "    PASS  returns 0" || { echo "    FAIL  returned nonzero"; FAILED=1; }
@@ -183,6 +187,7 @@ else
     sed -n '/^    for tools_dir in/,/^    done$/p' "$START_SH" > "$WORK/grant.sh"
     grep -q "chgrp player-one-tools" "$WORK/grant.sh" || {
         echo "FATAL: could not extract the group grant loop from start.sh" >&2; exit 1; }
+    # shellcheck disable=SC1091  # generated in mktemp work dir
     . "$WORK/grant.sh"
 
     NM="$TOOLS_ROOT/npm/lib/node_modules"
@@ -198,6 +203,7 @@ else
         ?rwxrw[sx]*) echo "    PASS  new content is group-writable ($mode $grp)" ;;
         *) echo "    FAIL  new content not group-writable ($mode $grp) -- default ACL missing?"; FAILED=1 ;;
     esac
+    # shellcheck disable=SC2015  # echo does not fail here, so || runs only when the check fails
     [ "$grp" = player-one-tools ] && echo "    PASS  new content inherits player-one-tools" \
         || { echo "    FAIL  new content group is $grp"; FAILED=1; }
 
@@ -218,6 +224,108 @@ else
 
     group_suite_cleanup
     trap 'rm -rf "$WORK"' EXIT INT TERM
+fi
+
+# ---------------------------------------------------------------------------
+# Suite 3: per-boot ownership reclaim of devices/ and nodes/ under VAULT_STATE_DIR
+# even when both v4 volume-ownership markers are present, without following links.
+# ---------------------------------------------------------------------------
+echo
+echo "== per-boot pairing state reclaim (v4 markers present) =="
+awk '
+    /^is_real_dir\(\)/ { print; next }
+    /^HOME_OWNERSHIP_MARKER=/ { in_region=1 }
+    in_region { print }
+    in_region && /^if is_real_dir "\$VAULT_STATE_DIR"; then$/ { in_tail=1; next }
+    in_tail && /^fi$/ { exit }
+' "$START_SH" | sed \
+    -e "s|/home/node/.1p|$WORK/s3-home|g" \
+    -e "s/node:node/$OWNER/g" > "$WORK/s3-boot.sh"
+grep -q 'for pairing_state_dir in devices nodes; do' "$WORK/s3-boot.sh" || {
+    echo "FATAL: could not extract pairing state reclaim block from start.sh" >&2; exit 1; }
+
+mkdir -p "$WORK/s3-home" "$WORK/s3-state/devices" "$WORK/s3-state/nodes"
+: > "$WORK/s3-home/.player-one-volume-ownership-v4"
+: > "$WORK/s3-state/.player-one-volume-ownership-v4"
+: > "$WORK/s3-state/untouched-root-file"
+printf '%s\n' '["revoked-1"]' > "$WORK/s3-state/devices/revoked.json"
+printf '%s\n' '{}' > "$WORK/s3-state/devices/paired.json"
+printf '%s\n' '{}' > "$WORK/s3-state/nodes/paired.json"
+printf '%s\n' 'outside' > "$WORK/s3-outside-target"
+ln -s "$WORK/s3-outside-target" "$WORK/s3-state/devices/escape-link"
+printf '%s\n' 'hardlinked' > "$WORK/s3-hardlink-target"
+ln "$WORK/s3-hardlink-target" "$WORK/s3-state/devices/hardlink-escape"
+chown 1000:1000 "$WORK/s3-home" "$WORK/s3-state" \
+    "$WORK/s3-home/.player-one-volume-ownership-v4" "$WORK/s3-state/.player-one-volume-ownership-v4"
+chmod 700 "$WORK/s3-state"
+chown -R 0:0 "$WORK/s3-state/devices" "$WORK/s3-state/nodes" \
+    "$WORK/s3-state/untouched-root-file" "$WORK/s3-outside-target" "$WORK/s3-hardlink-target"
+chmod 700 "$WORK/s3-state/devices" "$WORK/s3-state/nodes"
+chmod 600 "$WORK/s3-state/devices/revoked.json" "$WORK/s3-state/devices/paired.json" \
+    "$WORK/s3-state/nodes/paired.json" "$WORK/s3-state/untouched-root-file" "$WORK/s3-outside-target" \
+    "$WORK/s3-hardlink-target"
+
+run_s3_boot() {
+    (
+        # shellcheck disable=SC2034  # consumed by sourced start.sh snippets
+        VAULT_STATE_DIR="$1"
+        # shellcheck disable=SC2034  # consumed by sourced start.sh snippets
+        PLAYER_ONE_VAULT_UID=""
+        # shellcheck disable=SC2317,SC2329  # invoked by sourced start.sh snippets
+        log() { :; }
+        # shellcheck disable=SC1091  # generated in mktemp work dir
+        . "$WORK/under-test.sh"
+        # shellcheck disable=SC1091  # generated in mktemp work dir
+        . "$WORK/s3-boot.sh"
+    )
+}
+
+run_s3_boot "$WORK/s3-state"
+expect_uid "$WORK/s3-state/untouched-root-file" 0    "v4 markers skipped full volume sweep"
+expect_uid "$WORK/s3-state/devices"             1000 "devices dir reclaimed"
+expect_uid "$WORK/s3-state/devices/revoked.json" 1000 "root-owned 0600 devices/revoked.json reclaimed"
+expect_uid "$WORK/s3-state/devices/paired.json"  1000 "root-owned 0600 devices/paired.json reclaimed"
+expect_uid "$WORK/s3-state/nodes"               1000 "nodes dir reclaimed"
+expect_uid "$WORK/s3-state/nodes/paired.json"   1000 "root-owned 0600 nodes/paired.json reclaimed"
+expect_uid "$WORK/s3-outside-target"            0    "symlink target inside devices/ NOT touched"
+expect_uid "$WORK/s3-hardlink-target"           0    "hard-linked file inside devices/ NOT touched"
+expect_uid "$WORK/s3-state/devices/hardlink-escape" 0 "hard-link entry inside devices/ NOT touched"
+
+if command -v setpriv >/dev/null 2>&1; then
+    revoked_body="$(setpriv --reuid=1000 --regid=1000 --clear-groups cat "$WORK/s3-state/devices/revoked.json" 2>/dev/null || true)"
+else
+    GW_USER_S3="$(id -nu 1000 2>/dev/null || echo node)"
+    revoked_body="$(su -s /bin/sh "$GW_USER_S3" -c "cat '$WORK/s3-state/devices/revoked.json'" 2>/dev/null || true)"
+fi
+if [ "$revoked_body" = '["revoked-1"]' ]; then
+    echo "    PASS  uid 1000 can read mode 0600 devices/revoked.json after reclaim"
+else
+    echo "    FAIL  uid 1000 could not read mode 0600 devices/revoked.json (got: $revoked_body)"; FAILED=1
+fi
+
+# Symlinked devices/ dir and symlinked VAULT_STATE_DIR are never followed.
+mkdir -p "$WORK/s3-link-state" "$WORK/s3-outside-devices" "$WORK/s3-outside-state/devices"
+: > "$WORK/s3-link-state/.player-one-volume-ownership-v4"
+: > "$WORK/s3-outside-state/.player-one-volume-ownership-v4"
+printf '%s\n' '[]' > "$WORK/s3-outside-devices/revoked.json"
+printf '%s\n' '[]' > "$WORK/s3-outside-state/devices/revoked.json"
+chown -R 0:0 "$WORK/s3-outside-devices" "$WORK/s3-outside-state/devices"
+ln -s "$WORK/s3-outside-devices" "$WORK/s3-link-state/devices"
+ln -s "$WORK/s3-outside-state" "$WORK/s3-state-link"
+run_s3_boot "$WORK/s3-link-state"
+run_s3_boot "$WORK/s3-state-link"
+expect_uid "$WORK/s3-outside-devices/revoked.json"        0 "symlinked devices dir NOT followed"
+expect_uid "$WORK/s3-outside-state/devices/revoked.json"  0 "symlinked VAULT_STATE_DIR NOT followed"
+
+# Missing devices/ and nodes/ directories are a clean no-op and are not created.
+mkdir -p "$WORK/s3-empty-state"
+: > "$WORK/s3-empty-state/.player-one-volume-ownership-v4"
+if run_s3_boot "$WORK/s3-empty-state" \
+    && [ ! -e "$WORK/s3-empty-state/devices" ] \
+    && [ ! -e "$WORK/s3-empty-state/nodes" ]; then
+    echo "    PASS  missing devices/ and nodes/ are a clean no-op"
+else
+    echo "    FAIL  missing devices/ and nodes/ check failed"; FAILED=1
 fi
 
 echo

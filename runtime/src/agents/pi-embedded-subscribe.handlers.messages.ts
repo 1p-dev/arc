@@ -3,7 +3,7 @@ import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-p
 import { parseReplyDirectives } from "../auto-reply/reply/reply-directives.js";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
-import { noteAgentRunWorkStarted } from "../infra/agent-run-work.js";
+import { noteAgentRunRefusedBeforeWork, noteAgentRunWorkStarted } from "../infra/agent-run-work.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
 import { readSystemEntryType } from "../sessions/system-entry-reader.js";
 import { isTeamChatGuidanceSystemEntry } from "../sessions/team-chat.js";
@@ -178,9 +178,13 @@ export function handleMessageUpdate(
   if (evtType === "thinking_start" || evtType === "thinking_delta" || evtType === "thinking_end") {
     if (evtType === "thinking_start" || evtType === "thinking_delta") {
       ctx.state.reasoningStreamOpen = true;
+      noteAgentRunRefusedBeforeWork(ctx.params.runId, null);
     }
     const thinkingDelta = typeof assistantRecord?.delta === "string" ? assistantRecord.delta : "";
     const thinkingContent = typeof assistantRecord?.content === "string" ? assistantRecord.content : "";
+    if (thinkingContent.length > 0) {
+      noteAgentRunRefusedBeforeWork(ctx.params.runId, null);
+    }
     appendRawStream({
       ts: Date.now(),
       event: "assistant_thinking_stream",

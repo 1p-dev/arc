@@ -809,6 +809,15 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "pool_unassign_fallback_default",
   // `assign_pool` with no pool: the pool the agent's work would pay from next no longer exists.
   "pool_unassign_next_missing",
+  // `hosting` (`host-site.ts`): caller-side argument, path, mount-kind, and action refusals.
+  "missing_params",
+  "bad_dir_path",
+  "not_a_directory",
+  "dir_not_found",
+  "not_app",
+  "unknown_action",
+  // `assign_pool` on a project: the pool the project's chats would pay from after the change does not exist on this Arc.
+  "project_pool_missing",
 ]);
 
 /**
@@ -836,6 +845,9 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   // `harness_pools` action=list: the harness's stored settings are damaged or can't be read now. Nothing the agent
   // passed was wrong; the sentence says what ends it.
   "harness_settings_unreadable",
+  // `harness_pools` action=list: the harness's bound account pool can't be read right now. Nothing the agent passed
+  // was wrong; the sentence says what ends it.
+  "harness_pool_unreadable",
   // `trash`: a Trash read or restore failed with no code of its own.
   "trash_failed",
   // `instructions`: a read or an ask failed with no code of its own.
@@ -844,6 +856,8 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "notification_modes_failed",
   // The installation does not know its own public address, so nothing elsewhere has an address to call.
   "no_public_address",
+  // `run_notice` could not write a minted URL to its private file, so it revoked the URL and made no notice.
+  "url_file_failed",
   "no_agent",
   "load_failed",
   "vault_unavailable",
@@ -983,6 +997,9 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   // be read or was removed mid-copy, a walk refused). Caught at the tool so the
   // raw error, which can name host paths, never reaches the agent.
   "apps_failed",
+  // `hosting` (`host-site.ts`): managed app stop failed or an unexpected runtime error was caught.
+  "stop_failed",
+  "error",
 ]);
 
 /** Normalised the same way as `isPlatformRefusalCode`; see the note there. */

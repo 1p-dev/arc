@@ -38,7 +38,9 @@ export type GatewayComposerQueueService = {
     steerProvenance?: InputProvenance;
     /** The operator's own connection wrote the text (`StoredSessionInputPayload.operatorConnection`). */
     operatorConnection?: true;
+    primaryOperatorQueued?: true;
     gatewayClientScopes?: string[];
+    gatewayClientDeviceId?: string;
     /** The card's door accepted the row's `uiResponse` (`StoredSessionInputPayload.cardPressAccepted`). */
     cardPressAccepted?: true;
     composerAuthor?: ComposerRowAuthor;
@@ -68,7 +70,9 @@ export type GatewayComposerQueueService = {
     steerProvenance?: InputProvenance;
     /** The operator's own connection wrote the text (`StoredSessionInputPayload.operatorConnection`). */
     operatorConnection?: true;
+    primaryOperatorQueued?: true;
     gatewayClientScopes?: string[];
+    gatewayClientDeviceId?: string;
     keepsPoolStamp?: true;
     keepsModelStamp?: true;
     editor: ComposerRowEditor;

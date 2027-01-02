@@ -229,7 +229,7 @@ describe("a deleted job cannot come back", () => {
       )
       .run();
 
-    await expect(saveJob({ ...job, title: "restored and edited" })).resolves.toBeUndefined();
+    await expect(saveJob({ ...job, title: "restored and edited" })).resolves.toBe(true);
     expect(await getJob("job-restored")).toMatchObject({ title: "restored and edited" });
   });
 

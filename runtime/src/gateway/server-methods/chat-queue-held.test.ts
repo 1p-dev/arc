@@ -37,6 +37,7 @@ vi.mock("../../player-one-db/database.js", () => ({
     }
     return mocks.db;
   },
+  runPlayerOneDbWrite: <T>(fn: () => T) => Promise.resolve(fn()),
 }));
 
 vi.mock("../../config/config.js", async (importOriginal) => {
@@ -51,9 +52,13 @@ vi.mock("../session-utils.js", () => ({
   loadSessionEntry: (key: string) => mocks.loadSessionEntry(key),
 }));
 
-vi.mock("../../chat-catalog/session-index.js", () => ({
-  sessionIndexGet: (key: string) => mocks.sessionIndexGet(key),
-}));
+vi.mock("../../chat-catalog/session-index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../chat-catalog/session-index.js")>();
+  return {
+    ...actual,
+    sessionIndexGet: (key: string) => mocks.sessionIndexGet(key),
+  };
+});
 
 vi.mock("../../projects/store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../projects/store.js")>();

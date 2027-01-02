@@ -12,7 +12,7 @@ import {
 import type { HarnessPoolScope } from "../../gateway/harness-pool/effective-pool.js";
 import type { StartAccountSource } from "../../gateway/harness-pool/no-account-text.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
-import type { OwnSignInAccountFacts } from "./own-sign-in-account.js";
+import { chatStartedBefore, type OwnSignInAccountFacts, type OwnSignInChat } from "./own-sign-in-account.js";
 export { harnessPoolRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 export { readHarnessEndpointModels } from "../../gateway/harness-pool/served-models.js";
 export {
@@ -207,7 +207,11 @@ export async function readOwnSignInAccountFacts(params: {
   home?: string;
   now: number;
   pinnedModel?: string;
-  /** The start's identity recheck after a restore; the gateway's bound probe when absent (tests give their own). */
+  /** A chat that has run there before (`checkOwnSignInRestart`). */
+  chat?: OwnSignInChat;
+  /** The sign-in changed since the chat's process started: who it is now is read whatever is stored. */
+  signInChanged?: true;
+  /** The identity read on the computer; the gateway's bound probe when absent (tests give their own). */
   recheckIdentity?: (target: {
     harness: string;
     machineName: string;
@@ -286,14 +290,8 @@ export async function readOwnSignInAccountFacts(params: {
       : {}),
   };
   let account = store.profiles[profileId];
-  if (!isMachineSignInCredential(account)) {
-    return facts;
-  }
   const harness = definition.id;
-  // Restored here and not yet read: the start reads it itself, once, bounded by the probe's own timeout. A match clears
-  // the mark and the start goes on; another account is a drift; no answer refuses, to be tried again.
-  let identityRecheckFailed = false;
-  if (account.metadata?.[MACHINE_SIGN_IN_METADATA.identityRecheckDue] === "1") {
+  const readIdentity = async (): Promise<boolean> => {
     const recheck = await (params.recheckIdentity ?? recheckBoundSignInIdentity)({
       harness,
       machineName: machine.name,
@@ -301,12 +299,36 @@ export async function readOwnSignInAccountFacts(params: {
       ...(params.home ? { home: params.home } : {}),
     });
     const reread = loadAuthProfileStore().profiles[profileId];
-    if (isMachineSignInCredential(reread)) {
-      account = reread;
+    if (!isMachineSignInCredential(reread)) {
+      return false;
     }
-    identityRecheckFailed =
-      recheck !== "checked" || account.metadata?.[MACHINE_SIGN_IN_METADATA.identityRecheckDue] === "1";
+    account = reread;
+    // A read that began before the sign-in was made again answered for the one before it: the mark is still there.
+    return recheck === "checked" && reread.metadata?.[MACHINE_SIGN_IN_METADATA.signInUnreadSince] === undefined;
+  };
+  if (!isMachineSignInCredential(account)) {
+    return params.signInChanged ? { ...facts, signInUnread: true } : facts;
   }
+  // A chat under way whose sign-in was made again: the computer says who it is now, or the chat waits.
+  const madeAgainAt = Number(account.metadata?.[MACHINE_SIGN_IN_METADATA.signInUnreadSince]);
+  if (params.signInChanged || (params.chat && madeAgainAt > 0 && chatStartedBefore(params.chat, madeAgainAt))) {
+    if (!(await readIdentity())) {
+      return { ...facts, signInUnread: true };
+    }
+  }
+  // Restored here and not yet read: the start reads it itself, once, bounded by the probe's own timeout. A match clears
+  // the mark and the start goes on; another account is a drift; no answer refuses, to be tried again.
+  // The same for a new chat once the sign-in was made again, where a status read has seen an account before: there the
+  // CLI answers one, and it says whether this is still that account.
+  let identityRecheckFailed = false;
+  const madeAgainUnread =
+    account.metadata?.[MACHINE_SIGN_IN_METADATA.signInUnreadSince] !== undefined &&
+    account.metadata[MACHINE_SIGN_IN_METADATA.seenEmail] !== undefined;
+  if (account.metadata?.[MACHINE_SIGN_IN_METADATA.identityRecheckDue] === "1" || (!params.chat && madeAgainUnread)) {
+    const answered = await readIdentity();
+    identityRecheckFailed = !answered || account.metadata?.[MACHINE_SIGN_IN_METADATA.identityRecheckDue] === "1";
+  }
+  const movedAt = Number(account.metadata?.[MACHINE_SIGN_IN_METADATA.accountMovedAt]);
   // Resting until the latest rest of this sign-in or any other of the same account.
   let restingUntil: number | undefined;
   for (const id of [profileId, ...sameAccount.map((other) => other.profileId)]) {
@@ -326,6 +348,7 @@ export async function readOwnSignInAccountFacts(params: {
         ? { identityDrift: { seen: account.metadata[MACHINE_SIGN_IN_METADATA.seenEmail] ?? "another account" } }
         : {}),
       ...(identityRecheckFailed ? { identityRecheckFailed: true } : {}),
+      ...(movedAt > 0 ? { movedAt } : {}),
     },
   };
 }

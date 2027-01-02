@@ -7,7 +7,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildInboxViewQuery } from "../../channels/operator/inbox-query.js";
-import { askOperator, dismissOperatorRequest, getOperatorRequest } from "../../channels/operator/registry.js";
+import {
+  askOperator,
+  cancelOperatorRequest,
+  claimOperatorRequestAction,
+  dismissOperatorRequest,
+  finaliseOperatorRequestAction,
+  getOperatorRequest,
+  markOperatorNoticesRead,
+} from "../../channels/operator/registry.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import {
   closeOrchestrationDb,
@@ -256,6 +264,125 @@ describe("an add-on's notice in the Inbox", () => {
         const answer = await call(method, { projectId: DEFAULT_PROJECT_ID }, from);
         expect(answer).toMatchObject({ ok: false, payload: { error: "operator_only" } });
       }
+    }
+  });
+
+  it("suppresses the same key and two-paragraph message for 24 hours after read (across a restart) while letting another message through", async () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const T0 = new Date("2026-12-30T12:00:00.000Z");
+    const dbPath = join(root, "addon-cooldown-orch.db");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    closeOrchestrationDb();
+    setOrchestrationDbPathForTests(dbPath);
+    try {
+      const twoPara = "Hosted router kept an older entry.\n\nAgent main still uses it.";
+      const different = "Hosted router kept an older entry.\n\nAgent coder still uses it.";
+      const send = (message: string) =>
+        notifyHostAppOperator({
+          message,
+          prompt: "Show me what still uses the router.",
+          buttonLabel: "Review",
+          dedupeKey: "hosted-router:row-kept",
+        });
+
+      await send(twoPara);
+      const first = (await call("operator.inboxListAll", {})).payload.requests ?? [];
+      expect(first).toHaveLength(1);
+      markOperatorNoticesRead([first[0].id]);
+      expect((await call("operator.inboxListAll", {})).payload.requests ?? []).toEqual([]);
+
+      // Same key + same two-paragraph message right away and after a restart: suppressed.
+      await send(twoPara);
+      expect((await call("operator.inboxListAll", {})).payload.requests ?? []).toEqual([]);
+
+      closeOrchestrationDb();
+      setOrchestrationDbPathForTests(dbPath);
+      vi.setSystemTime(new Date(T0.getTime() + DAY_MS - 1_000));
+      await send(twoPara);
+      expect((await call("operator.inboxListAll", {})).payload.requests ?? []).toEqual([]);
+
+      // Same key + different message comes through at once.
+      await send(different);
+      const second = (await call("operator.inboxListAll", {})).payload.requests ?? [];
+      expect(second).toHaveLength(1);
+      expect(second[0].question).toBe(different);
+      markOperatorNoticesRead([second[0].id]);
+
+      // Once 24 hours pass, the same message is raised again.
+      vi.setSystemTime(new Date(T0.getTime() + 2 * DAY_MS));
+      await send(different);
+      const third = (await call("operator.inboxListAll", {})).payload.requests ?? [];
+      expect(third).toHaveLength(1);
+      expect(third[0].id).not.toBe(second[0].id);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts cooldown on button press or dismiss, ignores Arc withdrawal, and leaves unkeyed add-on notices unthrottled", async () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const T0 = new Date("2026-12-30T12:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    try {
+      const sendKeyed = () =>
+        notifyHostAppOperator({
+          message: "Hosted router setup failed.",
+          prompt: "Inspect hosted router setup.",
+          buttonLabel: "Fix",
+          dedupeKey: "hosted-router:setup-failed",
+        });
+
+      // Button press starts 24h cooldown.
+      await sendKeyed();
+      const firstId = ((await call("operator.inboxListAll", {})).payload.requests ?? [])[0].id;
+      const claim = claimOperatorRequestAction({ requestId: firstId });
+      expect(claim.ok).toBe(true);
+      if (!claim.ok) {
+        throw new Error("expected claim to succeed");
+      }
+      const { claimToken: lease } = claim.claim;
+      await finaliseOperatorRequestAction({ requestId: firstId, claimToken: lease });
+      await sendKeyed();
+      expect((await call("operator.inboxListAll", {})).payload.requests ?? []).toEqual([]);
+
+      // Dismiss starts 24h cooldown.
+      vi.setSystemTime(new Date(T0.getTime() + DAY_MS));
+      await sendKeyed();
+      const secondId = ((await call("operator.inboxListAll", {})).payload.requests ?? [])[0].id;
+      await dismissOperatorRequest({ requestId: secondId, via: "in-app", undoWindowMs: 0 });
+      await sendKeyed();
+      expect((await call("operator.inboxListAll", {})).payload.requests ?? []).toEqual([]);
+
+      // Arc withdrawal does not start cooldown.
+      vi.setSystemTime(new Date(T0.getTime() + 2 * DAY_MS));
+      await sendKeyed();
+      const thirdId = ((await call("operator.inboxListAll", {})).payload.requests ?? [])[0].id;
+      await cancelOperatorRequest({ requestId: thirdId, reason: "withdrawn_by_arc", notifyReplyTarget: false });
+      await sendKeyed();
+      const fourth = (await call("operator.inboxListAll", {})).payload.requests ?? [];
+      expect(fourth).toHaveLength(1);
+      expect(fourth[0].id).not.toBe(thirdId);
+      markOperatorNoticesRead([fourth[0].id]);
+
+      // An add-on notice without a dedupeKey is never suppressed.
+      const sendUnkeyed = () =>
+        notifyHostAppOperator({
+          message: "One-off add-on notice.",
+          prompt: "Inspect one-off notice.",
+          buttonLabel: "Open",
+        });
+      await sendUnkeyed();
+      const unkeyedFirst = (await call("operator.inboxListAll", {})).payload.requests ?? [];
+      expect(unkeyedFirst).toHaveLength(1);
+      markOperatorNoticesRead([unkeyedFirst[0].id]);
+      await sendUnkeyed();
+      const unkeyedSecond = (await call("operator.inboxListAll", {})).payload.requests ?? [];
+      expect(unkeyedSecond).toHaveLength(1);
+      expect(unkeyedSecond[0].id).not.toBe(unkeyedFirst[0].id);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

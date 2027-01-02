@@ -3,37 +3,41 @@ import type { GatewayClient } from "./client";
 import { useGateway, useGatewayStatus } from "./hooks";
 import { getModelCatalogRevision } from "./modelCatalogRevision";
 import type { VoiceStartRequest, VoiceStartResponse, VoiceCallStatusResponse } from "./voiceApi";
+import { noVoiceAssignedText, VOICE_START_REFUSED, VoiceRefusalError } from "./voiceRefusal";
 import type { VoiceConnectionStatus, VoiceProviderVoiceRecord } from "./voiceSettingsApi";
 
-type GatewayError = { message?: string };
+type GatewayError = { code?: string; message?: string };
 type GatewayResponse<T> = { ok: boolean; payload?: T; error?: GatewayError };
 
 function unwrap<T>(response: GatewayResponse<T>, fallback: string): T {
   if (!response.ok || !response.payload) {
-    const raw = response.error?.message || fallback;
-    throw new Error(classifyGatewayVoiceError(raw));
+    if (!response.ok && response.error?.message) {
+      const { code, message } = response.error;
+      throw code === VOICE_START_REFUSED ? new VoiceRefusalError(message) : new Error(classifyGatewayVoiceError(message));
+    }
+    throw new Error(fallback);
   }
   return response.payload;
 }
 
-/** Make runtime voice errors more actionable. */
+const VOICE_SERVICE_NO_ANSWER =
+  "Arc's voice service didn't answer. Try again in a moment. If it goes on, whoever runs this Arc needs to restart the voice service.";
+
+/** Make runtime voice errors more actionable. A refused start keeps its own words and never comes here. */
 function classifyGatewayVoiceError(message: string): string {
   const lower = message.toLowerCase();
 
-  if (/econnrefused|connection refused/i.test(lower)) {
-    return "Cannot connect to the voice bot service (connection refused). Is the voice bot process running?";
-  }
-  if (/timeout|timed out|etimedout/i.test(lower)) {
-    return "Voice session request timed out. The voice bot may not be running or is unresponsive.";
+  if (/econnrefused|connection refused|timeout|timed out|etimedout/i.test(lower)) {
+    return VOICE_SERVICE_NO_ANSWER;
   }
   if (/no voice.*config|voice.*not.*configured/i.test(lower)) {
-    return "This agent has no voice configuration. Set up a TTS voice in the agent's voice settings.";
+    return noVoiceAssignedText();
   }
   // The runtime's own sentence for a provider whose connection cannot serve names the Accounts page: shown as it is.
-  if (/providers page|rejected this api key|permission to use voice/i.test(lower)) {
+  if (/accounts page|rejected this api key|permission to use voice/i.test(lower)) {
     return message;
   }
-  if (/credential|api.?key|unauthorized|auth/i.test(lower)) {
+  if (/credential|api.?key|\b(?:unauthorized|authentication|authorization)\b/i.test(lower)) {
     return "The voice provider refused its key. Check its connection on the Accounts page (Admin → Accounts & Pools).";
   }
   if (/voice_id.*does not exist|voice.*not found/i.test(lower)) {

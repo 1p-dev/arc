@@ -9,6 +9,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import type { MemoryCopyChange } from "../canon/permission-requests-memory.js";
+import type { PoolAssignRequestChange } from "../canon/permission-requests-pool-assign.js";
 import type { PermissionRequestChange } from "../canon/permission-requests.js";
 import type { PermissionRequestRecord } from "./registry.js";
 
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   cancelByKey: vi.fn(async () => ({ ok: true })),
   workspaces: new Set<string>(["ws-docs"]),
   applyMemory: vi.fn(async () => {}),
+  applyPoolAssign: vi.fn(async () => {}),
 }));
 
 vi.mock("../agents/tools/rpc.js", () => ({
@@ -46,6 +48,7 @@ vi.mock("../workspaces/manager.js", async (importOriginal) => ({
   workspaceGet: async (id: string) => (mocks.workspaces.has(id) ? { id, localPath: `/w/${id}` } : null),
 }));
 vi.mock("../memory-providers/accounts/requests.js", () => ({ applyMemoryRequest: mocks.applyMemory }));
+vi.mock("../agents/routing/pool-assign-request.js", () => ({ applyPoolAssignRequest: mocks.applyPoolAssign }));
 vi.mock("../channels/operator/registry.js", () => ({
   askOperator: mocks.askOperator,
   cancelOperatorRequestByDedupeKey: mocks.cancelByKey,
@@ -140,6 +143,7 @@ describe("applying an approved change", () => {
     mocks.applyTools.mockClear();
     mocks.applyShares.mockClear();
     mocks.setAdmin.mockClear();
+    mocks.applyPoolAssign.mockClear();
   });
 
   afterEach(() => {
@@ -204,6 +208,23 @@ describe("applying an approved change", () => {
     await host.apply(record({ targetId: "main", change, sessionKey: "agent:main:chat-copy" }));
     expect(mocks.applyMemory).toHaveBeenCalledWith(change, { sessionKey: "agent:main:chat-copy" });
   });
+
+  it("hands an approved pool-assign card to its owner with the asking chat and agent", async () => {
+    const change: PoolAssignRequestChange = {
+      kind: "pool-assign",
+      poolId: "ops",
+      poolName: "Ops",
+      payerSummary: "Ops",
+      targetKind: "pool-update",
+      targetId: "ops",
+      coversChildren: false,
+      accountOrder: ["openai:api", "anthropic:sub"],
+    };
+    await host.apply(record({ targetId: "main", change, sessionKey: "agent:main:chat-pool", requesterId: "main" }));
+    expect(mocks.applyPoolAssign).toHaveBeenCalledWith(change, {
+      actor: { sessionKey: "agent:main:chat-pool", requesterId: "main" },
+    });
+  });
 });
 
 describe("the bell", () => {
@@ -213,6 +234,7 @@ describe("the bell", () => {
     await host.clearBell?.(record({}), "approved");
     await host.clearBell?.(record({}), "denied");
     await host.clearBell?.(record({}), "expired");
+    await host.clearBell?.(record({}), "withdrawn");
 
     expect(mocks.askOperator).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -235,6 +257,11 @@ describe("the bell", () => {
     expect(mocks.cancelByKey).toHaveBeenNthCalledWith(3, {
       dedupeKey: "permission-request:req-1",
       reason: "expired",
+      notifyReplyTarget: false,
+    });
+    expect(mocks.cancelByKey).toHaveBeenNthCalledWith(4, {
+      dedupeKey: "permission-request:req-1",
+      reason: "withdrawn by the asking chat",
       notifyReplyTarget: false,
     });
   });

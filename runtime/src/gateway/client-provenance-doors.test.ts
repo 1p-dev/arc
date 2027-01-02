@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { clientStatedProvenanceRefusal } from "../sessions/input-provenance.js";
+import { turnProvenanceStamp } from "../sessions/message-origin.js";
 import { acpBridgeProvenanceRefusal } from "./server-methods/chat-acp-bridge.js";
 import { assertAttributedPeerInput } from "./session-input-runtime.js";
 
@@ -15,6 +16,7 @@ const RUNTIME_ONLY: Array<[string, Record<string, unknown>]> = [
   ["an origin", { origin: "operator" }],
   ["scheduled jobs", { scheduledJobs: ["job-1"] }],
   ["their makers", { scheduledJobMakers: { "job-1": { writtenBy: "operator" } } }],
+  ["withheld owner authority", { ownerAuthorityWithheld: true }],
   ["a harness driver", { driverSessionKey: "agent:main:main" }],
   ["an owner's block", { localAuthor: { kind: "owner" } }],
   ["a flow", { flow: { name: "f", runId: "r" } }],
@@ -100,6 +102,7 @@ describe("the peer doors", () => {
     ["another session", { sourceSessionKey: "agent:main:main" }],
     ["an origin", { origin: "operator" }],
     ["scheduled-job makers", { scheduledJobMakers: { j: { writtenBy: "operator" } } }],
+    ["withheld owner authority", { ownerAuthorityWithheld: true }],
   ];
 
   for (const [name, extra] of doorFields) {
@@ -128,6 +131,46 @@ describe("the peer doors", () => {
       expect(() =>
         assertAttributedPeerInput(
           { ...report, inputProvenance: { ...report.inputProvenance, ...extra } } as never,
+          "mcp",
+        ),
+      ).toThrow();
+    }
+  });
+
+  it("takes every field turnProvenanceStamp can write on a harness session's report and refuses each on the other doors", () => {
+    type StampField = keyof ReturnType<typeof turnProvenanceStamp>;
+    const expectedFields = {
+      origin: true,
+      scheduledJobs: true,
+      scheduledJobMakers: true,
+      ownerAuthorityWithheld: true,
+    } as const satisfies Record<StampField, true>;
+    const stamp = turnProvenanceStamp({
+      origin: "operator",
+      passedOn: true,
+      scheduledJobs: ["j"],
+      scheduledJobMakers: { j: { makerSessionKey: "agent:main:main", timer: true } },
+      ownerAuthorityWithheld: true,
+    });
+    expect(Object.keys(stamp).toSorted()).toEqual(Object.keys(expectedFields).toSorted());
+    const report = peer(HARNESS_SESSION, "agent", { sourceChannel: "mcp", ...stamp });
+    expect(() => assertAttributedPeerInput(report as never, "mcp")).not.toThrow();
+
+    const apiKeyHarness = peer("mcp:ak_laptop", "agent", { sourceChannel: "mcp" });
+    for (const [key, value] of Object.entries(stamp)) {
+      const extra = { [key]: value };
+      expect(() =>
+        assertAttributedPeerInput({ ...A2A, inputProvenance: { ...A2A.inputProvenance, ...extra } } as never, "a2a"),
+      ).toThrow();
+      expect(() =>
+        assertAttributedPeerInput(
+          { ...SHARE, inputProvenance: { ...SHARE.inputProvenance, ...extra } } as never,
+          "share",
+        ),
+      ).toThrow();
+      expect(() =>
+        assertAttributedPeerInput(
+          { ...apiKeyHarness, inputProvenance: { ...apiKeyHarness.inputProvenance, ...extra } } as never,
           "mcp",
         ),
       ).toThrow();

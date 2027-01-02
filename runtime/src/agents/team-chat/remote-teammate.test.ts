@@ -754,4 +754,53 @@ describe("the row a teammate message to another instance leaves", () => {
       "the transport fell over",
     );
   });
+
+  it("refuses a send to another Arc once the turn chain reaches 500 hops, as before", async () => {
+    let crossed = 0;
+    setA2aTransport({
+      carriesFiles: true,
+      stream: () => {
+        crossed += 1;
+        return new Promise(() => {});
+      },
+    } as unknown as A2aTransport);
+    // Register the sender as `rowsAfter` does so requester-access passes and the remote hop-limit guard answers.
+    const config = {
+      ...TOOL_CONFIG,
+      agents: { list: [{ id: COORDINATOR }, { id: IMPORTED, runtime: { type: "a2a" } }] },
+    } as PlayerOneConfig;
+    const parentChain = { id: "chain-remote", hop: TEAM_CHAT_MAX_CAUSAL_HOPS };
+    const direct = await answerRemoteTeammateAction({
+      action: "send",
+      args: { agentId: IMPORTED, message: "Still bounded across Arcs" },
+      context: resolveAgentChatToolContext({ agentSessionKey: COORDINATOR_CHAT, config }),
+      parentChain,
+      deps: deps(),
+    });
+    expect(direct).toMatchObject({
+      kind: "refused",
+      hopLimit: true,
+      error: expect.stringContaining("500-hop loop limit"),
+    });
+
+    const tool = createTeammateTool({
+      agentSessionKey: COORDINATOR_CHAT,
+      config,
+      teamChatChain: parentChain,
+    });
+
+    const result = await tool.execute("remote-at-limit", {
+      action: "send",
+      agentId: IMPORTED,
+      message: "Still bounded across Arcs",
+    });
+
+    expect(result.details).toMatchObject({
+      status: "error",
+      hopsRemaining: 0,
+      error: expect.stringContaining("500-hop loop limit"),
+    });
+    expect(sends).toHaveLength(0);
+    expect(crossed).toBe(0);
+  });
 });

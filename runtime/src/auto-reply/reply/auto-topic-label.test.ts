@@ -164,7 +164,13 @@ describe("generateTopicLabel", () => {
       resolvedPool: expect.objectContaining({ source: "default" }),
     });
     expect(resolveDefaultModelForAgent).not.toHaveBeenCalled();
-    expect(resolveModelAsync).toHaveBeenCalledWith("openai", "gpt-test", "/tmp/agents/billing/agent", {});
+    expect(resolveModelAsync).toHaveBeenCalledWith(
+      "openai",
+      "gpt-test",
+      "/tmp/agents/billing/agent",
+      {},
+      { waitForProviderList: {} },
+    );
     expect(getApiKeyForModel).toHaveBeenCalledWith({
       model: { provider: "openai" },
       cfg: {},

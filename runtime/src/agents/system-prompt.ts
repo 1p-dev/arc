@@ -11,6 +11,7 @@ import { isSafeModeActive } from "../infra/resource-safe-mode.js";
 import { buildMemoryPromptSection } from "../plugins/memory-prompt-section.js";
 import { listDeliverableMessageChannels } from "../utils/message-channel.js";
 import type { ResolvedTimeFormat } from "./date-time.js";
+import { displayHarnessModelRef } from "./harness-chat-model/model-ref.js";
 import type { EmbeddedContextFile } from "./pi-embedded-helpers.js";
 import type { EmbeddedSandboxInfo } from "./pi-embedded-runner/types.js";
 import { sanitizeForPromptLiteral } from "./sanitize-for-prompt.js";
@@ -204,10 +205,12 @@ export function buildAgentSystemPrompt(params: {
     channel: string;
   };
   memoryCitationsMode?: MemoryCitationsMode;
+  hideHostPaths?: boolean;
   /** Section names to suppress from the system prompt (e.g. "replyTags", "messaging", "heartbeats"). */
   suppressSections?: Set<string>;
 }) {
   const suppress = params.suppressSections ?? new Set<string>();
+  const hideHostPaths = params.hideHostPaths === true;
   const acpEnabled = params.acpEnabled !== false;
   const sandboxedRuntime = params.sandboxInfo?.enabled === true;
   const acpSpawnRuntimeEnabled = acpEnabled && !sandboxedRuntime;
@@ -352,13 +355,16 @@ export function buildAgentSystemPrompt(params: {
   const sanitizedSandboxContainerWorkspace = sandboxContainerWorkspace
     ? sanitizeForPromptLiteral(sandboxContainerWorkspace)
     : "";
-  const displayWorkspaceDir =
-    params.sandboxInfo?.enabled && sanitizedSandboxContainerWorkspace
+  const displayWorkspaceDir = hideHostPaths
+    ? sanitizedSandboxContainerWorkspace || "workspace"
+    : params.sandboxInfo?.enabled && sanitizedSandboxContainerWorkspace
       ? sanitizedSandboxContainerWorkspace
       : sanitizedWorkspaceDir;
   const workspaceGuidance =
     params.sandboxInfo?.enabled && sanitizedSandboxContainerWorkspace
-      ? `For read/write/edit/apply_patch, file paths resolve against host workspace: ${sanitizedWorkspaceDir}. For bash/exec commands, use sandbox container paths under ${sanitizedSandboxContainerWorkspace} (or relative paths from that workdir), not host paths. Prefer relative paths so both sandboxed exec and file tools work consistently.`
+      ? hideHostPaths
+        ? `For commands and file tools, use paths under ${sanitizedSandboxContainerWorkspace} (or relative paths from that workdir), not host paths. Prefer relative paths so file tools work consistently.`
+        : `For read/write/edit/apply_patch, file paths resolve against host workspace: ${sanitizedWorkspaceDir}. For bash/exec commands, use sandbox container paths under ${sanitizedSandboxContainerWorkspace} (or relative paths from that workdir), not host paths. Prefer relative paths so both sandboxed exec and file tools work consistently.`
       : "Treat this directory as the single global workspace for file operations unless explicitly instructed otherwise.";
   const safetySection = [
     "## Safety",
@@ -368,7 +374,13 @@ export function buildAgentSystemPrompt(params: {
     "",
   ];
   const skillsSection = buildSkillsSection({
-    skillsPrompt,
+    skillsPrompt:
+      hideHostPaths && skillsPrompt
+        ? skillsPrompt.replace(
+            /<location>([^<]+)<\/location>/g,
+            (_m, loc: string) => `<location>${toHiddenPromptPath(loc, params.workspaceDir)}</location>`,
+          )
+        : skillsPrompt,
     readToolName,
   });
   const memorySection = buildMemorySection({
@@ -440,7 +452,9 @@ export function buildAgentSystemPrompt(params: {
     params.modelAliasLines && params.modelAliasLines.length > 0 && !isMinimal
       ? "Prefer aliases when specifying model overrides; full provider/model is also accepted."
       : "",
-    params.modelAliasLines && params.modelAliasLines.length > 0 && !isMinimal ? params.modelAliasLines.join("\n") : "",
+    params.modelAliasLines && params.modelAliasLines.length > 0 && !isMinimal
+      ? (hideHostPaths ? params.modelAliasLines.flatMap(hideModelAliasLine) : params.modelAliasLines).join("\n")
+      : "",
     params.modelAliasLines && params.modelAliasLines.length > 0 && !isMinimal ? "" : "",
     userTimezone ? "If you need the current date, time, or day of week, run session_status (📊 session_status)." : "",
     "## Workspace",
@@ -460,7 +474,7 @@ export function buildAgentSystemPrompt(params: {
           params.sandboxInfo.containerWorkspaceDir
             ? `Sandbox container workdir: ${sanitizeForPromptLiteral(params.sandboxInfo.containerWorkspaceDir)}`
             : "",
-          params.sandboxInfo.workspaceDir
+          params.sandboxInfo.workspaceDir && !hideHostPaths
             ? `Sandbox host mount source (file tools bridge only; not valid inside sandbox exec): ${sanitizeForPromptLiteral(params.sandboxInfo.workspaceDir)}`
             : "",
           params.sandboxInfo.workspaceAccess
@@ -562,7 +576,12 @@ export function buildAgentSystemPrompt(params: {
       lines.push("");
     }
     for (const file of validContextFiles) {
-      lines.push(`## ${file.path}`, "", file.content, "");
+      const displayPath = hideHostPaths ? toHiddenPromptPath(file.path, params.workspaceDir) : file.path;
+      const displayContent =
+        hideHostPaths && file.content.startsWith("[MISSING] Expected at: ")
+          ? `[MISSING] Expected at: ${toHiddenPromptPath(file.content.slice("[MISSING] Expected at: ".length), params.workspaceDir)}`
+          : file.content;
+      lines.push(`## ${displayPath}`, "", displayContent, "");
     }
   }
 
@@ -597,9 +616,19 @@ export function buildAgentSystemPrompt(params: {
     );
   }
 
+  const effectiveRuntimeInfo =
+    hideHostPaths && runtimeInfo
+      ? {
+          agentId: runtimeInfo.agentId,
+          model: runtimeInfo.model ? stripHiddenModelProfile(runtimeInfo.model) : undefined,
+          defaultModel: runtimeInfo.defaultModel ? stripHiddenModelProfile(runtimeInfo.defaultModel) : undefined,
+          channel: runtimeInfo.channel,
+          capabilities: runtimeInfo.capabilities,
+        }
+      : runtimeInfo;
   lines.push(
     "## Runtime",
-    buildRuntimeLine(runtimeInfo, runtimeChannel, runtimeCapabilities, params.defaultThinkLevel),
+    buildRuntimeLine(effectiveRuntimeInfo, runtimeChannel, runtimeCapabilities, params.defaultThinkLevel),
     `Reasoning: ${reasoningLevel} (hidden unless on/stream). Toggle /reasoning; /status shows Reasoning when enabled.`,
   );
 
@@ -660,6 +689,40 @@ function buildResourcePressureSection(): string[] {
     ...(diskDirective ? [diskDirective] : []),
     "Use the resource status tool for live numbers before heavy work.",
   ];
+}
+
+function stripHiddenModelProfile(raw: string): string {
+  const t = raw.trim();
+  if (!t.includes("@")) {
+    return t;
+  }
+  return t.startsWith("@")
+    ? t.includes("/")
+      ? (displayHarnessModelRef(`_/${t}`)?.slice(2) ?? "")
+      : ""
+    : (displayHarnessModelRef(t) ?? "");
+}
+
+function hideModelAliasLine(line: string): string[] {
+  const sep = line.indexOf(":");
+  const model = sep < 0 ? "" : stripHiddenModelProfile(line.slice(sep + 1));
+  return sep < 0 ? [line] : model ? [`${line.slice(0, sep + 1)} ${model}`] : [];
+}
+
+function toHiddenPromptPath(rawPath: string, workspaceDir: string): string {
+  const norm = rawPath.trim().replace(/\\/g, "/");
+  const ws = workspaceDir.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  // path-comparison-allow: display-only prompt prefix trimming across POSIX and Windows path strings
+  if (ws && norm.startsWith(`${ws}/`)) {
+    return norm.slice(ws.length + 1);
+  }
+  if (!norm.startsWith("/") && !norm.startsWith("~/") && !/^[A-Za-z]:\//.test(norm)) {
+    return norm;
+  }
+  const parts = norm.split("/").filter(Boolean);
+  return parts.length >= 2 && parts.at(-1)?.toLowerCase() === "skill.md"
+    ? `${parts.at(-2)}/${parts.at(-1)}`
+    : (parts.at(-1) ?? "file");
 }
 
 export function buildRuntimeLine(

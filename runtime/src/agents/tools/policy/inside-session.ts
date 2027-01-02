@@ -5,12 +5,17 @@
  */
 
 import { resolveA2aHostedTurn } from "../../../a2a/conversation/hosted-turn.js";
+import { ownerSetupSteps } from "../../../auto-reply/owner-setup-steps.js";
+import { channelCanAnswerAsOperator } from "../../../channels/operator/inbound-authority.js";
+import type { SessionEntry } from "../../../config/sessions/types.js";
+import { isHarnessChat } from "../../../gateway/harness-chat-ownership.js";
 import { resolveAgentIdFromSessionKey } from "../../../routing/session-key.js";
 import { type ExternalDirectChat, externalDirectChatOf } from "../../../sessions/external-direct-chat.js";
 import type { TurnOrigin } from "../../../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../../../sessions/root-session-key.js";
 import {
   deriveSessionChatType,
+  isA2aSessionKeyShape,
   isAcpSessionKey,
   isSoftwareSessionKey,
   isSubagentSessionKey,
@@ -18,7 +23,13 @@ import {
 } from "../../../sessions/session-key-utils.js";
 
 export { isVoiceCallExtensionSessionKey };
-import { readSessionLeadKey, readSessionSharedChat } from "../../../sessions/session-origin.js";
+import {
+  readSessionLeadKey,
+  readSessionRow,
+  readSessionSharedChat,
+  sharedChatOfSessionRow,
+} from "../../../sessions/session-origin.js";
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { resolveAgentLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 
 /** Is this chat, or the chat a helper was started from, hosted for somebody else? */
@@ -68,6 +79,84 @@ export function isContactsChat(sessionKey: string): boolean {
     return false;
   }
   return channelChatOwnerCheck?.(chat) !== true;
+}
+
+/**
+ * Whether a chat's stored owner mark (`SessionEntry.ownerAuthority`) counts for a turn or a pin there. It does in the
+ * operator's own chats. It does not where other people write: a group or channel chat, by the key or by the row; a
+ * direct chat, unless its channel's owner list says the peer is the operator (a channel that isn't loaded cannot say
+ * so) or it is a coding harness's chat with an agent; a phone call's chat; one another instance opened. There a turn
+ * is the owner's only by what carries that turn, which for the owner's own message that waited in the queue is the
+ * gateway's stamp on its row (`ownersQueuedMessage`, `isOperatorQueuedMessage`). The mark itself stays on the row. A
+ * check that fails says no.
+ */
+export function storedOwnerMarkCounts(
+  sessionKey: string,
+  entry: Pick<SessionEntry, "ownerAuthority" | "chatType" | "origin" | "messageOrigin"> | undefined,
+  turn?: { ownersQueuedMessage?: boolean },
+): boolean {
+  if (entry?.ownerAuthority !== true || isA2aSessionKeyShape(sessionKey)) {
+    return false;
+  }
+  if (turn?.ownersQueuedMessage === true) {
+    return true;
+  }
+  try {
+    if (
+      isSharedChatKey(sessionKey) ||
+      sharedChatOfSessionRow(entry) ||
+      isVoiceCallExtensionSessionKey(sessionKey) ||
+      entry.messageOrigin === "phone"
+    ) {
+      return false;
+    }
+    return (
+      deriveSessionChatType(sessionKey) !== "direct" ||
+      isHarnessChat({ sessionKey, startedBy: undefined }) ||
+      (externalDirectChatOf(sessionKey) !== undefined && !isContactsChat(sessionKey))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** By chat, while its run lasts, what a refusal there tells the person; shared with the plugin graph's copy. */
+export const ownerSetupNotes = resolveGlobalSingleton(
+  Symbol.for("player-one.ownerSetupNotes"),
+  () => new Map<string, string>(),
+);
+
+/**
+ * Called as a run starts, so a refused call reads no store: whether refusals in this chat say how the owner names
+ * himself. Only in a channel's direct chat that carries the owner's mark while the channel's owner list does not name
+ * the peer, and never for a turn of an API caller or a webhook. Every other chat keeps the plain words. So does a
+ * coding harness's chat with an agent, whose peer is a key and no person.
+ */
+export function noteOwnerSetup(sessionKey: string, origin: TurnOrigin["origin"]): void {
+  ownerSetupNotes.delete(sessionKey);
+  try {
+    if (isHarnessChat({ sessionKey, startedBy: undefined })) {
+      return;
+    }
+    const channel = externalDirectChatOf(sessionKey)?.channel;
+    if (!channelCanAnswerAsOperator(channel) || origin === "api" || origin === "hook" || !isContactsChat(sessionKey)) {
+      return;
+    }
+    const row = readSessionRow(sessionKey);
+    if (row?.ownerAuthority === true && !sharedChatOfSessionRow(row)) {
+      ownerSetupNotes.set(
+        sessionKey,
+        `This chat isn't set up as the owner's, so this isn't available here. Tell the person: if you are the owner, ${ownerSetupSteps(channel)}`,
+      );
+    }
+  } catch {
+    // A row that will not read leaves the plain words.
+  }
+}
+
+/** What `noteOwnerSetup` left for this chat, or "" for the plain words. */
+export function ownerSetupNote(sessionKey: string | undefined): string {
+  return ownerSetupNotes.get(sessionKey ?? "") ?? "";
 }
 
 /** What the inside rule reads beyond the turn, given so a test can state it. Each may throw: a throw refuses. */
@@ -130,6 +219,7 @@ export function insideSessionPassesOn(sessionKey: string, deps: InsideRuleDeps =
   try {
     return chatsOf(key, deps.leadOf ?? readSessionLeadKey).every(
       (chat) =>
+        !isA2aSessionKeyShape(chat) &&
         !deps.isHosted(chat) &&
         deps.isLocalAgent(resolveAgentIdFromSessionKey(chat), chat) &&
         !isSharedChatKey(chat) &&

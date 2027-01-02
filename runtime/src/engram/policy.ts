@@ -168,7 +168,9 @@ export function evaluateAutomaticEngramCandidate(params: {
     (pending.inboxFiles >= timerFloorFiles || anchorAgeMs >= timerStaleMinutes * 60_000);
   const dueByFiles = pending.inboxFiles >= memory.thresholdFiles && pending.inboxFiles > 0;
   const dueByZone = pending.hasZoneWork;
-  const dueByCleanup = pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
+  const dueByCleanup =
+    (memory.lastSleepAt !== null || pending.inboxFiles > 0 || pending.cleanupHasContent !== false) &&
+    pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
   if (!dueByFiles && !dueByTime && !dueByZone && !dueByCleanup) {
     return null;
   }

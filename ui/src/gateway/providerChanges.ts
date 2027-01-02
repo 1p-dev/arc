@@ -10,12 +10,14 @@ const CREDENTIAL_CHANGE_REASONS = new Set([
   "auth:providers.changed",
   "catalog:providers.connect",
   "catalog:providers.delete",
+  "catalog:router.signInCleared",
 ]);
 
 const ACCOUNT_CHANGE_REASONS = new Set([
   "catalog:providers.set",
   "catalog:providers.setAccountName",
   "catalog:providers.setEnabled",
+  "catalog:router.statusChanged",
 ]);
 
 export type ProviderChangeKind = "credentials" | "accounts" | null;

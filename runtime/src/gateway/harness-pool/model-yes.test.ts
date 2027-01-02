@@ -1,6 +1,7 @@
 /**
- * A coding harness and a model set to Pay per use on an account that otherwise adds nothing to a bill: it is used by
- * itself only with the operator's yes to that model, asked on a card at the moment the model would be used. Driven
+ * A coding harness and a model set to Pay per use on an account that otherwise adds nothing to a bill: it follows the
+ * account while that is on for Chat. While it is off, it is used by itself only with the operator's yes to that model,
+ * asked on a card at the moment the model would be used. Driven
  * through the endpoint's own routes, the real stores and the real card, with the provider's answer stubbed.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -23,7 +24,7 @@ vi.mock("../../plugins/providers.runtime.js", async (importOriginal) => ({
 
 import { setModelOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
 import { recheckAuthSingleStoreEnabled } from "../../agents/auth-profiles/paths.js";
-import { readAccountPlace } from "../../agents/auth-profiles/routability.js";
+import { modelWaitsForYes } from "../../agents/auth-profiles/routability.js";
 import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../../agents/auth-profiles/types.js";
 import {
@@ -67,7 +68,7 @@ const ROUTER = "cliproxy:default";
 const A1 = "anthropic:via:cliproxy:a1";
 const A2 = "anthropic:via:cliproxy:a2";
 /** The model the account serves on its plan, and the one set to Pay per use. */
-const PLAN = "claude-sonnet-5-5";
+const PLAN = "claude-sonnet-5-6";
 const PAID = "claude-haiku-5-5";
 const SESSION = "agent:main:acp:model-yes";
 const SET_AT = "2026-12-01T00:00:00.000Z";
@@ -105,7 +106,7 @@ function seed(extra: Partial<AuthProfileStore> = {}, order: string[] = [A1]): vo
       [A1]: copy("a1"),
       [A2]: copy("a2"),
     },
-    accountPlace: { [A1]: "routable", [A2]: "routable" },
+    accountPlace: { [A1]: "not_routable", [A2]: "not_routable" },
     ownerBilling: { [A1]: paid() },
     ...extra,
   };
@@ -288,6 +289,17 @@ afterEach(() => {
 });
 
 describe("a harness asks for a Pay per use model at the moment it would be used", () => {
+  it("not at all while the account is on for Chat: the model is served like its others", async () => {
+    seed({ accountPlace: { [A1]: "routable" } });
+    const { key } = await startSession(
+      { lists: { mine: { label: "Mine", models: [`anthropic/${PAID}`, `anthropic/${PLAN}`] } } },
+      "mine",
+    );
+    expect((await call(key, PAID)).status).toBe(200);
+    expect(sent).toEqual([`a1/${PAID}`]);
+    expect(cards()).toEqual([]);
+  });
+
   it("through its routing profile", async () => {
     seed();
     const { key, models } = await startSession(
@@ -349,7 +361,7 @@ describe("a harness asks for a Pay per use model at the moment it would be used"
         [A1]: copy("a1"),
         [OTHER]: { type: "api_key", provider: "openai", key: "openai-fixture" }, // secret-scan-ok -- test fixture
       },
-      accountPlace: { [A1]: "routable", [OTHER]: "routable" },
+      accountPlace: { [A1]: "not_routable", [OTHER]: "routable" },
       accountYes: { [OTHER]: { chat: { by: "operator", at: 1, via: "page", phrase: "pay_per_use" } } },
       ...(usageStats ? { usageStats } : {}),
     });
@@ -470,9 +482,9 @@ describe("the operator's answer", () => {
     await answerCard("approve");
 
     const store = readStore();
-    expect(readAccountPlace(store, A1, "chat", PAID, "anthropic")).toBe("routable");
-    expect(readAccountPlace(store, A1, "chat", PLAN, "anthropic")).toBe("not_routable");
-    expect(readAccountPlace(store, A2, "chat", PAID, "anthropic")).toBe("not_routable");
+    expect(modelWaitsForYes(store, A1, "chat", PAID, "anthropic")).toBe(false);
+    expect(modelWaitsForYes(store, A1, "chat", PLAN, "anthropic")).toBe(true);
+    expect(modelWaitsForYes(store, A2, "chat", PAID, "anthropic")).toBe(true);
   });
 
   it("is asked for again once the model's billing is set again, to Pay per use included", async () => {
@@ -495,7 +507,7 @@ describe("the operator's answer", () => {
     await setModelOwnerBilling({ profileId: A1, modelId: PAID, mode: "pay_per_use", agentDir });
 
     expect(await answerCard("approve")).toMatchObject({ ok: false, stale: "billing" });
-    expect(readAccountPlace(readStore(), A1, "chat", PAID, "anthropic")).toBe("not_routable");
+    expect(modelWaitsForYes(readStore(), A1, "chat", PAID, "anthropic")).toBe(true);
   });
 
   it.each(["no longer bills", "is off in Arc"])("covers the card's other account when one %s since", async (what) => {
@@ -555,6 +567,7 @@ describe("a choice that is already a person's stays as it is", () => {
   it("an account that bills for every model and is on for Chat is served with no question", () => {
     const at = { mode: "pay_per_use" as const, by: "operator" as const, at: SET_AT };
     seed({
+      accountPlace: { [A1]: "routable" },
       ownerBilling: { [A1]: { default: at } },
       accountYes: { [A1]: { chat: { by: "operator", at: 1, via: "page", phrase: "pay_per_use" } } },
     });

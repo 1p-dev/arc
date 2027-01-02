@@ -43,6 +43,7 @@ function seedActiveRuns(
     recovery?: "gateway-restart";
     recoveryRootRunId?: string;
     recoveryRestartCount?: number;
+    cronJobId?: string;
   }>,
 ): void {
   fs.writeFileSync(path.join(stateDir, "active-runs.json"), JSON.stringify(runs));
@@ -213,8 +214,18 @@ describe("gateway restart notices", () => {
 
   it("leaves a one-time job's own session to its scheduler, and resumes an ordinary chat as before", async () => {
     seedActiveRuns([
-      { sessionKey: "agent:main:cron:job-1", runId: "job-run", instanceId: "previous-gateway", startedAt: NOW + 123 },
-      { sessionKey: "agent:main:main", runId: "chat-run", instanceId: "previous-gateway", startedAt: NOW + 124 },
+      {
+        sessionKey: "agent:main:cron:job-1",
+        runId: "job-run",
+        instanceId: "previous-gateway",
+        startedAt: NOW + 123,
+      },
+      {
+        sessionKey: "agent:main:main",
+        runId: "chat-run",
+        instanceId: "previous-gateway",
+        startedAt: NOW + 124,
+      },
     ]);
     const deliver = vi.fn((_params: Parameters<RecoveryDelivery>[0]) => ({
       deliveryId: "ordinary",
@@ -548,7 +559,11 @@ describe("gateway restart notices", () => {
         sessionKey,
         type: "gateway-restart",
         idempotencyKey: "interrupted-run:gateway-restart:fourth-gateway",
-        data: expect.objectContaining({ restartCount: 4, rootRunId: "interrupted-run", recoveryStopped: true }),
+        data: expect.objectContaining({
+          restartCount: 4,
+          rootRunId: "interrupted-run",
+          recoveryStopped: true,
+        }),
       }),
     );
     expect(readStoredRuns()).toEqual([]);
@@ -566,7 +581,10 @@ describe("gateway restart notices", () => {
         recoveryRestartCount: 3,
       },
     ]);
-    systemEntryMocks.appendSystemEntry.mockReturnValueOnce({ ok: false, error: "transcript unavailable" } as never);
+    systemEntryMocks.appendSystemEntry.mockReturnValueOnce({
+      ok: false,
+      error: "transcript unavailable",
+    } as never);
     const deliver = vi.fn(() => ({ deliveryId: "never", status: "queued" as const }));
 
     const summary = await recoverWith(deliver);
@@ -590,7 +608,10 @@ describe("gateway restart notices", () => {
         queued = params;
         return { deliveryId: `delivery-${boot}`, status: "queued" as const };
       });
-      await runtime.recoverInterruptedRuns({ deliver, deliverWithRunAuthority: (params) => deliver(params) });
+      await runtime.recoverInterruptedRuns({
+        deliver,
+        deliverWithRunAuthority: (params) => deliver(params),
+      });
       if (!queued) {
         continue;
       }
@@ -620,7 +641,9 @@ describe("gateway restart notices", () => {
     expect(resumedCounts).toEqual([1, 2, 3]);
     expect(readStoredRuns()).toEqual([]);
     expect(systemEntryMocks.appendSystemEntry).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ restartCount: 4, recoveryStopped: true }) }),
+      expect.objectContaining({
+        data: expect.objectContaining({ restartCount: 4, recoveryStopped: true }),
+      }),
     );
   });
 
@@ -830,7 +853,12 @@ describe("gateway restart notices", () => {
       sessionKey,
       idempotencyKey: queued.idempotencyKey,
       inputKind: "system",
-      payload: { version: 1, runDispatchId: queued.idempotencyKey, input: queued.input, consumeOnClaim: true },
+      payload: {
+        version: 1,
+        runDispatchId: queued.idempotencyKey,
+        input: queued.input,
+        consumeOnClaim: true,
+      },
       attempts: 0,
       availableAt: 1,
       createdAt: 1,
@@ -845,7 +873,12 @@ describe("gateway restart notices", () => {
   it("does not resume a turn interrupted more than 24 hours before the boot", async () => {
     const sessionKey = "agent:main:main";
     seedActiveRuns([
-      { sessionKey, runId: "interrupted-run", instanceId: "previous-gateway", startedAt: NOW - 25 * HOUR_MS },
+      {
+        sessionKey,
+        runId: "interrupted-run",
+        instanceId: "previous-gateway",
+        startedAt: NOW - 25 * HOUR_MS,
+      },
     ]);
     const deliver = vi.fn(() => ({ deliveryId: "never", status: "queued" as const }));
 
@@ -883,7 +916,12 @@ describe("gateway restart notices", () => {
         recoveryRootRunId: "loop-run",
         recoveryRestartCount: 3,
       },
-      { sessionKey: "agent:main:subagent:fresh", runId: "fresh-run", instanceId: "previous-gateway", startedAt: NOW },
+      {
+        sessionKey: "agent:main:subagent:fresh",
+        runId: "fresh-run",
+        instanceId: "previous-gateway",
+        startedAt: NOW,
+      },
     ]);
     const gaveUp = vi.fn();
     const deliver = vi.fn(() => ({ deliveryId: "resumed", status: "queued" as const }));
@@ -891,7 +929,13 @@ describe("gateway restart notices", () => {
     await recoverWith(deliver, gaveUp);
 
     expect(gaveUp.mock.calls).toEqual([
-      [{ sessionKey: "agent:main:subagent:old", runId: "old-run", interruptedAt: NOW - 25 * HOUR_MS }],
+      [
+        {
+          sessionKey: "agent:main:subagent:old",
+          runId: "old-run",
+          interruptedAt: NOW - 25 * HOUR_MS,
+        },
+      ],
       [
         {
           sessionKey: "agent:main:subagent:loop",
@@ -911,7 +955,10 @@ describe("gateway restart notices", () => {
         startedAt: NOW - 25 * HOUR_MS,
       },
     ]);
-    systemEntryMocks.appendSystemEntry.mockReturnValueOnce({ ok: false, error: "transcript unavailable" } as never);
+    systemEntryMocks.appendSystemEntry.mockReturnValueOnce({
+      ok: false,
+      error: "transcript unavailable",
+    } as never);
     const gaveUp = vi.fn();
 
     await recoverWith(
@@ -931,7 +978,10 @@ describe("gateway restart notices", () => {
         startedAt: NOW - 25 * HOUR_MS,
       },
     ]);
-    systemEntryMocks.appendSystemEntry.mockReturnValueOnce({ ok: false, error: "transcript unavailable" } as never);
+    systemEntryMocks.appendSystemEntry.mockReturnValueOnce({
+      ok: false,
+      error: "transcript unavailable",
+    } as never);
     const deliver = vi.fn(() => ({ deliveryId: "never", status: "queued" as const }));
 
     const summary = await recoverWith(deliver);
@@ -1493,5 +1543,243 @@ describe("gateway interruption notices from the abort path", () => {
     const text = laneEntries()[0]?.text ?? "";
     expect(text).toContain("stopped");
     expect(text).not.toContain("Resume the interrupted task");
+  });
+});
+
+describe("cronJobId tracking across restart recovery", () => {
+  it("persists cronJobId on markRunActive and reports it via onResumed on queued and duplicate only", async () => {
+    beginGatewayInstance();
+    markRunActive({ sessionKey: "agent:main:chat-cron", runId: "run-cron", cronJobId: "job-1" });
+    markRunActive({ sessionKey: "agent:main:chat-dup", runId: "run-dup", cronJobId: "job-dup" });
+    markRunActive({ sessionKey: "agent:main:chat-user", runId: "run-user" });
+
+    const stored = readStoredRuns() as Array<{ sessionKey: string; cronJobId?: string }>;
+    expect(stored.find((r) => r.sessionKey === "agent:main:chat-cron")?.cronJobId).toBe("job-1");
+    expect(stored.find((r) => r.sessionKey === "agent:main:chat-user")).not.toHaveProperty("cronJobId");
+
+    beginGatewayInstance();
+    const resumed: Array<{ sessionKey: string; runId: string; cronJobId?: string }> = [];
+    const deliver = vi.fn<RecoveryDelivery>((params) => ({
+      deliveryId: `del:${params.sessionKey}`,
+      status: params.sessionKey === "agent:main:chat-cron" ? ("queued" as const) : ("duplicate" as const),
+    }));
+    const summary = await recoverInterruptedRuns({
+      deliver,
+      deliverWithRunAuthority: (params) => deliver(params),
+      onResumed: (run) => resumed.push(run),
+    });
+
+    expect(summary).toMatchObject({ found: 3, queued: 1, alreadyOwned: 2 });
+    expect(resumed).toEqual(
+      expect.arrayContaining([
+        { sessionKey: "agent:main:chat-cron", runId: "run-cron", cronJobId: "job-1" },
+        { sessionKey: "agent:main:chat-dup", runId: "run-dup", cronJobId: "job-dup" },
+        { sessionKey: "agent:main:chat-user", runId: "run-user" },
+      ]),
+    );
+  });
+
+  it("does not call onResumed when deliver returns processed (already settled on an earlier boot)", async () => {
+    seedActiveRuns([
+      {
+        sessionKey: "agent:main:processed",
+        runId: "run-processed",
+        instanceId: "previous-gateway",
+        startedAt: NOW - 1_000,
+        cronJobId: "job-processed",
+      },
+    ]);
+
+    const resumed: unknown[] = [];
+    const deliver = vi.fn<RecoveryDelivery>(() => ({
+      deliveryId: "del-processed",
+      status: "processed" as const,
+    }));
+
+    const summary = await recoverInterruptedRuns({
+      deliver,
+      deliverWithRunAuthority: (params) => deliver(params),
+      onResumed: (run) => resumed.push(run),
+    });
+
+    expect(summary).toMatchObject({
+      found: 1,
+      queued: 0,
+      alreadyOwned: 1,
+      suppressed: 0,
+      failed: 0,
+    });
+    expect(resumed).toEqual([]);
+  });
+
+  it("propagates cronJobId across a second restart while restartCount < 3, and omits it on count 3", async () => {
+    // Boot 1: job-chain interrupted.
+    beginGatewayInstance();
+    markRunActive({ sessionKey: "agent:main:chain", runId: "run-root", cronJobId: "job-chain" });
+
+    // Boot 2 (restartCount 1): recovery queues with cronJobId and reports it to onResumed.
+    beginGatewayInstance();
+    const boot2Resumed: Array<{ cronJobId?: string }> = [];
+    const boot2Delivered: Array<Parameters<RecoveryDelivery>[0]> = [];
+    await recoverInterruptedRuns({
+      deliver: (params) => {
+        boot2Delivered.push(params);
+        return { deliveryId: "del-b2", status: "queued" as const };
+      },
+      deliverWithRunAuthority: (params) => {
+        boot2Delivered.push(params);
+        return { deliveryId: "del-b2", status: "queued" as const };
+      },
+      onResumed: (run) => boot2Resumed.push(run),
+    });
+    expect(boot2Resumed).toEqual([expect.objectContaining({ cronJobId: "job-chain" })]);
+    const boot2Item = {
+      deliveryId: "del-b2",
+      sessionKey: "agent:main:chain",
+      idempotencyKey: boot2Delivered[0].idempotencyKey,
+      inputKind: "system" as const,
+      attempts: 0,
+      availableAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      consumedOnClaim: true,
+      payload: {
+        version: 1 as const,
+        runDispatchId: boot2Delivered[0].idempotencyKey,
+        input: boot2Delivered[0].input,
+        consumeOnClaim: true as const,
+      },
+    } as Parameters<typeof registerGatewayRestartRecoveryRun>[0];
+    registerGatewayRestartRecoveryRun(boot2Item);
+    markRunActive({ sessionKey: "agent:main:chain", runId: boot2Delivered[0].idempotencyKey });
+    expect((readStoredRuns()[0] as { cronJobId?: string })?.cronJobId).toBe("job-chain");
+
+    // Boot 3 (restartCount 2): still resumes work, still propagates cronJobId.
+    beginGatewayInstance();
+    const boot3Resumed: Array<{ cronJobId?: string }> = [];
+    const boot3Delivered: Array<Parameters<RecoveryDelivery>[0]> = [];
+    await recoverInterruptedRuns({
+      deliver: (params) => {
+        boot3Delivered.push(params);
+        return { deliveryId: "del-b3", status: "queued" as const };
+      },
+      deliverWithRunAuthority: (params) => {
+        boot3Delivered.push(params);
+        return { deliveryId: "del-b3", status: "queued" as const };
+      },
+      onResumed: (run) => boot3Resumed.push(run),
+    });
+    expect(boot3Resumed).toEqual([expect.objectContaining({ cronJobId: "job-chain" })]);
+    const boot3Item = {
+      deliveryId: "del-b3",
+      sessionKey: "agent:main:chain",
+      idempotencyKey: boot3Delivered[0].idempotencyKey,
+      inputKind: "system" as const,
+      attempts: 0,
+      availableAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      consumedOnClaim: true,
+      payload: {
+        version: 1 as const,
+        runDispatchId: boot3Delivered[0].idempotencyKey,
+        input: boot3Delivered[0].input,
+        consumeOnClaim: true as const,
+      },
+    } as Parameters<typeof registerGatewayRestartRecoveryRun>[0];
+    registerGatewayRestartRecoveryRun(boot3Item);
+    markRunActive({ sessionKey: "agent:main:chain", runId: boot3Delivered[0].idempotencyKey });
+    expect((readStoredRuns()[0] as { cronJobId?: string })?.cronJobId).toBe("job-chain");
+
+    // Boot 4 (restartCount 3): count-3 prompt tells the model to stop, so cronJobId must NOT be reported.
+    beginGatewayInstance();
+    const boot4Resumed: Array<{ cronJobId?: string }> = [];
+    await recoverInterruptedRuns({
+      deliver: () => ({ deliveryId: "del-b4", status: "queued" as const }),
+      deliverWithRunAuthority: () => ({ deliveryId: "del-b4", status: "queued" as const }),
+      onResumed: (run) => boot4Resumed.push(run),
+    });
+    expect(boot4Resumed).toEqual([expect.not.objectContaining({ cronJobId: expect.anything() })]);
+  });
+
+  it("does not call onResumed when recovery drops, expires, stops looping, or fails", async () => {
+    seedActiveRuns([
+      {
+        sessionKey: "agent:main:dropped",
+        runId: "run-dropped",
+        instanceId: "previous-gateway",
+        startedAt: NOW - 1_000,
+        cronJobId: "job-dropped",
+      },
+      {
+        sessionKey: "agent:main:expired",
+        runId: "run-expired",
+        instanceId: "previous-gateway",
+        startedAt: NOW - 25 * HOUR_MS,
+        cronJobId: "job-expired",
+      },
+      {
+        sessionKey: "agent:main:looping",
+        runId: "run-looping",
+        instanceId: "previous-gateway",
+        startedAt: NOW - 1_000,
+        recovery: "gateway-restart",
+        recoveryRootRunId: "root-loop",
+        recoveryRestartCount: 3,
+        cronJobId: "job-looping",
+      },
+      {
+        sessionKey: "agent:main:throws",
+        runId: "run-throws",
+        instanceId: "previous-gateway",
+        startedAt: NOW - 1_000,
+        cronJobId: "job-throws",
+      },
+    ]);
+
+    const resumed: unknown[] = [];
+    const deliver = vi.fn((params: { sessionKey: string }) => {
+      if (params.sessionKey === "agent:main:throws") {
+        throw new Error("queue unavailable");
+      }
+      return { deliveryId: "del-drop", status: "dropped" as const };
+    });
+
+    const summary = await recoverInterruptedRuns({
+      deliver,
+      deliverWithRunAuthority: (params) => deliver(params),
+      onResumed: (run) => resumed.push(run),
+    });
+
+    expect(summary).toMatchObject({
+      found: 4,
+      queued: 0,
+      alreadyOwned: 0,
+      suppressed: 2,
+      failed: 2,
+    });
+    expect(resumed).toEqual([]);
+  });
+
+  it("queues no restart notice for a coder stopped before the restart, and only once across two restarts in a row", async () => {
+    const stoppedCoder = "agent:harness-agent:acp:stopped-before-restart";
+    const cutCoder = "agent:harness-agent:acp:cut-before-session";
+    markRunActive({ sessionKey: stoppedCoder, runId: "run-stopped" });
+    markRunEnded({ runId: "run-stopped" });
+    markRunActive({ sessionKey: cutCoder, runId: "run-cut" });
+
+    // Simulate gateway restart #1.
+    beginGatewayInstance();
+    const deliver = vi.fn((_params: unknown) => ({ deliveryId: "del-1", status: "queued" as const }));
+    const first = await recoverWith(deliver);
+    expect(first).toMatchObject({ found: 1, queued: 1 });
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: cutCoder }));
+
+    // Simulate gateway restart #2 with no new run started (no-session failure already ended the recovery turn).
+    beginGatewayInstance();
+    const second = await recoverWith(deliver);
+    expect(second).toMatchObject({ found: 0, queued: 0 });
+    expect(deliver).toHaveBeenCalledTimes(1);
   });
 });

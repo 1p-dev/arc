@@ -6,6 +6,7 @@ import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { harnessChatModelRef } from "../../agents/harness-chat-model/chat-model-check.js";
 import { harnessChatModels } from "../../agents/harness-chat-model/chat-models.js";
 import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
+import { isOpenChannelDm } from "../../agents/prompt/operator-section.js";
 import { payingPoolIdOf } from "../../agents/routing/session-pool-rule.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox.js";
 import { chatIsHosted } from "../../agents/tools/policy/inside-session.js";
@@ -180,7 +181,7 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     !isAgentJailed(activeAgentId, { sessionKey }) &&
     !chatIsHosted({ sessionKey }) &&
     !ownerAllowFromConfigured(params.cfg.commands?.ownerAllowFrom) &&
-    Boolean(harnessDm && channelCanAnswerAsOperator(harnessDm.channel));
+    Boolean(harnessDm && channelCanAnswerAsOperator(harnessDm.channel) && !isOpenChannelDm(params.cfg, harnessDm));
   const hideHarnessAccount =
     !harnessUnownedLocalDm &&
     (params.isGroup === true ||

@@ -12,12 +12,15 @@ import {
   requestDevicePairing,
   verifyDeviceToken,
 } from "../infra/device-pairing.js";
+import { PUSH_APP_IDS } from "../infra/push-apps.js";
+import { listPushRegistrations, registerPushToken } from "../infra/push-registrations.js";
 import {
   SIGNED_OUT_CLOSE_DELAY_MS,
   SIGN_IN_ENDED_CLOSE_REASON,
   deviceAccessEndedSince,
   deviceAccessMark,
   endDeviceAccess,
+  recordDeviceAccessEnded,
 } from "./device-access-endings.js";
 import {
   PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS,
@@ -233,6 +236,15 @@ describe("device access after a sign-in ends", () => {
     expect(await works("ann-1", token)).toBe(false);
   });
 
+  it("records direct device access endings for both key ids and platform revocation ids", () => {
+    const before = deviceAccessMark();
+    recordDeviceAccessEnded("dev-removed", "platform:plat-1");
+    expect(deviceAccessEndedSince(before, { deviceId: "dev-removed" })).toBe(true);
+    expect(deviceAccessEndedSince(before, { deviceId: "other-key", platformDeviceId: "platform:plat-1" })).toBe(true);
+    expect(deviceAccessEndedSince(before, { deviceId: "dev-unrelated" })).toBe(false);
+    expect(deviceAccessEndedSince(deviceAccessMark(), { deviceId: "dev-removed" })).toBe(false);
+  });
+
   it("names a record by its bootstrap token, and by a session only while it names nobody", async () => {
     const stamp = async (options: { signedInUserId?: string; sessionUserId?: string }) =>
       (await markDevicePairingConnected("d-1", undefined, baseDir, options))?.signedInUserId;
@@ -241,5 +253,215 @@ describe("device access after a sign-in ends", () => {
     expect(await stamp({ sessionUserId: bob.id })).toBe(ann.id);
     expect(await stamp({ signedInUserId: bob.id, sessionUserId: ann.id })).toBe(bob.id);
     expect(await stamp({})).toBe(bob.id);
+  });
+
+  it("signs out all other devices and revokes all renewal keys for a user while keeping the current browser", async () => {
+    const here = await pair("ann-here", ann.id);
+    const otherBrowser = await pair("ann-browser", ann.id);
+    const otherNode = await pair("ann-node", ann.id, "node");
+    const bobBrowser = await pair("bob-1", bob.id);
+    const keepSession = service.generateToken(ann, "ann-here");
+    const otherSession = service.generateToken(ann, "ann-browser");
+    const bobSession = service.generateToken(bob, "bob-1");
+    const bootstrap = await service.issueBootstrapToken("node", undefined, { userId: ann.id });
+    const annKey = await service.issueCompanionKey({ userId: ann.id, deviceId: "ann-node" });
+    const bobKey = await service.issueCompanionKey({ userId: bob.id, deviceId: "bob-node" });
+    const code = await service.issueDeviceCode({
+      userId: ann.id,
+      state: "state-other-sweep",
+      challenge: deriveCodeChallenge(VERIFIER),
+      redirectUri: "http://127.0.0.1:4100/callback",
+      deviceName: "Ann's PC",
+      platform: "windows",
+      ownOrigin: null,
+    });
+    const hereClose = connect("ann-here");
+    const otherBrowserClose = connect("ann-browser");
+    const otherNodeClose = connect("ann-node", "node");
+    const bobClose = connect("bob-1");
+
+    expect(await service.signOutOtherDevices(keepSession)).toBe("ok");
+
+    expect(service.validateToken(keepSession)?.id).toBe(ann.id);
+    expect(await works("ann-here", here)).toBe(true);
+    expect(hereClose).not.toHaveBeenCalled();
+
+    expect(service.validateToken(otherSession)).toBeNull();
+    expect(await works("ann-browser", otherBrowser)).toBe(false);
+    expect(await works("ann-node", otherNode, "node")).toBe(false);
+    expect(otherBrowserClose).toHaveBeenCalledWith(1008, SIGN_IN_ENDED_CLOSE_REASON);
+    expect(otherNodeClose).toHaveBeenCalledWith(1008, SIGN_IN_ENDED_CLOSE_REASON);
+    expect(await service.redeemCompanionKey(annKey!)).toBeNull();
+    const spent = { deviceId: "d", publicKey: "k", role: "node", scopes: [], baseDir };
+    expect((await verifyDeviceBootstrapToken({ ...spent, token: bootstrap! })).ok).toBe(false);
+    expect((await service.redeemDeviceCode({ code: code!, codeVerifier: VERIFIER })).ok).toBe(false);
+
+    // Other users are unaffected.
+    expect(service.validateToken(bobSession)?.id).toBe(bob.id);
+    expect(await works("bob-1", bobBrowser)).toBe(true);
+    expect(bobClose).not.toHaveBeenCalled();
+    expect((await service.redeemCompanionKey(bobKey!))?.user.id).toBe(bob.id);
+  });
+
+  it("does not touch unnamed paired devices on a multi-user instance during logout-other-devices", async () => {
+    const unnamedNode = await pair("unnamed-node", undefined, "node");
+    const unnamedNodeClose = connect("unnamed-node", "node");
+    await registerPushToken({
+      deviceId: "unnamed-node",
+      userId: null,
+      token: "push-token-unnamed", // secret-scan-ok: inert fixture
+      kind: "apns",
+      appId: PUSH_APP_IDS[0],
+      baseDir,
+    });
+
+    // Another user binds a session and a companion key to the unnamed device id, then signs out their other devices.
+    const bobUnnamedSession = service.generateToken(bob, "unnamed-node");
+    const bobUnnamedKey = await service.issueCompanionKey({ userId: bob.id, deviceId: "unnamed-node" });
+    const bobKeep = service.generateToken(bob, "bob-keep");
+
+    expect(await service.signOutOtherDevices(bobKeep)).toBe("ok");
+
+    // Bob's own session and renewal key end, but the unnamed paired device stays intact.
+    expect(service.validateToken(bobUnnamedSession)).toBeNull();
+    expect(await service.redeemCompanionKey(bobUnnamedKey!)).toBeNull();
+    expect(await works("unnamed-node", unnamedNode, "node")).toBe(true);
+    expect(unnamedNodeClose).not.toHaveBeenCalled();
+    expect((await listPushRegistrations(baseDir)).map((row) => row.deviceId)).toEqual(["unnamed-node"]);
+  });
+
+  it("still sweeps an unnamed device named by a session or key on a single-user instance", async () => {
+    const soloDir = mkdtempSync(path.join(tmpdir(), "device-access-endings-solo-"));
+    try {
+      const soloClients = new Set<GatewayWsClient>();
+      const soloService = await createPlayerOneAuthService({
+        seedUsername: "admin",
+        seedPassword: "admin-password", // secret-scan-ok: inert fixture
+        now: () => clock,
+        deviceBootstrapBaseDir: soloDir,
+      });
+      soloService.onDeviceAccessEnded((event) =>
+        endDeviceAccess(event, { clients: soloClients, baseDir: soloDir, log: { info: () => {}, warn: () => {} } }),
+      );
+      const admin = soloService.listUsers()[0];
+      const { request } = await requestDevicePairing(
+        { deviceId: "solo-legacy", publicKey: "key-solo-legacy", role: "node", scopes: [] },
+        soloDir,
+      );
+      const approved = await approveDevicePairing(request.requestId, soloDir);
+      const soloToken = approved!.device.tokens!.node.token; // secret-scan-ok: test runtime token
+      const close = vi.fn();
+      soloClients.add({
+        connect: { device: { id: "solo-legacy" }, role: "node" },
+        socket: { close },
+      } as unknown as GatewayWsClient);
+
+      await soloService.issueCompanionKey({ userId: admin.id, deviceId: "solo-legacy" });
+      const keepSession = soloService.generateToken(admin, "solo-keep");
+
+      expect(await soloService.signOutOtherDevices(keepSession)).toBe("ok");
+      expect(
+        (
+          await verifyDeviceToken({
+            deviceId: "solo-legacy",
+            token: soloToken,
+            role: "node",
+            scopes: [],
+            baseDir: soloDir,
+          })
+        ).ok,
+      ).toBe(false);
+      expect(close).toHaveBeenCalledWith(1008, SIGN_IN_ENDED_CLOSE_REASON);
+      await soloService.whenSessionsPersisted();
+    } finally {
+      rmSync(soloDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rotates and closes devices approved manually with the approving user's signedInUserId", async () => {
+    const { request } = await requestDevicePairing(
+      { deviceId: "ann-manual-op", publicKey: "key-ann-manual-op", role: "operator", scopes: SCOPES },
+      baseDir,
+    );
+    const approved = await approveDevicePairing(
+      request.requestId,
+      { signInMethod: "extension-address", signedInUserId: ann.id },
+      baseDir,
+    );
+    expect(approved?.status).toBe("approved");
+    if (!approved || approved.status !== "approved") {
+      return;
+    }
+    const manualToken = approved.device.tokens!.operator.token; // secret-scan-ok: test runtime token
+    const manualClose = connect("ann-manual-op", "operator");
+    const keepSession = service.generateToken(ann, "ann-keep");
+
+    expect(await service.signOutOtherDevices(keepSession)).toBe("ok");
+    expect(await works("ann-manual-op", manualToken, "operator")).toBe(false);
+    expect(manualClose).toHaveBeenCalledWith(1008, SIGN_IN_ENDED_CLOSE_REASON);
+  });
+
+  it("does not touch unnamed paired devices on a platform-sign-in instance even with only one loaded user", async () => {
+    const oidcDir = mkdtempSync(path.join(tmpdir(), "device-access-endings-oidc-"));
+    try {
+      const oidcClients = new Set<GatewayWsClient>();
+      const oidcService = await createPlayerOneAuthService({
+        platformSignIn: true,
+        now: () => clock,
+        deviceBootstrapBaseDir: oidcDir,
+      });
+      oidcService.onDeviceAccessEnded((event) =>
+        endDeviceAccess(event, { clients: oidcClients, baseDir: oidcDir, log: { info: () => {}, warn: () => {} } }),
+      );
+      const { request } = await requestDevicePairing(
+        { deviceId: "alice-unnamed", publicKey: "key-alice-unnamed", role: "node", scopes: [] },
+        oidcDir,
+      );
+      const approved = await approveDevicePairing(request.requestId, oidcDir);
+      const nodeToken = approved!.device.tokens!.node.token; // secret-scan-ok: test runtime token
+      const nodeClose = vi.fn();
+      oidcClients.add({
+        connect: { device: { id: "alice-unnamed" }, role: "node" },
+        socket: { close: nodeClose },
+      } as unknown as GatewayWsClient);
+      await registerPushToken({
+        deviceId: "alice-unnamed",
+        userId: null,
+        token: "push-token-alice-unnamed", // secret-scan-ok: inert fixture
+        kind: "apns",
+        appId: PUSH_APP_IDS[0],
+        baseDir: oidcDir,
+      });
+
+      const bobOidc = oidcService.upsertPlatformUser({
+        sub: "bob-oidc",
+        email: "bob@example.test", // pii-ok: test fixture
+        appRole: "user",
+      })!;
+      const bobUnnamedSession = oidcService.generateToken(bobOidc, "alice-unnamed");
+      const bobUnnamedKey = await oidcService.issueCompanionKey({ userId: bobOidc.id, deviceId: "alice-unnamed" });
+      const bobKeep = oidcService.generateToken(bobOidc, "bob-keep");
+
+      expect(await oidcService.signOutOtherDevices(bobKeep)).toBe("ok");
+
+      expect(oidcService.validateToken(bobUnnamedSession)).toBeNull();
+      expect(await oidcService.redeemCompanionKey(bobUnnamedKey!)).toBeNull();
+      expect(
+        (
+          await verifyDeviceToken({
+            deviceId: "alice-unnamed",
+            token: nodeToken,
+            role: "node",
+            scopes: [],
+            baseDir: oidcDir,
+          })
+        ).ok,
+      ).toBe(true);
+      expect(nodeClose).not.toHaveBeenCalled();
+      expect((await listPushRegistrations(oidcDir)).map((row) => row.deviceId)).toEqual(["alice-unnamed"]);
+      await oidcService.whenSessionsPersisted();
+    } finally {
+      rmSync(oidcDir, { recursive: true, force: true });
+    }
   });
 });

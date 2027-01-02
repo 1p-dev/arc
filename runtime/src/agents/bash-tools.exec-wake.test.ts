@@ -160,11 +160,12 @@ describe("what a background exec puts on disk", () => {
     expect(listDurableWakes()).toHaveLength(0);
   });
 
-  it("describes and scopes a record for the process tool", () => {
+  it("describes and scopes a record for the process tool with the full session name", () => {
     registerExecExitWake(session());
     const record = getDurableWake("exec-completion:exec-session-1")!;
 
-    expect(describeDurableWake(record)).toBe("exec exec-ses (pid 4242) sleep 600");
+    expect(payloadOf("exec-completion:exec-session-1").label).toBe("exec-session-1 sleep 600");
+    expect(describeDurableWake(record)).toBe("exec exec-session-1 (pid 4242) sleep 600");
     expect(durableWakeScopeKey(record)).toBe("agent:ops:main");
   });
 });
@@ -172,12 +173,12 @@ describe("what a background exec puts on disk", () => {
 describe("reload: a process that is still running", () => {
   it("re-arms a live pid whose start time still matches, and wakes the chat when it ends", async () => {
     registerExecExitWake(session());
-    const sent: Array<{ idempotencyKey: string; text: string }> = [];
+    const sent: Array<{ idempotencyKey: string; text: string; summaryLine?: string }> = [];
 
     const summary = await reloadDurableWakes({
       gapMs: 0,
       send: async ({ idempotencyKey, wake }) => {
-        sent.push({ idempotencyKey, text: wake.text });
+        sent.push({ idempotencyKey, text: wake.text, summaryLine: wake.summaryLine });
         return "delivered";
       },
     });
@@ -192,6 +193,8 @@ describe("reload: a process that is still running", () => {
     await vi.waitFor(() => expect(sent).toHaveLength(1));
 
     expect(sent[0].idempotencyKey).toBe("exec-completion:exec-session-1");
+    expect(sent[0].text).toContain("Exec finished (exec-session-1,");
+    expect(sent[0].summaryLine).toBe("Exec finished (exec-session-1, exit code unknown after a gateway restart)");
     expect(sent[0].text).toContain("exit code unknown");
     expect(sent[0].text).toContain("the gateway restarted while it was running");
     expect(getDurableWake("exec-completion:exec-session-1")).toBeUndefined();
@@ -221,12 +224,13 @@ describe("reload: a process that is not there any more", () => {
   it("says the exit status was not captured, and that no output was kept", async () => {
     registerExecExitWake(session());
     pidAlive.mockReturnValue(false);
-    const sent: Array<{ idempotencyKey: string; text: string; data?: Record<string, unknown> }> = [];
+    const sent: Array<{ idempotencyKey: string; text: string; summaryLine?: string; data?: Record<string, unknown> }> =
+      [];
 
     const summary = await reloadDurableWakes({
       gapMs: 0,
       send: async ({ idempotencyKey, wake }) => {
-        sent.push({ idempotencyKey, text: wake.text, data: wake.data });
+        sent.push({ idempotencyKey, text: wake.text, summaryLine: wake.summaryLine, data: wake.data });
         return "delivered";
       },
     });
@@ -235,6 +239,8 @@ describe("reload: a process that is not there any more", () => {
     expect(summary.rearmed).toBe(0);
     expect(sent).toHaveLength(1);
     expect(sent[0].idempotencyKey).toBe("exec-completion:exec-session-1");
+    expect(sent[0].text).toContain("Exec finished while the gateway was restarting (exec-session-1,");
+    expect(sent[0].summaryLine).toBe("Exec finished (exec-session-1, exit code unknown after a gateway restart)");
     expect(sent[0].text).toContain("finished while the gateway was restarting");
     expect(sent[0].text).toContain("exit code unknown");
     expect(sent[0].text).toContain("No output was kept");

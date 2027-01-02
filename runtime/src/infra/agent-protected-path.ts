@@ -467,6 +467,9 @@ function buildDefaultProtectedPathSpecs(params: {
     // run logs and the watch state. A `cron.store` moved elsewhere is registered by
     // `cron/protect-store.ts`.
     treePathSpec(path.join(stateDir, "cron"), "scheduled jobs store"),
+    // Updates feed cache and consent prompt state (`updates/latest-feed.ts`):
+    // gateway-owned signed manifests, revision high-water mark, and snooze state.
+    treePathSpec(path.join(stateDir, "updates"), "updates feed cache and consent prompt state"),
     ...sqlitePathSpecs(path.join(stateDir, "1p.db"), "gateway data store"),
     ...sqlitePathSpecs(path.join(stateDir, "routing.db"), "model routing store"),
     ...sqlitePathSpecs(path.join(stateDir, "team-chat.db"), "team chat store"),

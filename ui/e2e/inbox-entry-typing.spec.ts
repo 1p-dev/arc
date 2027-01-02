@@ -158,8 +158,6 @@ function fakeGateway(page: Page) {
       });
       await page.addInitScript((url) => {
         window.localStorage.setItem("oc:gateway", JSON.stringify({ url, token: "test-token", sessionKey: "agent:main:main", language: "English", sidecarUrl: "", sidecarToken: "" }));
-        // The home page's one-off announcement, already seen.
-        window.localStorage.setItem("player-one:home-announcement:v1-beta-community:dismissed", "1");
       }, WS);
     },
     /** The live events of a working day: the entry and list changing, the session index, a run, an agent's update. */
@@ -266,7 +264,12 @@ test.describe("an Inbox entry's reply box under live use", () => {
     await gateway.install();
     await installProbe(page);
     await page.goto("/");
-    await page.locator("[data-inbox-tray]").first().click({ timeout: 60_000 });
+    await page.waitForSelector("[data-shell-corner-root]", { timeout: 60_000 });
+    await page.evaluate(async () => {
+      const path = "/src/lib/inbox/inbox-open.ts";
+      const { openInbox } = (await import(/* @vite-ignore */ path)) as { openInbox: () => void };
+      openInbox();
+    });
     await page.getByText("Merge the composer queue fix into main?").first().click();
     await typeUnderLiveEvents(page, gateway);
   });

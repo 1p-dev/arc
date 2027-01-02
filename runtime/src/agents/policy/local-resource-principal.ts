@@ -266,11 +266,14 @@ function jailStatusBy(
   if (typeof agentId !== "string" || !agentId) {
     return "not_jailed";
   }
-  const { value, stale } = principals().read();
+  const { value, stale, generationStale } = principals().read();
   const row = value.rows.get(agentId);
   if (row) {
     const resolved = field === "principal" ? rowPrincipalFor(row, value, agentId, sessionKey) : row.ownPrincipal;
-    return resolved === "sandboxed" ? "jailed" : "not_jailed";
+    if (resolved === "sandboxed") {
+      return "jailed";
+    }
+    return stale && generationStale ? "unknown" : "not_jailed";
   }
   if (field === "principal" && defaultPrincipalFor(value, agentId, sessionKey) === "sandboxed") {
     return "jailed";
@@ -351,6 +354,11 @@ export function listAgentIdsWithExecutionKind(kind: AgentExecutionKind): string[
     }
   }
   return ids.toSorted();
+}
+
+/** Prime the principal cache and attach its config-commit listener. */
+export function warmAgentLocalResourcePrincipalCache(): void {
+  principals().read();
 }
 
 /**

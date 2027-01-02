@@ -187,7 +187,7 @@ describe("a client's start on a live phone call", () => {
       metadata: call.metadata,
     });
     expect(() => startVoiceSession({ callId: call.callId, agentId: "ada", instanceId: "other-attempt" })).toThrow(
-      /replaced by a newer call/,
+      /newer call has taken this one's place/,
     );
 
     // After a prepared call is rebound to the provider's id, a start naming only the old token is refused.
@@ -196,7 +196,9 @@ describe("a client's start on a live phone call", () => {
       callId: `${call.callId}-provider`,
     });
     expect(rebound?.callId).toBe(`${call.callId}-provider`);
-    expect(() => startVoiceSession({ callId: call.callId, agentId: "ada" })).toThrow(/replaced by a newer call/);
+    expect(() => startVoiceSession({ callId: call.callId, agentId: "ada" })).toThrow(
+      /newer call has taken this one's place/,
+    );
     expect(getVoiceSession({ sessionKey: call.sessionKey })).toMatchObject({
       callId: `${call.callId}-provider`,
       instanceId: call.instanceId,

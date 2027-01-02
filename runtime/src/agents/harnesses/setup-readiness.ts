@@ -64,6 +64,8 @@ export type HarnessReadinessFacts = {
   arc?: ArcAccountFacts | { unreadable: string };
   /** A harness on its own sign-in: what the setup's read on the agent's computer found (`setup-own-sign-in.ts`). */
   ownSignIn?: OwnSignInSetup;
+  /** Whether this installation offers a sign-in flow for a provider (`setup-options.ts`). */
+  providerHasSignIn?: (provider: string) => boolean;
 };
 
 export type HarnessReadiness = { ready: boolean; checks: HarnessSetupCheck[]; nextStep?: HarnessSetupFix };
@@ -192,7 +194,7 @@ export function decideHarnessReadiness(facts: HarnessReadinessFacts): HarnessRea
     // The account before the agent: an account is the operator's one step, so the agent asks for it first, and a
     // harness agent made once its list holds an account is given the first model that account serves. Every harness
     // runs through Arc's endpoint, on an account of its list (Frank, 22 Nov 2026).
-    accountCheck(harness, row, facts.arc, facts.ownSignIn),
+    accountCheck(harness, row, facts.arc, facts.ownSignIn, facts.providerHasSignIn),
     agentCheck(harness, facts.agent),
   ];
   const failing = checks.find((check) => !check.ok);

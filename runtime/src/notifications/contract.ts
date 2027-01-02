@@ -415,6 +415,11 @@ export type NotificationDeliveryResult =
       readonly ok: false;
       readonly error: string;
       readonly failedTargets?: readonly NotificationTargetFailure[];
+      /**
+       * The channel could not take this item and says it is not a failure to report: the route goes on to the next
+       * channel and `failedChannels` has no entry for it. A test or a strict route still reports `error`.
+       */
+      readonly notForThisChannel?: boolean;
     };
 
 export type NotificationUpdateInput = {

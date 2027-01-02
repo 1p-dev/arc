@@ -120,8 +120,13 @@ export function UsedForSection({
     askingPaidExtra && askingPaidExtra.profileId === answer.profileId ? askingPaidExtra : null;
   const activeAskingPaidExtraKinds = activeAskingPaidExtra?.kinds ?? null;
 
+  // Only what waits for a yes: a use the person switched off is not asked about.
   const heldPaidExtraRows = rows.filter(
-    (row) => row.phrase === "plan_can_cost_extra" && row.canBill && !row.routable,
+    (row) =>
+      row.phrase === "plan_can_cost_extra" &&
+      row.canBill &&
+      !row.routable &&
+      (row.why === "needs_ok" || row.why === "held"),
   );
 
   const enqueueSingle = (
@@ -310,7 +315,7 @@ export function UsedForSection({
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <BillingChip phrase="plan_can_cost_extra" />
                 <span>
-                  Paid extra usage is on. Automatic use waits for your OK.
+                  Automatic use waits for your OK.
                 </span>
               </div>
               <button
@@ -382,6 +387,7 @@ export function UsedForSection({
           confirmLabel={
             activeAsking.phrase === "plan_can_cost_extra" ? "Allow" : `Use for ${askingLabel.toLowerCase()}`
           }
+          copy={chatOnEndsTrial && activeAsking.row.kind === "chat" ? { lead: CHAT_ON_ENDS_TRIAL } : undefined}
           onConfirm={() => {
             const { row, phrase: shownPhrase } = activeAsking;
             setAsking(null);
@@ -404,6 +410,7 @@ export function UsedForSection({
           uses={[{ label: `${ROUTING_KIND_LABELS[activeAskingPerUse.row.kind]}, on ${accountName}` }]}
           confirmLabel="Allow per-use models"
           copy={{
+            ...(chatOnEndsTrial && activeAskingPerUse.row.kind === "chat" ? { lead: CHAT_ON_ENDS_TRIAL } : {}),
             title: "Also allow this key's per-use models?",
             intro: `Models outside ${activeAskingPerUse.plan} bill per use on this key. Once allowed, Player One may use them without asking, and each use is charged to you.`,
             outro: "Your plan's models are switched on either way.",
@@ -429,6 +436,7 @@ export function UsedForSection({
           uses={[{ label: `${askingPaidExtraNames}, on ${accountName}` }]}
           confirmLabel="Allow"
           copy={{
+            ...(chatOnEndsTrial && activeAskingPaidExtra.kinds.includes("chat") ? { lead: CHAT_ON_ENDS_TRIAL } : {}),
             title: "Allow paid extra usage automatically?",
             intro: `${biller} can charge extra beyond your plan when included limits run out. Once allowed, Arc may use ${accountName} automatically.`,
             outro: "Switch any use off here at any time. What is already charged stays charged.",

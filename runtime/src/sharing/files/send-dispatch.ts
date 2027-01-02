@@ -28,7 +28,7 @@ const log = createSubsystemLogger("sharing/files");
 export type ShareRecipientOutcome = {
   participantId: string;
   name: string;
-  outcome: "taken_up" | "waiting" | "unreachable" | "refused";
+  outcome: "taken_up" | "waiting" | "unconfirmed" | "unreachable" | "refused";
   reason?: string;
 };
 
@@ -107,12 +107,16 @@ async function toOne(
     const verdict = answer.body.verdict === "taken_up" ? "taken_up" : "waiting";
     return { participantId: member.participantId, name, outcome: verdict, setId };
   }
-  // Nobody will fetch it: stop serving it now rather than at the offer's expiry.
-  await consumer.cancelSet(setId).catch(() => {});
+  const outcome =
+    answer.status === null ? (answer.reason === "unconfirmed" ? "unconfirmed" : "unreachable") : "refused";
+  if (outcome !== "unconfirmed") {
+    // Nobody will fetch it: stop serving it now rather than at the offer's expiry.
+    await consumer.cancelSet(setId).catch(() => {});
+  }
   return {
     participantId: member.participantId,
     name,
-    outcome: answer.status === null ? "unreachable" : "refused",
+    outcome,
     reason: answer.reason,
     setId,
   };

@@ -27,9 +27,10 @@
  *   //   const now = PlayerOne.context(); if (now) use(now); PlayerOne.onContextChange(use);
  *   // Types: `sdk.d.ts`, beside this file in the Arc repo (it is not served into the frame).
  *
- * The app runs in a sandboxed frame with an opaque origin and no network of its own. The page that frames it holds
- * the app's own gateway connection, made with a short-lived credential minted for this app; the frame never sees
- * the credential. This script asks the page for a channel once per load, and every request and event goes over it.
+ * The app runs in a sandboxed frame with an opaque origin and no `fetch` or WebSocket (`connect-src 'none'`). That
+ * is not a wall: what an app can read, it can also send out. The page that frames it holds the app's own gateway
+ * connection, made with a short-lived credential minted for this app; the frame never sees the credential. This
+ * script asks the page for a channel once per load, and every request and event goes over it.
  *
  * The frame protocol (the web UI's `ui/src/components/apps/app-frame-protocol.ts` holds the same names, and a test
  * runs this file against them):

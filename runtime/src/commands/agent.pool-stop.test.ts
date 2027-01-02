@@ -28,7 +28,7 @@ import * as configModule from "../config/config.js";
 import { clearSessionStoreCacheForTest, loadSessionStore, type SessionEntry } from "../config/sessions.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import type { RuntimeEnv } from "../runtime.js";
-import { agentCommand } from "./agent.js";
+import { agentCommand, agentCommandFromIngress } from "./agent.js";
 
 vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
@@ -235,6 +235,18 @@ describe("agentCommand preserves chat model and account choice when stopped by i
         await expect(agentCommand({ message: "hello", sessionKey, printReply: true }, runtime)).rejects.toThrow(
           scenario.expectedPhrase,
         );
+        // So does a caller the gateway marks as the operator on their own voice call; an app's turn doesn't.
+        const fromApi = {
+          message: "hello",
+          sessionKey,
+          senderIsOwner: true,
+          allowModelOverride: true,
+          inputProvenance: { kind: "external_user" as const, sourceChannel: "openai-http" },
+        };
+        await expect(agentCommandFromIngress({ ...fromApi, callerReadsPoolRefusal: true }, runtime)).rejects.toThrow(
+          scenario.expectedPhrase,
+        );
+        await expect(agentCommandFromIngress(fromApi, runtime)).rejects.toThrow(OUTSIDE_POOL_REFUSAL_MESSAGE);
         // Any other caller without one gets the neutral sentence, and the reason goes to the log.
         await expect(agentCommand({ message: "hello", sessionKey }, runtime)).rejects.toThrow(
           OUTSIDE_POOL_REFUSAL_MESSAGE,

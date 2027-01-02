@@ -3,9 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { approveDevicePairing, removePairedDevice, requestDevicePairing } from "./device-pairing.js";
-import { listPushRegistrations, registerPushToken, removePushRegistrationsOfOtherUsers } from "./push-registrations.js";
+import { registerLiveActivityToken } from "./push-live-activities.js";
+import {
+  listPushRegistrations,
+  registerPushToken,
+  registerVoipTokenWithRefKey,
+  removePushRegistrationsOfOtherUsers,
+  unregisterPushToken,
+} from "./push-registrations.js";
 import {
   listVoipTokens,
+  peekCallKeyCount,
   pruneVoipToken,
   registerVoipToken,
   resolvePushVoipTokensPath,
@@ -108,5 +116,86 @@ describe("the preview choice", () => {
     expect(await setVoipPreviewForDevice({ deviceId: "no-such-phone", appId: APP, preview: true, baseDir })).toBe(
       false,
     );
+  });
+});
+
+describe("the key of a phone rung for calls", () => {
+  const OWN = "a".repeat(64);
+  const KEY = /^[A-Za-z0-9_-]{43}$/;
+  const withKey = async (deviceId: string, token = VOIP_A) =>
+    await registerVoipTokenWithRefKey({
+      deviceId,
+      userId: "sam",
+      token,
+      kind: "apns",
+      appId: APP,
+      now: 1_000,
+      baseDir,
+    });
+  const own = async (deviceId: string, token = OWN) =>
+    await registerPushToken({ deviceId, userId: "sam", token, kind: "apns", appId: APP, baseDir });
+
+  it("a registration that asks for a key gets one, and one that does not has none, also when it had one", async () => {
+    const asked = await withKey("phone-1");
+    expect(asked.refKey).toMatch(KEY);
+    expect((await listVoipTokens(baseDir))[0]?.refKey).toBe(asked.refKey);
+    expect(peekCallKeyCount(baseDir)).toBe(1);
+    const plain = await voip("phone-1", VOIP_A, 2_000);
+    expect(plain.refKey).toBeUndefined();
+    expect((await listVoipTokens(baseDir))[0]?.refKey).toBeUndefined();
+    expect(peekCallKeyCount(baseDir)).toBe(0);
+  });
+
+  it("shares the phone's own registration's key, whichever came first", async () => {
+    const first = await own("phone-1");
+    expect((await withKey("phone-1")).refKey).toBe(first.refKey);
+    const callFirst = await withKey("phone-2", VOIP_B);
+    expect((await own("phone-2", "b".repeat(64))).refKey).toBe(callFirst.refKey);
+  });
+
+  it("keeps the key when the phone's own registration goes and comes back", async () => {
+    const called = await withKey("phone-1");
+    const ordinary = await own("phone-1");
+    expect(ordinary.refKey).toBe(called.refKey);
+    expect(await unregisterPushToken({ deviceId: "phone-1", token: OWN, baseDir })).toBe(true);
+    expect((await own("phone-1")).refKey).toBe(called.refKey);
+    // A call registration again, with the ordinary one gone, keeps it too.
+    await unregisterPushToken({ deviceId: "phone-1", token: OWN, baseDir });
+    expect((await withKey("phone-1", VOIP_B)).refKey).toBe(called.refKey);
+  });
+
+  it("is one key with a Live Activity, whichever came first", async () => {
+    const activity = { userId: "sam", kind: "apns", appId: APP, baseDir } as const;
+    const early = await registerLiveActivityToken({ ...activity, deviceId: "phone-1", token: "e".repeat(64) });
+    expect((await withKey("phone-1")).refKey).toBe(early.refKey);
+    const called = await withKey("phone-2", VOIP_B);
+    const late = await registerLiveActivityToken({ ...activity, deviceId: "phone-2", token: "f".repeat(64) });
+    expect(late.refKey).toBe(called.refKey);
+  });
+
+  it.each([
+    ["the call registration first", true],
+    ["the phone's own registration first", false],
+  ])("both at the same moment, %s, end with one key", async (_name, callFirst) => {
+    const call = async () => await withKey("phone-1");
+    const ordinary = async () => await own("phone-1");
+    const [one, two] = await Promise.all(callFirst ? [call(), ordinary()] : [ordinary(), call()]);
+    expect(one.refKey).toMatch(KEY);
+    expect(one.refKey).toBe(two.refKey);
+    expect((await listPushRegistrations(baseDir))[0]?.refKey).toBe(one.refKey);
+    expect((await listVoipTokens(baseDir))[0]?.refKey).toBe(one.refKey);
+  });
+
+  it("an Android registration does not take the call key", async () => {
+    const called = await withKey("phone-1");
+    const android = await registerPushToken({
+      deviceId: "phone-1",
+      userId: "sam",
+      token: `cXyZ:APA91b${"Q".repeat(120)}`, // secret-scan-ok: a made-up value for the test
+      kind: "fcm",
+      appId: APP,
+      baseDir,
+    });
+    expect(android.refKey).not.toBe(called.refKey);
   });
 });

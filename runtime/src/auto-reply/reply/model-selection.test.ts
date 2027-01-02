@@ -4,12 +4,17 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { __testing as decisionLogTesting } from "../../agents/routing/decision-log.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
-import { createModelSelectionState, resolveStoredModelOverride } from "./model-selection.js";
+import {
+  createModelSelectionState,
+  resolveModelDirectiveSelection,
+  resolveStoredModelOverride,
+} from "./model-selection.js";
 
 vi.mock("../../agents/model-catalog.js", () => ({
   loadModelCatalog: vi.fn(async () => [
@@ -33,6 +38,41 @@ const makeConfiguredModel = (overrides: Record<string, unknown> = {}) => ({
   contextWindow: 128_000,
   maxTokens: 16_384,
   ...overrides,
+});
+
+describe("a chat's picked model while its provider is switched off", () => {
+  it("stays the turn's model and the chat's, outside the allowlist too", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "selection-provider-off-"));
+    setProvidersDbPathForTests(path.join(dir, "providers.db"));
+    try {
+      upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false }, "operator");
+      const cfg = { agents: { defaults: { models: { "anthropic/claude-test-opus": {} } } } } as PlayerOneConfig;
+      const sessionKey = "agent:main:main";
+      const sessionEntry = {
+        sessionId: "s-1",
+        updatedAt: 1,
+        providerOverride: "openai",
+        modelOverride: "gpt-4o",
+      } as SessionEntry;
+      const state = await createModelSelectionState({
+        cfg,
+        agentCfg: cfg.agents?.defaults,
+        sessionEntry,
+        sessionStore: { [sessionKey]: sessionEntry },
+        sessionKey,
+        defaultProvider: "anthropic",
+        defaultModel: "claude-test-opus",
+        provider: "anthropic",
+        model: "claude-test-opus",
+        hasModelDirective: false,
+      });
+      expect(state).toMatchObject({ provider: "openai", model: "gpt-4o", pinned: true, resetModelOverride: false });
+      expect(sessionEntry).toMatchObject({ providerOverride: "openai", modelOverride: "gpt-4o" });
+    } finally {
+      setProvidersDbPathForTests(null);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("createModelSelectionState catalog loading", () => {
@@ -783,5 +823,33 @@ describe("createModelSelectionState logs its decision", () => {
     const line = await decide(makeEntry(), { provider: "xai", model: "grok-4" });
     expect(line).toContain("model=xai/grok-4");
     expect(line).toContain("by=channel-override");
+  });
+});
+
+describe("resolveModelDirectiveSelection refusal wording", () => {
+  const emptyAliases = { byAlias: new Map(), byKey: new Map() };
+
+  it("wraps /models <provider> in inline code so web markdown does not strip <provider>", () => {
+    const disallowed = resolveModelDirectiveSelection({
+      raw: "claude-cli/sonnet",
+      defaultProvider: "openai",
+      defaultModel: "gpt-4o-mini",
+      aliasIndex: emptyAliases,
+      allowedModelKeys: new Set(["openai/gpt-4o-mini"]),
+    });
+    expect(disallowed.error).toBe(
+      'Model "claude-cli/sonnet" is not allowed. Use `/models` to list providers, or `/models <provider>` to list models.',
+    );
+
+    const unrecognized = resolveModelDirectiveSelection({
+      raw: "///",
+      defaultProvider: "openai",
+      defaultModel: "gpt-4o-mini",
+      aliasIndex: emptyAliases,
+      allowedModelKeys: new Set(["openai/gpt-4o-mini"]),
+    });
+    expect(unrecognized.error).toBe(
+      'Unrecognized model "///". Use `/models` to list providers, or `/models <provider>` to list models.',
+    );
   });
 });

@@ -1,9 +1,17 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it } from "vitest";
 import { hideAssistantMessageForInternalTurn } from "../sessions/message-display.js";
 import { formatModelSwitchEvent } from "../sessions/settings-change.js";
 import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 import { validateAnthropicTurns } from "./pi-embedded-helpers/turns.js";
+import {
+  __testing as abortPersistenceTesting,
+  persistPendingChatAbortToSessionManager,
+  queuePendingChatAbortPersistence,
+} from "./pi-embedded-runner/chat-abort-persistence.js";
+import { __testing as abortRecordTesting } from "./session-abort-record.js";
+import { dropFailedAssistantTurns } from "./session-transcript-repair.js";
 import {
   finalizeSystemMessagesForModel,
   prepareSystemMessagesForModel,
@@ -477,6 +485,67 @@ describe("system message model context", () => {
     } as AgentMessage;
 
     expect(finalizeSystemMessagesForModel([message])).toEqual([message]);
+  });
+
+  it("delivers a persisted superseded abort notice to the next turn intact", () => {
+    abortPersistenceTesting.reset();
+    abortRecordTesting.reset();
+    try {
+      const persisted: AgentMessage[] = [];
+      const sessionManager = {
+        appendMessage(message: AgentMessage) {
+          persisted.push(message);
+          return `msg-${persisted.length}`;
+        },
+      } as unknown as Pick<SessionManager, "appendMessage">;
+
+      queuePendingChatAbortPersistence({
+        runId: "run-ctx-superseded",
+        sessionId: "session-ctx-superseded",
+        sessionKey: "agent:main:main",
+        abortOrigin: "rpc",
+        abortReason: "superseded",
+      });
+      expect(
+        persistPendingChatAbortToSessionManager({
+          runId: "run-ctx-superseded",
+          sessionId: "session-ctx-superseded",
+          sessionFile: "/tmp/session-ctx-superseded.jsonl",
+          sessionManager,
+        }),
+      ).toBe(true);
+
+      const abortNotice = persisted[0];
+      expect(abortNotice).toBeDefined();
+      const newerMessage = { role: "user", content: "Hold on, check status first.", timestamp: 2 } as AgentMessage;
+      const prepared = prepareSystemMessagesForModel([
+        { role: "user", content: "Earlier prompt", timestamp: 0 } as AgentMessage,
+        abortNotice,
+        newerMessage,
+      ]);
+
+      expect(prepared[1]?.role).toBe("user");
+      expect((prepared[1] as unknown as Record<string, unknown>)[SYSTEM_ENTRY_WIRE_STAMP]).toBe(true);
+
+      const survived = dropFailedAssistantTurns(prepared);
+      const finalized = finalizeSystemMessagesForModel(survived);
+      const noticeText = messageText(finalized[1]);
+      expect(noticeText).toContain(SYSTEM_MESSAGE_MODEL_PREFIX);
+      expect(noticeText).toContain(
+        "[Response interrupted: Replaced by a newer message. " +
+          "The turn above was stopped and will not be restarted automatically.]",
+      );
+      expect(noticeText.toLowerCase()).not.toContain("unfinished");
+
+      const merged = finalizeSystemMessagesForModel(validateAnthropicTurns(survived));
+      const mergedText = readAsOneText(merged[0]);
+      expect(mergedText).toContain("will not be restarted automatically");
+      expect(mergedText.toLowerCase()).not.toContain("unfinished");
+      expect(mergedText).toContain("\n\nHold on, check status first.");
+    } finally {
+      abortPersistenceTesting.reset();
+      abortRecordTesting.reset();
+    }
   });
 });
 

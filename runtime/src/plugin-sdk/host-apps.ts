@@ -14,6 +14,8 @@ import {
   getHostAppsOperatorBridge,
   type HostAppEnsureResult,
   type HostAppEnsureSpec,
+  type HostAppInstanceTokenParams,
+  type HostAppInstanceTokenResult,
   type HostAppRemoveResult,
   type HostAppRouterConnectParams,
   type HostAppRouterConnectResult,
@@ -38,6 +40,9 @@ import {
 export type {
   HostAppEnsureResult,
   HostAppEnsureSpec,
+  HostAppInstanceTokenCode,
+  HostAppInstanceTokenParams,
+  HostAppInstanceTokenResult,
   HostAppOperatorCommonCode,
   HostAppOperatorRefusal,
   HostAppRemoveResult,
@@ -213,4 +218,17 @@ export function registerPlatformCallerChecker(
 ): PlatformCallerCheckerRegisterResult {
   const bridge = getHostAppsOperatorBridge();
   return bridge ? bridge.registerPlatformCallerChecker(api, checker) : OPERATOR_BRIDGE_MISSING;
+}
+
+/**
+ * Mint a short-lived client-credentials JWT for this installation using the
+ * gateway's Vault-managed OIDC client credentials. Refuses ordinary plugins
+ * (`operator_only`). The raw client secret is never returned.
+ */
+export async function mintInstanceServiceToken(
+  api: object,
+  params?: HostAppInstanceTokenParams,
+): Promise<HostAppInstanceTokenResult> {
+  const bridge = getHostAppsOperatorBridge();
+  return bridge ? bridge.mintInstanceServiceToken(api, params) : OPERATOR_BRIDGE_MISSING;
 }

@@ -410,7 +410,7 @@ describe("backup restore and audit access control", () => {
       filename: "exp-cli-1-part1.zip",
       sha256: "abc123",
       bytes: 128,
-      serveToken: "stored-token",
+      serveToken: "stored-token", // secret-scan-ok: test fixture
     });
     markExportReady("exp-cli-1", 1, 128, Date.now() + 3600_000);
     const cliClient: Client = {

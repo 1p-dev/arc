@@ -81,6 +81,7 @@ export type IsolatedWorldController = {
   readonly childControllers: Map<object, IsolatedWorldController>;
   readonly openingChildByFrame: Map<object, Promise<IsolatedWorldController | null>>;
   readonly sameProcessFrameUrls: WeakMap<object, string>;
+  ctxState: { gen: number; manual: Set<string>; destroyed: Set<number> };
 };
 
 const controllersByPage = new WeakMap<object, IsolatedWorldController | null>();
@@ -99,6 +100,7 @@ function createControllerState(session: MinimalCdpSession): IsolatedWorldControl
     childControllers: new Map(),
     openingChildByFrame: new Map(),
     sameProcessFrameUrls: new WeakMap(),
+    ctxState: { gen: 0, manual: new Set(), destroyed: new Set() },
   };
 }
 
@@ -219,6 +221,10 @@ function attachSessionLifecycleListeners(controller: IsolatedWorldController, on
       return;
     }
     if (ctx.name === SECRET_TRACKER_WORLD_NAME && ctx.auxData?.isDefault !== true) {
+      const frameId = typeof ctx.auxData?.frameId === "string" ? ctx.auxData.frameId : "";
+      if (controller.ctxState.manual.has(frameId) || (!frameId && controller.ctxState.manual.size > 0)) {
+        return;
+      }
       controller.allContexts.add(ctx.id);
       if (typeof ctx.auxData?.frameId === "string" && ctx.auxData.frameId.length > 0) {
         controller.contextsByFrame.set(ctx.auxData.frameId, ctx.id);
@@ -232,6 +238,7 @@ function attachSessionLifecycleListeners(controller: IsolatedWorldController, on
     if (typeof id !== "number") {
       return;
     }
+    controller.ctxState.destroyed.add(id);
     controller.allContexts.delete(id);
     for (const [frameId, ctxId] of controller.contextsByFrame.entries()) {
       if (ctxId === id) {
@@ -241,6 +248,7 @@ function attachSessionLifecycleListeners(controller: IsolatedWorldController, on
   });
 
   session.on?.("Runtime.executionContextsCleared", () => {
+    controller.ctxState = { gen: controller.ctxState.gen + 1, manual: new Set(), destroyed: new Set() };
     controller.allContexts.clear();
     controller.contextsByFrame.clear();
   });
@@ -298,6 +306,9 @@ function canOpenCdpSession(page: unknown): page is MinimalPlaywrightPage {
   return Boolean(ctx && typeof ctx.newCDPSession === "function");
 }
 
+export function isIsolatedPage(page: unknown): boolean {
+  return !isPageCdpRelayStickyTracker(page) && canOpenCdpSession(page) && controllersByPage.get(page) !== null;
+}
 function attachControllerListeners(page: MinimalPlaywrightPage, controller: IsolatedWorldController): void {
   const { session } = controller;
   const markClosed = () => {
@@ -308,7 +319,7 @@ function attachControllerListeners(page: MinimalPlaywrightPage, controller: Isol
     controllersByPage.delete(page as object);
   };
 
-  attachSessionLifecycleListeners(controller, markClosed);
+  session.on?.("close", markClosed);
 
   page.on?.("framedetached", (frame: unknown) => {
     if (!frame || typeof frame !== "object") {
@@ -366,31 +377,37 @@ export async function getOrCreateIsolatedWorldController(
     try {
       const ctx = page.context!();
       const sessionPromise = ctx.newCDPSession!(page);
-      const session = await boundedStep(
-        sessionPromise,
+      const settled = await boundedStep(
+        sessionPromise.then((value) => ({ value })).catch(() => ({ value: null })),
         Math.max(1, timeoutMs),
         "isolated secret tracker newCDPSession",
       );
+      const session = settled?.value ?? null;
       if (!session || typeof session.send !== "function" || typeof session.on !== "function") {
         if (session) {
           session.detach?.().catch(() => {});
-        } else {
+        } else if (!settled) {
           // Detach if the CDP session resolves after our deadline.
           sessionPromise.then((late) => late?.detach?.().catch(() => {})).catch(() => {});
         }
-        controllersByPage.set(pageObj, null);
+        if (settled) {
+          controllersByPage.set(pageObj, null);
+        }
         return null;
       }
       const controller = createControllerState(session);
       const { send } = controller;
-      attachControllerListeners(page, controller);
-      await Promise.all([
+      attachSessionLifecycleListeners(controller, () => closeControllerState(controller, true));
+      const enabled = await Promise.all([
         boundedStep(send("Page.enable"), Math.max(1, timeoutMs), "isolated secret tracker Page.enable"),
         boundedStep(send("Runtime.enable"), Math.max(1, timeoutMs), "isolated secret tracker Runtime.enable"),
       ]);
-      if (controller.closed) {
+      if (controller.closed || enabled.includes(null)) {
+        closeControllerState(controller, true);
+        void session.detach?.().catch(() => {});
         return null;
       }
+      attachControllerListeners(page, controller);
       controllersByPage.set(pageObj, controller);
       return controller;
     } catch {
@@ -438,6 +455,8 @@ async function ensureInitScriptRegistered(
   return await task;
 }
 
+const isValidCtx = (c: IsolatedWorldController, gen: number, id: number): boolean =>
+  !c.closed && c.ctxState.gen === gen && !c.ctxState.destroyed.has(id);
 async function ensureFrameIsolatedContext(
   controller: IsolatedWorldController,
   frameId: string,
@@ -451,6 +470,8 @@ async function ensureFrameIsolatedContext(
   if (pending) {
     return await pending;
   }
+  const gen = controller.ctxState.gen;
+  controller.ctxState.manual.add(frameId);
   const task = (async (): Promise<number | null> => {
     const created = (await boundedStep(
       controller.send("Page.createIsolatedWorld", {
@@ -461,12 +482,7 @@ async function ensureFrameIsolatedContext(
       "isolated secret tracker Page.createIsolatedWorld",
     )) as { executionContextId?: number } | null;
     const ctxId = created?.executionContextId;
-    if (typeof ctxId !== "number") {
-      return null;
-    }
-    controller.contextsByFrame.set(frameId, ctxId);
-    controller.allContexts.add(ctxId);
-    return ctxId;
+    return typeof ctxId === "number" && isValidCtx(controller, gen, ctxId) ? ctxId : null;
   })().finally(() => {
     controller.creatingFrameWorld.delete(frameId);
   });
@@ -500,12 +516,12 @@ export async function ensureIsolatedWorldOnCurrentFrames(
   const ctxIds: number[] = [];
   await Promise.all(
     frameIds.map(async (frameId) => {
+      const gen = controller.ctxState.gen;
       const ctxId = await ensureFrameIsolatedContext(controller, frameId, timeoutMs);
       if (typeof ctxId !== "number") {
         return;
       }
-      ctxIds.push(ctxId);
-      await boundedStep(
+      const installed = await boundedStep(
         controller.send("Runtime.evaluate", {
           contextId: ctxId,
           expression: installExpr,
@@ -514,9 +530,18 @@ export async function ensureIsolatedWorldOnCurrentFrames(
         Math.max(1, timeoutMs),
         "isolated secret tracker frame evaluate",
       );
+      if (installed !== null && isValidCtx(controller, gen, ctxId)) {
+        controller.ctxState.manual.delete(frameId);
+        controller.contextsByFrame.set(frameId, ctxId);
+        controller.allContexts.add(ctxId);
+        ctxIds.push(ctxId);
+      } else {
+        controller.allContexts.delete(ctxId);
+        controller.contextsByFrame.delete(frameId);
+      }
     }),
   );
-  return ctxIds.length > 0 ? ctxIds : [...controller.allContexts];
+  return ctxIds;
 }
 
 async function ensureOopifChildController(
@@ -601,7 +626,7 @@ async function ensureOopifChildController(
           root.childControllers.delete(frame);
         }
       });
-      await Promise.all([
+      const enabled = await Promise.all([
         boundedStep(child.send("Page.enable"), Math.max(1, timeoutMs), "isolated secret tracker child Page.enable"),
         boundedStep(
           child.send("Runtime.enable"),
@@ -609,7 +634,7 @@ async function ensureOopifChildController(
           "isolated secret tracker child Runtime.enable",
         ),
       ]);
-      if (child.closed || root.closed || isFrameDetached(frame)) {
+      if (child.closed || root.closed || isFrameDetached(frame) || enabled.includes(null)) {
         closeControllerState(child, false);
         void session.detach?.().catch(() => {});
         return null;
@@ -707,7 +732,7 @@ export async function ensureStickySecretFieldTracker(
   page: unknown,
   opts?: EnsureStickySecretFieldTrackerOptions,
 ): Promise<void> {
-  if (await ensureIsolatedSecretTrackerOnPage(page, opts)) {
+  if ((await ensureIsolatedSecretTrackerOnPage(page, opts)) || isIsolatedPage(page)) {
     return;
   }
   await ensureStickySecretFieldTrackerOnPage(page, opts);
@@ -816,12 +841,12 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
   arg: A;
   timeoutMs: number;
 }): Promise<IsolatedLocatorEvalResult<R>> {
-  if (isPageCdpRelayStickyTracker(opts.page)) {
+  if (!isIsolatedPage(opts.page)) {
     return { usedIsolatedWorld: false };
   }
   const controller = await getOrCreateIsolatedWorldController(opts.page, opts.timeoutMs);
   if (!controller || controller.closed) {
-    return { usedIsolatedWorld: false };
+    return isIsolatedPage(opts.page) ? { usedIsolatedWorld: true, ok: false } : { usedIsolatedWorld: false };
   }
   const locator = opts.locator as MinimalDispatchLocator | null | undefined;
   if (!locator || (typeof locator.elementHandle !== "function" && typeof locator.dispatchEvent !== "function")) {
@@ -855,20 +880,17 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
   const armedTargets: Array<{ ctrl: IsolatedWorldController; ctxId: number }> = [];
   let harvestedDone = false;
 
+  const evalCtx = (t: { ctrl: IsolatedWorldController; ctxId: number }, expression: string) =>
+    t.ctrl.send("Runtime.evaluate", { contextId: t.ctxId, expression, returnByValue: true });
   try {
     await Promise.all(
       evalTargets.map(async (target) => {
-        const res = (await boundedStep(
-          target.ctrl.send("Runtime.evaluate", {
-            contextId: target.ctxId,
-            expression: armExpr,
-            returnByValue: true,
-          }),
-          opts.timeoutMs,
-          "isolated secret tracker arm bridge",
-        )) as { result?: { value?: unknown } } | null;
+        const arm = evalCtx(target, armExpr);
+        const res = (await boundedStep(arm, opts.timeoutMs, "arm bridge")) as { result?: { value?: unknown } } | null;
         if (res?.result?.value === true) {
           armedTargets.push(target);
+        } else if (res === null) {
+          void arm.then(() => evalCtx(target, harvestExpr)).catch(() => {});
         }
       }),
     );
@@ -935,7 +957,7 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
     return { usedIsolatedWorld: true, ok: false };
   } finally {
     if (!harvestedDone && armedTargets.length > 0) {
-      await Promise.all(
+      void Promise.all(
         armedTargets.map((target) =>
           target.ctrl
             .send("Runtime.evaluate", {

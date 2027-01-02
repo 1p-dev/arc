@@ -937,6 +937,12 @@ export const REGISTERED_PERIODIC_JOBS = [
     bound: "indexed expiry sweep over active share tokens",
   },
   {
+    file: "src/updates/update-coordinator.ts",
+    name: "UPDATES_MAINTENANCE_JOB_NAME",
+    bound:
+      "single conditional ETag GET of latest.json (256 KiB cap) plus fixed-count manifest/provider fetches on change; reads only <state>/updates files",
+  },
+  {
     file: "src/vault/secret-transport.ts",
     name: "vault-secret-sweep",
     bound: "prunes expired in-memory secret transport handles",

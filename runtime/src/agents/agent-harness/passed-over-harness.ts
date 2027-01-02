@@ -71,8 +71,8 @@ function whyPassedOver(entry: PassedOverEntry): string {
 }
 
 /** The refusal of a start whose model can't run in the place chosen for it: why, and what to change. */
-export function chosenPlaceRefusal(entry: PassedOverEntry): string {
-  const fix = howToFix(entry, `To run on ${harnessName(entry.harness)},`);
+export function chosenPlaceRefusal(entry: PassedOverEntry, options?: { redactSignInLocations?: boolean }): string {
+  const fix = options?.redactSignInLocations ? "" : howToFix(entry, `To run on ${harnessName(entry.harness)},`);
   return [whyPassedOver(entry), fix, "Nothing was started."].filter(Boolean).join(" ");
 }
 
@@ -84,11 +84,14 @@ export function passedOverHarnessNote(
   forStarter?: boolean,
   /** The model that runs instead, for a start that went on past a harness at its limit. */
   model?: string,
+  options?: { redactSignInLocations?: boolean },
 ): string | undefined {
   const entry = passedOver.find(({ harness }) => harness !== runsOn);
-  const where = model ? `${harnessName(runsOn)} with ${model}, and stays there` : harnessName(runsOn);
-  return (
-    entry &&
-    `${forStarter ? "The new chat" : "This chat"} runs on ${where}: ${whyPassedOver(entry)} ${howToFix(entry)}`.trimEnd()
-  );
+  if (!entry) {
+    return undefined;
+  }
+  const shownModel = options?.redactSignInLocations ? undefined : model;
+  const where = shownModel ? `${harnessName(runsOn)} with ${shownModel}, and stays there` : harnessName(runsOn);
+  const fix = options?.redactSignInLocations ? "" : howToFix(entry);
+  return `${forStarter ? "The new chat" : "This chat"} runs on ${where}: ${whyPassedOver(entry)}${fix ? ` ${fix}` : ""}`.trimEnd();
 }

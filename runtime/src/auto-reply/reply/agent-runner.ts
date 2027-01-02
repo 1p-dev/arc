@@ -1039,7 +1039,12 @@ export async function runReplyAgent(params: {
         }
       }
     }
-    const cliSessionId = isCliProvider(providerUsed, cfg) ? runResult.meta?.agentMeta?.sessionId?.trim() : undefined;
+    const cliSessionId =
+      isCliProvider(providerUsed, cfg) &&
+      !runResult.meta?.agentMeta?.cliSessionPersisted &&
+      !(runResult.meta?.aborted && runResult.meta?.abortReason === "superseded")
+        ? runResult.meta?.agentMeta?.sessionId?.trim()
+        : undefined;
     const prevModelForContext = activeSessionEntry?.usageModel ?? activeSessionEntry?.model;
     const prevProviderForContext = activeSessionEntry?.usageModel
       ? activeSessionEntry?.usageModelProvider

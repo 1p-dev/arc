@@ -64,7 +64,7 @@ export function harnessListBills(params: {
   let unread = false;
   const bills = HARNESS_IDS.filter((harness) => isEndpointRoutedHarness(harness)).some((harness) => {
     try {
-      // One that bills never joins a list by itself; any other counts where the agent runs on its provider.
+      // One that bills joins a list by itself only while it is on for chat, which the row says; any other counts where the agent runs on its provider.
       const listed = canBill ? listEntry(harness, profileId) : undefined;
       if (canBill && !listed) {
         return false;

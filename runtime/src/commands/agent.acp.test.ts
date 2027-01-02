@@ -6,9 +6,9 @@ import * as acpManagerModule from "../acp/control-plane/manager.js";
 import { resetEmptyHarnessTurnState } from "../acp/harness-held-notice.js";
 import { AcpRuntimeError } from "../acp/runtime/errors.js";
 import { makeAbortReason } from "../agents/abort-reason.js";
-import { startAcpSpawnParentStreamRelay } from "../agents/acp-spawn-parent-stream.js";
+import { RESTART_BEFORE_SESSION_LEAD, startAcpSpawnParentStreamRelay } from "../agents/acp-spawn-parent-stream.js";
 import * as embeddedModule from "../agents/pi-embedded.js";
-import { createSessionInputQueueStore } from "../agents/session-input/store.js";
+import { createSessionInputQueueStore, isHarnessPromptPending } from "../agents/session-input/store.js";
 import * as guardModule from "../agents/session-tool-result-guard-wrapper.js";
 import { harnessDefinition } from "../canon/harnesses/index.js";
 import { curatedRowsForProvider } from "../catalog/curated-models.js";
@@ -209,9 +209,11 @@ function mockAcpManager(params: {
   }) => ReturnType<ReturnType<typeof acpManagerModule.getAcpSessionManager>["resolveSession"]>;
   /** What the session's harness reports of its models, by Arc's names; none by default. */
   reportedSessionModels?: (sessionKey: string) => Promise<{ available: string[]; current?: string } | undefined>;
+  giveUpCutOff?: (params: unknown) => Promise<boolean>;
 }) {
   getAcpSessionManagerSpy.mockReturnValue({
     reportedSessionModels: params.reportedSessionModels ?? (async () => undefined),
+    ...(params.giveUpCutOff ? { giveUpCutOff: params.giveUpCutOff } : {}),
     // As the real control plane does: the turn's hooks run around it while it
     // holds the session, and a turn that throws settles as failed.
     runTurn: async (input: unknown) => {
@@ -701,6 +703,111 @@ describe("agentCommand ACP runtime routing", () => {
     expect(groupOut).toContain(`Model set to ${ref}`);
     expect(groupOut).not.toContain("no longer applies");
     expect(groupOut).not.toContain("pool's accounts pay now");
+  });
+
+  it("keeps pool-transition text on /model for named-owner sandboxed and closed unowned local DMs, and omits it on open-DM channels", async () => {
+    const { ref } = servedCodexModel();
+
+    const runDmSwitch = async (opts: {
+      sessionKey: string;
+      senderIsOwner: boolean;
+      ownerAuthoritySource?: "connection" | "session-stamp";
+      sandboxMode?: "off" | "all";
+      ownerAllowFrom?: string[];
+      channels?: PlayerOneConfig["channels"];
+    }) =>
+      await withTempHome(async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        const cfg = createAcpEnabledConfig(home, storePath);
+        cfg.acp = { ...cfg.acp, allowedAgents: ["codex", "kimi", "claude"] };
+        cfg.agents = {
+          ...cfg.agents,
+          defaults: { ...cfg.agents?.defaults, sandbox: { mode: opts.sandboxMode ?? "off" } },
+        };
+        if (opts.ownerAllowFrom) {
+          cfg.commands = { ...cfg.commands, ownerAllowFrom: opts.ownerAllowFrom };
+        }
+        if (opts.channels) {
+          cfg.channels = opts.channels;
+        }
+        loadConfigSpy.mockReturnValue(cfg);
+        mockAcpManager({
+          runTurn: vi.fn(async () => {}),
+          resolveSession: (input) => resolveReadySession(input.sessionKey, "claude"),
+        });
+        const storeKey = opts.sessionKey.toLowerCase();
+        fs.mkdirSync(path.dirname(storePath), { recursive: true });
+        fs.writeFileSync(
+          storePath,
+          JSON.stringify({
+            [storeKey]: {
+              sessionId: "acp-session-1",
+              updatedAt: Date.now(),
+              providerOverride: "anthropic",
+              authProfileOverride: "anthropic:work",
+              authProfileOverrideSource: "user",
+              acp: {
+                backend: "acpx",
+                agent: "claude",
+                runtimeSessionName: opts.sessionKey,
+                mode: "persistent",
+                state: "idle",
+                lastActivityAt: Date.now(),
+              },
+            },
+          }),
+          "utf-8",
+        );
+        vi.mocked(runtime.log).mockClear();
+        await agentCommandUnstated(
+          {
+            message: `/model ${ref}`,
+            sessionKey: opts.sessionKey,
+            printReply: true,
+            senderIsOwner: opts.senderIsOwner,
+            ...(opts.ownerAuthoritySource ? { ownerAuthoritySource: opts.ownerAuthoritySource } : {}),
+          },
+          runtime,
+        );
+        return vi
+          .mocked(runtime.log)
+          .mock.calls.map(([first]) => String(first))
+          .join("\n");
+      });
+
+    // Named-owner direct chat under sandbox.mode: "all" keeps who-pays transition text even on an open DM channel.
+    const namedOwnerOut = await runDmSwitch({
+      sessionKey: "agent:main:telegram:default:direct:owner-1",
+      senderIsOwner: true,
+      ownerAuthoritySource: "connection",
+      sandboxMode: "all",
+      ownerAllowFrom: ["telegram:owner-1"],
+      channels: { telegram: { dmPolicy: "open" } },
+    });
+    expect(namedOwnerOut).toContain("no longer applies: its pool's accounts pay now");
+
+    // Closed unnamed-owner local DM (canonical account-scoped key) keeps who-pays transition text.
+    const closedDmOut = await runDmSwitch({
+      sessionKey: "agent:main:telegram:default:direct:user-1",
+      senderIsOwner: false,
+      channels: { telegram: { dmPolicy: "pairing" } },
+    });
+    expect(closedDmOut).toContain("no longer applies: its pool's accounts pay now");
+
+    // Open-DM unnamed-owner local channel omits who-pays transition text.
+    for (const channels of [
+      { telegram: { dmPolicy: "open" as const } },
+      { telegram: { dmPolicy: "pairing" as const, direct: { "*": { dmPolicy: "open" as const } } } },
+    ]) {
+      const openDmOut = await runDmSwitch({
+        sessionKey: "agent:main:telegram:default:direct:visitor-1",
+        senderIsOwner: false,
+        channels,
+      });
+      expect(openDmOut).toContain(`Model set to ${ref}`);
+      expect(openDmOut).not.toContain("no longer applies");
+      expect(openDmOut).not.toContain("pool's accounts pay now");
+    }
   });
 
   it("keeps the placeholder on a reply whose model nothing knows, which the footer shows as none", async () => {
@@ -2742,6 +2849,368 @@ describe("agentCommand ACP runtime routing", () => {
           userContent: "Run the build",
           assistantText: "Done.",
         });
+      });
+    });
+  });
+
+  it("marks lifecycle error as aborted and preserves queued prompt mark when a waiting ACP turn ends during drain", async () => {
+    await withAcpSessionEnvInfo(async ({ home, storePath }) => {
+      setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+      markGatewayDraining("restart");
+      const lifecycleErrors: Array<Record<string, unknown>> = [];
+      const unsub = onAgentEvent((evt) => {
+        if (evt.runId === "acp-drain-waiter" && evt.stream === "lifecycle" && evt.data?.phase === "error") {
+          lifecycleErrors.push(evt.data);
+        }
+      });
+      try {
+        const sessionKey = "agent:codex:acp:test";
+        const clientMessageId = "queued:acp-drain-waiter";
+        createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+          sessionKey,
+          idempotencyKey: clientMessageId,
+          input: { kind: "user", text: "Wait for seat then run" },
+        });
+        mockAcpManager({
+          runTurn: vi.fn(async () => {
+            const inner = new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "Gateway is draining for restart", {
+              cause: new GatewayDrainingError(),
+            });
+            throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "Wrapped drain failure", { cause: inner });
+          }),
+        });
+
+        await expect(
+          agentCommand(
+            { message: "Wait for seat then run", sessionKey, clientMessageId, runId: "acp-drain-waiter" },
+            runtime,
+          ),
+        ).rejects.toMatchObject({ code: "ACP_SESSION_INIT_FAILED" });
+
+        expect(lifecycleErrors).toHaveLength(1);
+        expect(lifecycleErrors[0]?.aborted).toBe(true);
+        expect(isHarnessPromptPending(getPlayerOneDb(), sessionKey, clientMessageId)).toBe(true);
+        const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+        expect(readSessionMessages("acp-session-1", storePath, persistedStore[sessionKey]?.sessionFile)).toMatchObject([
+          { role: "user", content: "Wait for seat then run", idempotencyKey: "acp-drain-waiter" },
+        ]);
+      } finally {
+        unsub();
+        resetAllLanes();
+        closePlayerOneDb();
+        setPlayerOneDbPathForTests(null);
+      }
+    });
+  });
+
+  describe("boot gateway-restart on a coding app with or without a stored session", () => {
+    const SESSION = "agent:codex:acp:test";
+    const STARTER = "agent:arc-manager:subagent:a2a-starter";
+    const bootRestartEntry = {
+      type: "gateway-restart" as const,
+      text: "The gateway restarted while this conversation was mid-response.",
+      idempotencyKey: "orig-run-1:gateway-restart:inst-1",
+      data: { runId: "orig-run-1", rootRunId: "orig-run-1", restartCount: 1, restartId: "inst-1" },
+    };
+
+    it("does not run the coding app and alerts the starter when no coding-app session was stored before the restart", async () => {
+      await withTempHome(async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        writeAcpSessionStore(storePath, "codex", { spawnedBy: STARTER, label: "coder-1" });
+        mockConfig(home, storePath);
+        deliverSystemSessionInputMock.mockClear();
+
+        const runTurn = vi.fn(async () => undefined);
+        mockAcpManager({
+          runTurn,
+          resolveSession: () => ({
+            kind: "ready",
+            sessionKey: SESSION,
+            meta: {
+              backend: "arc",
+              agent: "codex",
+              runtimeSessionName: SESSION,
+              identity: { state: "pending", source: "ensure", lastUpdatedAt: Date.now() },
+              mode: "persistent",
+              state: "idle",
+              lastActivityAt: Date.now(),
+            },
+          }),
+        });
+
+        await expect(
+          agentCommand(
+            {
+              message: bootRestartEntry.text,
+              sessionKey: SESSION,
+              runId: "boot-resume-1",
+              inputSystemEntry: bootRestartEntry,
+              deliver: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow(
+          `${RESTART_BEFORE_SESSION_LEAD}, so it may never have got the message above, and nothing was resumed. If there is no work on it, send it again.`,
+        );
+
+        expect(runTurn).not.toHaveBeenCalled();
+        expect(deliverSystemSessionInputMock).toHaveBeenCalledTimes(1);
+        expect(deliverSystemSessionInputMock.mock.calls[0]?.[0]).toMatchObject({
+          sessionKey: STARTER,
+          idempotencyKey: "acp-restart-no-session:orig-run-1:1",
+          input: {
+            type: "acp-progress",
+            text: `A gateway restart cut coder-1 short before its coding app opened a session, and it was not told to carry on. Its task may stand in its chat (${SESSION}) although the coding app never got it. If the chat shows no work on it, send the whole task again.`,
+          },
+        });
+      });
+    });
+
+    it("reports the same line without waking any starter when a person started the coding app", async () => {
+      await withTempHome(async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        writeAcpSessionStore(storePath, "codex");
+        mockConfig(home, storePath);
+        deliverSystemSessionInputMock.mockClear();
+
+        const runTurn = vi.fn(async () => undefined);
+        mockAcpManager({
+          runTurn,
+          resolveSession: () => ({
+            kind: "ready",
+            sessionKey: SESSION,
+            meta: {
+              backend: "arc",
+              agent: "codex",
+              runtimeSessionName: SESSION,
+              mode: "persistent",
+              state: "idle",
+              lastActivityAt: Date.now(),
+            },
+          }),
+        });
+
+        await expect(
+          agentCommand(
+            {
+              message: bootRestartEntry.text,
+              sessionKey: SESSION,
+              runId: "boot-resume-person",
+              inputSystemEntry: bootRestartEntry,
+              deliver: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow(
+          `${RESTART_BEFORE_SESSION_LEAD}, so it may never have got the message above, and nothing was resumed. If there is no work on it, send it again.`,
+        );
+
+        expect(runTurn).not.toHaveBeenCalled();
+        expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
+      });
+    });
+
+    it("resumes as today when the coding app already has a stored session id", async () => {
+      await withTempHome(async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        writeAcpSessionStore(storePath, "codex", { spawnedBy: STARTER, label: "coder-1" });
+        mockConfig(home, storePath);
+        deliverSystemSessionInputMock.mockClear();
+
+        const runTurn = createRunTurnFromTextDeltas(["Continuing from stored session."]);
+        mockAcpManager({
+          runTurn: (input: unknown) => runTurn(input),
+          resolveSession: () => ({
+            kind: "ready",
+            sessionKey: SESSION,
+            meta: {
+              backend: "arc",
+              agent: "codex",
+              runtimeSessionName: SESSION,
+              identity: {
+                state: "resolved",
+                acpxSessionId: "stored-app-session-1",
+                agentSessionId: "stored-app-session-1",
+                source: "status",
+                lastUpdatedAt: Date.now(),
+              },
+              mode: "persistent",
+              state: "idle",
+              lastActivityAt: Date.now(),
+            },
+          }),
+        });
+
+        await agentCommand(
+          {
+            message: bootRestartEntry.text,
+            sessionKey: SESSION,
+            runId: "boot-resume-stored",
+            inputSystemEntry: bootRestartEntry,
+            deliver: false,
+          },
+          runtime,
+        );
+
+        expect(runTurn).toHaveBeenCalledTimes(1);
+        expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
+      });
+    });
+
+    it("settles a stale running acp state via giveUpCutOff when cut before a coding-app session opened", async () => {
+      await withTempHome(async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        writeAcpSessionStore(storePath, "codex", { spawnedBy: STARTER, label: "coder-1" });
+        mockConfig(home, storePath);
+        deliverSystemSessionInputMock.mockClear();
+
+        const startedAt = Date.now() - 5_000;
+        const runTurn = vi.fn(async () => undefined);
+        const giveUpCutOff = vi.fn(async (_params: unknown) => true);
+        mockAcpManager({
+          runTurn,
+          giveUpCutOff,
+          resolveSession: () => ({
+            kind: "ready",
+            sessionKey: SESSION,
+            meta: {
+              backend: "arc",
+              agent: "codex",
+              runtimeSessionName: SESSION,
+              mode: "persistent",
+              state: "running",
+              lastActivityAt: startedAt,
+            },
+          }),
+        });
+
+        await expect(
+          agentCommand(
+            {
+              message: bootRestartEntry.text,
+              sessionKey: SESSION,
+              runId: "boot-resume-running",
+              inputSystemEntry: bootRestartEntry,
+              deliver: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow(RESTART_BEFORE_SESSION_LEAD);
+
+        expect(runTurn).not.toHaveBeenCalled();
+        expect(giveUpCutOff).toHaveBeenCalledWith({
+          cfg: expect.anything(),
+          sessionKey: SESSION,
+          of: { kind: "orphan", since: startedAt },
+        });
+      });
+    });
+
+    it("skips silently without alerting the starter when a pre-session coder is halted or in the Trash", async () => {
+      await withTempHome(async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        writeAcpSessionStore(storePath, "codex", {
+          spawnedBy: STARTER,
+          label: "coder-1",
+          haltedAt: Date.now(),
+          haltedBy: STARTER,
+        });
+        mockConfig(home, storePath);
+        deliverSystemSessionInputMock.mockClear();
+
+        const runTurn = vi.fn(async () => undefined);
+        mockAcpManager({
+          runTurn,
+          resolveSession: () => ({
+            kind: "ready",
+            sessionKey: SESSION,
+            meta: {
+              backend: "arc",
+              agent: "codex",
+              runtimeSessionName: SESSION,
+              mode: "persistent",
+              state: "idle",
+              lastActivityAt: Date.now(),
+            },
+          }),
+        });
+
+        await agentCommand(
+          {
+            message: bootRestartEntry.text,
+            sessionKey: SESSION,
+            runId: "boot-resume-halted",
+            inputSystemEntry: bootRestartEntry,
+            deliver: false,
+          },
+          runtime,
+        );
+
+        writeAcpSessionStore(storePath, "codex", { spawnedBy: STARTER, label: "coder-1" });
+        trashedChats.add(SESSION);
+        try {
+          await agentCommand(
+            {
+              message: bootRestartEntry.text,
+              sessionKey: SESSION,
+              runId: "boot-resume-trashed",
+              inputSystemEntry: bootRestartEntry,
+              deliver: false,
+            },
+            runtime,
+          );
+        } finally {
+          trashedChats.clear();
+        }
+
+        expect(runTurn).not.toHaveBeenCalled();
+        expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
+      });
+    });
+
+    it("also refuses to start a brief-less coding app on an orphan heartbeat resume", async () => {
+      await withTempHome(async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        writeAcpSessionStore(storePath, "codex", { spawnedBy: STARTER, label: "coder-1" });
+        mockConfig(home, storePath);
+        deliverSystemSessionInputMock.mockClear();
+
+        const runTurn = vi.fn(async () => undefined);
+        mockAcpManager({
+          runTurn,
+          resolveSession: () => ({
+            kind: "ready",
+            sessionKey: SESSION,
+            meta: {
+              backend: "arc",
+              agent: "codex",
+              runtimeSessionName: SESSION,
+              mode: "persistent",
+              state: "idle",
+              lastActivityAt: Date.now(),
+            },
+          }),
+        });
+
+        await expect(
+          agentCommand(
+            {
+              message: "Carry on from where you stopped.",
+              sessionKey: SESSION,
+              runId: "heartbeat-orphan-1",
+              inputSystemEntry: {
+                type: "gateway-restart",
+                text: "Carry on from where you stopped.",
+                idempotencyKey: "harness-heartbeat:orphan:1",
+                data: { resumedBy: "orphan" },
+              },
+              deliver: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow(RESTART_BEFORE_SESSION_LEAD);
+
+        expect(runTurn).not.toHaveBeenCalled();
       });
     });
   });

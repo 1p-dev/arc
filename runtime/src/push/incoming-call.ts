@@ -31,8 +31,10 @@ import type { PushProviders, PushSendOutcome, PushSendTarget } from "./providers
  *    the chat is named by `chatRef`, the digest under the phone's own `refKey`.
  *    An iPhone's VoIP token is rung with the `refKey`, the relay device id and
  *    the preview choice of the same phone's own registration (same device and
- *    app); a VoIP token with no such registration is not rung, since the phone
- *    could not tell which chat the call is for.
+ *    app). With no such registration (notifications off) it is rung with the
+ *    key its own row holds, which only an app that asked for it (`callKey`)
+ *    has; a VoIP token with neither is not rung, since the phone could not
+ *    tell which chat the call is for.
  * 3. The reason rides only when the instance allows previews and the phone
  *    does, on both of an iPhone's tokens (`preview` is false when either is).
  * 4. Nothing is written into the chat before a provider took a ring. Then,
@@ -172,7 +174,8 @@ export function buildFcmCallPush(fields: IncomingCallFields, token: string): Fcm
  * The phones a call goes to. An Android phone through its own FCM
  * registration. An iPhone through its VoIP token, with the `refKey`, relay
  * device id and preview choice of its own APNs registration for the same app;
- * without one it is left out (fail closed: no key to name the chat by).
+ * with none, only when the VoIP row holds a key of its own (its app keeps it,
+ * `callKey`); else it is left out (fail closed: no key to name the chat by).
  */
 export function callTargets(
   registrations: readonly PushRegistration[],
@@ -184,7 +187,9 @@ export function callTargets(
     const own = registrations.find(
       (row) => row.deviceId === voip.deviceId && row.appId === voip.appId && row.kind !== "fcm",
     );
-    if (!own) {
+    // The phone's own key first (the two are one key); else the one its app asked for and keeps (`callKey`).
+    const refKey = own?.refKey ?? voip.refKey;
+    if (!refKey) {
       continue;
     }
     targets.push({
@@ -194,10 +199,10 @@ export function callTargets(
         kind: voip.kind,
         appId: voip.appId,
         updatedAtMs: voip.updatedAtMs,
-        ...(own.platformDeviceId ? { platformDeviceId: own.platformDeviceId } : {}),
+        ...(own?.platformDeviceId ? { platformDeviceId: own.platformDeviceId } : {}),
       },
-      refKey: own.refKey,
-      preview: own.preview && voip.preview,
+      refKey,
+      preview: (own?.preview ?? true) && voip.preview,
       family: "apns",
       prune: async () => await prune.pruneVoipToken(voip.token),
     });

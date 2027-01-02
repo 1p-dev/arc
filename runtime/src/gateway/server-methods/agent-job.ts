@@ -30,6 +30,8 @@ export type AgentRunSnapshot = {
   cooldownResetAt?: number;
   /** The code of the error that ended the run, when a waiter acts on it (`infra/run-error-code.ts`). */
   errorCode?: string;
+  /** Structured abort reason when an aborted lifecycle end ended the run (`agents/abort-reason.ts`). */
+  abortReason?: string;
   /** True when the terminal lifecycle event carried structured owner-only `modelFailure` detail. */
   ownerFailure?: boolean;
   ts: number;
@@ -105,7 +107,13 @@ function createSnapshotFromLifecycleEvent(params: {
       isMarkedOwnerFailureAgentErrorPayload(data) ||
       isMarkedOwnerFailureRunId(runId));
   const failoverReason =
-    phase === "error" && typeof modelFailure?.reason === "string" ? modelFailure.reason : undefined;
+    phase === "error"
+      ? typeof modelFailure?.reason === "string"
+        ? modelFailure.reason
+        : typeof data?.failoverReason === "string"
+          ? data.failoverReason
+          : undefined
+      : undefined;
   const cooldownResetAt =
     phase === "error" &&
     typeof data?.cooldownResetAt === "number" &&
@@ -114,6 +122,10 @@ function createSnapshotFromLifecycleEvent(params: {
       ? data.cooldownResetAt
       : undefined;
   const errorCode = phase === "error" && typeof data?.errorCode === "string" ? data.errorCode : undefined;
+  const abortReason =
+    phase === "end" && data?.aborted && typeof data?.abortReason === "string" && data.abortReason
+      ? data.abortReason
+      : undefined;
   return {
     runId,
     status: phase === "error" ? "error" : data?.aborted ? "timeout" : "ok",
@@ -123,6 +135,7 @@ function createSnapshotFromLifecycleEvent(params: {
     ...(failoverReason ? { failoverReason } : {}),
     ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
     ...(errorCode ? { errorCode } : {}),
+    ...(abortReason ? { abortReason } : {}),
     ...(ownerFailure ? { ownerFailure: true } : {}),
     ts: Date.now(),
   };

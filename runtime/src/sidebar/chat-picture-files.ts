@@ -7,6 +7,7 @@ import { ACTIVE_SESSION_INDEX_WHERE } from "../chat-catalog/live-row.js";
 import { resolveStateDir } from "../config/paths.js";
 import { writeFileAtomic } from "../infra/atomic-write.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /**
  * The image files of chats' pictures, `<state>/chat-pictures/<name>.webp`.
@@ -34,8 +35,24 @@ function fileOf(name: string): string {
   return path.join(directory(), `${name}.webp`);
 }
 
-/** Images written and not yet saved on their chat's row. Only this process writes them. */
-const unsaved = new Set<string>();
+type ChatPictureFilesState = {
+  /** Images written and not yet saved on their chat's row. */
+  unsaved: Set<string>;
+  /** Refcounted names held against sweeping while an import commit/rollback is pending. */
+  held: Map<string, number>;
+  sweepTimer: ReturnType<typeof setTimeout> | undefined;
+  sweeping: Promise<void>;
+};
+
+const CHAT_PICTURE_FILES_SLOT = Symbol.for("player-one.sidebar.chat-picture-files");
+
+/** Shared across module graphs so a core sweep sees files written or held in the plugin graph. */
+const state = resolveGlobalSingleton<ChatPictureFilesState>(CHAT_PICTURE_FILES_SLOT, () => ({
+  unsaved: new Set<string>(),
+  held: new Map<string, number>(),
+  sweepTimer: undefined,
+  sweeping: Promise.resolve(),
+}));
 
 function isWorn(name: string, condition = ""): boolean {
   return Boolean(
@@ -45,9 +62,34 @@ function isWorn(name: string, condition = ""): boolean {
   );
 }
 
-/** Is the file still needed: a chat has it, one in the Trash included, so that a restore brings it back. */
+/** Is the file still needed: held against sweeping, or worn by a chat (one in the Trash included). */
 function isNeeded(name: string): boolean {
-  return unsaved.has(name) || isWorn(name);
+  return state.unsaved.has(name) || state.held.has(name) || isWorn(name);
+}
+
+/**
+ * Keep an image file from being swept until the returned release callback runs.
+ * Refcounted so overlapping holds do not release each other early; the returned
+ * callback is idempotent.
+ */
+export function holdChatPictureFile(name: string): () => void {
+  if (!NAME_PATTERN.test(name)) {
+    return () => {};
+  }
+  state.held.set(name, (state.held.get(name) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    const remaining = (state.held.get(name) ?? 0) - 1;
+    if (remaining > 0) {
+      state.held.set(name, remaining);
+    } else {
+      state.held.delete(name);
+    }
+  };
 }
 
 /**
@@ -56,19 +98,19 @@ function isNeeded(name: string): boolean {
  */
 export async function writeChatPictureFile(webp: Buffer): Promise<string> {
   const name = randomBytes(24).toString("hex");
-  unsaved.add(name);
+  state.unsaved.add(name);
   try {
     await writeFileAtomic(fileOf(name), webp);
     return name;
   } catch (error) {
-    unsaved.delete(name);
+    state.unsaved.delete(name);
     throw error;
   }
 }
 
 /** The name was saved on its chat's row, or never will be: from here on the rows say whether the file is needed. */
 export function settleChatPictureFile(name: string): void {
-  unsaved.delete(name);
+  state.unsaved.delete(name);
 }
 
 export async function removeUnneededChatPictureFile(name: string): Promise<void> {
@@ -110,21 +152,18 @@ export async function sweepChatPictureFiles(): Promise<void> {
   }
 }
 
-let sweepTimer: ReturnType<typeof setTimeout> | undefined;
-let sweeping: Promise<void> = Promise.resolve();
-
 /**
  * Sweep shortly. Called at start and wherever chats are deleted for good, after
  * their rows are gone; many calls close together make one sweep, and two never
  * run at once. It reads the folder of chosen images, never the chats.
  */
 export function scheduleChatPictureSweep(delayMs = SWEEP_DELAY_MS): void {
-  if (sweepTimer) {
+  if (state.sweepTimer) {
     return;
   }
-  sweepTimer = setTimeout(() => {
-    sweepTimer = undefined;
-    sweeping = sweeping.then(sweepChatPictureFiles).catch(() => undefined);
+  state.sweepTimer = setTimeout(() => {
+    state.sweepTimer = undefined;
+    state.sweeping = state.sweeping.then(sweepChatPictureFiles).catch(() => undefined);
   }, delayMs);
-  sweepTimer.unref?.();
+  state.sweepTimer.unref?.();
 }

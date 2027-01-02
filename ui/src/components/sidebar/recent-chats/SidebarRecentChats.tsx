@@ -15,6 +15,7 @@ import { canChatWithAgent, filterSessionBrowsableAgents } from "@/lib/agent-deta
 import { useAgentsMonitor, type TaggedSessionRow } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
+import { useFeatures } from "@/gateway/hooks";
 import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
 import { sessionTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
@@ -89,9 +90,12 @@ import { useLiveTelephoneCallKeys } from "@/lib/telephony-call-store";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { renderChatRow as chatRow, type ChatRowContext } from "./ChatRow";
 import { PinnedChatsSection } from "./PinnedChatsSection";
-import { chatLettersName, chatRowContent } from "./chat-picture";
+import { chatRowContent, supportsChatInitials } from "./chat-picture";
 import { SidebarChatSearch } from "@/components/sidebar/chat-search/SidebarChatSearch";
 import { useSearchedChatRows } from "@/components/sidebar/chat-search/useSearchedChatRows";
+import { StarterChatsSection } from "./StarterChatsSection";
+import { showsStarterChatsForScope } from "./starter-chats";
+import { useStarterChats } from "./useStarterChats";
 
 const ChatPictureDialog = lazyWithRetry(() => import("./ChatPictureDialog"));
 const PINS_DEFAULT = 6;
@@ -126,6 +130,8 @@ export interface SidebarRecentChatsProps {
   menuPulse?: number;
   onPickerActivity?: () => void;
   topContent?: ReactNode;
+  /** Desktop with the app rail: the control at the right of the single top search row (New chat pencil). */
+  topRowEnd?: ReactNode;
   sidekick?: SidebarRecentChatsSidekickScope;
   /**
    * The chat search under the agent row opened or emptied, told in the same event, so the sidebar hides the
@@ -227,11 +233,12 @@ export function sidebarTeamAnchor(
   };
 }
 
-export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent, sidekick, onSearchOpenChange }: SidebarRecentChatsProps) {
+export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent, topRowEnd, sidekick, onSearchOpenChange }: SidebarRecentChatsProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { activeSession, continueSession, forkSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
+  const canChangePicture = supportsChatInitials(useFeatures());
   // The folders' local cache is keyed by the operator's name (their contact card).
   const chatFolderOwner = useOperatorIdentity().displayName;
   const {
@@ -389,6 +396,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const requestedAgentId = sidekick ? sidekick.agentId : sidebarAgentIdForPath(location.pathname, selectedAgentId);
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
+  const starterChats = useStarterChats(!sidekick);
   const interactionScopeKey = projectScopeReady
     ? `${sidebarAllProjects ? "all-projects" : `project:${lastProjectId}`}::${allProjectOrganisation ? "all-folders" : "project-folders"}::${projectOrganisation ? "organised" : "flat"}::${projectSelectedAgentId ?? "all-agents"}::${sidebarFilterScopeKey(chatFilter)}`
     : "__pending__";
@@ -1264,7 +1272,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       case "pin": handlePin(key); break;
       case "unpin": handleUnpin(key); break;
       case "rename": rename.begin(key, title); break;
-      case "picture": setPictureChat(availableSessionsByKey.get(key) ?? (parentStandIn?.key === key ? parentStandIn : null)); break;
+      case "picture":
+        if (canChangePicture) setPictureChat(availableSessionsByKey.get(key) ?? (parentStandIn?.key === key ? parentStandIn : null));
+        break;
       case "fork": handleFork(key); break;
       case "hide": handleHide(key); break;
       case "delete": {
@@ -1437,10 +1447,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   }, [gw, markAllReadScope]);
 
   if (initialLoading) {
-    // Keep the nav (topContent) visible while the first chat fetch is in
+    // Keep the nav (topContent) or the ribbon's top row visible while the first chat fetch is in
     // flight -- only the list area below it stays blank.
     return (
       <div className="flex-1 min-h-0 flex flex-col">
+        {topRowEnd ? (
+          <div data-sidebar-search-row="" className="flex h-[52px] shrink-0 items-center justify-end bg-sidebar pl-[46px] pr-2">
+            {topRowEnd}
+          </div>
+        ) : null}
         <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none bg-sidebar">{topContent}</div>
       </div>
     );
@@ -1643,6 +1658,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
 
   const chatRowContext: ChatRowContext = {
     oneLine: Boolean(sidekick),
+    canChangePicture,
     activeKey, parentKey: teamParentKey, activeKeyLookup, liveCallKeys, needsYouKeys, agentNameOf, effectivePinnedKeys, selectedKeys, busyKeys,
     helperToggle: leadFolds && activeKey
       ? { key: activeKey, expanded: !helpersCollapsed, hiddenCount: leadHelperCount }
@@ -1671,6 +1687,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       {teamRowsFor(s.key, padLeft)}
     </Fragment>
   );
+
+  const currentPictureChat = pictureChat ? (availableSessionsByKey.get(pictureChat.key) ?? pictureChat) : null;
 
   return (
     <div ref={listRef} data-sidebar-chat-list data-sidekick-list={sidekick ? "" : undefined} className="relative flex-1 min-h-0 flex flex-col">
@@ -1728,6 +1746,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             <div data-sidebar-nav-divider aria-hidden="true" className="mx-3 mt-3.5 mb-2 h-px bg-sidebar-border" />
           </>
         ) : undefined}
+        topRowEnd={topRowEnd}
         wrapBody={(body) => (
           <div className="relative flex-1 min-h-0 flex flex-col isolate">
             <div
@@ -1981,6 +2000,23 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           <span className="sr-only">Loading more chats</span>
         </div>
       ) : null}
+      {starterChats.ready &&
+      starterChats.items.length > 0 &&
+      showsStarterChatsForScope({
+        sidekick: Boolean(sidekick),
+        selectionMode,
+        pickingAgent,
+        filter: chatFilter,
+        agentId: projectSelectedAgentId,
+      }) ? (
+        <StarterChatsSection
+          items={starterChats.items}
+          projectId={projectsEnabled && !sidebarAllProjects ? lastProjectId : undefined}
+          projectScopeReady={projectScopeReady}
+          onDismiss={starterChats.dismiss}
+          onNavigate={onNavigate}
+        />
+      ) : null}
       {/* Search all chats link. Not on the panel, which cannot leave its
           page: the route guard would only put it back. */}
       {!sidekick && <button
@@ -1998,13 +2034,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       </div>
       </SidebarChatSearch>
 
-      {pictureChat ? (
+      {currentPictureChat && pictureChat ? (
         <Suspense fallback={null}>
           <ChatPictureDialog
             key={pictureChat.key}
             // The row as it is now: its picture may have been changed by its agent meanwhile.
-            chat={availableSessionsByKey.get(pictureChat.key) ?? pictureChat}
-            name={chatLettersName(displayTitle(sessionTitle(pictureChat)), agentNameOf(pictureChat.agentId))}
+            chat={currentPictureChat}
+            title={displayTitle(sessionTitle(currentPictureChat))}
+            agentName={agentNameOf(currentPictureChat.agentId)}
             // A save that ends after its dialog was closed must not close another chat's.
             onClose={() => setPictureChat((current) => (current === pictureChat ? null : current))}
             onSaved={rereadRow}

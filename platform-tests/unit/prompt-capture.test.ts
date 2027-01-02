@@ -97,8 +97,9 @@ function setSwitch(enabled: boolean): void {
  * microtask queue is not enough. Poll for the caller's own condition instead of
  * sleeping a guessed interval.
  */
-async function settled(until: () => boolean = () => true): Promise<void> {
-  for (let i = 0; i < 200; i += 1) {
+async function settled(until: () => boolean = () => true, budgetMs = 15_000): Promise<void> {
+  const deadline = Date.now() + budgetMs;
+  while (Date.now() < deadline) {
     if (until()) return;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
@@ -321,6 +322,128 @@ describe("saveCapturedToDisk", () => {
     expect(warn).toHaveBeenCalled();
     expect(warn.mock.calls.flat().join(" ")).toContain("prompt-capture");
   });
+
+  it("serialises back-to-back writes so an older capture never overwrites a newer one", async () => {
+    const sessionKey = "sess-order";
+    const sessionPath = sessionFilePath(sessionKey);
+    const agentLevel = latestFilePath();
+    // Large first payload vs tiny second payload: unserialised writes let the
+    // small newer write finish first and then get clobbered by the large older
+    // write (`llm_input` overwriting `llm_output`).
+    const warn = vi.fn();
+    for (let round = 0; round < 5; round += 1) {
+      saveCapturedToDisk(
+        AGENT,
+        capture({
+          sessionKey,
+          systemPrompt: `old-${round}-${"x".repeat(256 * 1024)}`,
+          userPrompt: `older-${round}`,
+          inputTokens: null,
+        }),
+        { warn },
+      );
+      saveCapturedToDisk(
+        AGENT,
+        capture({
+          sessionKey,
+          systemPrompt: `new-${round}`,
+          userPrompt: `newer-${round}`,
+          inputTokens: 100 + round,
+        }),
+        { warn },
+      );
+    }
+
+    await settled(() => {
+      try {
+        const latest = JSON.parse(fs.readFileSync(agentLevel, "utf-8"));
+        const session = JSON.parse(fs.readFileSync(sessionPath, "utf-8"));
+        return latest.inputTokens === 104 && session.inputTokens === 104;
+      } catch {
+        return false;
+      }
+    });
+    // Give any lagging out-of-order write a chance to clobber the final files.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(JSON.parse(fs.readFileSync(agentLevel, "utf-8"))).toMatchObject({
+      userPrompt: "newer-4",
+      inputTokens: 104,
+    });
+    expect(JSON.parse(fs.readFileSync(sessionPath, "utf-8"))).toMatchObject({
+      userPrompt: "newer-4",
+      inputTokens: 104,
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("replaces capture files atomically so concurrent reads never observe a truncated file", async () => {
+    const sessionKey = "sess-atomic";
+    const warn = vi.fn();
+    saveCapturedToDisk(AGENT, capture({ sessionKey, inputTokens: 1 }), { warn });
+    await settled(() => parses(sessionFilePath(sessionKey)));
+
+    const totalWrites = 25;
+    for (let count = 2; count <= totalWrites; count += 1) {
+      saveCapturedToDisk(
+        AGENT,
+        capture({
+          sessionKey,
+          systemPrompt: `prompt-${count}-${"a".repeat(32 * 1024)}`,
+          inputTokens: count,
+        }),
+        { warn },
+      );
+    }
+
+    let highestSeen = 0;
+    let reads = 0;
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      const loaded = await loadCaptureFromDisk(AGENT, sessionKey);
+      reads += 1;
+      expect(loaded).not.toBeNull();
+      const inputCount = loaded?.inputTokens ?? 0;
+      expect(inputCount).toBeGreaterThanOrEqual(highestSeen);
+      highestSeen = inputCount;
+      if (inputCount === totalWrites) {
+        break;
+      }
+    }
+    expect(reads).toBeGreaterThan(0);
+    expect(highestSeen).toBe(totalWrites);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("snapshots its target directory synchronously so a later state-dir change cannot redirect it", async () => {
+    const sessionKey = "sess-snapshot";
+    const secondStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "chunk13-capture-second-"));
+    try {
+      const firstDir = captureDir;
+      const firstSessionPath = sessionFilePath(sessionKey);
+      const warn = vi.fn();
+
+      // Remove captureDir so mkdir has to await, then immediately switch
+      // PLAYER_ONE_STATE_DIR before the async write resumes.
+      fs.rmSync(firstDir, { recursive: true, force: true });
+      saveCapturedToDisk(AGENT, capture({ sessionKey, userPrompt: "belongs-to-first" }), { warn });
+
+      process.env.PLAYER_ONE_STATE_DIR = secondStateDir;
+      const secondDir = promptCaptureDir(AGENT);
+      fs.mkdirSync(secondDir, { recursive: true });
+
+      await settled(() => parses(firstSessionPath));
+      // Allow any misdirected write to land in secondDir before asserting.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(JSON.parse(fs.readFileSync(firstSessionPath, "utf-8")).userPrompt).toBe("belongs-to-first");
+      expect(fs.readdirSync(secondDir)).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      process.env.PLAYER_ONE_STATE_DIR = stateDir;
+      fs.rmSync(secondStateDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("loadCaptureFromDisk", () => {
@@ -410,7 +533,7 @@ describe("the diagnostics.promptCapture switch", () => {
   it("off, writes nothing at all -- and the same call with it ON does write", async () => {
     setSwitch(false);
     saveCapturedToDisk(AGENT, capture({ sessionKey: "sess-1" }), { warn: vi.fn() });
-    await settled(() => false); // give the fire-and-forget write every chance
+    await settled(() => false, 300); // give the fire-and-forget write every chance
     expect(fs.readdirSync(captureDir)).toEqual([]);
 
     // CONTROL: the same fixture, the same call, switch on. Without this the

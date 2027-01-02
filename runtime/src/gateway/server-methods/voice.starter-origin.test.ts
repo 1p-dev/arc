@@ -146,12 +146,29 @@ afterEach(() => {
   setProcessPlayerOneAuthServiceForTest(undefined);
 });
 
+const ownerClient = (deviceId?: string) => ({
+  connect: {
+    role: "operator",
+    scopes: ["operator.admin", "operator.write"],
+    ...(deviceId ? { device: { id: deviceId } } : {}),
+    client: { id: "player-one-control-ui", mode: "ui" },
+  },
+});
+
+const writeOnlyClient = {
+  connect: {
+    role: "operator",
+    scopes: ["operator.read", "operator.write"],
+    device: { id: "dev-write-only" },
+    client: { id: "player-one-control-ui", mode: "ui" },
+  },
+};
+
 describe("a client's voice.session.start and the phone fields", () => {
   it("tells the registry the start is a client's, so it keeps a live call's phone fields", async () => {
-    const { result, started } = await startFrom(
-      { connect: { scopes: ["operator.write"] } },
-      { metadata: { note: "Quarterly report", ownerAuthority: true } },
-    );
+    const { result, started } = await startFrom(ownerClient(), {
+      metadata: { note: "Quarterly report", ownerAuthority: true },
+    });
     expect(result.error).toBeUndefined();
     expect(started?.fromClient).toBe(true);
     expect(started?.metadata).toEqual({ note: "Quarterly report", ownerAuthority: true });
@@ -164,10 +181,10 @@ describe("a start that names only the call's id", () => {
     sessionKey: "agent:main:voice:live-1",
     callId: "live-1",
     instanceId: "instance-1",
-    transport: "telephony",
-    startedByOrigin: "phone",
+    transport: "pipecat",
+    startedByOrigin: "api",
   };
-  const ownerPage = { connect: { scopes: ["operator.admin"] } };
+  const ownerPage = ownerClient();
   const accountUse = () => resolveVoiceCallConnections.mock.calls.at(-1)?.[0]?.turnContext as unknown;
 
   it("reconnects the live call as one that names its chat does", async () => {
@@ -194,7 +211,6 @@ describe("a start that names only the call's id", () => {
     expect(useByCall).toEqual(useByChat);
     expect(resolveRealtimeVoiceSession.mock.calls.at(-1)?.[0]).toMatchObject({
       sessionKey: live.sessionKey,
-      telephonyTurn: true,
     });
 
     // Control: with no such call live it is a new one, primed, on the page's own account use.
@@ -206,22 +222,19 @@ describe("a start that names only the call's id", () => {
 });
 
 describe("who started a call, at voice.session.start", () => {
-  it("ignores startedByOrigin and startedByOperatorId in the params: a write-only device's call is api", async () => {
-    const { result, started } = await startFrom(
-      { connect: { scopes: ["operator.write"] } },
-      { startedByOrigin: "operator", startedByOperatorId: "user-victim" },
-    );
+  it("refuses a write-only device before starting a voice session", async () => {
+    const { result, started } = await startFrom(writeOnlyClient, {
+      startedByOrigin: "operator",
+      startedByOperatorId: "user-victim",
+    });
 
-    expect(result.error).toBeUndefined();
-    expect(started?.startedByOrigin).toBe("api");
-    expect(started?.startedByOperatorId).toBeUndefined();
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatchObject({ code: "owner_only" });
+    expect(started).toBeUndefined();
   });
 
-  it("ignores a startedByOrigin in the params the other way too: the operator's device stays the operator", async () => {
-    const { result, started } = await startFrom(
-      { connect: { scopes: ["operator.admin"] } },
-      { startedByOrigin: "api" },
-    );
+  it("ignores a startedByOrigin in the params: the operator's device stays the operator", async () => {
+    const { result, started } = await startFrom(ownerClient(), { startedByOrigin: "api" });
 
     expect(result.error).toBeUndefined();
     expect(started?.startedByOrigin).toBe("operator");
@@ -241,84 +254,20 @@ describe("who started a call, at voice.session.start", () => {
       listUsers: () => [coadmin],
     } as unknown as PlayerOneAuthService);
 
-    const { result, started } = await startFrom(
-      {
-        connect: {
-          scopes: ["operator.admin"],
-          device: { id: "dev-coadmin" },
-        },
-      },
-      { startedByOrigin: "api", startedByOperatorId: "user-spoof" },
-    );
+    const { result, started } = await startFrom(ownerClient("dev-coadmin"), {
+      startedByOrigin: "api",
+      startedByOperatorId: "user-spoof",
+    });
 
     expect(result.error).toBeUndefined();
     expect(started?.startedByOrigin).toBe("operator");
     expect(started?.startedByOperatorId).toBe("user-coadmin");
   });
 
-  it("reads telephony ownerAuthority metadata for Fast voice on owner and non-owner calls", async () => {
-    // Call record shaped as voice/telephony/resolver.ts writes it: startedByOrigin is always "phone",
-    // while owner calls carry metadata.ownerAuthority: true.
-    getVoiceSession.mockReturnValueOnce({
-      agentId: "main",
-      sessionKey: "agent:main:main",
-      callId: "call-owner",
-      transport: "telephony",
-      startedByOrigin: "phone",
-      metadata: {
-        lineId: "line-1",
-        direction: "inbound",
-        from: "+35699000001",
-        to: "+35699000002",
-        provider: "vapi",
-        ownerAuthority: true,
-      },
-    });
-    const ownerStart = await startFrom({ connect: { scopes: ["operator.write"] } }, { sessionKey: "agent:main:main" });
-    expect(ownerStart.result.error).toBeUndefined();
-    expect(resolveRealtimeVoiceSession).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        sessionKey: "agent:main:main",
-        telephonyTurn: true,
-        senderIsOwner: true,
-      }),
-    );
-
-    getVoiceSession.mockReturnValueOnce({
-      agentId: "main",
-      sessionKey: "agent:main:telephony:line-1:direct:+15550001111",
-      callId: "call-stranger",
-      transport: "telephony",
-      startedByOrigin: "phone",
-      metadata: {
-        lineId: "line-1",
-        direction: "inbound",
-        from: "+15550001111",
-        to: "+35699000002",
-        provider: "vapi",
-      },
-    });
-    const strangerStart = await startFrom(
-      { connect: { scopes: ["operator.write"] } },
-      { sessionKey: "agent:main:telephony:line-1:direct:+15550001111" },
-    );
-    expect(strangerStart.result.error).toBeUndefined();
-    expect(resolveRealtimeVoiceSession).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        sessionKey: "agent:main:telephony:line-1:direct:+15550001111",
-        telephonyTurn: true,
-        senderIsOwner: false,
-      }),
-    );
-  });
-
   it("records startedOnNewRow on the resolved sessionKey at voice.session.start and never upgrades an existing callId row", async () => {
     // 1. Brand-new :voice: chat with deferPrime: true records startedOnNewRow: true at start time.
     hasExistingVoiceSessionRow.mockReturnValueOnce(false);
-    const deferred = await startFrom(
-      { connect: { scopes: ["operator.admin"] } },
-      { sessionKey: "agent:main:voice:orb-new", deferPrime: true },
-    );
+    const deferred = await startFrom(ownerClient(), { sessionKey: "agent:main:voice:orb-new", deferPrime: true });
     expect(deferred.result.error).toBeUndefined();
     expect(deferred.session?.startedOnNewRow).toBe(true);
     expect(stampVoiceSessionOrigin).not.toHaveBeenCalled();
@@ -338,7 +287,7 @@ describe("who started a call, at voice.session.start", () => {
     let primeResult: { ok: boolean; error?: unknown } = { ok: false };
     await voiceHandlers["voice.session.prime"]({
       params: { sessionKey: "agent:main:voice:orb-new", callId: "call-orb", instanceId: "inst-orb" },
-      client: { connect: { scopes: ["operator.admin"] } },
+      client: ownerClient(),
       respond(ok: boolean, _payload?: unknown, error?: unknown) {
         primeResult = { ok, error };
       },
@@ -354,10 +303,10 @@ describe("who started a call, at voice.session.start", () => {
     // 3. A preexisting :voice: row ignores any client-supplied startedOnNewRow param and does not stamp.
     stampVoiceSessionOrigin.mockClear();
     hasExistingVoiceSessionRow.mockReturnValueOnce(true);
-    const existing = await startFrom(
-      { connect: { scopes: ["operator.admin"] } },
-      { sessionKey: "agent:main:voice:preexisting", startedOnNewRow: true },
-    );
+    const existing = await startFrom(ownerClient(), {
+      sessionKey: "agent:main:voice:preexisting",
+      startedOnNewRow: true,
+    });
     expect(existing.result.error).toBeUndefined();
     expect(existing.session?.startedOnNewRow).toBeUndefined();
     expect(stampVoiceSessionOrigin).not.toHaveBeenCalled();
@@ -367,11 +316,7 @@ describe("who started a call, at voice.session.start", () => {
     stampVoiceSessionOrigin.mockClear();
     hasExistingVoiceSessionRow.mockClear();
     hasExistingVoiceSessionRow.mockReturnValueOnce(true);
-    const byCallId = await startFrom(
-      { connect: { scopes: ["operator.admin"] } },
-      { callId: "old-phone-call" },
-      { omitDefaultSessionKey: true },
-    );
+    const byCallId = await startFrom(ownerClient(), { callId: "old-phone-call" }, { omitDefaultSessionKey: true });
     expect(byCallId.result.error).toBeUndefined();
     expect(hasExistingVoiceSessionRow).toHaveBeenCalledWith("agent:main:voice:old-phone-call");
     expect(byCallId.session?.startedOnNewRow).toBeUndefined();

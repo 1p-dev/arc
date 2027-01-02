@@ -1,4 +1,11 @@
 import path from "node:path";
+import {
+  readPlatformSessionTokensBatchFromVault,
+  syncPlatformSessionTokensWithVault,
+  type PlatformSessionVaultEntry,
+  type PlatformSessionVaultOptions,
+} from "../vault/platform-sign-in-custody.js";
+import type { VaultRef } from "../vault/types.js";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
 
 /**
@@ -6,20 +13,15 @@ import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } f
  *
  * `auth-sessions.ts` keeps every session as a digest and nothing else, and that
  * guarantee is kept untouched here: this is a second file, keyed by the same
- * session digest, holding what the auth service needs to keep a platform-backed
- * session alive and to end it properly. That is the rolling refresh token the
- * refresh loop presents every few minutes, the ID token sign-out hands the auth
- * server as `id_token_hint`, when the access token lapses, when the platform
- * last confirmed the session, and when it refused to. A record also carries the
- * user it belongs to, because a platform user has no seed-user equivalent that
- * is rebuilt from the environment at boot: the roster entry is rebuilt from
- * this record instead, so a restart does not refuse the session the way it once
- * refused every non-seed user's (commit 68d7913 fixed that for the seed user).
+ * session digest, holding the non-secret session metadata (`user`,
+ * `accessTokenExpiresAtMs`, `confirmedAtMs`, `refusedAtMs`) and a native
+ * `VaultRef` (`tokenVaultRef`) pointing to the per-session encrypted Vault item
+ * that holds the rolling refresh token and ID token.
  *
- * This file holds live platform refresh tokens, which is why it is separate
- * from the digest-only mirror, why it is written with mode 0600, why it is a
- * secret path for backups and why the agent file tools cannot reach it. Vault
- * custody is a later layer.
+ * On upgrade from an earlier format that stored plaintext tokens in this file,
+ * `loadPlatformSessions` reads them once and marks `migratedLegacy = true` so
+ * boot immediately moves them into Vault custody and rewrites this file with
+ * references only, keeping active browser sessions signed in across the move.
  */
 
 /** What the platform handed over for one session. */
@@ -42,6 +44,14 @@ export type PlatformSessionState = PlatformSessionTokens & {
   refusedAtMs: number | null;
 };
 
+/** The non-secret metadata persisted in `devices/platform-sessions.json` beside a Vault ref. */
+export type PersistedPlatformSessionState = {
+  tokenVaultRef: VaultRef;
+  accessTokenExpiresAtMs: number;
+  confirmedAtMs: number;
+  refusedAtMs: number | null;
+};
+
 /** The roster entry a platform-backed session rebuilds at boot. */
 export type PlatformSessionUser = {
   id: string;
@@ -55,13 +65,23 @@ export type PlatformSessionRecord = {
   platform: PlatformSessionState;
 };
 
-/** Session digest -> the platform half of that session. */
+export type PersistedPlatformSessionRecord = {
+  user: PlatformSessionUser;
+  platform: PersistedPlatformSessionState;
+};
+
+/** Session digest -> the platform half of that session (in-memory resolved form). */
 export type PlatformSessionStateFile = Record<string, PlatformSessionRecord>;
+
+/** Session digest -> the persisted non-secret index entry pointing to Vault custody. */
+export type PersistedPlatformSessionStateFile = Record<string, PersistedPlatformSessionRecord>;
 
 export type LoadedPlatformSessions = {
   sessions: PlatformSessionStateFile;
-  /** True when the file held records this load refused as malformed. */
+  /** True when the file held records this load refused as malformed or unresolvable in Vault. */
   dropped: boolean;
+  /** True when the file held legacy plaintext token records to be rewritten to Vault custody. */
+  migratedLegacy: boolean;
 };
 
 /** What a refresh grant yielded. A missing token keeps the one the session already holds. */
@@ -96,6 +116,18 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 
+function normalizeVaultRef(value: unknown): VaultRef | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const ref = value as Partial<VaultRef>;
+  const id = nonEmptyString(ref.id)?.trim();
+  if (ref.source !== "vault" || ref.provider !== "player-one" || !id) {
+    return null;
+  }
+  return { source: "vault", provider: "player-one", id };
+}
+
 function normalizeUser(entry: unknown): PlatformSessionUser | null {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
     return null;
@@ -115,69 +147,181 @@ function normalizeUser(entry: unknown): PlatformSessionUser | null {
   };
 }
 
-function normalizePlatform(entry: unknown): PlatformSessionState | null {
+type ParsedEntry =
+  | {
+      kind: "vault";
+      digest: string;
+      user: PlatformSessionUser;
+      ref: VaultRef;
+      accessTokenExpiresAtMs: number;
+      confirmedAtMs: number;
+      refusedAtMs: number | null;
+      hadInlineTokens: boolean;
+    }
+  | {
+      kind: "legacy";
+      digest: string;
+      record: PlatformSessionRecord;
+    };
+
+function parseRawEntry(digest: string, entry: unknown): ParsedEntry | null {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
     return null;
   }
-  const platform = entry as Partial<PlatformSessionState>;
-  const idToken = nonEmptyString(platform.idToken); // secret-scan-ok: validates the stored field, holds no value of its own
-  if (!idToken) {
+  const record = entry as { user?: unknown; platform?: unknown };
+  const user = normalizeUser(record.user);
+  if (!user || !record.platform || typeof record.platform !== "object" || Array.isArray(record.platform)) {
     return null;
   }
+  const platform = record.platform as Partial<PlatformSessionState & PersistedPlatformSessionState>;
   // No confirmation time means no session: the validity rule counts from it,
   // and a record that cannot say when it was last confirmed would otherwise be
   // given an hour nobody granted.
   if (!isFiniteNumber(platform.confirmedAtMs) || !isFiniteNumber(platform.accessTokenExpiresAtMs)) {
     return null;
   }
-  const refreshToken = nonEmptyString(platform.refreshToken); // secret-scan-ok: validates the stored field, holds no value of its own
+  const refusedAtMs = isFiniteNumber(platform.refusedAtMs) ? platform.refusedAtMs : null;
+  const tokenVaultRef = normalizeVaultRef(platform.tokenVaultRef);
+  if (tokenVaultRef) {
+    const hadInlineTokens = typeof platform.refreshToken === "string" || typeof platform.idToken === "string";
+    return {
+      kind: "vault",
+      digest,
+      user,
+      ref: tokenVaultRef,
+      accessTokenExpiresAtMs: platform.accessTokenExpiresAtMs,
+      confirmedAtMs: platform.confirmedAtMs,
+      refusedAtMs,
+      hadInlineTokens,
+    };
+  }
+  // Upgrade compatibility: accept legacy plaintext token records once so boot
+  // migrates them into Vault custody without signing active users out.
+  const idToken = nonEmptyString(platform.idToken); // secret-scan-ok: validates the legacy stored field
+  if (!idToken) {
+    return null;
+  }
+  const refreshToken = nonEmptyString(platform.refreshToken); // secret-scan-ok: validates the legacy stored field
   return {
-    refreshToken, // secret-scan-ok: stored platform credential, read back for the refresh loop
-    idToken, // secret-scan-ok: stored platform credential, read back for sign-out
-    accessTokenExpiresAtMs: platform.accessTokenExpiresAtMs,
-    confirmedAtMs: platform.confirmedAtMs,
-    refusedAtMs: isFiniteNumber(platform.refusedAtMs) ? platform.refusedAtMs : null,
+    kind: "legacy",
+    digest,
+    record: {
+      user,
+      platform: {
+        refreshToken, // secret-scan-ok: legacy platform credential read once for vault migration
+        idToken, // secret-scan-ok: legacy platform credential read once for vault migration
+        accessTokenExpiresAtMs: platform.accessTokenExpiresAtMs,
+        confirmedAtMs: platform.confirmedAtMs,
+        refusedAtMs,
+      },
+    },
   };
 }
 
-function normalizeRecord(entry: unknown): PlatformSessionRecord | null {
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
-    return null;
-  }
-  const record = entry as Partial<PlatformSessionRecord>;
-  const user = normalizeUser(record.user);
-  const platform = normalizePlatform(record.platform);
-  return user && platform ? { user, platform } : null;
-}
-
 /**
- * Every platform record the file holds in a readable shape. Expiry is the auth
+ * Every platform record the file holds in a readable shape, resolving each
+ * session's refresh and ID tokens from Vault custody. Expiry is the auth
  * service's rule, applied once it has matched each record to its session; a
  * record with no session behind it is dropped there too.
  */
-export async function loadPlatformSessions(baseDir?: string): Promise<LoadedPlatformSessions> {
+export async function loadPlatformSessions(
+  baseDir?: string,
+  options?: Omit<PlatformSessionVaultOptions, "baseDir">,
+): Promise<LoadedPlatformSessions> {
   return await withLock(async () => {
-    const raw = (await readJsonFile<PlatformSessionStateFile>(resolvePlatformSessionsPath(baseDir))) ?? {};
+    const raw = (await readJsonFile<Record<string, unknown>>(resolvePlatformSessionsPath(baseDir))) ?? {};
     const sessions: PlatformSessionStateFile = {};
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-      return { sessions, dropped: false };
+      return { sessions, dropped: false, migratedLegacy: false };
     }
     let dropped = false;
+    let migratedLegacy = false;
+    const vaultEntries: Array<Extract<ParsedEntry, { kind: "vault" }>> = [];
+
     for (const [digest, entry] of Object.entries(raw)) {
-      const record = normalizeRecord(entry);
-      if (!record) {
+      const parsed = parseRawEntry(digest, entry);
+      if (!parsed) {
         dropped = true;
         continue;
       }
-      sessions[digest] = record;
+      if (parsed.kind === "legacy") {
+        migratedLegacy = true;
+        sessions[digest] = parsed.record;
+      } else {
+        if (parsed.hadInlineTokens) {
+          migratedLegacy = true;
+        }
+        vaultEntries.push(parsed);
+      }
     }
-    return { sessions, dropped };
+
+    if (vaultEntries.length > 0) {
+      const resolvedTokens = await readPlatformSessionTokensBatchFromVault(
+        vaultEntries.map((entry) => ({ digest: entry.digest, ref: entry.ref })),
+        { ...options, baseDir },
+      );
+      for (const entry of vaultEntries) {
+        const tokens = resolvedTokens[entry.digest]; // secret-scan-ok: resolved platform credentials
+        if (!tokens) {
+          dropped = true;
+          continue;
+        }
+        sessions[entry.digest] = {
+          user: entry.user,
+          platform: {
+            refreshToken: tokens.refreshToken, // secret-scan-ok: resolved platform credential
+            idToken: tokens.idToken, // secret-scan-ok: resolved platform credential
+            accessTokenExpiresAtMs: entry.accessTokenExpiresAtMs,
+            confirmedAtMs: entry.confirmedAtMs,
+            refusedAtMs: entry.refusedAtMs,
+          },
+        };
+      }
+    }
+
+    return { sessions, dropped, migratedLegacy };
   });
 }
 
-/** Replace the file with this state, atomically, mode 0600, under the family's lock. */
-export async function savePlatformSessions(sessions: PlatformSessionStateFile, baseDir?: string): Promise<void> {
+/**
+ * Store each live session's refresh and ID tokens in Vault custody and replace
+ * `devices/platform-sessions.json` atomically (mode 0600) with non-secret
+ * metadata and Vault references only. Obsolete session items are removed from
+ * Vault after the index file is updated.
+ */
+export async function savePlatformSessions(
+  sessions: PlatformSessionStateFile,
+  baseDir?: string,
+  options?: Omit<PlatformSessionVaultOptions, "baseDir">,
+): Promise<void> {
   await withLock(async () => {
-    await writeJsonAtomic(resolvePlatformSessionsPath(baseDir), sessions, { mode: 0o600 });
+    const entries: PlatformSessionVaultEntry[] = Object.entries(sessions).map(([digest, record]) => ({
+      digest,
+      refreshToken: record.platform.refreshToken, // secret-scan-ok: persisted into encrypted vault
+      idToken: record.platform.idToken, // secret-scan-ok: persisted into encrypted vault
+    }));
+    await syncPlatformSessionTokensWithVault(
+      entries,
+      async (refs) => {
+        const persisted: PersistedPlatformSessionStateFile = {};
+        for (const [digest, record] of Object.entries(sessions)) {
+          const tokenVaultRef = refs[digest];
+          if (!tokenVaultRef) {
+            throw new Error(`Missing Vault reference for platform session ${digest}`);
+          }
+          persisted[digest] = {
+            user: record.user,
+            platform: {
+              tokenVaultRef,
+              accessTokenExpiresAtMs: record.platform.accessTokenExpiresAtMs,
+              confirmedAtMs: record.platform.confirmedAtMs,
+              refusedAtMs: record.platform.refusedAtMs,
+            },
+          };
+        }
+        await writeJsonAtomic(resolvePlatformSessionsPath(baseDir), persisted, { mode: 0o600 });
+      },
+      { ...options, baseDir },
+    );
   });
 }

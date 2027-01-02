@@ -21,11 +21,20 @@ export class AcpRuntimeError extends Error {
   readonly limitText?: string;
   /** A refusal Arc understands: its message says why and what to do, so a person reads it alone, without the code. */
   readonly knownRefusal?: true;
+  /** Why no model could answer, as a failover code a durable queue waiter can act on (`outage-retry.ts`). */
+  readonly failoverReason?: string;
 
   constructor(
     code: AcpRuntimeErrorCode,
     message: string,
-    options?: { cause?: unknown; endReason?: string; keepsSession?: true; limitText?: string; knownRefusal?: true },
+    options?: {
+      cause?: unknown;
+      endReason?: string;
+      keepsSession?: true;
+      limitText?: string;
+      knownRefusal?: true;
+      failoverReason?: string;
+    },
   ) {
     super(message);
     this.name = "AcpRuntimeError";
@@ -42,6 +51,9 @@ export class AcpRuntimeError extends Error {
     }
     if (options?.knownRefusal) {
       this.knownRefusal = true;
+    }
+    if (options?.failoverReason) {
+      this.failoverReason = options.failoverReason;
     }
   }
 }

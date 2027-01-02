@@ -180,7 +180,7 @@ function defaultReadAutomaticHarnesses(store: AuthProfileStore, profileId: strin
 /**
  * Every profile that turning `target.providerId` back on would reach: direct profiles of
  * the provider plus virtual accounts routed through one of its connection profiles
- * (mirroring `switchedOffRouterOf` in `protocol-proxy-provider-off.ts`).
+ * (mirroring `switchedOffRouterOf` in `providers/switched-off.ts`).
  */
 function profileIdsAffectedByProvider(
   store: AuthProfileStore,

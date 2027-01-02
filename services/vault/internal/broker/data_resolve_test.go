@@ -150,6 +150,67 @@ func resolveCommandReferenceThroughDataSocket(t *testing.T, runtimeUID uint32) {
 	<-dataDone
 }
 
+func TestDataSocketReportsExpiredSessionDistinctlyFromRevoked(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0).UTC()
+	server, err := New(Config{
+		ControlSocket: "control.sock", DataSocket: "data.sock",
+		ControlUIDs: map[uint32]struct{}{1000: {}},
+		PeerSource: func(net.Conn) (peer.Identity, error) {
+			return peer.Identity{UID: 1000, Verified: true}, nil
+		},
+		Now: func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	capabilityBytes := []byte("opaque-expired-command-capability")
+	capability := opaque.New(capabilityBytes)
+	defer capability.Destroy()
+	registration := commandResolveRegistration(now, 1000)
+	if err := server.sessions.RegisterBroker(registration, capability); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	// Advance past idle expiry and force a prune before the command asks for its secret.
+	now = now.Add(2 * time.Minute)
+	if server.sessions.Count() != 0 {
+		t.Fatal("expired session was not pruned")
+	}
+
+	clientSide, brokerSide := net.Pipe()
+	defer clientSide.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	_ = clientSide.SetDeadline(deadline)
+	_ = brokerSide.SetDeadline(deadline)
+	dataDone := make(chan struct{})
+	go func() {
+		server.handleData(context.Background(), brokerSide)
+		_ = brokerSide.Close()
+		close(dataDone)
+	}()
+	const streamID uint64 = 1
+	limits := protocol.DefaultLimits()
+	if err := protocol.WriteJSON(clientSide, protocol.KindResolveSecret, streamID, wire.ResolveSecretRequest{ItemID: registration.Session.ItemID}, limits); err != nil {
+		t.Fatal(err)
+	}
+	if err := protocol.WriteFrame(clientSide, protocol.Frame{Kind: protocol.KindCapability, StreamID: streamID, Payload: capabilityBytes}, limits); err != nil {
+		t.Fatal(err)
+	}
+	response, err := protocol.ReadFrame(clientSide, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Clear()
+	var remoteErr wire.Error
+	if response.Kind != protocol.KindError || protocol.DecodeJSON(response, &remoteErr) != nil {
+		t.Fatalf("unexpected response: %s", response)
+	}
+	if remoteErr.Code != "session_expired" || remoteErr.Message != "the vault use session has expired" {
+		t.Fatalf("got error %q (%q), want session_expired", remoteErr.Code, remoteErr.Message)
+	}
+	<-dataDone
+}
+
 func commandResolveRegistration(now time.Time, runtimeUID uint32) contract.BrokerSessionRegistration {
 	created := now.UnixMilli()
 	return contract.BrokerSessionRegistration{

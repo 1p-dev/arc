@@ -27,6 +27,7 @@ const { repositorySaveSystem, REPOSITORY_MEMORY_NOTE } = await import("../../mem
 const { createSaveMemoryTool } = await import("./save-memory.js");
 
 let directory = "";
+let projectId = "";
 
 function repository(repo: string): RouteMemory {
   const system = repositorySaveSystem({
@@ -53,10 +54,12 @@ beforeEach(() => {
   setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
   setSystemAgentIds([]);
+  projectId = createProject({ name: "Acme" }).id;
 });
 
 afterEach(() => {
   connected.memories = [];
+  projectId = "";
   closeOrchestrationDb();
   closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
@@ -66,26 +69,39 @@ afterEach(() => {
 });
 
 async function save(params: Record<string, unknown>): Promise<string> {
-  const project = createProject({ name: "Acme" });
-  const answer: unknown = await createSaveMemoryTool(undefined, { agentId: "main", projectId: project.id }).execute(
-    "save",
-    params,
-  );
+  const answer: unknown = await createSaveMemoryTool(undefined, { agentId: "main", projectId }).execute("save", params);
   return String(answer);
 }
 
 describe("repository spaces in save_memory's answers", () => {
-  it("are listed, each under its own system, with how repository memory works said once", async () => {
+  it("are listed by ref, each with its repository and branch, with the steps and how repository memory works said once", async () => {
     connected.memories = [repository("arc"), repository("sidekick")];
     const text = await save({});
 
-    expect(text).toContain("`manual-fold:arc`");
-    expect(text).toContain("`manual-fold:sidekick`");
-    expect(text).toContain("the example-org/arc repository's engram");
+    for (const repo of ["arc", "sidekick"]) {
+      expect(text).toContain(
+        `\`fold-community://fold.example.com/${repo}\` (system: repository, example-org/${repo}, push to \`refs/heads/main\`)`,
+      );
+    }
+    // A source's own id says nothing to an agent; `target_slug` takes the ref.
+    expect(text).not.toContain("manual-fold:");
+    expect(text.match(/^- \*\*repository/gm)).toHaveLength(1);
+    expect(text.split("`repository-memory`")).toHaveLength(2);
     expect(text.split(REPOSITORY_MEMORY_NOTE)).toHaveLength(2);
     expect(text).toContain("## Repository memory");
     expect(REPOSITORY_MEMORY_NOTE).toContain("indexed from the repository itself");
     expect(REPOSITORY_MEMORY_NOTE).toContain("only what its code does not hold");
+  });
+
+  it("cost a long list only what is each one's own", async () => {
+    const spaces = Array.from({ length: 30 }, (_, index) => repository(`service-${index}`));
+    connected.memories = spaces.slice(0, 10);
+    const ten = (await save({})).length;
+    connected.memories = spaces;
+    const thirty = (await save({})).length;
+
+    // Name, repository, branch and description: under 250 characters each here.
+    expect((thirty - ten) / 20).toBeLessThan(250);
   });
 
   it("say it in one repository space's guide too, after its save system", async () => {

@@ -37,8 +37,10 @@
     "../runtime/assets/flowdown/runtime/js/entry-point-schema.d.mts",
     "../runtime/src/canon/a2ui-chat-catalogue.d.mts",
     "../runtime/src/canon/legacy-names.ts",
+    "../runtime/src/canon/initials-avatar.ts",
     "../runtime/src/canon/tools-load-call.ts",
     "../runtime/src/canon/token-shapes.ts",
-    "../runtime/src/shared/headline.ts"
+    "../runtime/src/shared/headline.ts",
+    "../runtime/src/shared/text/first-sentence.ts"
   ]
 }

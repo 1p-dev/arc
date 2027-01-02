@@ -18,7 +18,7 @@ export type Segment =
   | { kind: "divider"; key: string }
   | { kind: "media"; key: string; parts: UserContentPart[] }
   /** A todo list, with its name where it has one. A list the person is not shown is no segment. */
-  | { kind: "todo"; key: string; renderKey: string; list?: string; result: unknown; isRunning: boolean }
+  | { kind: "todo"; key: string; renderKey: string; toolCallId?: string; list?: string; result: unknown; isRunning: boolean }
   /** An old `user_prompt` call from history, drawn read-only. */
   | { kind: "user-prompt"; key: string; args: Record<string, unknown>; result: unknown }
   /** An agent card (`ui_show`), drawn by the ui-cards mount (private-repo/1p/plans/ui-cards/details/build-seams.md S7). */
@@ -189,6 +189,7 @@ export function buildReplySegments(
         kind: "todo",
         key,
         renderKey,
+        toolCallId: part.toolCallId,
         ...(list.kind === "shown" ? { list: list.name } : {}),
         result: part.result,
         isRunning: part.result === undefined && !part.isError && isRunning,

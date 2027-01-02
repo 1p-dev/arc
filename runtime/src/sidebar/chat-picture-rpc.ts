@@ -13,7 +13,10 @@ function readChoice(value: unknown): ChatPictureChoice | null {
   }
   const picture = value as Record<string, unknown>;
   if (picture.kind === "initials") {
-    return { kind: "initials" };
+    if (picture.value === undefined || picture.value === null) {
+      return { kind: "initials" };
+    }
+    return typeof picture.value === "string" ? { kind: "initials", value: picture.value } : null;
   }
   if (picture.kind === "icon" && typeof picture.value === "string") {
     return { kind: "icon", value: picture.value };
